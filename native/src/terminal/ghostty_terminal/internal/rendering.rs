@@ -40,7 +40,7 @@ impl super::GhosttyTerminal {
         default_background: [f32; 4],
         mirrors: &ScreenMirrors<'_>,
         extractors: &mut RenderExtractors<'alloc>,
-    ) -> Option<(Arc<Vec<CellData>>, CursorInfo)> {
+    ) -> Option<(Arc<Vec<CellData>>, CursorInfo, bool)> {
         // VT 线程每推一帧就同步这个无锁的备用屏镜像。Android 输入路径在每次
         // 触摸滚动时无锁读取它，以决定手势是否转发给远端
         // （Haven 研究：altScreen 滚轮消费）。
@@ -116,6 +116,9 @@ impl super::GhosttyTerminal {
             None
         };
         let mut data = Vec::with_capacity(size);
+        // 本帧内容与上一帧是否逐字节相同：抽取路径顺手判定，供帧发布去重使用。
+        // 无可比基线（缓存不可复用）或视口整体平移时一律判「变」。
+        let mut content_changed = !reusable_rows || shifted_clean.is_some();
         let mut current_row = 0u32;
         let mut extraction_complete = true;
         // 逐单元复用的两处缓冲：组合记号码位与行内单元。
@@ -380,6 +383,22 @@ impl super::GhosttyTerminal {
                     }
                 }
             }
+            // 内容去重只比本帧重抽过的行：干净行逐字节来自上一帧缓存，无需再验。
+            // 此前在 `push_cell_data` 里做整屏 memcmp（24×80 约 184KB），实测
+            // 51µs/帧——比重建一帧（约 8µs）还贵 6 倍，且是纯浪费。
+            if !content_changed {
+                let previous_row =
+                    RowCache::row_slice(&previous_cells, &previous_ranges, current_row);
+                #[cfg(test)]
+                cache_stats.record_dedup_compare(
+                    (row_data.len() * std::mem::size_of::<CellData>()) as u64,
+                );
+                if bytemuck::cast_slice::<CellData, u8>(previous_row)
+                    != bytemuck::cast_slice::<CellData, u8>(&row_data)
+                {
+                    content_changed = true;
+                }
+            }
             data.extend_from_slice(&row_data);
             current_row += 1;
         }
@@ -431,6 +450,7 @@ impl super::GhosttyTerminal {
                     .unwrap_or(0),
                 kitty_placement_generation: snapshot.image_placements_generation().unwrap_or(0),
             },
+            content_changed,
         ))
     }
 
@@ -831,7 +851,7 @@ impl super::GhosttyTerminal {
         last_push: &mut Option<(Arc<Vec<CellData>>, CursorInfo)>,
         extractors: &mut RenderExtractors<'alloc>,
     ) {
-        if let Some((frame, cursor)) = Self::build_cell_data(
+        if let Some((frame, cursor, content_changed)) = Self::build_cell_data(
             terminal,
             default_foreground,
             default_background,
@@ -840,17 +860,16 @@ impl super::GhosttyTerminal {
         ) {
             // 自上次推送以来什么都没变时跳过发送：循环定时器（50ms 空闲唤醒）
             // 会在终端毫无活动时重跑这条路径，而渲染线程把收到的每批都当作
-            // 新数据 → 每帧全量重绘。把 bytemuck Pod 单元按原始字节（外加光标）
-            // 比较，在 24x80 网格上约 150KB memcmp——微秒级，与它避免的
-            // 全量渲染开销相比可忽略。
-            let unchanged = match last_push {
-                Some((last_cells, last_cursor)) => {
-                    *last_cursor == cursor
-                        && bytemuck::cast_slice::<CellData, u8>(last_cells.as_slice())
-                            == bytemuck::cast_slice::<CellData, u8>(frame.as_slice())
-                }
-                None => false,
-            };
+            // 新数据 → 每帧全量重绘。
+            //
+            // 「内容变没变」由抽取路径在重建时顺手判定：只有本帧重抽过的行才可能
+            // 与上一帧不同，干净行逐字节来自上一帧缓存。此前在这里做整屏 memcmp
+            // （24×80 约 184KB），实测 51µs/帧——比重建一帧（约 8µs）还贵 6 倍，
+            // 而且光标不动时必然跑满全程。
+            let unchanged = !content_changed
+                && last_push
+                    .as_ref()
+                    .is_some_and(|(_, last_cursor)| *last_cursor == cursor);
             if unchanged {
                 return;
             }

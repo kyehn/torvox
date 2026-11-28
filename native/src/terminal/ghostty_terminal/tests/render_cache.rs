@@ -610,6 +610,42 @@ fn render_cursor_query_does_not_extract_cells() {
     );
 }
 
+/// 帧发布去重只比本帧重抽过的行，不做整屏 memcmp。
+///
+/// 判别力：判据是**比较字节数**而非「推没推送」——整屏比较（24×80 约 184KB）
+/// 与「只比重抽行」（一行约 7.7KB）给出的「变/没变」结论完全相同，只有字节数
+/// 能把两条路径分开。实测整屏 memcmp 约 51µs/帧、重建一帧约 8µs，故去重退化成
+/// 整屏比较时本条即判红。
+#[test]
+fn frame_dedup_compares_only_reextracted_rows() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"line one\r\nline two\r\n");
+    terminal_under_test.flush();
+    let _ = terminal_under_test.receive_cell_data().expect("warm frame");
+    // 首帧没有可比基线（缓存不可复用），不计入去重比较。
+    terminal_under_test.take_dedup_compare_bytes();
+
+    // 只改第 2 行：其余行来自缓存，去重只需比这一行。
+    terminal_under_test.vt_write(b"\x1b[2;1Hchanged");
+    terminal_under_test.flush();
+    let _ = terminal_under_test
+        .receive_cell_data()
+        .expect("second frame");
+
+    let compared = terminal_under_test.take_dedup_compare_bytes();
+    let one_row = 80 * std::mem::size_of::<CellData>() as u64;
+    assert!(
+        compared > 0,
+        "前置条件：改一行时去重必须真的比较过内容（实得 0 字节）"
+    );
+    assert!(
+        compared <= 3 * one_row,
+        "去重只该比本帧重抽过的行（一行 {one_row} 字节），实测比了 {compared} 字节；\
+         整屏比较是 24×80 的 {} 字节",
+        24 * 80 * std::mem::size_of::<CellData>()
+    );
+}
+
 /// 回归钉：取光标查询不得用写死的默认色污染跨帧行缓存。
 ///
 /// 污染成立需要三件事同时发生（第一版用例只满足了两件，故还原成写死色仍全绿）：

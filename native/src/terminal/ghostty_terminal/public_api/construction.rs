@@ -201,6 +201,15 @@ impl GhosttyTerminal {
         self.cache_stats.take()
     }
 
+    /// 本终端帧发布去重比较过的字节数：取出并清零。
+    ///
+    /// 判据是「只比本帧重抽过的行」：整屏比较（24×80 约 184KB、实测 51µs/帧）
+    /// 一旦回归，该计数会跳到整帧字节数量级。
+    #[cfg(test)]
+    pub(crate) fn take_dedup_compare_bytes(&self) -> u64 {
+        self.cache_stats.take_dedup_compare()
+    }
+
     /// 本终端的批大小计数：取出并清零，返回（批数，最大批条数）。
     #[cfg(test)]
     pub(crate) fn take_batch_stats(&self) -> (u64, u64) {

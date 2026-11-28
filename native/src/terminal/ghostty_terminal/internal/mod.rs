@@ -460,7 +460,7 @@ pub(crate) struct RowCache {
 /// 测试从自己的终端句柄取同一实例。
 #[cfg(test)]
 #[derive(Clone, Default)]
-pub(crate) struct CacheStats(Arc<(AtomicU64, AtomicU64)>);
+pub(crate) struct CacheStats(Arc<(AtomicU64, AtomicU64, AtomicU64)>);
 
 #[cfg(test)]
 impl CacheStats {
@@ -469,12 +469,23 @@ impl CacheStats {
         self.0.1.fetch_add(extracted, Ordering::Relaxed);
     }
 
+    /// 记一次内容去重比较的字节数：判据是「只比本帧重抽过的行」，
+    /// 退化成整屏比较时该计数会跳到整帧字节数量级。
+    pub(crate) fn record_dedup_compare(&self, bytes: u64) {
+        self.0.2.fetch_add(bytes, Ordering::Relaxed);
+    }
+
     /// 取出并清零：返回自上次取出以来本终端的复用行数与逐格行数。
     pub(crate) fn take(&self) -> (u64, u64) {
         (
             self.0.0.swap(0, Ordering::Relaxed),
             self.0.1.swap(0, Ordering::Relaxed),
         )
+    }
+
+    /// 取出并清零：返回自上次取出以来去重比较过的字节数。
+    pub(crate) fn take_dedup_compare(&self) -> u64 {
+        self.0.2.swap(0, Ordering::Relaxed)
     }
 }
 
