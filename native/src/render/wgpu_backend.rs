@@ -128,7 +128,7 @@ pub(crate) async fn initialize_wgpu()
             apply_limit_buckets: false,
         })
         .await
-        .map_err(|_| GpuError::NoAdapter)?;
+        .map_err(|request_error| GpuError::NoAdapter(request_error.to_string()))?;
 
     let adapter_info = adapter.get_info();
     log::info!(

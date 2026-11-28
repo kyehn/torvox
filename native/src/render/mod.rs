@@ -54,9 +54,13 @@ use thiserror::Error;
 ///
 /// `NoAdapter`/`DeviceRequest` 属初始化期不可恢复，`Surface` 属运行期可自愈。
 pub enum GpuError {
-    #[error("wgpu request adapter failed")]
-    /// 系统没有可用的 GPU 适配器（初始化期不可恢复）。
-    NoAdapter,
+    #[error("wgpu request adapter failed: {0}")]
+    /// 系统没有可用的 GPU 适配器（初始化期不可恢复），携带底层原因。
+    ///
+    /// 原因 MUST 透传：适配器请求失败的根因（无可用后端、Vulkan 实例创建失败、
+    /// 设备不支持所需能力）只在上游错误里。丢掉它就只剩「没有适配器」，而真机上
+    /// 驱动缺失、权限受限与后端不可用三种情况在日志里再也分不开。
+    NoAdapter(String),
     #[error("wgpu request device failed: {0}")]
     /// 请求 GPU 设备失败，携带底层原因。
     DeviceRequest(String),
@@ -107,7 +111,7 @@ mod gpu_error_recoverability {
     #[test]
     fn other_errors_are_not_recoverable() {
         assert!(!GpuError::Surface("No render pipeline".into()).is_recoverable());
-        assert!(!GpuError::NoAdapter.is_recoverable());
+        assert!(!GpuError::NoAdapter("no suitable backend".into()).is_recoverable());
         assert!(!GpuError::DeviceRequest("no device".into()).is_recoverable());
     }
 }
