@@ -27,9 +27,9 @@ impl FontPipeline {
 
     /// 打开主字体面、读度量并按字号换算比例，交给 `use_font` 取所需值。
     ///
-    /// `font_id` 缺失、面数据不可读、upem 为 0 三种失败在 `scaled_metric` 与
-    /// `cell_metrics` 里走同一批回退值：各写一份「开面 + 算 scale」的样板会让
-    /// 回退口径分叉，而分叉只表现为单元格尺寸对不上实际渲染。
+    /// `font_id` 缺失、面数据不可读、upem 为 0 三种失败在
+    /// [`Self::compute_font_metrics`] 里走同一批回退值：各写一份「开面 + 算 scale」
+    /// 的样板会让回退口径分叉，而分叉只表现为单元格尺寸对不上实际渲染。
     fn with_font_metrics<T>(
         &self,
         use_font: impl FnOnce(swash::FontRef<'_>, swash::Metrics, f32) -> Option<T>,
@@ -48,29 +48,29 @@ impl FontPipeline {
         result.flatten()
     }
 
-    fn scaled_metric(&self, extract: impl FnOnce(swash::Metrics) -> f32, fallback: f32) -> f32 {
-        self.with_font_metrics(|_font_ref, metrics, scale| Some(extract(metrics) * scale))
-            .unwrap_or(self.font_size * fallback)
-    }
-
     /// 主字体的上伸部像素高度（基线以上的部分）。
+    ///
+    /// 取缓存值：开面要重新 mmap 字体文件，而渲染循环每帧要读多次
+    /// （每条脏带一次）。
     pub fn ascent_pixels(&self) -> f32 {
-        self.scaled_metric(|metric| metric.ascent, ASCENT_FALLBACK_RATIO)
+        self.ascent_px
     }
 
     /// 主字体的下伸部像素高度（基线以下的部分，取正值）。
     pub fn descent_pixels(&self) -> f32 {
-        self.scaled_metric(|metric| metric.descent.abs(), DESCENT_FALLBACK_RATIO)
+        self.descent_px
     }
 
-    /// 重新计算并缓存主字体单元格度量。
+    /// 重新计算并缓存主字体度量。
     ///
     /// 只在字体族或字号变化时调用。`fontdb::with_face_data` 会重新打开并 mmap
     /// 字体文件，`faces()` 还要遍历字体库；渲染循环每帧多次读取度量时不能走这条路径。
-    pub(crate) fn refresh_cell_metrics(&mut self) {
-        let (width, height) = self.compute_cell_metrics();
+    pub(crate) fn refresh_font_metrics(&mut self) {
+        let (width, height, ascent, descent) = self.compute_font_metrics();
         self.cell_width = width;
         self.cell_height = height;
+        self.ascent_px = ascent;
+        self.descent_px = descent;
     }
 
     /// 读取缓存的单元格度量。渲染热路径专用，不做字体库查询。
@@ -78,7 +78,17 @@ impl FontPipeline {
         (self.cell_width, self.cell_height)
     }
 
-    fn compute_cell_metrics(&self) -> (f32, f32) {
+    /// 从主字体面读出单元格度量与基线度量。
+    ///
+    /// 一次开面取齐四项（格宽、行高、上伸、下伸）：四项都出自同一个面的同一份
+    /// 字体表，分两次开面会让「格宽来自 A 面、基线来自 B 面」这类分叉无从察觉。
+    fn compute_font_metrics(&mut self) -> (f32, f32, f32, f32) {
+        // 开面次数（仅测试用）：度量读取必须命中缓存，不得逐次开面。回归钉要能
+        // 「数」它，否则只能断言取值相等——那证不了「没重新解析字体表」。
+        #[cfg(test)]
+        if self.font_id.is_some() {
+            self.metric_face_opens += 1;
+        }
         if let Some(metrics) = self.with_font_metrics(|font_ref, metrics, scale| {
             let ascent = metrics.ascent * scale;
             let descent = metrics.descent.abs() * scale;
@@ -103,7 +113,7 @@ impl FontPipeline {
                 } else {
                     self.font_size * CELL_WIDTH_FALLBACK_RATIO
                 };
-                return Some((cell_width, cell_height.ceil()));
+                return Some((cell_width, cell_height.ceil(), ascent, descent));
             }
 
             let max_advance = ['m', 'W', '0']
@@ -121,13 +131,15 @@ impl FontPipeline {
                 self.font_size * CELL_WIDTH_FALLBACK_RATIO
             };
 
-            Some((cell_width, cell_height.ceil()))
+            Some((cell_width, cell_height.ceil(), ascent, descent))
         }) {
             return metrics;
         }
         (
             self.font_size * CELL_WIDTH_FALLBACK_RATIO,
             (self.font_size * CELL_HEIGHT_FALLBACK_RATIO).ceil(),
+            self.font_size * ASCENT_FALLBACK_RATIO,
+            self.font_size * DESCENT_FALLBACK_RATIO,
         )
     }
 }

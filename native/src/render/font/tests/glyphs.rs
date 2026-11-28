@@ -939,6 +939,38 @@ fn descent_pixels_is_positive() {
     assert!(descent > 0.0, "descent should be positive, got {descent}");
 }
 
+/// 回归钉：读度量不得逐次开面。
+///
+/// `fontdb::with_face_data` 每次调用都要重新解析字体表（实测单次约 6.6µs）。
+/// 重建一屏实例要读多次上伸部（每条脏带一次），逐次开面就成为该路径上最大的
+/// 固定开销（增量帧实测 17.7µs → 4.5µs）。故度量只许在字体族或字号变化时算一次。
+///
+/// 判别力：数开面次数（`metric_face_opens`），而不只是断言取值相等——取值相等
+/// 同样能由「每次重算」得出，证不了「没有重算」。
+#[test]
+fn font_metrics_are_cached_instead_of_reopened_per_read() {
+    let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
+    let opens_after_setup = pipeline.metric_face_opens;
+    for _ in 0..100 {
+        std::hint::black_box(pipeline.ascent_pixels());
+        std::hint::black_box(pipeline.descent_pixels());
+        std::hint::black_box(pipeline.cell_metrics());
+    }
+    assert_eq!(
+        pipeline.metric_face_opens, opens_after_setup,
+        "读度量必须命中缓存，不得重入 with_face_data 开面"
+    );
+
+    // 缓存仍须随字号变化：换字号后上伸部按新字号重算。
+    let ascent_before = pipeline.ascent_pixels();
+    pipeline.set_font_size_in_place(18.0);
+    let ascent_after = pipeline.ascent_pixels();
+    assert!(
+        ascent_after > ascent_before,
+        "换字号后上伸部必须重算，实际 {ascent_before} → {ascent_after}"
+    );
+}
+
 /// CJK 字形位图必须非空，且宽度落在两格之内。
 ///
 /// 着色器按 bearing 定位、按 1:1 采样，裁剪靠位图与格子的几何关系完成，

@@ -183,7 +183,7 @@ impl FontPipeline {
             self.reset_atlas();
             self.rediscover_fallback_fonts();
         }
-        self.refresh_cell_metrics();
+        self.refresh_font_metrics();
         true
     }
 

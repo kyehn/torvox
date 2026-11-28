@@ -118,6 +118,10 @@ pub struct FontPipeline {
     /// 而渲染循环每帧要读多次；缓存后只在字体族或字号变化时重算。
     pub(crate) cell_width: f32,
     pub(crate) cell_height: f32,
+    /// 基线上伸/下伸像素高度缓存：与单元格度量同源（同一面、同一份字体表），
+    /// 同样只在字体族或字号变化时重算。字形定位每条脏带都要读上伸部。
+    pub(crate) ascent_px: f32,
+    pub(crate) descent_px: f32,
     pub(crate) raster_scale: f32,
     pub(crate) atlas_generation: u64,
     /// 回退层代际：cjk/symbol/nerd/emoji 任一层重发现即递增。
@@ -141,6 +145,10 @@ pub struct FontPipeline {
     /// 重复下发同一字族时不得再解析——否则 logcat 里同一条选择日志反复出现。
     #[cfg(test)]
     pub(crate) system_monospace_resolutions: u64,
+    /// 度量路径的开面次数（仅测试用）：读格宽/行高/上伸/下伸必须命中缓存，
+    /// 不得逐次重入 `fontdb::with_face_data` 重新解析字体表。
+    #[cfg(test)]
+    pub(crate) metric_face_opens: u64,
 }
 
 /// 字形位图在单元格内的竖向定位：返回 `(bearing_y, raw_bearing_y)`。
@@ -326,6 +334,8 @@ impl FontPipeline {
             font_size,
             cell_width: 0.0,
             cell_height: 0.0,
+            ascent_px: 0.0,
+            descent_px: 0.0,
             atlas_generation: 0,
             fallback_generation: 0,
             dirty_rect: None,
@@ -337,12 +347,14 @@ impl FontPipeline {
             scan_count: 0,
             #[cfg(test)]
             system_monospace_resolutions: 0,
+            #[cfg(test)]
+            metric_face_opens: 0,
         };
 
         if pipeline.font_id.is_none() {
             pipeline.find_monospace_font();
         }
-        pipeline.refresh_cell_metrics();
+        pipeline.refresh_font_metrics();
         // 初始 locale 取进程级值并走 `set_system_locale`（而不是只赋值）：重建管线
         // （`loadFontFile` / `setExtraFontPaths` 替换整条管线）与首次创建共用同一条
         // 「locale 到达」路径——区域回退族补装 + 回退层发现。少了它，重建后的管线
@@ -442,7 +454,7 @@ impl FontPipeline {
         self.clear_identity_caches();
         self.caches.glyph_cache.clear();
         self.reset_atlas();
-        self.refresh_cell_metrics();
+        self.refresh_font_metrics();
         let (cw, ch) = self.cell_metrics();
         log::debug!("FONT_SIZE_IN_PLACE: size={new_size} cell={cw:.1}x{ch:.1}");
         (cw, ch)
