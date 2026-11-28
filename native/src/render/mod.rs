@@ -19,8 +19,9 @@ pub mod context;
 mod pass;
 mod pipeline;
 // 离屏渲染验证路径：程序化几何与带深度附件的
-// LOD 网格仅供 crate 内测试，2D 终端渲染不需要深度附件，故不进正常构建，
-// 也不泄漏到启用了 `test-util` 的原生集成测试。
+// LOD 网格仅供 crate 内测试，2D 终端渲染不需要深度附件，故不进正常构建。
+// `pub(crate)` 即边界：本仓不定义 crate features（见 `STYLE.md`），故没有、
+// 也不该有对外的开关能把这条路径编译进集成测试。
 pub(crate) mod wgpu_backend;
 
 #[cfg(test)]
