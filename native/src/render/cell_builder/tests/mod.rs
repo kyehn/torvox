@@ -45,8 +45,6 @@ fn build(
             grid_cell_width: 1024.0 / 80.0,
             grid_cell_height: 1024.0 / 24.0,
             cursor,
-            atlas_width: 1024.0,
-            atlas_height: 1024.0,
             search_highlights: highlights,
             default_background: [0.0; 4],
         },

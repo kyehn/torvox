@@ -13,8 +13,6 @@ fn test_config(cursor: CellCursor) -> CellInstanceConfig<'static> {
         grid_cell_width: 1024.0 / TEST_GRID_COLS as f32,
         grid_cell_height: 1024.0 / TEST_GRID_ROWS as f32,
         cursor,
-        atlas_width: 1024.0,
-        atlas_height: 1024.0,
         search_highlights: &[],
         default_background: [0.0; 4],
     }
@@ -223,8 +221,6 @@ fn incremental_frame_with_midframe_eviction_has_current_uvs() {
         grid_cell_width: 1024.0 / 80.0,
         grid_cell_height: 1024.0 / 24.0,
         cursor,
-        atlas_width: ATLAS,
-        atlas_height: ATLAS,
         search_highlights: &[],
         default_background: [0.0; 4],
     };
@@ -369,8 +365,6 @@ fn warm_fixture(
             style: crate::terminal::ghostty_terminal::CursorStyle::Block,
             color: [1.0; 4],
         },
-        atlas_width: 1024.0,
-        atlas_height: 1024.0,
         search_highlights: &[],
         default_background: [0.0; 4],
     };
@@ -496,6 +490,40 @@ fn emit_frame_looks_up_each_glyph_once() {
     );
 }
 
+/// 发射遍的 UV 归一化按不同字形数计，不按单元数计。
+///
+/// UV 归一化（两次除法算偏移、两次算尺寸）只随「不同字形数」变化：同一个字形
+/// 在一屏里出现几十次，归一化的结果完全相同。逐单元现算是发射段的一份固定
+/// 开销——每格四次浮点除法，一屏就是近八千次除法。
+///
+/// 判据是**归一化次数**：单元数只说明扫了多少格，归一化次数才说明做了多少事。
+/// 归一化退化成逐单元时本条即判红。
+#[test]
+fn emit_frame_normalizes_uv_once_per_distinct_glyph() {
+    // 三个不同的字形各自重复满屏。
+    let (mut font_pipeline, config, cells) =
+        warm_fixture(|row, col| ['x', 'y', 'z'][((row + col) % 3) as usize]);
+    let mut cache = CachedInstances::new(TEST_GRID_ROWS, TEST_GRID_COLS);
+    let before = crate::render::font::uv_computations();
+    assert!(
+        cache
+            .rebuild(
+                &cells,
+                config,
+                &mut font_pipeline,
+                Some(&vec![true; TEST_GRID_ROWS as usize]),
+            )
+            .is_some(),
+        "全量构建失败"
+    );
+    let normalizations = crate::render::font::uv_computations() - before;
+    assert!(
+        normalizations <= 3,
+        "一帧的 UV 归一化次数应按不同字形数计（实测 {normalizations} 次，全屏是 {} 个单元）",
+        u64::from(TEST_GRID_ROWS) * u64::from(TEST_GRID_COLS)
+    );
+}
+
 /// 驱逐场景的网格尺寸：2 行 16 列。
 const EVICTION_ROWS: u32 = 2;
 const EVICTION_COLS: u32 = 16;
@@ -548,8 +576,6 @@ fn eviction_fixture() -> EvictionFixture {
         grid_cell_width: EVICTION_ATLAS / EVICTION_COLS as f32,
         grid_cell_height: EVICTION_ATLAS / EVICTION_ROWS as f32,
         cursor,
-        atlas_width: EVICTION_ATLAS,
-        atlas_height: EVICTION_ATLAS,
         search_highlights: &[],
         default_background: [0.0; 4],
     };

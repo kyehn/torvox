@@ -220,10 +220,8 @@ fn run_compute_and_capture(
     }
 }
 
-const TEST_ATLAS_SIZE: f32 = 1024.0;
-
-/// 单元实例构建的测试配置：图集尺寸固定为 `TEST_ATLAS_SIZE`（本文件的 `FontPipeline`
-/// 一律 1024×1024），其余参数由调用方给出——调用点不再重复同一份字段清单。
+/// 单元实例构建的测试配置：图集尺寸由字形管线自身持有（UV 归一化的唯一权威），
+/// 其余参数由调用方给出——调用点不再重复同一份字段清单。
 fn test_config(
     rows: u32,
     cols: u32,
@@ -238,8 +236,6 @@ fn test_config(
         grid_cell_width,
         grid_cell_height,
         cursor,
-        atlas_width: TEST_ATLAS_SIZE,
-        atlas_height: TEST_ATLAS_SIZE,
         search_highlights,
         default_background: [0.0; 4],
     }

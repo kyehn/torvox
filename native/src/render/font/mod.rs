@@ -184,6 +184,8 @@ impl GlyphInfo {
     /// 「组合记号飘在别处」，几乎无从定位。
     #[must_use]
     pub fn atlas_uv(&self, atlas_width: f32, atlas_height: f32) -> ([f32; 2], [f32; 2], f32) {
+        #[cfg(test)]
+        count_uv_computation();
         (
             [
                 self.atlas_x as f32 / atlas_width,
@@ -196,6 +198,61 @@ impl GlyphInfo {
             self.placement.left as f32,
         )
     }
+}
+
+/// UV 归一化次数的计数初值（仅测试用）。
+///
+/// 刻意走非常量函数：clippy 在 aarch64-linux-android 目标上把 `thread_local!`
+/// 的 const 初始化误判为「可改成 const」（host 目标不报），而本仓禁止在生产
+/// 代码里写 `#[allow]`——非常量初始化即让该 lint 不再插手。
+#[cfg(test)]
+fn initial_uv_count() -> u64 {
+    0
+}
+
+#[cfg(test)]
+thread_local! {
+    /// UV 归一化次数（仅测试用）。
+    ///
+    /// 线程局部而非全局：Rust 的测试用例并行跑在一个进程里，全局计数会被别的
+    /// 用例搅脏，断言就成了随机失败。
+    static UV_COMPUTATIONS: std::cell::Cell<u64> =
+        std::cell::Cell::new(initial_uv_count());
+}
+
+/// 记一次 UV 归一化（仅测试用）。
+#[cfg(test)]
+pub(crate) fn count_uv_computation() {
+    UV_COMPUTATIONS.with(|counter| counter.set(counter.get() + 1));
+}
+
+/// UV 归一化次数（仅测试用）：本线程累计。
+///
+/// 回归钉要能「数」它：UV 只随「不同字形数」变化，逐单元现算是发射段的一份
+/// 固定开销（每格四次浮点除法）。
+#[cfg(test)]
+pub(crate) fn uv_computations() -> u64 {
+    UV_COMPUTATIONS.with(|counter| counter.get())
+}
+
+#[derive(Debug, Clone, Copy)]
+/// 发射遍直接可用的字形记录：一个字形画成一个实例所需的全部量。
+///
+/// 与 [`GlyphInfo`] 的分工：`GlyphInfo` 记的是「字形在图集里的像素位置与尺寸」，
+/// `GlyphDraw` 记的是「画它要用的值」——UV 已按图集尺寸归一化，其余是基线偏移的
+/// 输入。它是 `Copy`，故逐单元取用时只拷贝这几项，不必克隆整份字形信息
+/// （`GlyphInfo` 还带图集分配 id 与整形器位置，逐单元克隆纯属浪费）。
+pub struct GlyphDraw {
+    /// 图集 UV 偏移（左上角，归一化到 [0,1]）。
+    pub atlas_offset: [f32; 2],
+    /// 图集 UV 尺寸（宽高，归一化到 [0,1]）。
+    pub atlas_size: [f32; 2],
+    /// 字形左边距（物理像素）。
+    pub bearing_x: f32,
+    /// 字形上边距（物理像素）：基线偏移由此推出。
+    pub placement_top: f32,
+    /// 字形位图高（物理像素）。
+    pub height_px: f32,
 }
 
 #[derive(Debug, Clone, PartialEq)]

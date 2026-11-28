@@ -86,8 +86,6 @@ fn build_instances(c: &mut Criterion) {
         grid_cell_width,
         grid_cell_height,
         cursor,
-        atlas_width: 2048.0,
-        atlas_height: 2048.0,
         search_highlights: &[],
         default_background: [0.0; 4],
     };
@@ -146,8 +144,6 @@ fn build_instances_incremental(c: &mut Criterion) {
         grid_cell_width,
         grid_cell_height,
         cursor,
-        atlas_width: 2048.0,
-        atlas_height: 2048.0,
         search_highlights: &[],
         default_background: [0.0; 4],
     };

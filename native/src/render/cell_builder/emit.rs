@@ -95,8 +95,6 @@ pub(super) fn append_row_instances(
     cell_height: f32,
     ascent_pixels: f32,
     raster_scale: f32,
-    atlas_width: f32,
-    atlas_height: f32,
     cursor: CellCursor,
     highlights_by_row: &HashMap<i32, Vec<&SearchHighlight>, RandomState>,
     default_background: [f32; 4],
@@ -276,22 +274,25 @@ pub(super) fn append_row_instances(
                 font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id)
             });
         let has_merged_glyph = merged_cluster_glyph.is_some();
-        if let Some(info) = merged_cluster_glyph.or_else(|| {
-            // 走查表备忘：逐单元的 LRU 查表是发射段的主要成本（实测 ASCII 10ns、
-            // CJK 19ns/次），同一个字形在一屏里出现几十次。
-            font_pipeline.glyph_information_memoized(character, cell_bold, cell_italic)
-        }) {
-            let (atlas_offset, atlas_size, bearing_x) = info.atlas_uv(atlas_width, atlas_height);
-            // info.height 是光栅化位图高度，单位为物理像素（已乘 raster_scale）
+        // 走查表备忘：逐单元的 LRU 查表是发射段的主要成本（实测 ASCII 10ns、
+        // CJK 19ns/次），同一个字形在一屏里出现几十次；UV 归一化也一并做在备忘里
+        // （逐单元现算要四次浮点除法）。
+        let draw = match merged_cluster_glyph.as_ref() {
+            Some(info) => Some(font_pipeline.glyph_draw(info)),
+            None => font_pipeline.glyph_draw_memoized(character, cell_bold, cell_italic),
+        };
+        if let Some(draw) = draw {
+            let (atlas_offset, atlas_size, bearing_x) =
+                (draw.atlas_offset, draw.atlas_size, draw.bearing_x);
+            // 字形位图高度单位为物理像素（已乘 raster_scale）
             // ——与物理网格单元高度同单位，居中回退同样按物理像素给出。
             // 该判定与叠加层共用 `glyph_bearing_y`：两处分叉会让组合记号/ZWJ
             // 表情与基字形错开，而那类偏移没有任何用例覆盖。
-            let glyph_h_px = info.height as f32;
             let (bearing_y, _) = crate::render::font::pipeline::glyph_bearing_y(
                 ascent_pixels,
                 raster_scale,
-                info.placement.top as f32,
-                glyph_h_px,
+                draw.placement_top,
+                draw.height_px,
                 cell_height,
             );
             // 方块光标不加修饰：quad 本身就是整格光标盒。

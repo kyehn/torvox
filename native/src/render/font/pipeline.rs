@@ -507,6 +507,22 @@ impl FontPipeline {
         Some(self.shaped_overlay_instance(&info, quad, cell_height))
     }
 
+    /// 由字形信息算出发射遍直接可用的记录（UV 已按图集尺寸归一化）。
+    ///
+    /// 图集尺寸由管线自身持有（UV 归一化的唯一权威），故归一化只在此处发生：
+    /// 逐单元现算 UV 要四次浮点除法，而同一字形在一屏里出现几十次。
+    pub(crate) fn glyph_draw(&self, info: &super::GlyphInfo) -> super::GlyphDraw {
+        let (atlas_offset, atlas_size, bearing_x) =
+            info.atlas_uv(self.atlas_width as f32, self.atlas_height as f32);
+        super::GlyphDraw {
+            atlas_offset,
+            atlas_size,
+            bearing_x,
+            placement_top: info.placement.top as f32,
+            height_px: info.height as f32,
+        }
+    }
+
     /// 由已光栅化的整形字形构造叠加四边形（簇整形路径）：计算同上，
     /// 另需调用方事先把整形器位置烘进四边形原点。
     pub(crate) fn shaped_overlay_instance(
@@ -515,31 +531,28 @@ impl FontPipeline {
         quad: super::OverlayQuad,
         cell_height: f32,
     ) -> crate::render::CellInstance {
-        let atlas_width = self.atlas_width as f32;
-        let atlas_height = self.atlas_height as f32;
         let raster_scale = self.raster_scale;
         let ascent_pixels = self.ascent_pixels();
-        let (atlas_offset, atlas_size, bearing_x) = info.atlas_uv(atlas_width, atlas_height);
+        let draw = self.glyph_draw(info);
         // 物理像素对物理像素：与主字形路径共用同一个判定（height 已含光栅缩放）。
-        let glyph_height_px = info.height as f32;
         // 叠加层只需要 bearing_y；raw 值方块光标才用，故显式忽略。
         let (bearing_y, _) = glyph_bearing_y(
             ascent_pixels,
             raster_scale,
-            info.placement.top as f32,
-            glyph_height_px,
+            draw.placement_top,
+            draw.height_px,
             cell_height,
         );
         crate::render::CellInstance {
             quad_origin: quad.origin,
-            atlas_offset,
-            atlas_size,
+            atlas_offset: draw.atlas_offset,
+            atlas_size: draw.atlas_size,
             foreground: quad.foreground,
             background: quad.background,
             underline_color: quad.deco,
             quad_size: quad.size,
             flags: quad.flags,
-            bearing: [bearing_x, bearing_y],
+            bearing: [draw.bearing_x, bearing_y],
         }
     }
 
@@ -616,47 +629,49 @@ impl FontPipeline {
         self.glyph_information_with_synthesis(ch, GlyphSynthesis::None)
     }
 
-    /// 取字符的字形信息，走查表备忘。
+    /// 取字符的发射记录，走查表备忘。
     ///
     /// 发射遍逐单元取字形，同一个字形在一屏里出现几十次：每次都走 LRU 查表
     /// （实测 ASCII 10ns、CJK 19ns）是发射段的主要成本。备忘表把一屏的
-    /// 查表次数从「单元数」降到「不同字形数」。
+    /// 查表次数从「单元数」降到「不同字形数」，并把 UV 归一化一并做掉。
     ///
     /// 备忘按图集代际作废（驱逐与重建会搬迁字形），字面来源变化另行清空
     /// （见 [`Self::clear_identity_caches`]）。
-    pub(crate) fn glyph_information_memoized(
+    pub(crate) fn glyph_draw_memoized(
         &mut self,
         ch: char,
         bold: bool,
         italic: bool,
-    ) -> Option<GlyphInfo> {
+    ) -> Option<super::GlyphDraw> {
         let generation = self.atlas_generation;
         let key = super::glyph_cache::GlyphMemo::key(ch, bold, italic);
-        if let Some(info) = self.caches.glyph_memo.get(generation, key) {
-            return Some(info);
+        if let Some(draw) = self.caches.glyph_memo.get(generation, key) {
+            return Some(draw);
         }
         let info = self.glyph_information_styled(ch, bold, italic)?;
-        self.caches.glyph_memo.put(generation, key, &info);
-        Some(info)
+        let draw = self.glyph_draw(&info);
+        self.caches.glyph_memo.put(generation, key, &draw);
+        Some(draw)
     }
 
-    /// 取字符的字形信息：走 LRU 查表并记入查表备忘。
+    /// 取字符的发射记录：走 LRU 查表并记入查表备忘。
     ///
     /// 预热遍用它：每帧每个不同字形刷一次 LRU 的最近使用次序——本帧工作集若被
     /// 驱逐，发射遍已建的 UV 就会失效。逐单元刷（发射遍原本的形态）在重复字形
     /// 满屏时是发射段的主要成本，故刷次序归预热遍（每帧每字形一次），
     /// 发射遍改走备忘表。
-    pub(crate) fn glyph_information_warm(
+    pub(crate) fn glyph_draw_warm(
         &mut self,
         ch: char,
         bold: bool,
         italic: bool,
-    ) -> Option<GlyphInfo> {
+    ) -> Option<super::GlyphDraw> {
         let info = self.glyph_information_styled(ch, bold, italic)?;
+        let draw = self.glyph_draw(&info);
         let generation = self.atlas_generation;
         let key = super::glyph_cache::GlyphMemo::key(ch, bold, italic);
-        self.caches.glyph_memo.put(generation, key, &info);
-        Some(info)
+        self.caches.glyph_memo.put(generation, key, &draw);
+        Some(draw)
     }
 
     /// 在真实样式面上取字形：字形号非 0 且光栅化出非空位图才算命中，

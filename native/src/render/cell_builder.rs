@@ -120,10 +120,6 @@ pub struct CellInstanceConfig<'a> {
     pub grid_cell_height: f32,
     /// 光标状态（位置、可见性与形状）。
     pub cursor: CellCursor,
-    /// 字形图集宽（像素）。
-    pub atlas_width: f32,
-    /// 字形图集高（像素）。
-    pub atlas_height: f32,
     /// 搜索高亮区间（行范围与颜色）。
     pub search_highlights: &'a [SearchHighlight],
     /// 主题背景色；空单元与它同色时无需再画背景四边形，清除色已经铺好。
@@ -647,8 +643,6 @@ fn rebuild_dirty_rows(
                 config.grid_cell_height,
                 ascent_pixels,
                 raster_scale,
-                config.atlas_width,
-                config.atlas_height,
                 config.cursor,
                 highlights_by_row,
                 config.default_background,
@@ -707,8 +701,6 @@ fn rebuild_all_rows(
         grid_cell_width,
         grid_cell_height,
         cursor,
-        atlas_width,
-        atlas_height,
         default_background,
         ..
     } = config;
@@ -729,8 +721,6 @@ fn rebuild_all_rows(
                 grid_cell_height,
                 ascent_pixels,
                 raster_scale,
-                atlas_width,
-                atlas_height,
                 cursor,
                 highlights_by_row,
                 default_background,
@@ -755,7 +745,7 @@ fn rebuild_all_rows(
         // 增遍数亦不可能收敛。此时必须出声——画面上的字会在同一个字符之间出现
         // 不同的字形轮廓（stale UV 的典型症状），而归因所需的唯一线索就是「图集
         // 抖动」。不出声则现象只会由用户上报，毫无现场信息。
-        let (atlas_width, atlas_height) = (atlas_width as u32, atlas_height as u32);
+        let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
         log::warn!(
             "cell_builder: atlas {atlas_width}x{atlas_height} thrashes at {rows}x{cols} cells \
              (workingset exceeds the atlas; raise the atlas size or lower the raster scale)"
@@ -884,7 +874,7 @@ fn warm_frame_glyphs(
                 WARM_GLYPH_REQUESTS.with(|counter| counter.set(counter.get() + 1));
                 // 走 LRU 查表（刷最近使用次序，保住本帧工作集）并记入查表备忘：
                 // 发射遍逐单元取同一批字形时直接命中备忘，不再逐单元查表。
-                let _ = font_pipeline.glyph_information_warm(character, bold, italic);
+                let _ = font_pipeline.glyph_draw_warm(character, bold, italic);
             }
             let has_cluster = cell_data_entry
                 .grapheme_extra

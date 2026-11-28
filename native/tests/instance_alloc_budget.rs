@@ -130,8 +130,6 @@ fn instance_build_with_clusters_stays_within_the_allocation_budget() {
             style: native::terminal::CursorStyle::Block,
             color: [1.0; 4],
         },
-        atlas_width: 2048.0,
-        atlas_height: 2048.0,
         search_highlights: &[],
         default_background: [0.0; 4],
     };
