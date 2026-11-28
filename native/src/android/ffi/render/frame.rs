@@ -1,5 +1,5 @@
 use super::super::query::session_query_channel;
-use super::super::registry::with_entry;
+use super::super::registry::{frame_handles, with_entry};
 use super::super::{
     EnvUnowned, GhosttyTerminal, JClass, KittyPlacementKeys, Ordering, RenderState,
     SLOW_RENDER_INNER_THROTTLE, ThrowRuntimeExAndFailure, jint, jlong, kitty_cache_invalidation,
@@ -291,61 +291,16 @@ pub(super) fn collect_frame_data(session_id: u64) -> Result<FrameData, jint> {
             return Err(0);
         }
     }
-    // 注册表读锁 → 会话锁：全局锁序的起点，取帧期间两把锁都在手。
-    let Some(frame_data) = with_entry(session_id, |entry| {
-        let session = entry.session.lock();
-        // 关键：**不要**在此调用 `session.terminal().scrollback_length()`——
-        // 它是发往 VT 线程的同步 RPC，VT 线程繁忙时会把渲染线程阻塞最多 500ms。
-        // 回滚长度搭载在经单元帧邮箱传递的 `CursorInfo` 上
-        // （见 `push_cell_data` → `CursorInfo.scrollback_length`）。
-        // 网格行列同理：`session.grid_size()` 在 resize 入队时提前发布，
-        // VT 尚未应用新网格时与本帧 CellData 不是同一套尺寸；
-        // `CursorInfo.rows/cols` 是产出本帧时的真实网格，与单元数据同源。
-        match session.terminal().receive_cell_data() {
-            Some((cells, cursor_info)) => {
-                let rows = cursor_info.rows;
-                let cols = cursor_info.cols;
-                // 光标随帧发布给会话条目：输入法锚点上报（主线程、逐键）读它，
-                // 不再为此发一次同步 VT 查询。发布点在注册表读锁 + 会话锁内，
-                // 而载体本身是原子量——两侧都不因这次发布多等一把锁。
-                entry
-                    .rendered_cursor
-                    .store(pack_rendered_cursor(&cursor_info), Ordering::Release);
-                entry.rendered_scrollback.store(
-                    i32::try_from(cursor_info.scrollback_length).unwrap_or(i32::MAX),
-                    Ordering::Release,
-                );
-                let latest_scroll_request_id = session.terminal().latest_scroll_request_id();
-                // 滚动记账以 VT 真值为准：「离实时视图多少行」= 回滚长度 - 视口顶行。
-                // 浏览期间新输出把活动区底边推远，宿主手里的旧偏移会漂移——回到底边时
-                // 按旧值算出的目标停在底边之上（新输出落在视口外，终端看上去「死了」）。
-                // 宿主按同一口径重基偏移（见 `TerminalSurface.rebaseScrollOffset`），
-                // 两端必须同口径，故此处把记账基线校准到真值。
-                session.set_last_scroll_offset(scroll_bookkeeping_offset(
-                    cursor_info.scroll_request_id,
-                    latest_scroll_request_id,
-                    cursor_info.scrollback_length,
-                    cursor_info.viewport_row,
-                    session.last_scroll_offset(),
-                ));
-                // 视口顶行真值：锚在内容上，浏览期间新输出不移动它。
-                // 滚动在途时发布的是帧里真实的 viewport_row（旧视口），宿主读到的是
-                // 可安全采用的当前值。
-                entry.rendered_viewport_row.store(
-                    i32::try_from(cursor_info.viewport_row).unwrap_or(i32::MAX),
-                    Ordering::Release,
-                );
-                Ok(FrameData::New(NewFrame {
-                    cells,
-                    cursor_info,
-                    rows,
-                    cols,
-                    latest_scroll_request_id,
-                }))
-            }
-            None => Ok(FrameData::Idle),
-        }
-    }) else {
+    // 注册表读锁只覆盖取得共享件：等待会话锁的期间不得持有注册表锁。
+    collect_frame(session_id)
+}
+
+/// 取帧：取得共享件后只持会话锁，注册表锁已释放。
+///
+/// 会话锁可被 PTY 收割与 VT 解析按住数十毫秒，而注册表写锁（销毁/切换/新建
+/// 会话）被读锁挡住：等锁期间持着注册表锁，整台终端的会话操作会被一起堵住。
+fn collect_frame(session_id: u64) -> Result<FrameData, jint> {
+    let Some(handles) = frame_handles(session_id) else {
         if let Some(unknown_session_frames) = UNKNOWN_SESSION_THROTTLE.record() {
             log::warn!(
                 "render: unknown session {session_id} \
@@ -354,7 +309,58 @@ pub(super) fn collect_frame_data(session_id: u64) -> Result<FrameData, jint> {
         }
         return Err(-1);
     };
-    frame_data
+    let session = handles.session.lock();
+    // 关键：**不要**在此调用 `session.terminal().scrollback_length()`——
+    // 它是发往 VT 线程的同步 RPC，VT 线程繁忙时会把渲染线程阻塞最多 500ms。
+    // 回滚长度搭载在经单元帧邮箱传递的 `CursorInfo` 上
+    // （见 `push_cell_data` → `CursorInfo.scrollback_length`）。
+    // 网格行列同理：`session.grid_size()` 在 resize 入队时提前发布，
+    // VT 尚未应用新网格时与本帧 CellData 不是同一套尺寸；
+    // `CursorInfo.rows/cols` 是产出本帧时的真实网格，与单元数据同源。
+    match session.terminal().receive_cell_data() {
+        Some((cells, cursor_info)) => {
+            let rows = cursor_info.rows;
+            let cols = cursor_info.cols;
+            // 光标随帧发布给会话条目：输入法锚点上报（主线程、逐键）读它，
+            // 不再为此发一次同步 VT 查询。载体是原子量，两侧都不因这次发布
+            // 多等一把锁。
+            handles
+                .rendered_cursor
+                .store(pack_rendered_cursor(&cursor_info), Ordering::Release);
+            handles.rendered_scrollback.store(
+                i32::try_from(cursor_info.scrollback_length).unwrap_or(i32::MAX),
+                Ordering::Release,
+            );
+            let latest_scroll_request_id = session.terminal().latest_scroll_request_id();
+            // 滚动记账以 VT 真值为准：「离实时视图多少行」= 回滚长度 - 视口顶行。
+            // 浏览期间新输出把活动区底边推远，宿主手里的旧偏移会漂移——回到底边时
+            // 按旧值算出的目标停在底边之上（新输出落在视口外，终端看上去「死了」）。
+            // 宿主按同一口径重基偏移（见 `TerminalSurface.rebaseScrollOffset`），
+            // 两端必须同口径，故此处把记账基线校准到真值。
+            session.set_last_scroll_offset(scroll_bookkeeping_offset(
+                cursor_info.scroll_request_id,
+                latest_scroll_request_id,
+                cursor_info.scrollback_length,
+                cursor_info.viewport_row,
+                session.last_scroll_offset(),
+            ));
+            // 视口顶行真值：锚在内容上，浏览期间新输出不移动它。
+            // 滚动在途时发布的是帧里真实的 viewport_row（旧视口），宿主读到的是
+            // 可安全采用的当前值。
+            handles.rendered_viewport_row.store(
+                i32::try_from(cursor_info.viewport_row).unwrap_or(i32::MAX),
+                Ordering::Release,
+            );
+            Ok(FrameData::New(NewFrame {
+                cells,
+                cursor_info,
+                rows,
+                cols,
+                latest_scroll_request_id,
+            }))
+        }
+        None => Ok(FrameData::Idle),
+    }
 }
 
 pub(super) fn render_inner(session_id: u64) -> jint {

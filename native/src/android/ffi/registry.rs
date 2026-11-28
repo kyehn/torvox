@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock};
 
 use parking_lot::RwLock;
 
-use super::{Mutex, RenderWake, Session, SessionEntry};
+use super::{AtomicI32, AtomicI64, Mutex, RenderWake, Session, SessionEntry};
 
 /// 会话注册表：id → 会话条目。读远多于写，故用读写锁。
 static SESSION_REGISTRY: LazyLock<RwLock<HashMap<u64, SessionEntry>>> =
@@ -37,6 +37,38 @@ pub(super) fn session_handle(session_id: u64) -> Option<Arc<Mutex<Session>>> {
 /// 取渲染唤醒器；会话已销毁时返回 `None`。
 pub(super) fn render_wake(session_id: u64) -> Option<Arc<RenderWake>> {
     with_entry(session_id, |entry| Arc::clone(&entry.render_wake))
+}
+
+/// 取帧所需的共享件：会话句柄与本帧的发布载体。
+///
+/// 注册表读锁只覆盖取得这份快照：等待会话锁的期间不得持有注册表锁——注册表
+/// 写锁被读锁挡住，而销毁/切换/新建会话都要写锁，渲染线程在等会话锁时会把
+/// 整台终端的会话操作一起堵住。
+pub(super) struct FrameHandles {
+    pub(super) session: Arc<Mutex<Session>>,
+    pub(super) rendered_cursor: Arc<AtomicI64>,
+    pub(super) rendered_scrollback: Arc<AtomicI32>,
+    pub(super) rendered_viewport_row: Arc<AtomicI32>,
+}
+
+/// 取帧所需的共享件；会话未登记时返回 `None`。
+pub(super) fn frame_handles(session_id: u64) -> Option<FrameHandles> {
+    with_entry(session_id, |entry| FrameHandles {
+        session: Arc::clone(&entry.session),
+        rendered_cursor: Arc::clone(&entry.rendered_cursor),
+        rendered_scrollback: Arc::clone(&entry.rendered_scrollback),
+        rendered_viewport_row: Arc::clone(&entry.rendered_viewport_row),
+    })
+}
+
+/// 测试专用：注册表写锁是否能在期限内取得。
+///
+/// 取帧路径等待会话锁期间若仍持着注册表读锁，写锁就取不到——这条性质由
+/// [`frame_handles`] 的返回类型（不借注册表）保证，此探针把「不持锁」变成
+/// 可断言的事实。
+#[cfg(test)]
+pub(super) fn try_write_registry(timeout: std::time::Duration) -> bool {
+    SESSION_REGISTRY.try_write_for(timeout).is_some()
 }
 
 /// 全部已登记会话的 id。

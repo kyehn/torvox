@@ -240,14 +240,17 @@ struct SessionEntry {
     /// （编码见 [`pack_rendered_cursor`]）。读方是输入法锚点上报：主线程、逐键发生，
     /// 只做一次 `Acquire` 读——不发 VT 查询、不取会话锁。会话锁可能被 PTY 写入按住，
     /// 而锚点必须在同一拍里给出坐标（旧路走同步查询，实测每次组字回退等 18ms p50）。
-    rendered_cursor: AtomicI64,
+    ///
+    /// 用 `Arc` 包裹：帧路径在**注册表锁之外**发布（见
+    /// [`registry::frame_handles`]），发布载体须能与注册表项分离。
+    rendered_cursor: Arc<AtomicI64>,
     /// 同一帧的回滚长度（`CursorInfo.scrollback_length`）。滚动钳位与选区手柄
     /// 每帧都要用；改读此处后不再向 VT 线程发同步 RPC——VT 忙于输出时那次查询
     /// 最长阻塞 500ms，正是滚动/拖柄的卡顿来源。
-    rendered_scrollback: AtomicI32,
+    rendered_scrollback: Arc<AtomicI32>,
     /// 同一帧的视口顶行绝对行号（锚在内容上）。搜索高亮与选区手柄按它折算行号：
     /// 浏览期间新输出只把活动区底边推远，视口顶行不动。
-    rendered_viewport_row: AtomicI32,
+    rendered_viewport_row: Arc<AtomicI32>,
     /// 已**呈现**的新数据帧计数。只在帧真正走完呈现后才 `fetch_add`；仪器化测试
     /// 据此确认「写进 VT 的内容已经上屏」——[`Self::rendered_cursor`] 在取帧阶段
     /// 就发布，取帧到呈现之间可能隔着数十到数百毫秒的绘制，慢帧下截图会早于呈现。
@@ -301,9 +304,9 @@ impl SessionEntry {
         Self {
             session,
             render_wake,
-            rendered_cursor: AtomicI64::new(RENDERED_CURSOR_NONE),
-            rendered_scrollback: AtomicI32::new(RENDERED_SCROLLBACK_NONE),
-            rendered_viewport_row: AtomicI32::new(RENDERED_SCROLLBACK_NONE),
+            rendered_cursor: Arc::new(AtomicI64::new(RENDERED_CURSOR_NONE)),
+            rendered_scrollback: Arc::new(AtomicI32::new(RENDERED_SCROLLBACK_NONE)),
+            rendered_viewport_row: Arc::new(AtomicI32::new(RENDERED_SCROLLBACK_NONE)),
             presented_frame_seq: AtomicU64::new(0),
             new_output,
             alt_screen_active,
@@ -1028,6 +1031,8 @@ mod kitty_placement_keys_tests;
 mod notification_poll_tests;
 #[cfg(test)]
 mod panic_payload_tests;
+#[cfg(test)]
+mod render_frame_lock_tests;
 #[cfg(test)]
 mod render_sample_bits_tests;
 #[cfg(test)]
