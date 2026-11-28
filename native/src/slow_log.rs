@@ -204,10 +204,9 @@ impl CountedLogThrottle {
             return None;
         }
         self.count
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
-                Some(count.saturating_add(events))
-            })
-            .ok();
+            .update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                count.saturating_add(events)
+            });
         if !self.throttle.should_log_at(now_ms) {
             return None;
         }
