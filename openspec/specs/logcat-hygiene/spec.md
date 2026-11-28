@@ -1539,6 +1539,28 @@ Kitty 图像协议的「文件」与「临时文件」介质 MUST 由上游按**
 - **WHEN** 宿主已暂停渲染，剪贴板读请求必然无人应答
 - **THEN** 该诊断 MUST 记为 debug，MUST NOT 记为 warn 或 error
 
+### Requirement: 剪贴板应答管道不得因单点故障整体停摆
+
+应答写线程是进程内唯一的：它一死，之后所有宿主答复都只入队不写回，远端永远等
+不到应答。故写线程里的每段工作（写回单条应答、周期清扫超期槽位）MUST 各自兜住
+panic：一段的 panic MUST NOT 带走整条管道。
+
+答复入队失败（写线程已退出）MUST 记为 error，MUST NOT 静默丢弃后回报「已交付」：
+宿主以为答复送到了，远端却永远等不到。
+
+实现：`native/src/android/ffi/render/clipboard.rs` 的 `run_isolated` 为唯一的
+panic 隔离点，写回与清扫两段工作都经它执行。
+
+#### Scenario: 清扫 panic 不带走写线程
+
+- **WHEN** 周期清扫超期槽位时发生 panic
+- **THEN** 应答写线程 MUST 继续消费后续应答
+
+#### Scenario: 入队失败不得静默
+
+- **WHEN** 答复入队失败（写线程已退出）
+- **THEN** MUST 记一条 error，且该次答复 MUST NOT 被回报为已交付
+
 ### Requirement: 无状态变化的重复下发不得逐次记日志
 
 同一设置被重复下发且结果与上次相同时，MUST NOT 逐次记日志；MUST 只在结果真正变化时

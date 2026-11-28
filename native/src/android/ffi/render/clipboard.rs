@@ -236,9 +236,16 @@ fn deliver_host_answer(session_id: u64, request_id: u64, answer: Option<String>)
         return false;
     };
     let Some(sender) = answer_job_sender() else {
+        log::error!("osc52: 应答写线程未启动，剪贴板应答无处可去");
         return false;
     };
-    let _ = sender.send((session_id, slot.selection, answer));
+    if sender.send((session_id, slot.selection, answer)).is_err() {
+        // 写线程已退出（panic 带走或进程收尾）：应答无处可去，此后再来的答复同样
+        // 送不出去。记一条 error——「远端永远等不到应答」这件事必须在日志里出声，
+        // 不能静默丢弃后回报「已交付」。
+        log::error!("osc52: 应答写线程已退出，剪贴板应答无法写回");
+        return false;
+    }
     true
 }
 
@@ -260,6 +267,18 @@ fn ensure_answer_writer() -> std::sync::mpsc::Sender<ClipboardAnswerJob> {
         .clone()
 }
 
+/// 跑一段可能 panic 的工作：panic 不得带走应答写线程。
+///
+/// 写线程是进程内唯一的：它一死，之后所有宿主答复都只入队不写回（远端永远等不到
+/// 应答）。故每段工作各自兜住 panic——panic 钩子已记下现场，这里只记下是哪一段
+/// 出了事，并继续服务下一段。
+fn run_isolated(what: &str, work: impl FnOnce()) {
+    let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+    if outcome.is_err() {
+        log::error!("osc52: {what} panicked");
+    }
+}
+
 /// 应答写线程的主循环：消费已答复的读请求并写回 PTY；周期性清掉超期槽位。
 fn answer_writer_loop(receiver: std::sync::mpsc::Receiver<ClipboardAnswerJob>) {
     let mut last_sweep = std::time::Instant::now();
@@ -267,15 +286,10 @@ fn answer_writer_loop(receiver: std::sync::mpsc::Receiver<ClipboardAnswerJob>) {
         let wait = CLIPBOARD_SWEEP_INTERVAL.saturating_sub(last_sweep.elapsed());
         match receiver.recv_timeout(wait) {
             Ok(job) => {
-                // 单条应答的 panic 不得带走整条应答管道：写线程是进程内唯一的，
-                // 它一死，之后所有宿主答复都只入队不写回（远端永远等不到应答）。
-                // panic 钩子已记下现场，这里只把该条记为失败并继续服务下一条。
-                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // 单条应答的 panic 不得带走整条应答管道（理由同 `run_isolated`）。
+                run_isolated("clipboard answer write-back", || {
                     write_back_clipboard_answer(job);
-                }));
-                if outcome.is_err() {
-                    log::error!("osc52: clipboard answer write-back panicked");
-                }
+                });
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -283,7 +297,8 @@ fn answer_writer_loop(receiver: std::sync::mpsc::Receiver<ClipboardAnswerJob>) {
         // 清扫与队列是否空闲无关：宿主只答部分请求时队列一直非空，只在空闲时清扫
         // 会让那部分始终不应答的槽位永远驻留，白占「未作答」额度。
         if last_sweep.elapsed() >= CLIPBOARD_SWEEP_INTERVAL {
-            expire_stale_requests();
+            // 清扫同样不得带走写线程：它一死，宿主答复就只入队不写回。
+            run_isolated("clipboard request sweep", expire_stale_requests);
             last_sweep = std::time::Instant::now();
         }
     }
@@ -380,6 +395,19 @@ mod tests {
         super::super::super::registry::with_registry_mut(|registry| {
             registry.remove(&session_id);
         });
+    }
+
+    /// 一段工作的 panic 不得带走下一段：应答写线程是进程内唯一的，它一死，
+    /// 之后所有宿主答复都只入队不写回（远端永远等不到应答）。
+    ///
+    /// 判别力：清扫超期槽位与写回单条应答是两段工作，清扫里的 panic 若不被兜住，
+    /// 整条应答管道就此死掉——而现象只是「远端偶尔等不到应答」，极难归因。
+    #[test]
+    fn a_panicking_unit_does_not_stop_the_next_one() {
+        let mut served = Vec::new();
+        super::run_isolated("测试段", || panic!("boom"));
+        super::run_isolated("测试段", || served.push(1));
+        assert_eq!(served, vec![1], "前一段的 panic 不得带走后一段");
     }
 
     /// 一条读请求被宿主答复后，应答必须回到 PTY——整条链（登记 → 答复 → 写回）
