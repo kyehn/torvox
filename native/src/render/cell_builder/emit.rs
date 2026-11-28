@@ -276,9 +276,11 @@ pub(super) fn append_row_instances(
                 font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id)
             });
         let has_merged_glyph = merged_cluster_glyph.is_some();
-        if let Some(info) = merged_cluster_glyph
-            .or_else(|| font_pipeline.glyph_information_styled(character, cell_bold, cell_italic))
-        {
+        if let Some(info) = merged_cluster_glyph.or_else(|| {
+            // 走查表备忘：逐单元的 LRU 查表是发射段的主要成本（实测 ASCII 10ns、
+            // CJK 19ns/次），同一个字形在一屏里出现几十次。
+            font_pipeline.glyph_information_memoized(character, cell_bold, cell_italic)
+        }) {
             let (atlas_offset, atlas_size, bearing_x) = info.atlas_uv(atlas_width, atlas_height);
             // info.height 是光栅化位图高度，单位为物理像素（已乘 raster_scale）
             // ——与物理网格单元高度同单位，居中回退同样按物理像素给出。

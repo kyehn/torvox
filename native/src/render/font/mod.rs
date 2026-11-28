@@ -9,6 +9,13 @@ pub mod shaping;
 /// 字形缓存条目上限：超出后按 LRU 淘汰。
 pub const GLYPH_CACHE_CAPACITY: usize = 10_000;
 
+/// 查表备忘条目上限：一屏的不同字形数远少于此，满则整表作废。
+///
+/// 备忘按「屏幕上出现过的不同字符」增长（与 LRU 字形缓存同源但更小），
+/// 长会话里罕见字符会不断累积，故设上限：满则整表清空（下一帧重新填），
+/// 免得备忘本身成为无界增长点。
+pub(crate) const GLYPH_MEMO_CAPACITY: usize = 4_096;
+
 /// 整形跨度缓存容量：整簇字形按 (文本, 字号, 面) 缓存，一屏通常远少于此。
 pub(crate) const SHAPE_CACHE_CAPACITY: usize = 1024;
 

@@ -882,11 +882,9 @@ fn warm_frame_glyphs(
             if warmed.insert(key) {
                 #[cfg(test)]
                 WARM_GLYPH_REQUESTS.with(|counter| counter.set(counter.get() + 1));
-                if bold || italic {
-                    let _ = font_pipeline.glyph_information_styled(character, bold, italic);
-                } else {
-                    let _ = font_pipeline.glyph_information(character);
-                }
+                // 走 LRU 查表（刷最近使用次序，保住本帧工作集）并记入查表备忘：
+                // 发射遍逐单元取同一批字形时直接命中备忘，不再逐单元查表。
+                let _ = font_pipeline.glyph_information_warm(character, bold, italic);
             }
             let has_cluster = cell_data_entry
                 .grapheme_extra

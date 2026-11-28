@@ -462,6 +462,40 @@ fn warm_frame_deduplicates_repeated_glyphs() {
     );
 }
 
+/// 发射遍按字形去重：同一字形在一帧里只查一次表。
+///
+/// 发射遍逐单元取字形，同一个字形在一屏里出现几十次。逐单元查 LRU 表看着
+/// 「只是查表」，但每次都要哈希键、刷最近使用次序并复制一份字形信息
+/// （实测 ASCII 10ns、CJK 19ns/次），那是发射段的主要成本。
+///
+/// 判据是**查表次数**而非单元数：单元数只说明扫了多少格，查表次数才说明做了
+/// 多少事。查表备忘退化成逐单元查表时，本条即判红。
+#[test]
+fn emit_frame_looks_up_each_glyph_once() {
+    // 三个不同的字形各自重复满屏。
+    let (mut font_pipeline, config, cells) =
+        warm_fixture(|row, col| ['x', 'y', 'z'][((row + col) % 3) as usize]);
+    let mut cache = CachedInstances::new(TEST_GRID_ROWS, TEST_GRID_COLS);
+    let before = font_pipeline.glyph_cache_lookups;
+    assert!(
+        cache
+            .rebuild(
+                &cells,
+                config,
+                &mut font_pipeline,
+                Some(&vec![true; TEST_GRID_ROWS as usize]),
+            )
+            .is_some(),
+        "全量构建失败"
+    );
+    let lookups = font_pipeline.glyph_cache_lookups - before;
+    assert!(
+        lookups <= 8,
+        "一帧的 LRU 查表次数应按不同字形数计（实测 {lookups} 次，全屏是 {} 个单元）",
+        u64::from(TEST_GRID_ROWS) * u64::from(TEST_GRID_COLS)
+    );
+}
+
 /// 驱逐场景的网格尺寸：2 行 16 列。
 const EVICTION_ROWS: u32 = 2;
 const EVICTION_COLS: u32 = 16;

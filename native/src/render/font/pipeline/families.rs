@@ -491,6 +491,9 @@ impl FontPipeline {
         // 样式面判定同样取自库内容：装入的文件可能给当前族补上真粗/斜面，而
         // 「此族无匹配面」的结论按 (face, bold, italic) 缓存且不会自然淘汰。
         self.caches.style_face_cache.clear();
+        // 查表备忘记的是「这个码位由哪个面解析」：库里多了新面后同一个码位可能
+        // 落到新面上，备忘里的字形不得再用。
+        self.caches.glyph_memo.clear(self.atlas_generation);
         Some(family)
     }
 

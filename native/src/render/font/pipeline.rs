@@ -149,6 +149,10 @@ pub struct FontPipeline {
     /// 不得逐次重入 `fontdb::with_face_data` 重新解析字体表。
     #[cfg(test)]
     pub(crate) metric_face_opens: u64,
+    /// 字形 LRU 查表次数（仅测试用）：查表备忘要把一屏的查表次数从「单元数」
+    /// 降到「不同字形数」，回归钉要能「数」它。
+    #[cfg(test)]
+    pub(crate) glyph_cache_lookups: u64,
 }
 
 /// 字形位图在单元格内的竖向定位：返回 `(bearing_y, raw_bearing_y)`。
@@ -349,6 +353,8 @@ impl FontPipeline {
             system_monospace_resolutions: 0,
             #[cfg(test)]
             metric_face_opens: 0,
+            #[cfg(test)]
+            glyph_cache_lookups: 0,
         };
 
         if pipeline.font_id.is_none() {
@@ -408,6 +414,9 @@ impl FontPipeline {
         self.caches.style_face_cache.clear();
         self.caches.used_faces.clear();
         self.caches.ascii_glyph_ids = [None; ASCII_UPPER_BOUND as usize];
+        // 查表备忘同样依赖「当前码位由哪个面解析」：换字体、换 locale、换字号
+        // 后同一个码位可能落到别的面上，备忘里的字形不得再用。
+        self.caches.glyph_memo.clear(self.atlas_generation);
     }
 
     /// 重新发现 CJK 回退层并重光栅化 ASCII。任何可能改变可用回退字体的
@@ -546,6 +555,12 @@ impl FontPipeline {
         glyph_id: u16,
         synthesis: GlyphSynthesis,
     ) -> Option<GlyphInfo> {
+        // LRU 查表次数（仅测试用）：查表备忘要把一屏的查表次数从「单元数」
+        // 降到「不同字形数」，回归钉要能「数」它。
+        #[cfg(test)]
+        {
+            self.glyph_cache_lookups += 1;
+        }
         let key = GlyphKey {
             font_id,
             glyph_id,
@@ -599,6 +614,49 @@ impl FontPipeline {
     /// 取字符的字形信息：先查缓存，未命中则光栅化并入图集。
     pub fn glyph_information(&mut self, ch: char) -> Option<GlyphInfo> {
         self.glyph_information_with_synthesis(ch, GlyphSynthesis::None)
+    }
+
+    /// 取字符的字形信息，走查表备忘。
+    ///
+    /// 发射遍逐单元取字形，同一个字形在一屏里出现几十次：每次都走 LRU 查表
+    /// （实测 ASCII 10ns、CJK 19ns）是发射段的主要成本。备忘表把一屏的
+    /// 查表次数从「单元数」降到「不同字形数」。
+    ///
+    /// 备忘按图集代际作废（驱逐与重建会搬迁字形），字面来源变化另行清空
+    /// （见 [`Self::clear_identity_caches`]）。
+    pub(crate) fn glyph_information_memoized(
+        &mut self,
+        ch: char,
+        bold: bool,
+        italic: bool,
+    ) -> Option<GlyphInfo> {
+        let generation = self.atlas_generation;
+        let key = super::glyph_cache::GlyphMemo::key(ch, bold, italic);
+        if let Some(info) = self.caches.glyph_memo.get(generation, key) {
+            return Some(info);
+        }
+        let info = self.glyph_information_styled(ch, bold, italic)?;
+        self.caches.glyph_memo.put(generation, key, &info);
+        Some(info)
+    }
+
+    /// 取字符的字形信息：走 LRU 查表并记入查表备忘。
+    ///
+    /// 预热遍用它：每帧每个不同字形刷一次 LRU 的最近使用次序——本帧工作集若被
+    /// 驱逐，发射遍已建的 UV 就会失效。逐单元刷（发射遍原本的形态）在重复字形
+    /// 满屏时是发射段的主要成本，故刷次序归预热遍（每帧每字形一次），
+    /// 发射遍改走备忘表。
+    pub(crate) fn glyph_information_warm(
+        &mut self,
+        ch: char,
+        bold: bool,
+        italic: bool,
+    ) -> Option<GlyphInfo> {
+        let info = self.glyph_information_styled(ch, bold, italic)?;
+        let generation = self.atlas_generation;
+        let key = super::glyph_cache::GlyphMemo::key(ch, bold, italic);
+        self.caches.glyph_memo.put(generation, key, &info);
+        Some(info)
     }
 
     /// 在真实样式面上取字形：字形号非 0 且光栅化出非空位图才算命中，

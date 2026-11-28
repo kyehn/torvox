@@ -2,11 +2,13 @@
 use std::num::NonZeroUsize;
 
 use super::{
-    ASCII_UPPER_BOUND, FACE_GLYPH_ID_CACHE_CAPACITY, GLYPH_CACHE_CAPACITY, GlyphInfo, GlyphKey,
-    OUTLINE_CACHE_CAPACITY, SHAPE_CACHE_CAPACITY, STYLE_FACE_CACHE_CAPACITY,
+    ASCII_UPPER_BOUND, FACE_GLYPH_ID_CACHE_CAPACITY, GLYPH_CACHE_CAPACITY, GLYPH_MEMO_CAPACITY,
+    GlyphInfo, GlyphKey, OUTLINE_CACHE_CAPACITY, SHAPE_CACHE_CAPACITY, STYLE_FACE_CACHE_CAPACITY,
     UNRESOLVABLE_CACHE_CAPACITY,
 };
+use foldhash::fast::RandomState;
 use lru::LruCache;
+use std::collections::HashMap;
 
 /// 内联键文本容量：字素簇上限 `MAX_GRAPHEME_CLUSTERS` 个码位、每码位至多 4 字节。
 pub const SHAPE_TEXT_INLINE_CAPACITY: usize =
@@ -117,6 +119,64 @@ pub struct GlyphCache {
     /// 元素个数等于「当前库里有面的族数」，设备上常驻 3 个族（见 `FontPipeline::new`），
     /// 用户换族与 locale 补装各自追加，故线性查找的成本可忽略。
     pub used_faces: Vec<fontdb::ID>,
+    /// 字形查表备忘：`(码位, 粗, 斜) → 字形信息`。
+    ///
+    /// 发射遍逐单元取字形，同一个字形在一屏里出现几十次；每次都走 LRU 查表
+    /// （实测 ASCII 10ns、CJK 19ns）是发射段的主要成本。备忘表把一屏的
+    /// 查表次数从「单元数」降到「不同字形数」。
+    ///
+    /// 按图集代际作废：驱逐与重建会搬迁字形，旧 UV 不得再用；字面来源变化
+    /// （换字体族、换 locale、装入字体文件）另行清空。
+    pub glyph_memo: GlyphMemo,
+}
+
+/// 字形查表备忘：`(码位, 粗, 斜) → 字形信息`，按图集代际作废。
+///
+/// 键的位布局与预热遍的去重键一致：Unicode 标量值占低 21 位（上限 U+10FFFF），
+/// 粗/斜各占 1 位。
+#[derive(Debug, Default)]
+pub struct GlyphMemo {
+    /// 备忘表建立时的图集代际；与当前代际不符即整表作废。
+    generation: u64,
+    entries: HashMap<u32, GlyphInfo, RandomState>,
+}
+
+impl GlyphMemo {
+    /// 备忘表的键：码位 + 粗斜位。
+    pub(crate) fn key(ch: char, bold: bool, italic: bool) -> u32 {
+        ch as u32 | if bold { 1 << 21 } else { 0 } | if italic { 1 << 22 } else { 0 }
+    }
+
+    /// 取备忘条目；代际不符即整表作废后返回 `None`。
+    ///
+    /// 代际推进意味着图集内容被搬迁（驱逐或重建），备忘里的图集坐标全部作废。
+    pub(crate) fn get(&mut self, generation: u64, key: u32) -> Option<GlyphInfo> {
+        if self.generation != generation {
+            self.clear(generation);
+            return None;
+        }
+        self.entries.get(&key).cloned()
+    }
+
+    /// 记入备忘条目。
+    ///
+    /// 容量满则整表作废：备忘按「屏幕上出现过的不同字符」增长，长会话里罕见
+    /// 字符会不断累积，故不能让它无界增长。
+    pub(crate) fn put(&mut self, generation: u64, key: u32, info: &GlyphInfo) {
+        if self.generation != generation {
+            self.clear(generation);
+        }
+        if self.entries.len() >= GLYPH_MEMO_CAPACITY {
+            self.clear(generation);
+        }
+        self.entries.insert(key, info.clone());
+    }
+
+    /// 清空备忘表（字面来源变化时调用）。
+    pub(crate) fn clear(&mut self, generation: u64) {
+        self.entries.clear();
+        self.generation = generation;
+    }
 }
 
 impl Default for GlyphCache {
@@ -163,6 +223,7 @@ impl GlyphCache {
             outline_cache: LruCache::new(outline_cache_cap),
             unresolvable_glyphs: LruCache::new(unresolvable_cap),
             used_faces: Vec::new(),
+            glyph_memo: GlyphMemo::default(),
         }
     }
 
