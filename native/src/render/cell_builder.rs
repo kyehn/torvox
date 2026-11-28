@@ -106,9 +106,8 @@ impl CellCursor {
 
 /// 一次单元格实例构建所需的配置。
 ///
-/// 全量构建（[`CachedInstances::rebuild_all`]）与增量构建
-/// （[`CachedInstances::rebuild_dirty`]）共用；大块数据仍作独立参数传入：
-/// 单元缓冲、可变的字体管线以及实例缓存。
+/// 全量构建与增量构建共用同一条入口 [`CachedInstances::rebuild`]；大块数据仍作
+/// 独立参数传入：单元缓冲、可变的字体管线以及脏行掩码。
 #[derive(Debug, Clone, Copy)]
 pub struct CellInstanceConfig<'a> {
     /// 网格行数。
