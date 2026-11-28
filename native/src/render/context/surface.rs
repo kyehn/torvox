@@ -180,6 +180,13 @@ impl Renderer {
         }
     }
 
+    /// 按新的像素尺寸重建交换链配置。
+    ///
+    /// 与「重新挂载 surface」不同：surface 本身还在（切后台再回前台、或宿主只改了
+    /// 窗口尺寸），此时只需改交换链尺寸，不必重走 `attach_surface` 的慢路径。尺寸
+    /// 未变时直接返回——每次 resize 都重建配置会让驱动重置 present 节拍。
+    ///
+    /// 重建后强制全量重绘：累加器里的内容属于旧尺寸，对不上新交换链。
     #[cfg(target_os = "android")]
     pub fn reconfigure_swapchain(&mut self, width: u32, height: u32) {
         let (surface, config) = match (self.surface.as_ref(), self.surface_config.as_mut()) {

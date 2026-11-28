@@ -118,6 +118,10 @@ static CACHED_FONT_DB: std::sync::OnceLock<fontdb::Database> = std::sync::OnceLo
 pub(crate) static EXTRA_FONT_PATHS: parking_lot::RwLock<Vec<std::path::PathBuf>> =
     parking_lot::RwLock::new(Vec::new());
 
+/// 整份替换 GUI 层提供的额外字体路径。
+///
+/// 与 [`add_extra_font_path`] 的区别：此处是「设置」语义（宿主重新扫描字体目录后
+/// 全量替换，列表里已不存在的路径随之消失），而非逐条追加。
 #[cfg(target_os = "android")]
 pub fn set_extra_font_paths(paths: Vec<std::path::PathBuf>) {
     let mut extra = EXTRA_FONT_PATHS.write();
