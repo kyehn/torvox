@@ -1,10 +1,10 @@
-use super::query::session_query_channel;
+use super::query::{session_handle, session_query_channel};
 use super::session::read_jni_string;
 use super::state::read_terminal_flag_jboolean;
 use super::{
     Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JNIString, JString, Ordering,
     ThrowRuntimeExAndFailure, encode_meta_prefix, jboolean, jbyteArray, jfloat, jint, jlong,
-    jni_str, key, narrow_jint, rlock_session_registry, throw_session_missing,
+    jni_str, key, narrow_jint, throw_session_missing,
 };
 
 // ── 输入、调整与键鼠编码 ────────────────────────────────────────
@@ -27,12 +27,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_resize(
 
 pub(super) fn resize_inner(env: &mut Env<'_>, session_id: jlong, rows: jint, cols: jint) {
     let id = session_id as u64;
-    let registry = rlock_session_registry();
-    let Some(entry) = registry.get(&id) else {
+    // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
+    // 持注册表锁（或会话锁）抛异常会把整台终端冻在 safepoint 上。
+    let Some(session) = session_handle(id) else {
         throw_session_missing(env, "resize");
         return;
     };
-    let mut session = entry.session.lock();
     let Ok(rows) = u32::try_from(rows) else {
         let _ = env.throw_new(
             jni_str!("java/lang/IllegalArgumentException"),
@@ -47,9 +47,15 @@ pub(super) fn resize_inner(env: &mut Env<'_>, session_id: jlong, rows: jint, col
         );
         return;
     };
+    // 会话工作也在锁外做：会话锁每帧被渲染与事件收割取得，锁内抛异常会把
+    // 整台终端冻住。
+    let outcome = {
+        let mut session = session.lock();
+        session.resize(rows, cols)
+    };
     // 网格命令被丢弃时只记日志：PTY 已缩放而网格滞后，下次缩放事件重试，
     // 不向 Kotlin 抛异常（调用方按固定节拍重发，异常会刷爆日志）。
-    match session.resize(rows, cols) {
+    match outcome {
         Ok(crate::terminal::session::ResizeOutcome::Dropped) => {
             log::warn!(
                 "resize: grid command dropped for session {id} ({rows}x{cols}); PTY updated, grid retries on next resize"
@@ -97,8 +103,9 @@ pub(super) fn set_pixel_size_inner(
     height_px: jint,
 ) {
     let id = session_id as u64;
-    let registry = rlock_session_registry();
-    let Some(entry) = registry.get(&id) else {
+    // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
+    // 持注册表锁（或会话锁）抛异常会把整台终端冻在 safepoint 上。
+    let Some(session) = session_handle(id) else {
         throw_session_missing(env, "setPixelSize");
         return;
     };
@@ -109,8 +116,11 @@ pub(super) fn set_pixel_size_inner(
         );
         return;
     };
-    let session = entry.session.lock();
-    if let Err(error) = session.set_pixel_size(width, height)
+    let result = {
+        let session = session.lock();
+        session.set_pixel_size(width, height)
+    };
+    if let Err(error) = result
         && let Err(throw_error) = env.throw_new(
             jni_str!("java/lang/RuntimeException"),
             JNIString::from(format!("setPixelSize failed: {error}")),
@@ -147,18 +157,20 @@ pub(super) fn focus_event_inner(
     // 注册表读锁被销毁/切换会话等写操作等待——持任一把写入都会把整台终端冻住
     // 同样长的时间（理由同 `feed_pty`）。故锁内只做 VT 查询与克隆写入面。
     let (payload, pty_master) = {
-        let registry = rlock_session_registry();
-        let Some(entry) = registry.get(&id) else {
+        // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
+        // 持注册表锁抛异常会把整台终端冻在 safepoint 上。
+        let Some(session) = session_handle(id) else {
             // Kotlin 的 `Bridge.onSession` 只从 IllegalStateException 识别会话竞态；
             // 单返回 false 会被调用点丢弃，焦点丢失便无迹可寻。
             throw_session_missing(env, "focusEvent");
             return JNI_FALSE;
         };
-        let mut session = entry.session.lock();
-        let Some(payload) = session.focus_event_bytes(focused == JNI_TRUE) else {
-            return JNI_TRUE;
-        };
+        let mut session = session.lock();
+        let payload = session.focus_event_bytes(focused == JNI_TRUE);
         (payload, session.pty_master())
+    };
+    let Some(payload) = payload else {
+        return JNI_TRUE;
     };
     // 焦点事件按用户操作触发、极稀疏，且丢出会让 vim 一类应用停在错误的焦点模式：
     // 故用完整的排空期限，不与逐帧收割共用短上限。
@@ -200,12 +212,13 @@ pub(super) fn feed_pty_inner(env: &mut Env<'_>, session_id: jlong, data: jbyteAr
     // 而会话锁每帧被渲染与事件收割取得，注册表读锁则被销毁/切换会话等写操作等待——
     // 持任一把写入都会把整台终端冻住同样长的时间。故先克隆写入面再放锁。
     let pty_master = {
-        let registry = rlock_session_registry();
-        let Some(entry) = registry.get(&id) else {
+        // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
+        // 持注册表锁抛异常会把整台终端冻在 safepoint 上。
+        let Some(session) = session_handle(id) else {
             throw_session_missing(env, "feedPty");
             return;
         };
-        entry.session.lock().pty_master()
+        session.lock().pty_master()
     };
     if let Err(write_error) = pty_master.write(&input) {
         // 主端 fd 是 O_NONBLOCK：`write_all` 已为缓冲排空等待过（见 pty::WRITE_DRAIN_TIMEOUT），
@@ -289,12 +302,11 @@ pub(super) fn feed_terminal_inner(env: &mut Env<'_>, session_id: jlong, data: jb
     let Some(input) = (unsafe { read_byte_array(env, data, "feedTerminal") }) else {
         return;
     };
-    let registry = rlock_session_registry();
-    let Some(entry) = registry.get(&id) else {
+    let Some(session) = session_handle(id) else {
         throw_session_missing(env, "feedTerminal");
         return;
     };
-    let mut session = entry.session.lock();
+    let mut session = session.lock();
     session.terminal_mut().vt_write(&input);
 }
 

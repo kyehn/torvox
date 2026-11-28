@@ -10,8 +10,7 @@ use super::query::session_handle;
 use super::session::read_jni_string;
 use super::{
     Env, EnvUnowned, JClass, JNIString, JString, Mutex, Session, ThrowRuntimeExAndFailure,
-    jbyteArray, jint, jintArray, jlong, jni_str, render_state_mut, rlock_session_registry, theme,
-    throw_session_missing,
+    jbyteArray, jint, jintArray, jlong, jni_str, render_state_mut, theme, throw_session_missing,
 };
 
 // ── 主题 ──────────────────────────────────────────────────────────
@@ -182,17 +181,13 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setCurs
             return Ok(());
         };
         let id = session_id as u64;
-        let registry = rlock_session_registry();
-        let Some(entry) = registry.get(&id) else {
+        // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
+        // 持注册表锁抛异常会把整台终端冻在 safepoint 上。
+        let Some(session) = session_handle(id) else {
             throw_session_missing(env, "setCursorStyle");
             return Ok(());
         };
-        entry
-            .session
-            .lock()
-            .terminal()
-            .set_cursor_style(cursor_style);
-        drop(registry);
+        session.lock().terminal().set_cursor_style(cursor_style);
         log::info!("setCursorStyle: session {id} style={cursor_style:?}");
     });
 }
