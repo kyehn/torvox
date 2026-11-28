@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::unix::io::AsFd;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
 use flume::bounded;
 use nix::errno::Errno;
@@ -19,8 +19,8 @@ use crate::terminal::shell_env::ShellEnv;
 
 use super::pty_master::PtyMaster;
 use super::{
-    ExitCodeSlot, OUTPUT_CHANNEL_BOUND, OutputWake, Session, SessionError, validated_grid,
-    validated_scrollback_lines,
+    ExitCodeSlot, OUTPUT_CHANNEL_BOUND, OutputWake, Session, SessionError, pack_grid_size,
+    validated_grid, validated_scrollback_lines,
 };
 
 const READ_BUF_SIZE: usize = 8192;
@@ -295,8 +295,10 @@ impl Session {
             reader_handle: None,
             wait_handle: None,
             exit_code: Arc::new(Mutex::new(ExitCodeSlot::Pending)),
-            terminal_rows: AtomicU32::new(u32::from(grid_rows)),
-            terminal_cols: AtomicU32::new(u32::from(grid_cols)),
+            grid_size_packed: Arc::new(AtomicU64::new(pack_grid_size(
+                u32::from(grid_rows),
+                u32::from(grid_cols),
+            ))),
             grid_dirty: AtomicBool::new(false),
             last_scroll_offset: AtomicI64::new(0),
             pty_send_since_nanos: Arc::new(AtomicU64::new(0)),

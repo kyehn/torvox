@@ -7,7 +7,7 @@ mod spawn;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 
 use flume::Receiver;
 use thiserror::Error;
@@ -58,6 +58,21 @@ pub(crate) const DEFAULT_SCROLLBACK_LINES: u32 = 2000;
 pub(crate) const MIN_SCROLLBACK_LINES: u32 = 100;
 /// 回滚行数有效区间上界（上游 `terminal-transcript-rows` 的口径）。
 pub(crate) const MAX_SCROLLBACK_LINES: u32 = 50_000;
+
+/// 网格尺寸打包：高 32 位行、低 32 位列。
+///
+/// 行列必须成对发布：一个原子量才没有「新行旧列」的拼接。
+pub(crate) fn pack_grid_size(rows: u32, cols: u32) -> u64 {
+    (u64::from(rows) << 32) | u64::from(cols)
+}
+
+/// 打包值 → (行, 列)。
+pub(crate) fn unpack_grid_size(packed: u64) -> (u32, u32) {
+    (
+        u32::try_from(packed >> 32).unwrap_or_default(),
+        u32::try_from(packed & 0xFFFF_FFFF).unwrap_or_default(),
+    )
+}
 
 /// PTY 输出通道缓冲块数：读取线程与 VT 线程之间的背压边界，满时读取线程阻塞
 /// 而非堆积无界内存。
@@ -226,11 +241,15 @@ pub struct Session {
     exit_code: Arc<Mutex<ExitCodeSlot>>,
 
     // ── 缓存的网格尺寸 ───────────────────────────────────────────────
-    /// 最近已知的终端网格尺寸，spawn 与成功 resize 时更新。`ffi::switch_session_inner`
-    /// 无锁读取以刷新缓存的网格尺寸，**不**发起阻塞式查询 RPC（在注册表写锁内查询会让
-    /// 所有会话操作最多阻塞 2×`QUERY_TIMEOUT_MS`）。
-    terminal_rows: AtomicU32,
-    terminal_cols: AtomicU32,
+    /// 最近已知的终端网格尺寸，spawn 与成功 resize 时更新。
+    ///
+    /// 行列打包进**一个** `AtomicU64`（高 32 位行、低 32 位列）：行列必须成对
+    /// 发布，分成两个原子量时读方可能取到「新行旧列」的拼接。
+    ///
+    /// 注册表持有同一份原子量（见 [`Self::grid_size_mirror`]），故查询网格尺寸
+    /// 不必取会话锁——会话锁会被 PTY 收割与 VT 解析按住数十毫秒，而查询走在
+    /// UI 线程上。
+    grid_size_packed: Arc<AtomicU64>,
     /// PTY 已缩放但网格 resize 命令被丢弃时置位，下次成功缩放网格后清除；
     /// 避免尺寸短路永久掩盖 PTY/网格不一致。
     ///
@@ -319,8 +338,10 @@ impl Session {
         // 入队即发布：VT 尚未应用新网格。帧装配不得读这组缓存
         // （`CursorInfo.rows/cols` 与 CellData 同源），它们只服务像素换算、去重短路
         // 与 Kotlin 查询。
-        self.terminal_rows.store(u32::from(rows), Ordering::Release);
-        self.terminal_cols.store(u32::from(cols), Ordering::Release);
+        self.grid_size_packed.store(
+            pack_grid_size(u32::from(rows), u32::from(cols)),
+            Ordering::Release,
+        );
         Ok(ResizeOutcome::Applied)
     }
 
@@ -372,10 +393,12 @@ impl Session {
     /// 无锁读取最近已知的网格尺寸（spawn/resize 时更新）。绝不阻塞：VT 线程的权威尺寸
     /// 只能经查询 RPC 获得，而持有注册表写锁的调用方必须避开它。
     pub fn grid_size(&self) -> (u32, u32) {
-        (
-            self.terminal_rows.load(Ordering::Acquire),
-            self.terminal_cols.load(Ordering::Acquire),
-        )
+        unpack_grid_size(self.grid_size_packed.load(Ordering::Acquire))
+    }
+
+    /// 缓存网格尺寸的无锁镜像：注册表持有同一份原子量，读它不取会话锁。
+    pub fn grid_size_mirror(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.grid_size_packed)
     }
     /// VT 引擎句柄（只读）。
     pub fn terminal(&self) -> &GhosttyTerminal {

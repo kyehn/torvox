@@ -271,6 +271,11 @@ struct SessionEntry {
     /// 非零且久不归零即「输出已读出却交不出去」——归因指向下游未消费，
     /// 而不是读取线程卡死。
     pty_send_since_nanos: Arc<AtomicU64>,
+    /// 会话缓存的网格尺寸（高 32 位行、低 32 位列）。
+    ///
+    /// 会话侧同一份原子量的镜像：查询网格尺寸走 UI 线程，取会话锁会把它按在
+    /// PTY 收割与 VT 解析上，并把注册表读锁一并按住（销毁/切换会话都要写锁）。
+    grid_size_packed: Arc<AtomicU64>,
 }
 
 impl SessionEntry {
@@ -281,6 +286,7 @@ impl SessionEntry {
             mouse_tracking_active,
             vt_busy_since_nanos,
             pty_send_since_nanos,
+            grid_size_packed,
         ) = {
             let session = session.lock();
             (
@@ -289,6 +295,7 @@ impl SessionEntry {
                 session.mouse_tracking_active_flag(),
                 session.vt_busy_since_nanos_flag(),
                 session.pty_send_since_nanos_flag(),
+                session.grid_size_mirror(),
             )
         };
         Self {
@@ -303,6 +310,7 @@ impl SessionEntry {
             mouse_tracking_active,
             vt_busy_since_nanos,
             pty_send_since_nanos,
+            grid_size_packed,
         }
     }
 }
@@ -1010,6 +1018,8 @@ mod cursor_anchor_tests;
 mod font_info_packing_tests;
 #[cfg(test)]
 mod font_size_cap_tests;
+#[cfg(test)]
+mod grid_size_query_tests;
 #[cfg(test)]
 mod idle_repaint_gate_tests;
 #[cfg(test)]

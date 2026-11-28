@@ -74,12 +74,20 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getGrid
     session_id: jlong,
 ) -> jlong {
     jni_export_guard!(&mut unowned_env, 0, |_env| {
-        session_scalar(session_id, |entry| {
-            let session = entry.session.lock();
-            let (rows, cols) = session.grid_size();
-            (i64::from(rows) << 32) | i64::from(cols)
-        })
+        grid_rows_cols_packed(session_id as u64)
     })
+}
+
+/// 会话缓存的网格尺寸（打包）；会话未知时为 0。
+///
+/// **不取会话锁**：注册表项持有会话缓存尺寸的同一份原子量。取会话锁会把这
+/// 条查询（走在 UI 线程）按在 PTY 收割与 VT 解析上，并把注册表读锁一并按住
+/// 数十毫秒——销毁/切换会话都要写锁。
+pub(super) fn grid_rows_cols_packed(session_id: u64) -> jlong {
+    with_entry(session_id, |entry| {
+        entry.grid_size_packed.load(Ordering::Acquire) as jlong
+    })
+    .unwrap_or_default()
 }
 
 /// 读会话的 VT 线程维护的原子镜像标志（鼠标上报、备用屏等）。
