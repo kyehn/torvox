@@ -1,5 +1,5 @@
 use super::super::query::session_query_channel;
-use super::super::registry::{frame_handles, with_entry};
+use super::super::registry::{frame_handles, session_handle, with_entry};
 use super::super::{
     EnvUnowned, GhosttyTerminal, JClass, KittyPlacementKeys, Ordering, RenderState,
     SLOW_RENDER_INNER_THROTTLE, ThrowRuntimeExAndFailure, jint, jlong, kitty_cache_invalidation,
@@ -452,6 +452,27 @@ pub(super) struct RenderTiming {
     render_done: std::time::Instant,
 }
 
+/// 把单元格像素尺寸同步到终端侧；拿不到会话锁即跳过（下一帧重试）。
+///
+/// **不持注册表锁**：会话句柄在注册表读锁内取得、锁外使用——会话锁可被 PTY
+/// 写入按住数十毫秒，而注册表写锁（销毁/切换/新建会话）被读锁挡住：渲染线程
+/// 在等会话锁时会把整台终端的会话操作一起堵住。取锁用 `try_lock`：等锁不得
+/// 发生在逐帧路径上（拿不到即跳过，本帧的 Kitty 更新随之推迟，见调用点）。
+///
+/// 返回 false 表示本次未同步：会话已销毁，或会话锁正被别处占住。
+fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> bool {
+    let Some(session) = session_handle(session_id) else {
+        return false;
+    };
+    let Some(session) = session.try_lock() else {
+        return false;
+    };
+    session
+        .terminal()
+        .set_cell_pixel_size(cell_width, cell_height);
+    true
+}
+
 /// 阶段 3 的新帧路径：绘制本帧单元数据。
 ///
 /// 返回 `(渲染计数, 各段时间点)`；计数 0 表示本帧没有呈现（滚动在途，或取锁期间
@@ -541,48 +562,47 @@ pub(super) fn render_new_frame(
     let need_kitty_fetch = invalidation.refetch_placements;
     let sync_cell_width = grid_cell_width.max(1.0) as u32;
     let sync_cell_height = grid_cell_height.max(1.0) as u32;
+    // 单元格尺寸是否已同步到终端侧。false 表示本次没同步（会话已销毁或会话锁
+    // 被占住）：Kitty 缓存的更新据此推迟到下一帧——终端侧仍是旧几何时按新几何
+    // 重建实例，图像的像素尺寸与落点会与终端算出的放置对不上。
+    let mut cell_size_synced = true;
     // 锁外工作只在真有工作时才放锁：单元格尺寸同步要按全局锁序先放开渲染
     // 状态锁（否则 RENDER_STATE → 注册表 → 会话构成反向嵌套），放置查询也
     // 不能在锁内等 VT 回复（最长 500 毫秒）。两件事都不做时（纯文本稳态）
     // 保持锁不放手：放锁再重取只给旁路线程开一个抢锁窗口——UI 线程的滚动
     // 回调每帧都要这把锁，渲染线程在窗口里被挤到队尾，一帧可空等数十毫秒
     // （真机实测 39 毫秒慢帧，落在重取锁的等待里）。
-    let (mut locked, fetched_kitty_frames, keys_done, query_done, lock2_done) =
-        if need_cell_sync || need_kitty_fetch {
-            drop(locked);
-            let keys_done = std::time::Instant::now();
-            if need_cell_sync {
-                with_entry(session_id, |entry| {
-                    entry
-                        .session
-                        .lock()
-                        .terminal()
-                        .set_cell_pixel_size(sync_cell_width, sync_cell_height);
-                });
-            }
-            // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
-            // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
-            // 不再排队，按帧取会话锁的写入路径也不再排队。
-            let fetched_kitty_frames = if need_kitty_fetch {
-                session_query_channel(session_id)
-                    .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
-            } else {
-                Vec::new()
-            };
-            let query_done = std::time::Instant::now();
-            let locked = lock_render_state();
-            let lock2_done = locked.lock_done;
-            (
-                locked,
-                fetched_kitty_frames,
-                keys_done,
-                query_done,
-                lock2_done,
-            )
+    let (mut locked, fetched_kitty_frames, keys_done, query_done, lock2_done) = if need_cell_sync
+        || need_kitty_fetch
+    {
+        drop(locked);
+        let keys_done = std::time::Instant::now();
+        if need_cell_sync {
+            cell_size_synced = sync_cell_pixel_size(session_id, sync_cell_width, sync_cell_height);
+        }
+        // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
+        // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
+        // 不再排队，按帧取会话锁的写入路径也不再排队。
+        let fetched_kitty_frames = if need_kitty_fetch {
+            session_query_channel(session_id)
+                .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
         } else {
-            let now = std::time::Instant::now();
-            (locked, Vec::new(), now, now, now)
+            Vec::new()
         };
+        let query_done = std::time::Instant::now();
+        let locked = lock_render_state();
+        let lock2_done = locked.lock_done;
+        (
+            locked,
+            fetched_kitty_frames,
+            keys_done,
+            query_done,
+            lock2_done,
+        )
+    } else {
+        let now = std::time::Instant::now();
+        (locked, Vec::new(), now, now, now)
+    };
     let render_state = locked.get()?;
     if render_state.renderer.surface.is_none() {
         // collect 之后 surface 才被拆走：本帧数据已被 VT 破坏性取出，丢弃就再没有
@@ -607,7 +627,17 @@ pub(super) fn render_new_frame(
         ));
     }
     // 强制重查：旧帧像素尺寸按旧几何解算，必须按新几何重算。
-    if invalidation.overlay_dirty {
+    //
+    // 单元格几何未同步到终端侧时，本帧整体推迟 Kitty 缓存的更新：终端侧仍按旧
+    // 几何换算图像像素尺寸，此时按新几何重建实例，图像的尺寸与落点会与终端算出的
+    // 放置对不上。缓存键也不推进——下一帧据此重试（同步一旦成功即恢复）。
+    // 旧实例必须清掉：换会话时它们属于上一会话，留着就是把上一会话的图像画到新
+    // 会话上。
+    if !cell_size_synced {
+        render_state.kitty_overlay_dirty = true;
+        render_state.kitty_frames.clear();
+        render_state.kitty_instances.clear();
+    } else if invalidation.overlay_dirty {
         // 本帧刷新了 kitty 状态（图像增删或放置集合/几何变化）：上一帧留在
         // 累加器里的图像像素已失效，必须整帧重绘才能去掉残影。状态未变的
         // 帧不需要全量——叠加层每帧照画，文本层照旧走脏带。
@@ -934,8 +964,77 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
 
 #[cfg(test)]
 mod tests {
-    use super::{NewFrame, render_new_frame};
+    use super::{NewFrame, render_new_frame, sync_cell_pixel_size};
     use crate::terminal::ghostty_terminal::{CursorInfo, CursorStyle};
+
+    /// 单元格尺寸同步不得在注册表读锁内等会话锁。
+    ///
+    /// 旧实现把「取会话句柄 + 等会话锁」整段放在注册表读锁内：渲染线程等会话锁
+    /// 期间，销毁/切换/新建会话（都要注册表写锁）会被一起堵住。
+    ///
+    /// 判别力：探针取注册表写锁。旧实现下同步线程整段持有注册表读锁并阻塞在
+    /// 会话锁上，写锁必然取不到；新实现下同步线程不持任何注册表锁（会话句柄在
+    /// 读锁内取得、锁外使用），写锁照常可取。
+    #[test]
+    fn cell_size_sync_does_not_hold_the_registry_lock_while_waiting_for_the_session() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        const SESSION_ID: u64 = 0x7A3E_0003;
+        const PROBE_BUDGET: Duration = Duration::from_millis(300);
+        const SYNC_BUDGET: Duration = Duration::from_secs(2);
+
+        let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.insert(
+                SESSION_ID,
+                super::super::super::SessionEntry::new(
+                    std::sync::Arc::clone(&session),
+                    std::sync::Arc::new(super::super::super::RenderWake::default()),
+                ),
+            );
+        });
+
+        // 占住会话锁：此后任何 `session.lock()` 都会阻塞到本 guard 被丢弃。
+        let guard = session.lock();
+
+        let (started_tx, started_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            started_tx.send(()).expect("启动信号");
+            let synced = sync_cell_pixel_size(SESSION_ID, 10, 20);
+            result_tx.send(synced).expect("结果回传");
+        });
+        started_rx
+            .recv_timeout(SYNC_BUDGET)
+            .expect("同步线程须在期限内启动");
+        // 给同步线程一点时间进入被测路径：旧实现会在这之后一直持着注册表读锁。
+        std::thread::sleep(Duration::from_millis(50));
+
+        // 同步等待会话锁期间，注册表写锁必须仍可取得。
+        assert!(
+            super::super::super::registry::try_write_registry(PROBE_BUDGET),
+            "同步等待会话锁期间不得持有注册表读锁：销毁/切换/新建会话会被一起堵住"
+        );
+
+        // 同步本身不得等会话锁：拿不到就跳过，下一帧重试。
+        assert!(
+            !result_rx
+                .recv_timeout(SYNC_BUDGET)
+                .expect("同步不得等待会话锁"),
+            "会话锁被占住时同步须跳过，而不是照常推进 Kitty 缓存"
+        );
+
+        drop(guard);
+        assert!(
+            sync_cell_pixel_size(SESSION_ID, 10, 20),
+            "会话锁释放后同步必须成功"
+        );
+
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.remove(&SESSION_ID);
+        });
+    }
 
     /// 纯文本稳态的新帧路径不得放开渲染状态锁。
     ///
