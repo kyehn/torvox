@@ -220,7 +220,6 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
             return
         }
         detachWatchDog(entry)
-        entry.renderThreadExited = false
         entry.running = false
         entry.renderSignaled.set(false)
         // 首帧计时只落定一次：渲染线程重启不重置（重启不改变「这个会话出过帧没有」
@@ -262,6 +261,11 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                 }
             }
         }
+        // 旧线程退出时会在 `markRenderThreadExited` 里置「已退出」，其身份判定
+        // 依赖 `renderThreadRef` 仍是它自己。复位必须放在 join 之后：放在前面时，
+        // 旧线程恰在此窗口退出会把刚复位的标志重新置真，而新线程随即启动——
+        // 监视器于是把健康的线程当成死线程重启（多一次 1s join 超时与一次线程泄漏）。
+        entry.renderThreadExited = false
         val generation = runtime.renderGeneration.incrementAndGet()
         entry.running = true
         val renderThread =
