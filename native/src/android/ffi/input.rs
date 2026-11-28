@@ -1,4 +1,5 @@
-use super::query::{session_handle, session_query_channel};
+use super::query::session_query_channel;
+use super::registry::session_handle;
 use super::session::read_jni_string;
 use super::state::read_terminal_flag_jboolean;
 use super::{

@@ -183,3 +183,55 @@ JNI 导出若要等终端线程排空（等新单元数据、等 VT 应答），
 - **WHEN** 换主题时终端线程尚未排空，换主题路径仍在等待排空
 - **THEN** 会话注册表此时仍可取得写锁，销毁或切换会话不被阻塞到排空结束
       （注册表读锁挡住写锁，跨过等待即冻住整台终端）
+
+### Requirement: 持锁期间不得抛 JNI 异常
+
+JNI 抛错（`env.throw_new`／`env.throw`）可能触发 JVM 的 GC safepoint：safepoint
+期间 JVM 要等所有 Java 线程到达安全点，而 JNI 调用线程正卡在自己的 Rust 锁上，
+等不到安全点就放不出锁——持锁抛错会把整台终端冻在 safepoint 上。注册表读锁同时
+挡住销毁/切换会话的写锁，冻住的时间还会被放大。
+
+故锁的持有期内 MUST NOT 抛 JNI 异常：
+
+- 会话句柄 MUST 在注册表读锁内取得、锁外使用；
+- 入参校验与失败抛错 MUST 在锁外完成；
+- 会话锁 MUST 只覆盖不抛错的终端操作，失败 MUST 以返回值带出锁外再抛。
+
+#### Scenario: 会话缺失的异常在锁外抛出
+
+- **WHEN** 注册表里查不到目标会话
+- **THEN** 该次调用 MUST 在释放注册表读锁之后抛 `IllegalStateException`
+
+#### Scenario: 入参越界的异常在锁外抛出
+
+- **WHEN** 尺寸或模式号越界
+- **THEN** 该次调用 MUST 在释放注册表锁与会话锁之后抛 `IllegalArgumentException`
+
+#### Scenario: 会话锁内的失败在锁外转成异常
+
+- **WHEN** 会话锁内的终端操作失败
+- **THEN** 失败 MUST 以返回值带出锁外再抛 `RuntimeException`，MUST NOT 在持锁时抛
+
+### Requirement: 会话注册表锁只由 registry 模块取得
+
+会话注册表与它的读写锁 MUST 只在 `registry` 模块内取得；模块外 MUST 经该模块的
+访问器（`with_entry`、`session_handle`、`session_handles`、`session_ids`、
+`render_wake`、`with_registry_mut`）访问注册表。
+
+这条约束 MUST 由 Rust 可见性保证（注册表与锁是 `registry` 模块的私有项），
+MUST NOT 只靠人工复核：静态扫描看不穿 `let ... else` 的 `else` 块，写不出既可靠
+又不误报的规则，故不用扫描固化。
+
+写锁改动的结果（被摘下的会话条目等）MUST 在写锁释放之后才交给调用方：
+`Session::drop` 会杀死子进程并 join 其读取线程（数十至数百毫秒），持锁销毁会把
+所有会话操作一起堵住。
+
+#### Scenario: 模块外直接取注册表锁
+
+- **WHEN** 在 `registry` 模块之外直接取得注册表的读锁或写锁
+- **THEN** 编译 MUST 失败（注册表与锁是模块私有项）
+
+#### Scenario: 销毁会话不在写锁内丢弃条目
+
+- **WHEN** 销毁会话把条目从注册表摘除
+- **THEN** 条目的丢弃 MUST 发生在写锁释放之后

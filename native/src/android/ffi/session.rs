@@ -1,8 +1,8 @@
-use super::query::session_handle;
+use super::registry::{session_handle, with_registry_mut};
 use super::{
     ACTIVE_SESSION_ID, Arc, Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JNIString, JString,
     Mutex, RenderWake, Session, SessionEntry, ShellEnv, ThrowRuntimeExAndFailure, jboolean, jint,
-    jlong, jni_str, next_session_id, throw_session_missing, wlock_session_registry,
+    jlong, jni_str, next_session_id, throw_session_missing,
 };
 
 // ── 会话生命周期 ──────────────────────────────────────────────────
@@ -156,16 +156,17 @@ pub(super) fn init_session_inner(
             let id = next_session_id();
             let entry = SessionEntry::new(Arc::new(Mutex::new(session)), render_wake);
 
-            let mut registry = wlock_session_registry();
-            registry.insert(id, entry);
             // 原子检查并写入：并发的 `initSession` 调用（`start()` 与在 Kotlin 锁外的
             // `createSession` spawn）不得重复写入活跃 id。
-            let _ = ACTIVE_SESSION_ID.compare_exchange(
-                0,
-                id,
-                std::sync::atomic::Ordering::Release,
-                std::sync::atomic::Ordering::Relaxed,
-            );
+            with_registry_mut(|registry| {
+                registry.insert(id, entry);
+                let _ = ACTIVE_SESSION_ID.compare_exchange(
+                    0,
+                    id,
+                    std::sync::atomic::Ordering::Release,
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+            });
 
             log::info!("FFI: initSession -> id={id}");
             id as jlong
@@ -201,9 +202,8 @@ pub(super) fn destroy_session_inner(_env: &mut Env<'_>, session_id: jlong) -> jb
     // 其读取/等待线程（数十至数百毫秒），期间持有全局注册表锁会阻塞所有会话的
     // pollEvent/feedPty/encodeKeyText。活跃 id 的修正在写锁**临界区内**完成，
     // 使并发的 `switchSession` 不可能插入陈旧值。
-    let removed_entry = {
-        let mut guard = wlock_session_registry();
-        let removed = guard.remove(&id);
+    let removed_entry = with_registry_mut(|registry| {
+        let removed = registry.remove(&id);
         if removed.is_some() {
             // 移除的是活跃会话时，清空活跃 id。
             ACTIVE_SESSION_ID
@@ -216,7 +216,7 @@ pub(super) fn destroy_session_inner(_env: &mut Env<'_>, session_id: jlong) -> jb
                 .ok();
         }
         removed
-    };
+    });
     let removed = removed_entry.is_some();
     // 立即向子进程投递结束信号：注册表移除后，剪贴板应答等异步克隆仍可能短期持
     // 有 Arc<Mutex<Session>>，延迟到 Drop 才杀子进程会让 shell 在 destroySession
@@ -262,13 +262,16 @@ pub(super) fn switch_session_inner(_env: &mut Env<'_>, session_id: jlong) -> jbo
     // 在**写锁**下原子地检查并写入：先读锁检查再无锁写入会留下 TOCTOU 窗口——
     // 并发的 `destroySession` 可能在其间删除该 id，导致存入陈旧的活跃 id。
     // destroy/switch 都是低频操作，写锁争用不成问题。
-    {
-        let guard = wlock_session_registry();
-        if !guard.contains_key(&id) {
-            log::warn!("FFI: switchSession id={id} not found");
-            return JNI_FALSE;
+    let switched = with_registry_mut(|registry| {
+        if !registry.contains_key(&id) {
+            return false;
         }
         ACTIVE_SESSION_ID.store(id, std::sync::atomic::Ordering::Release);
+        true
+    });
+    if !switched {
+        log::warn!("FFI: switchSession id={id} not found");
+        return JNI_FALSE;
     }
     JNI_TRUE
 }

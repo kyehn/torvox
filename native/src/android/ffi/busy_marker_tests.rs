@@ -61,24 +61,28 @@ fn busy_marker_reads_do_not_take_the_session_lock() {
 
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let entry = SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default()));
-    super::wlock_session_registry().insert(SESSION_ID, entry);
+    super::registry::with_registry_mut(|registry| {
+        registry.insert(SESSION_ID, entry);
+    });
 
     let guard: MutexGuard<'_, Session> = session.lock();
     assert!(session.try_lock().is_none(), "前置条件：会话锁须已被占住");
 
-    let registry = super::rlock_session_registry();
-    let entry = registry.get(&SESSION_ID).expect("会话须已登记");
     // 空闲时两个标记都是 0；读它们不得阻塞（本测试若取锁会死锁）。
-    assert_eq!(
-        busy_elapsed_nanos(entry.vt_busy_since_nanos.load(Ordering::Acquire)),
-        0
-    );
-    assert_eq!(
-        busy_elapsed_nanos(entry.pty_send_since_nanos.load(Ordering::Acquire)),
-        0
-    );
+    super::registry::with_entry(SESSION_ID, |entry| {
+        assert_eq!(
+            busy_elapsed_nanos(entry.vt_busy_since_nanos.load(Ordering::Acquire)),
+            0
+        );
+        assert_eq!(
+            busy_elapsed_nanos(entry.pty_send_since_nanos.load(Ordering::Acquire)),
+            0
+        );
+    })
+    .expect("会话须已登记");
 
-    drop(registry);
     drop(guard);
-    super::wlock_session_registry().remove(&SESSION_ID);
+    super::registry::with_registry_mut(|registry| {
+        registry.remove(&SESSION_ID);
+    });
 }

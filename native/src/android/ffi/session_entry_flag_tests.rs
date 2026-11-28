@@ -48,7 +48,9 @@ fn input_path_state_queries_do_not_take_the_session_lock() {
     let entry = SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default()));
 
     // 登记进注册表：读取路径必须能真的找到这条会话才谈得上「读它的标志」。
-    super::wlock_session_registry().insert(SESSION_ID, entry);
+    super::registry::with_registry_mut(|registry| {
+        registry.insert(SESSION_ID, entry);
+    });
 
     // 占住会话锁：此后任何 `session.lock()` 都会阻塞到 guard 被丢弃。
     let guard: MutexGuard<'_, Session> = session.lock();
@@ -65,5 +67,7 @@ fn input_path_state_queries_do_not_take_the_session_lock() {
     assert_eq!(mouse_tracking, JNI_FALSE, "鼠标上报初始须为假");
 
     drop(guard);
-    super::wlock_session_registry().remove(&SESSION_ID);
+    super::registry::with_registry_mut(|registry| {
+        registry.remove(&SESSION_ID);
+    });
 }

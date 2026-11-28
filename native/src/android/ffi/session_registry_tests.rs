@@ -1,11 +1,13 @@
 use std::sync::{Arc, Mutex};
 
+use super::registry::{
+    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, with_entry, with_registry_mut,
+};
 use super::render::pump_sessions;
 use super::{
     ACTIVE_SESSION_ID, MAX_FLOOD_SHED_ANSWERS_PER_FRAME,
     MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION, Ordering, RENDERED_CURSOR_NONE,
-    RENDERED_SCROLLBACK_NONE, RenderWake, SessionEntry, pack_rendered_cursor, presented_frame_seq,
-    rendered_cursor_packed, rendered_scrollback, wlock_session_registry,
+    RENDERED_SCROLLBACK_NONE, RenderWake, SessionEntry, pack_rendered_cursor,
 };
 use crate::terminal::session::Session;
 use jni::sys::jlong;
@@ -26,15 +28,19 @@ const EMPTY_ANSWER: &[u8] = b"\x1b]52;c;\x07";
 /// 或「摘除登记」都会让后续用例读到别人的会话——这类串味只会偶发，
 /// 而在本模块外它读到的正是生产注册表。
 fn pump_once_as_background(session: &Arc<parking_lot::Mutex<Session>>, session_id: u64) {
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(Arc::clone(session), Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(Arc::clone(session), Arc::new(RenderWake::default())),
+        );
+    });
     let previous_active = ACTIVE_SESSION_ID.load(std::sync::atomic::Ordering::Acquire);
     ACTIVE_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
     pump_sessions();
     ACTIVE_SESSION_ID.store(previous_active, std::sync::atomic::Ordering::Release);
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 帧内光标载体的读回：未发布 → 无值，发布可见格 → 该格，发布隐藏格 → 无值，
@@ -48,16 +54,17 @@ fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_C0DE_u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(session, Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(session, Arc::new(RenderWake::default())),
+        );
+    });
     let publish = |id: u64, packed: i64| {
-        wlock_session_registry()
-            .get(&id)
-            .expect("entry must be registered")
-            .rendered_cursor
-            .store(packed, Ordering::Release);
+        with_entry(id, |entry| {
+            entry.rendered_cursor.store(packed, Ordering::Release);
+        })
+        .expect("entry must be registered");
     };
     let info = |row, col, visible| crate::terminal::ghostty_terminal::CursorInfo {
         row,
@@ -92,7 +99,9 @@ fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
 
     assert_eq!(rendered_cursor_packed(session_id + 1), None);
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 已呈现帧计数：首帧前为 0，写入后按序读回，未知会话 → `None`。
@@ -103,22 +112,25 @@ fn presented_frame_seq_reads_count_and_separates_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_F4A0_u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(session, Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(session, Arc::new(RenderWake::default())),
+        );
+    });
 
     assert_eq!(presented_frame_seq(session_id), Some(0));
-    wlock_session_registry()
-        .get(&session_id)
-        .expect("entry must be registered")
-        .presented_frame_seq
-        .fetch_add(1, Ordering::Release);
+    with_entry(session_id, |entry| {
+        entry.presented_frame_seq.fetch_add(1, Ordering::Release);
+    })
+    .expect("entry must be registered");
     assert_eq!(presented_frame_seq(session_id), Some(1));
 
     assert_eq!(presented_frame_seq(session_id + 1), None);
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 帧内回滚长度载体：首帧未取走 → 无值；发布后 → 该帧长度；未知会话 → `None`。
@@ -129,10 +141,12 @@ fn rendered_scrollback_separates_unpublished_from_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_5C40_u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(session, Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(session, Arc::new(RenderWake::default())),
+        );
+    });
 
     assert_eq!(
         rendered_scrollback(session_id),
@@ -140,16 +154,17 @@ fn rendered_scrollback_separates_unpublished_from_unknown_session() {
         "首帧尚未被渲染线程取走时必须与真实的 0 行回滚区分开"
     );
 
-    wlock_session_registry()
-        .get(&session_id)
-        .expect("entry must be registered")
-        .rendered_scrollback
-        .store(524, Ordering::Release);
+    with_entry(session_id, |entry| {
+        entry.rendered_scrollback.store(524, Ordering::Release);
+    })
+    .expect("entry must be registered");
     assert_eq!(rendered_scrollback(session_id), Some(524));
 
     assert_eq!(rendered_scrollback(session_id + 1), None);
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 会话注册表查找的统一入口：未知会话 → `None`，已登记会话 → 读到条目。
@@ -162,12 +177,14 @@ fn session_entry_lookup_separates_unknown_session_from_idle_one() {
     let _registry_access = REGISTRY_ACCESS.lock();
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_5EED_u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(session, Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(session, Arc::new(RenderWake::default())),
+        );
+    });
 
-    let busy_marker = super::state::with_session_entry(session_id, |entry| {
+    let busy_marker = with_entry(session_id, |entry| {
         entry.vt_busy_since_nanos.load(Ordering::Acquire)
     });
     assert_eq!(
@@ -176,12 +193,14 @@ fn session_entry_lookup_separates_unknown_session_from_idle_one() {
         "已登记但空闲的会话须读出 0 而非「缺失」"
     );
     assert_eq!(
-        super::state::with_session_entry(session_id + 1, |_| 1u64),
+        with_entry(session_id + 1, |_| 1u64),
         None,
         "未知会话必须与「已知但空闲」区分开"
     );
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 按会话读标量量：未知会话回落到默认值。
@@ -194,10 +213,12 @@ fn session_scalar_falls_back_to_default_for_unknown_session() {
     let _registry_access = REGISTRY_ACCESS.lock();
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x005C_A1A5_u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(session, Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(session, Arc::new(RenderWake::default())),
+        );
+    });
 
     assert_eq!(
         super::state::session_scalar(session_id as jlong, |entry| {
@@ -212,7 +233,9 @@ fn session_scalar_falls_back_to_default_for_unknown_session() {
         "未知会话必须回落到默认值"
     );
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 后台会话的读请求同样必须被收割并应答。

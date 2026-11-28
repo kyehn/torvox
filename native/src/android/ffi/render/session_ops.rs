@@ -1,7 +1,8 @@
 use super::super::query::{session_query_channel, u64_vec_to_long_array};
+use super::super::registry::session_ids;
 use super::super::{
     Env, EnvUnowned, JClass, JLongArray, JObject, ThrowRuntimeExAndFailure, jlong, jlongArray,
-    jni_str, jobjectArray, jsize, jstring, rlock_session_registry, throw_session_missing,
+    jni_str, jobjectArray, jsize, jstring, throw_session_missing,
 };
 
 // ── 会话枚举与标题 ──────────────────────────────────────────────────
@@ -125,7 +126,7 @@ pub(crate) fn string_to_jstring(env: &mut Env<'_>, text: &str) -> jstring {
 
 /// 会话标识列表 → JNI `LongArray`；注册表为空时返回空数组。
 pub(super) fn list_sessions_inner(env: &mut Env<'_>) -> jlongArray {
-    let ids: Vec<u64> = rlock_session_registry().keys().copied().collect();
+    let ids: Vec<u64> = session_ids();
     u64_vec_to_long_array(env, &ids)
 }
 

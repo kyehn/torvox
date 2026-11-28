@@ -6,7 +6,7 @@
 //! `record.target()` 作 tag），故归位到外观模块即可让 tag 与语义一致，无需任何
 //! 过滤或降级。
 
-use super::query::session_handle;
+use super::registry::session_handle;
 use super::session::read_jni_string;
 use super::{
     Env, EnvUnowned, JClass, JNIString, JString, Mutex, Session, ThrowRuntimeExAndFailure,

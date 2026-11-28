@@ -1,4 +1,4 @@
-use super::super::query::session_handle;
+use super::super::registry::session_handle;
 use super::super::{
     Env, EnvUnowned, Event, FLOOD_SHED_WARN_THROTTLE, JClass, JString,
     MAX_FLOOD_SHED_ANSWERS_PER_FRAME, MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION,
@@ -327,13 +327,15 @@ mod tests {
     /// 两条用例的这段铺陈完全相同：各写一份就是一处真重复（jscpd 命中）。
     fn register_read_request(session_id: u64) -> (u64, MockPtyHandle) {
         let (session, handle) = crate::terminal::mock_pty::mock_arc_session();
-        super::super::super::wlock_session_registry().insert(
-            session_id,
-            super::super::super::SessionEntry::new(
-                Arc::clone(&session),
-                Arc::new(super::super::super::RenderWake::default()),
-            ),
-        );
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.insert(
+                session_id,
+                super::super::super::SessionEntry::new(
+                    Arc::clone(&session),
+                    Arc::new(super::super::super::RenderWake::default()),
+                ),
+            );
+        });
         let mut pending_events = Vec::new();
         handle_clipboard_reads(vec![(session_id, "c".to_string())], &mut pending_events);
         let request_id = match pending_events.as_slice() {
@@ -375,7 +377,9 @@ mod tests {
 
     /// 从会话注册表移除测试会话。
     fn remove_session(session_id: u64) {
-        super::super::super::wlock_session_registry().remove(&session_id);
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.remove(&session_id);
+        });
     }
 
     /// 一条读请求被宿主答复后，应答必须回到 PTY——整条链（登记 → 答复 → 写回）

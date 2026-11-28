@@ -1,6 +1,7 @@
 //! 换主题的锁纪律：等待 VT 线程排空期间不得持有注册表锁。
 
 use super::appearance::apply_theme_to_session;
+use super::registry::with_registry_mut;
 
 /// 换主题等待 VT 线程排空期间，注册表必须仍可写。
 ///
@@ -17,7 +18,7 @@ fn theme_application_does_not_touch_the_registry_lock() {
     let theme = crate::terminal::theme::default_dark();
 
     // 占住注册表写锁：换主题的会话侧动作若取注册表读锁，此刻即阻塞。
-    let registry_guard = super::wlock_session_registry();
-    apply_theme_to_session(&session, theme.name, theme.palette.clone());
-    drop(registry_guard);
+    with_registry_mut(|_| {
+        apply_theme_to_session(&session, theme.name, theme.palette.clone());
+    });
 }

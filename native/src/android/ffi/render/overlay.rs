@@ -1,9 +1,9 @@
-use super::super::query::session_handle;
 use super::super::query::session_query_channel;
+use super::super::registry::{rendered_viewport_row, session_handle};
 use super::super::{
     EnvUnowned, GpuError, JClass, Ordering, RenderState, SEARCH_HIGHLIGHT_CURRENT_ALPHA,
     SEARCH_HIGHLIGHT_OTHER_ALPHA, SearchHighlight, ThrowRuntimeExAndFailure, jint, jlong,
-    render_state_mut, rendered_viewport_row,
+    render_state_mut,
 };
 
 // ── 叠加层与脏区 ────────────────────────────────────────────────────

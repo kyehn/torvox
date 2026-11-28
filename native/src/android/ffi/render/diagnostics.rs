@@ -1,6 +1,7 @@
+use super::super::registry::with_entry;
 use super::super::{
     EnvUnowned, JClass, Ordering, SLOW_RENDER_SAMPLE_THROTTLE, ThrowRuntimeExAndFailure, jint,
-    jlong, render_state_mut, rlock_session_registry,
+    jlong, render_state_mut,
 };
 use super::frame::render_inner;
 
@@ -106,20 +107,15 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_renderW
         // 滚动期间 PTY 洪流会把会话锁按住数十毫秒，渲染线程若在此排队，Kotlin
         // 侧实测每帧 55-60ms（原生 render 本身 <30ms，故 SLOW_RENDER_INNER 不触发）。
         // `new_output` 仍是读后即清；失败帧（count < 0）不消费，留给下一帧。
-        let (new_output, alt_screen_active) = {
-            let registry = rlock_session_registry();
-            match registry.get(&(session_id as u64)) {
-                Some(entry) => {
-                    let new_output = count >= 0 && entry.new_output.swap(false, Ordering::AcqRel);
-                    let alt_screen_active = entry.alt_screen_active.load(Ordering::Acquire);
-                    (
-                        i64::from(new_output),
-                        i64::from(alt_screen_active) * ALT_SCREEN_ACTIVE_BIT,
-                    )
-                }
-                None => (0, 0),
-            }
-        };
+        let (new_output, alt_screen_active) = with_entry(session_id as u64, |entry| {
+            let new_output = count >= 0 && entry.new_output.swap(false, Ordering::AcqRel);
+            let alt_screen_active = entry.alt_screen_active.load(Ordering::Acquire);
+            (
+                i64::from(new_output),
+                i64::from(alt_screen_active) * ALT_SCREEN_ACTIVE_BIT,
+            )
+        })
+        .unwrap_or((0, 0));
         let render_state = render_state_mut();
         let last_frame = render_state
             .as_ref()

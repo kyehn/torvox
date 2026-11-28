@@ -1,5 +1,6 @@
+use super::registry::{session_handle, with_registry_mut};
 use super::state::scroll_target;
-use super::{RenderWake, SessionEntry, rlock_session_registry, wlock_session_registry};
+use super::{RenderWake, SessionEntry};
 use crate::terminal::ghostty_terminal::ViewportTarget;
 use std::sync::Arc;
 
@@ -12,19 +13,16 @@ use std::sync::Arc;
 fn scroll_bookkeeping_lives_on_the_session_and_reset_clears_it() {
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 98_090_101u64;
-    wlock_session_registry().insert(
-        session_id,
-        SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
-    );
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
+        );
+    });
 
     session.lock().set_last_scroll_offset(37);
     // 经注册表读锁取回的句柄看到的是同一份记账（两个会话各自独立，见下一条）。
-    let through_registry = Arc::clone(
-        &rlock_session_registry()
-            .get(&session_id)
-            .expect("已登记")
-            .session,
-    );
+    let through_registry = session_handle(session_id).expect("已登记");
     assert_eq!(through_registry.lock().last_scroll_offset(), 37);
 
     through_registry.lock().reset_terminal();
@@ -34,7 +32,9 @@ fn scroll_bookkeeping_lives_on_the_session_and_reset_clears_it() {
         "重置后 VT 视口已归零，滚动记账必须同步归零，否则下一次滚动按 stale 值算 delta"
     );
 
-    wlock_session_registry().remove(&session_id);
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
 }
 
 /// 两个会话的滚动记账互不相干。

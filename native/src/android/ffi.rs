@@ -11,12 +11,13 @@
 //! 其余等待皆有限额（网格命令 `try_send`、查询 RPC 有界超时、PTY 排空限时，
 //! 线程 join 限时，取纹理另有时限）。`pollEvent` 由活动会话的渲染线程按帧率调用。
 //!
-//! 并发：`SESSION_REGISTRY` 是 `RwLock`（读多于写），`EVENT_QUEUE` 是 `Mutex`，
+//! 并发：会话注册表是 `RwLock`（读多于写，锁只在 `registry` 模块内取得），
+//! `EVENT_QUEUE` 是 `Mutex`，
 //! `ACTIVE_SESSION_ID` 是 `AtomicU64`（`Acquire`/`Release`，0 = 无活跃会话）。
 //! 锁顺序 `SESSION_REGISTRY` → `Session` → `exit_code`；`EVENT_QUEUE` 独立加锁，
 //! 绝不在持有 `Session` 锁时获取。
 
-use parking_lot::{Condvar, Mutex, RwLock};
+use parking_lot::{Condvar, Mutex};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use std::sync::atomic::AtomicBool;
@@ -318,41 +319,6 @@ fn pack_rendered_cursor(info: &crate::terminal::ghostty_terminal::CursorInfo) ->
         RENDERED_CURSOR_NONE
     }
 }
-
-/// 读某会话最近的帧内光标；会话未登记时返回 `None`（调用方据以区分「未知会话」与
-/// 「已知会话但当前无可见光标」）。
-fn rendered_cursor_packed(session_id: u64) -> Option<i64> {
-    let registry = rlock_session_registry();
-    let entry = registry.get(&session_id)?;
-    Some(entry.rendered_cursor.load(Ordering::Acquire))
-}
-
-/// 读某会话最近一帧的回滚长度；会话未登记时返回 `None`，首帧未发布时返回
-/// [`RENDERED_SCROLLBACK_NONE`]。
-fn rendered_scrollback(session_id: u64) -> Option<i32> {
-    let registry = rlock_session_registry();
-    let entry = registry.get(&session_id)?;
-    Some(entry.rendered_scrollback.load(Ordering::Acquire))
-}
-
-/// 读某会话最近一帧的 VT 视口顶部绝对行号；会话未登记时返回 `None`，
-/// 首帧未发布时返回 [`RENDERED_SCROLLBACK_NONE`]。
-fn rendered_viewport_row(session_id: u64) -> Option<i32> {
-    let registry = rlock_session_registry();
-    let entry = registry.get(&session_id)?;
-    Some(entry.rendered_viewport_row.load(Ordering::Acquire))
-}
-
-/// 读某会话已呈现的新数据帧计数；会话未登记时返回 `None`。计数只在呈现完成后写入，
-/// 故读方等到它变化即「内容确已上屏」，而非仅「已被渲染线程取走」。
-fn presented_frame_seq(session_id: u64) -> Option<u64> {
-    let registry = rlock_session_registry();
-    let entry = registry.get(&session_id)?;
-    Some(entry.presented_frame_seq.load(Ordering::Acquire))
-}
-
-static SESSION_REGISTRY: LazyLock<RwLock<HashMap<u64, SessionEntry>>> =
-    LazyLock::new(|| RwLock::new(HashMap::new()));
 
 /// 全局渲染状态：Android 渲染线程使用的 wgpu 渲染器 + 字体管线。首次 `attachWindow`
 /// 时惰性创建，由 JNI 渲染线程持有（Kotlin 渲染循环只从单一线程调用 `render`）。
@@ -767,15 +733,6 @@ fn with_render_state<T>(read: impl FnOnce(&RenderState) -> T) -> Option<T> {
     Some(value)
 }
 
-fn rlock_session_registry() -> parking_lot::RwLockReadGuard<'static, HashMap<u64, SessionEntry>> {
-    // parking_lot 无中毒机制；panic 安全由 `jni_export_guard` 负责。
-    SESSION_REGISTRY.read()
-}
-
-fn wlock_session_registry() -> parking_lot::RwLockWriteGuard<'static, HashMap<u64, SessionEntry>> {
-    SESSION_REGISTRY.write()
-}
-
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 /// pollEvent 扫描中每个后台会话每帧排空的最大 VT 块数。既防止后台会话的读取线程阻塞在
@@ -1031,6 +988,7 @@ mod appearance;
 mod font;
 mod input;
 mod query;
+mod registry;
 mod render;
 mod session;
 mod state;

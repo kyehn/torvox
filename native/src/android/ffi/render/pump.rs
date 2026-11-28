@@ -1,6 +1,7 @@
+use super::super::registry::session_handles;
 use super::super::{
     ACTIVE_SESSION_ID, Arc, EVENT_QUEUE, EnvUnowned, Event, JClass, Mutex, NOTIFICATION_QUEUE,
-    PTY_POLL_CHUNKS_PER_FRAME, Session, ThrowRuntimeExAndFailure, rlock_session_registry,
+    PTY_POLL_CHUNKS_PER_FRAME, Session, ThrowRuntimeExAndFailure,
 };
 use super::clipboard::handle_clipboard_reads;
 
@@ -60,19 +61,20 @@ pub(crate) fn pump_sessions() {
     // 事件都带 session_id（Kotlin 侧对未知会话本就是空操作/幂等回收），
     // take 系调用是锁存式的（恰好一次），不存在双重上报。
     let poll_batch: Vec<(u64, Arc<Mutex<Session>>, bool)> = {
-        let registry = rlock_session_registry();
-        let mut batch = Vec::new();
+        let handles = session_handles();
+        let mut batch = Vec::with_capacity(handles.len());
+        // 活跃会话先处理：它拿全部帧预算，其余会话每帧只分到一小块。
         if active_id != 0
-            && let Some(entry) = registry.get(&active_id)
+            && let Some((_, handle)) = handles.iter().find(|(id, _)| *id == active_id)
         {
-            batch.push((active_id, Arc::clone(&entry.session), true));
+            batch.push((active_id, Arc::clone(handle), true));
         }
         // 后台会话同样先收句柄（跳过活跃者，避免一帧处理两次）。
-        for (id, entry) in registry.iter() {
-            if active_id != 0 && *id == active_id {
+        for (id, handle) in handles {
+            if active_id != 0 && id == active_id {
                 continue;
             }
-            batch.push((*id, Arc::clone(&entry.session), false));
+            batch.push((id, handle, false));
         }
         batch
     };

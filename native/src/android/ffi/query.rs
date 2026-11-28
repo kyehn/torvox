@@ -1,10 +1,12 @@
+use super::registry::{
+    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, session_handle,
+};
 use super::render::string_to_jstring;
 use super::session::read_jni_string;
 use super::{
-    Arc, Env, EnvUnowned, GhosttyTerminal, JClass, JString, Mutex, RENDERED_CURSOR_NONE,
-    RENDERED_SCROLLBACK_NONE, Session, ThrowRuntimeExAndFailure, jboolean, jint, jintArray, jlong,
-    jlongArray, jstring, presented_frame_seq, rendered_cursor_packed, rendered_scrollback,
-    rlock_session_registry, throw_session_missing,
+    Env, EnvUnowned, GhosttyTerminal, JClass, JString, RENDERED_CURSOR_NONE,
+    RENDERED_SCROLLBACK_NONE, ThrowRuntimeExAndFailure, jboolean, jint, jintArray, jlong,
+    jlongArray, jstring, throw_session_missing,
 };
 
 // ── 文本与滚动查询 ──────────────────────────────────────────────
@@ -445,22 +447,13 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
     })
 }
 
-/// 取会话句柄。注册表读锁与**会话锁**都在此释放：两者都可能被 PTY 写入按住数秒
-/// （`feed_pty` 的写入面正是这样克隆出去再写），持锁跨越会让销毁会话的写锁饥饿，
-/// 渲染线程更不该在注册表**写**锁内排队——只读查找一律走本函数。
-pub(super) fn session_handle(session_id: u64) -> Option<Arc<Mutex<Session>>> {
-    rlock_session_registry()
-        .get(&session_id)
-        .map(|entry| Arc::clone(&entry.session))
-}
-
-/// [`session_handle`] 的查询通道版。查询经 500 毫秒有界超时，VT 查询本身
+/// [`super::registry::session_handle`] 的查询通道版。查询经 500 毫秒有界超时，VT 查询本身
 /// 在会话锁外跑。会话不存在时返回 None，由调用方抛出。
 pub(super) fn session_query_channel(
     session_id: u64,
 ) -> Option<flume::Sender<crate::terminal::ghostty_terminal::Query>> {
     Some(
-        session_handle(session_id)?
+        super::registry::session_handle(session_id)?
             .lock()
             .terminal()
             .query_channel(),
