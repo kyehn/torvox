@@ -150,7 +150,7 @@ struct CommandState {
     /// （`SwiftShader` 模拟器上实测 ~5 fps，真实 GPU 上也烧 CPU：
     /// 「20fps 不可接受」）。当单元与光标自上次推送以来都没变时，
     /// 直接跳过发送。
-    last_cell_data_push: Option<(Arc<Vec<CellData>>, CursorInfo)>,
+    last_cell_data_push: Option<FramePushState>,
     /// 网格是否已变更（快照缓存的失效标记）：与 `cached_all_text` 同源失效，
     /// 但它会在 `TakeSnapshot` 消费后清除。
     grid_dirty: bool,
@@ -448,6 +448,20 @@ pub(crate) struct RowCache {
     /// 各存一份等于每帧多两次整网格分配与拷贝。
     cells: Arc<Vec<CellData>>,
     ranges: Vec<std::ops::Range<usize>>,
+}
+
+/// 上一帧推送的去重基线，以及渲染侧脏行掩码所需的记账。
+///
+/// `pending_changed` 必须累计**自上一帧推送以来**所有构建的脏行并集：内容未变的
+/// 构建会被去重跳过而不推送，但它的脏行掩码仍需并入下一次推送——渲染侧的基线是
+/// 最后**推送**出去的那帧，不是最后构建的那帧。
+pub(crate) struct FramePushState {
+    /// 上一帧的光标信息（去重比较只比呈现相关字段，见 `CursorInfo::same_presentation`）。
+    pub(crate) cursor: CursorInfo,
+    /// 上一帧的帧序号，下一帧取 `seq + 1`。
+    pub(crate) seq: u64,
+    /// 自上一帧推送以来累计的脏行掩码。
+    pub(crate) pending_changed: u64,
 }
 
 /// 行级路径的可观测计数，仅测试使用。

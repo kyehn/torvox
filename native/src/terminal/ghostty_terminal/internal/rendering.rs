@@ -119,6 +119,9 @@ impl super::GhosttyTerminal {
         // 本帧内容与上一帧是否逐字节相同：抽取路径顺手判定，供帧发布去重使用。
         // 无可比基线（缓存不可复用）或视口整体平移时一律判「变」。
         let mut content_changed = !reusable_rows || shifted_clean.is_some();
+        // 本帧重抽过的行（保守脏行掩码）：渲染侧据此只比较「可能变了」的行，
+        // 不必再整帧逐字节比对（24×80 实测 48.6µs/帧）。
+        let mut changed_rows: u64 = 0;
         let mut current_row = 0u32;
         let mut extraction_complete = true;
         // 逐单元复用的两处缓冲：组合记号码位与行内单元。
@@ -172,6 +175,9 @@ impl super::GhosttyTerminal {
                 }
                 current_row += 1;
                 continue;
+            }
+            if current_row < u64::BITS {
+                changed_rows |= 1 << current_row;
             }
             #[cfg(test)]
             {
@@ -449,6 +455,13 @@ impl super::GhosttyTerminal {
                     .and_then(|graphics| graphics.generation().ok())
                     .unwrap_or(0),
                 kitty_placement_generation: snapshot.image_placements_generation().unwrap_or(0),
+                // 帧序号由推进入口赋值（它才知道这是第几次推送）。
+                frame_seq: 0,
+                changed_rows: if rows > u64::BITS {
+                    u64::MAX
+                } else {
+                    changed_rows
+                },
             },
             content_changed,
         ))
@@ -822,7 +835,7 @@ impl super::GhosttyTerminal {
         terminal: &libghostty_vt::terminal::Terminal<'alloc, '_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
-        last_push: &mut Option<(Arc<Vec<CellData>>, CursorInfo)>,
+        last_push: &mut Option<super::FramePushState>,
         extractors: &mut RenderExtractors<'alloc>,
     ) {
         Self::push_cell_data(
@@ -848,7 +861,7 @@ impl super::GhosttyTerminal {
         terminal: &Terminal<'alloc, '_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
-        last_push: &mut Option<(Arc<Vec<CellData>>, CursorInfo)>,
+        last_push: &mut Option<super::FramePushState>,
         extractors: &mut RenderExtractors<'alloc>,
     ) {
         if let Some((frame, cursor, content_changed)) = Self::build_cell_data(
@@ -869,8 +882,19 @@ impl super::GhosttyTerminal {
             let unchanged = !content_changed
                 && last_push
                     .as_ref()
-                    .is_some_and(|(_, last_cursor)| *last_cursor == cursor);
+                    .is_some_and(|state| state.cursor.same_presentation(&cursor));
+            // 未推送的构建也要把脏行并进待推掩码：渲染侧的基线是最后推出去的那帧。
+            let pending_changed =
+                last_push.as_ref().map_or(0, |state| state.pending_changed) | cursor.changed_rows;
+            let frame_seq = last_push.as_ref().map_or(1, |state| state.seq + 1);
+            let mut cursor = cursor;
+            cursor.frame_seq = frame_seq;
+            cursor.changed_rows = pending_changed;
             if unchanged {
+                last_push
+                    .as_mut()
+                    .expect("unchanged 蕴含去重基线存在")
+                    .pending_changed = pending_changed;
                 return;
             }
             // 邮箱只留最新一帧：写入即覆盖旧帧，最新的画面不会被丢掉。
@@ -879,7 +903,11 @@ impl super::GhosttyTerminal {
             #[cfg(test)]
             cell_data_mailbox.record_published(&frame);
             cell_data_mailbox.store((Arc::clone(&frame), cursor));
-            *last_push = Some((frame, cursor));
+            *last_push = Some(super::FramePushState {
+                cursor,
+                seq: frame_seq,
+                pending_changed: 0,
+            });
             // 帧已可被取走：叫醒可能正睡在空闲闭锁上的渲染线程。
             if let Some(wake) = frame_wake {
                 wake();

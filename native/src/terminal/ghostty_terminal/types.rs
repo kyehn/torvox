@@ -131,10 +131,42 @@ pub struct CursorInfo {
     /// Kitty 图像存储生成戳（上游 `Graphics::generation`；0 = 从未写入）。
     /// 它只随图像内容增删而变化：图集重传按此门控，滚动/移动放置不应触发重传。
     pub kitty_generation: u64,
+    /// 帧序号：每推送一帧递增一（0 = 从未推送）。
+    ///
+    /// 渲染侧据此判断「本帧的前一帧是否就是它手里的上一帧」：只有连续时才可采用
+    /// 帧内携带的脏行掩码——渲染侧跳过过中间帧时，掩码相对的是被跳过的那帧。
+    pub frame_seq: u64,
+    /// 本帧相对前一帧**可能**变化的行的位掩码（bit r = 第 r 行）。
+    ///
+    /// 保守含义：置位只说明该行被重新抽取过，未必真的变了。多标脏只会多重建一行
+    /// 实例，不会画错。行数超过 64 时置全 1（无法表达，退化为整屏重建）。
+    pub changed_rows: u64,
     /// Kitty 放置生成戳（上游 `RenderState::image_placements_generation`）。
     /// 放置被增删、移动、随滚动/重排都会变化，是「需要重查放置」的唯一可靠信号；
     /// 图像存储生成戳在 ED2 撤下放置时不变，只看它会漏掉首次 clear 的图像残留。
     pub kitty_placement_generation: u64,
+}
+
+impl CursorInfo {
+    /// 两帧的光标呈现是否相同（忽略帧序号与脏行掩码）。
+    ///
+    /// 帧发布去重要的是「这一帧要不要推」，答案只取决于光标呈现与网格内容；
+    /// `frame_seq` 每帧必变，把它算进去会让去重恒判「变了」。
+    #[must_use]
+    pub(crate) fn same_presentation(&self, other: &Self) -> bool {
+        self.row == other.row
+            && self.col == other.col
+            && self.at_wide_tail == other.at_wide_tail
+            && self.visible == other.visible
+            && self.style == other.style
+            && self.scrollback_length == other.scrollback_length
+            && self.viewport_row == other.viewport_row
+            && self.scroll_request_id == other.scroll_request_id
+            && self.rows == other.rows
+            && self.cols == other.cols
+            && self.kitty_generation == other.kitty_generation
+            && self.kitty_placement_generation == other.kitty_placement_generation
+    }
 }
 
 /// 逐单元载荷：会话线程（经 Ghostty `CellIterator` 产生）→ 渲染线程（转为 `CellInstance`

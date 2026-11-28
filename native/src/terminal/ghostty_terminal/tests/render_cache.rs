@@ -610,6 +610,41 @@ fn render_cursor_query_does_not_extract_cells() {
     );
 }
 
+/// 帧序号逐帧递增，脏行掩码只标被重新抽取过的行。
+///
+/// 判别力：渲染侧用掩码取代整帧逐行比较，前提是「掩码标脏的行 ⊇ 真正变了的行」。
+/// 掩码漏标会让渲染侧沿用旧实例（画面停更），故这里钉住「重抽过的行必须置位」，
+/// 并钉住「没重抽的行不得置位」——后者一旦退化，渲染侧又会回到整屏重建。
+#[test]
+fn frame_seq_and_changed_rows_track_reextracted_rows() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"abc\r\ndef");
+    terminal_under_test.flush();
+    let (_, first) = terminal_under_test.receive_cell_data().expect("首帧");
+    assert_eq!(first.frame_seq, 1, "首帧序号从 1 起");
+    assert_eq!(
+        first.changed_rows & ((1 << 24) - 1),
+        (1 << 24) - 1,
+        "首帧没有可比基线，全部 24 行都按重抽计"
+    );
+
+    // 只改第 2 行：只有该行被重新抽取。
+    terminal_under_test.vt_write(b"\x1b[2;1HX");
+    terminal_under_test.flush();
+    let (_, second) = terminal_under_test.receive_cell_data().expect("第二帧");
+    assert_eq!(second.frame_seq, 2, "每推一帧序号递增 1");
+    assert_eq!(
+        second.changed_rows & (1 << 1),
+        1 << 1,
+        "被重新抽取的行必须置位（漏标会让渲染侧沿用旧实例）"
+    );
+    assert_eq!(
+        second.changed_rows.count_ones(),
+        1,
+        "只有一行被重新抽取，其余行不得置位"
+    );
+}
+
 /// 帧发布去重只比本帧重抽过的行，不做整屏 memcmp。
 ///
 /// 判别力：判据是**比较字节数**而非「推没推送」——整屏比较（24×80 约 184KB）

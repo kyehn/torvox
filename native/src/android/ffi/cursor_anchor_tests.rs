@@ -23,6 +23,8 @@ fn cursor_column_folds_onto_the_wide_characters_head() {
         cols: 80,
         kitty_generation: 0,
         kitty_placement_generation: 0,
+        frame_seq: 0,
+        changed_rows: 0,
     };
     let mut render_state = super::render_state_mut();
     let render_state = render_state

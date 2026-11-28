@@ -84,6 +84,8 @@ mod tests {
             cols: 80,
             kitty_generation: 0,
             kitty_placement_generation: 0,
+            frame_seq: 0,
+            changed_rows: 0,
         }
     }
 

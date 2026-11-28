@@ -686,7 +686,28 @@ pub(super) fn render_new_frame(
     let dirty_mask = &mut render_state.dirty_mask;
     dirty_mask.clear();
     dirty_mask.resize(rows_usize, false);
+    // 脏行来源二选一，判据在构建侧给出、渲染侧不得另行推断：
+    // · 快径——帧序号连续（本帧的前一帧就是手里的上一帧）时，直接采用帧内携带的
+    //   保守脏行掩码（抽取路径记账：被重新抽取过的行）；
+    // · 回退——中间帧被邮箱覆盖过（序号跳号）或尺寸/会话不一致时，逐行比较。
+    //   逐行比较是整帧读两遍（24×80 实测 48.6µs/帧），而掩码路径只读被标脏的行。
+    let mask_usable = match &render_state.last_frame {
+        Some((_, old_cursor_info, old_rows, old_cols, cached_session)) => {
+            *cached_session == session_id
+                && *old_rows == rows
+                && *old_cols == cols
+                && old_cursor_info.frame_seq.checked_add(1) == Some(cursor_info.frame_seq)
+                && rows <= u64::BITS
+        }
+        None => false,
+    };
     match &render_state.last_frame {
+        Some(_) if mask_usable => {
+            let mask = cursor_info.changed_rows;
+            for (row, slot) in dirty_mask[..rows_usize].iter_mut().enumerate() {
+                *slot = (mask >> row) & 1 == 1;
+            }
+        }
         Some((old_cells, _, old_rows, old_cols, cached_session))
             if *cached_session == session_id && *old_rows == rows && *old_cols == cols =>
         {
@@ -943,6 +964,8 @@ mod tests {
                 // 生成戳 0 即纯文本会话：无放置可查。
                 kitty_generation: 0,
                 kitty_placement_generation: 0,
+                frame_seq: 0,
+                changed_rows: 0,
             },
             rows: 1,
             cols: 1,

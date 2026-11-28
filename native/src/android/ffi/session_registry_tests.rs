@@ -79,6 +79,8 @@ fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
         cols: 80,
         kitty_generation: 0,
         kitty_placement_generation: 0,
+        frame_seq: 0,
+        changed_rows: 0,
     };
 
     // 首帧尚未被渲染线程取走。
