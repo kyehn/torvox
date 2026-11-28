@@ -447,17 +447,15 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
     })
 }
 
-/// [`super::registry::session_handle`] 的查询通道版。查询经 500 毫秒有界超时，VT 查询本身
-/// 在会话锁外跑。会话不存在时返回 None，由调用方抛出。
+/// 会话的 VT 查询通道；会话不存在时返回 `None`，由调用方抛出。
+///
+/// 取通道**不取会话锁**：注册表项持有终端那一条通道的副本（通道在会话存活期内
+/// 不变），而取会话锁会把 UI 线程上的查询（标题刷新与击键同级、搜索逐键）按在
+/// PTY 收割与 VT 解析上。查询本身经 500 毫秒有界超时，且在会话锁外跑。
 pub(super) fn session_query_channel(
     session_id: u64,
 ) -> Option<flume::Sender<crate::terminal::ghostty_terminal::Query>> {
-    Some(
-        super::registry::session_handle(session_id)?
-            .lock()
-            .terminal()
-            .query_channel(),
-    )
+    super::registry::with_entry(session_id, |entry| entry.query_tx.clone())
 }
 
 // ── 搜索 ──────────────────────────────────────────────────────────

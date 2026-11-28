@@ -42,7 +42,7 @@ use crate::render::GpuError;
 use crate::render::cell_builder::SearchHighlight;
 use crate::render::cell_builder::{SEARCH_HIGHLIGHT_CURRENT_ALPHA, SEARCH_HIGHLIGHT_OTHER_ALPHA};
 use crate::terminal::ShellEnv;
-use crate::terminal::ghostty_terminal::GhosttyTerminal;
+use crate::terminal::ghostty_terminal::{GhosttyTerminal, Query};
 
 use crate::terminal::session::Session;
 use crate::terminal::theme;
@@ -279,6 +279,12 @@ struct SessionEntry {
     /// 会话侧同一份原子量的镜像：查询网格尺寸走 UI 线程，取会话锁会把它按在
     /// PTY 收割与 VT 解析上，并把注册表读锁一并按住（销毁/切换会话都要写锁）。
     grid_size_packed: Arc<AtomicU64>,
+    /// VT 查询通道（与终端那一条同通道）。
+    ///
+    /// 会话锁内克隆的副本：查询通道在会话存活期内不变（RIS 重置只投命令，不换
+    /// 通道），故注册表持一份即可。取查询通道走 UI 线程（标题刷新与击键同级、
+    /// 搜索逐键），取会话锁会把它按在 PTY 收割与 VT 解析上。
+    query_tx: flume::Sender<Query>,
 }
 
 impl SessionEntry {
@@ -290,6 +296,7 @@ impl SessionEntry {
             vt_busy_since_nanos,
             pty_send_since_nanos,
             grid_size_packed,
+            query_tx,
         ) = {
             let session = session.lock();
             (
@@ -299,6 +306,7 @@ impl SessionEntry {
                 session.vt_busy_since_nanos_flag(),
                 session.pty_send_since_nanos_flag(),
                 session.grid_size_mirror(),
+                session.terminal().query_channel(),
             )
         };
         Self {
@@ -314,6 +322,7 @@ impl SessionEntry {
             vt_busy_since_nanos,
             pty_send_since_nanos,
             grid_size_packed,
+            query_tx,
         }
     }
 }
@@ -1031,6 +1040,8 @@ mod kitty_placement_keys_tests;
 mod notification_poll_tests;
 #[cfg(test)]
 mod panic_payload_tests;
+#[cfg(test)]
+mod query_channel_tests;
 #[cfg(test)]
 mod render_frame_lock_tests;
 #[cfg(test)]
