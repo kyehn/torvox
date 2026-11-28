@@ -645,6 +645,33 @@ fn frame_seq_and_changed_rows_track_reextracted_rows() {
     );
 }
 
+/// 视口整体平移后脏行掩码必须覆盖全部行。
+///
+/// 判别力：平移后的行只是换了行号，内容逐字节与上一帧**同位置**的行不同。若掩码
+/// 只标「露出的行」（抽取路径里这些行才是被重新抽取的），渲染侧会沿用旧实例，
+/// 屏幕看起来完全不滚动。故此处钉住「平移帧的掩码全标」。
+#[test]
+fn shifted_frame_marks_every_row_changed() {
+    let mut terminal_under_test = terminal();
+    for line in 0..30 {
+        terminal_under_test.vt_write(format!("line {line:02}\r\n").as_bytes());
+    }
+    terminal_under_test.flush();
+    let _ = terminal_under_test.receive_cell_data().expect("填充帧");
+
+    assert!(
+        terminal_under_test.scroll_viewport(ViewportTarget::Delta(-2)),
+        "上滚必须被接受"
+    );
+    terminal_under_test.flush();
+    let (_, shifted) = terminal_under_test.receive_cell_data().expect("滚动帧");
+    assert_eq!(
+        shifted.changed_rows & ((1 << 24) - 1),
+        (1 << 24) - 1,
+        "视口平移使每一行都换了行号，掩码必须全标（漏标会让屏幕不滚动）"
+    );
+}
+
 /// 帧发布去重只比本帧重抽过的行，不做整屏 memcmp。
 ///
 /// 判别力：判据是**比较字节数**而非「推没推送」——整屏比较（24×80 约 184KB）

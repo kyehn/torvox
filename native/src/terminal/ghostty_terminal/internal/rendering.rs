@@ -121,7 +121,10 @@ impl super::GhosttyTerminal {
         let mut content_changed = !reusable_rows || shifted_clean.is_some();
         // 本帧重抽过的行（保守脏行掩码）：渲染侧据此只比较「可能变了」的行，
         // 不必再整帧逐字节比对（24×80 实测 48.6µs/帧）。
-        let mut changed_rows: u64 = 0;
+        //
+        // 视口整体平移时**全部**行都要标脏：平移后的行只是换了行号，内容逐字节
+        // 与上一帧同位置的行不同——只标「露出行」会让渲染侧沿用旧实例，屏幕不滚动。
+        let mut changed_rows: u64 = if shifted_clean.is_some() { u64::MAX } else { 0 };
         let mut current_row = 0u32;
         let mut extraction_complete = true;
         // 逐单元复用的两处缓冲：组合记号码位与行内单元。
