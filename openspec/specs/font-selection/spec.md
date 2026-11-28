@@ -558,7 +558,9 @@ LRU 的最近使用次序 MUST 仍按帧刷新：每帧每个不同字形刷一�
 （`fontdb::Style::Normal` 且 `fontdb::Weight::NORMAL`），MUST NOT 取库内首个命中面：
 取到 Bold/Oblique 会让整屏无样式正文按那个样式绘制，且 `resolve_style_face` 会把
 「基面已带样式」判成真，后续粗/斜体请求不再合成。族内没有正体面时 MUST 退回首个
-命中面。字面名 `monospace` 的兜底取面 MUST 同样正体优先。
+命中面。字面名 `monospace` 的兜底取面 MUST 同样正体优先。该判定 MUST 覆盖全部
+匹配分支（精确族名、分隔符归一与去空白模糊匹配）：任一分支取首个命中面都会重新
+引入同一缺陷。
 
 #### Scenario: 族文件顺序把粗体排在前面
 

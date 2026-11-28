@@ -399,29 +399,32 @@ impl FontPipeline {
         if cleaned.is_empty() {
             return None;
         }
-        for face in font_database.faces() {
-            for (family, _) in &face.families {
-                let fam_lower = family.to_lowercase();
-                if fam_lower == cleaned || fam_lower.contains(&cleaned) {
-                    return Some(face.id);
-                }
-            }
-        }
+        // 模糊匹配同样 MUST 正体优先：族内面序不可控（用户投放的族文件按
+        // `read_dir` 顺序装库），首个命中不能当成答案。取到粗/斜面会让整屏无样式
+        // 正文按那个样式画，且样式请求因「基面已带样式」不再合成——与精确匹配
+        // 分支同一根因（见 [`Self::find_font_by_name`] 的起始注释）。
         let cleaned_nospace: String = cleaned
             .chars()
             .filter(|character| !character.is_whitespace())
             .collect();
-        for face in font_database.faces() {
-            for (family, _) in &face.families {
-                let fam_nospace: String = family
+        if let Some(face) = font_db::pick_upright_or_first(font_database.faces().filter(|face| {
+            face.families.iter().any(|(family, _)| {
+                let fam_lower = family.to_lowercase();
+                fam_lower == cleaned || fam_lower.contains(&cleaned)
+            })
+        })) {
+            return Some(face.id);
+        }
+        if let Some(face) = font_db::pick_upright_or_first(font_database.faces().filter(|face| {
+            face.families.iter().any(|(family, _)| {
+                family
                     .to_lowercase()
                     .chars()
                     .filter(|character| !character.is_whitespace())
-                    .collect();
-                if fam_nospace == cleaned_nospace {
-                    return Some(face.id);
-                }
-            }
+                    .eq(cleaned_nospace.chars())
+            })
+        })) {
+            return Some(face.id);
         }
         if family_name.eq_ignore_ascii_case("monospace") {
             return font_db::pick_upright_or_first(
@@ -667,6 +670,21 @@ mod tests {
             face.weight,
             face.style
         );
+        // 归一化模糊匹配是另一条分支（精确族名不命中时才走到）：查询串把分隔符
+        // 换掉即触发。库内面序同样是「粗/斜在前」，模糊分支若取首个命中，结果
+        // 仍是粗/斜面——上面钉住的缺陷只是换了个入口。
+        if family.contains(' ') {
+            let normalized_query = family.replace(' ', "_");
+            let selected = FontPipeline::find_font_by_name(&database, &normalized_query)
+                .expect("分隔符归一后的族名必须仍能选中该族");
+            let face = database.face(selected).expect("选中的面在库内");
+            assert!(
+                is_regular(face),
+                "族 {family} 的模糊匹配基面必须是正体面，实际 weight={:?} style={:?}",
+                face.weight,
+                face.style
+            );
+        }
     }
 
     /// 只有分隔符/空白的族名 MUST NOT 匹配到任何面。
