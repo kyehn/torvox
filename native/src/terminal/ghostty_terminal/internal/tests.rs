@@ -299,7 +299,7 @@ pub(crate) fn row_cache_shares_the_published_frame() {
     let mut cache = RowCache::new();
     let cell: CellData = bytemuck::Zeroable::zeroed();
     let frame = Arc::new(vec![cell]);
-    cache.store(&frame, vec![0..frame.len()], 1);
+    cache.store(&frame, std::iter::once(0..frame.len()).collect(), 1);
     assert!(
         Arc::ptr_eq(&cache.cells, &frame),
         "行缓存必须持有与发布帧同一块内存，不得是拷贝"
