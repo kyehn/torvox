@@ -52,6 +52,22 @@
 - **WHEN** 选择激活期间新输出将文本推进回滚区
 - **THEN** 选区端点跟随文本移动
 
+### Requirement: 叠加层禁用时不得处理终端手势
+
+`touchEnabled=false` 时 Surface MUST NOT 向缩放或常规手势检测器投递事件，禁用期间不得启动
+选区、滚动或缩放。禁用当刻 MUST 停止惯性、撤销缩放预览、结束进行中的拖动并清理滚动状态；
+恢复输入后 MUST NOT 沿用上一手势的残留状态。
+
+#### Scenario: 禁用后收到新触摸
+
+- **WHEN** 抽屉或其他叠加层使 `touchEnabled=false` 后收到 DOWN/MOVE
+- **THEN** 不启动选区、滚动或缩放，事件按未消费返回
+
+#### Scenario: 手势进行中禁用输入
+
+- **WHEN** 滚动、缩放或选区拖动进行中 `touchEnabled` 变为 false
+- **THEN** 当前手势立即收尾，后续 MOVE 不得重新启动它，恢复后不得沿用旧状态
+
 ### Requirement: 不支持多击选择
 
 DESIGN 不支持双击/三击/多击选择：多次快速轻击 MUST NOT 触发选词/选行/全选；单击消除选择后 MUST NOT 保留多击计数。

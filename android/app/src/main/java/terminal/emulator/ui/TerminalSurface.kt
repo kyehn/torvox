@@ -309,6 +309,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             isFocusableInTouchMode = value
             if (!value) {
                 clearFocus()
+                input.cancelGestures()
             }
         }
 

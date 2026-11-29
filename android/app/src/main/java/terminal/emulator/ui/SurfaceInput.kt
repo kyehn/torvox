@@ -124,12 +124,47 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
     private fun finishFlingAnimation() {
         flingActive = false
         surface.removeCallbacks(flingStepRunnable)
+        settleScrolling()
+    }
+
+    private fun settleScrolling() {
         surface.isScrolling = false
         surface.scrollAccumulatorPx = 0f
         // 清零走 clearScrollRemainder：手势期间的运动事件已逐帧刷新过滚动运动时钟，
         // 收尾这一笔不是手势（经手势写入口写 0 会把「新输出不贴底」的窗口顺延）。
         surface.viewModel?.runtime?.clearScrollRemainder()
         surface.onScrollingStateChanged?.invoke(false)
+    }
+
+    /** 禁用输入时结束当前手势，恢复后不得沿用旧状态。 */
+    internal fun cancelGestures() {
+        flingActive = false
+        surface.removeCallbacks(flingStepRunnable)
+        if (zoomActive) {
+            surface.onZoomPreview?.invoke(zoomBaseFontSizeSp)
+        }
+        zoomActive = false
+        scaleFactor = 1.0f
+        lastZoomPreviewNanos = 0L
+        if (longPressDragging) {
+            surface.viewModel?.endSelection()
+        }
+        longPressDragging = false
+        longPressDragStarted = false
+        wheelForwarded = false
+        isAfterLongPress = false
+        lastMouseButton = 0
+        if (surface.handleDragController.state != HandleDrag.NONE) {
+            surface.finishHandleDrag()
+        }
+        surface.handleDragController.reset()
+        surface.dismissMagnifier("input disabled")
+        val now = SystemClock.uptimeMillis()
+        val cancellation = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+        scaleDetector.onTouchEvent(cancellation)
+        gestureDetector.onTouchEvent(cancellation)
+        cancellation.recycle()
+        settleScrolling()
     }
 
     @JvmField var isAfterLongPress = false
@@ -639,8 +674,6 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
         // 否则它会消费 DOWN（连同 requestDisallowIntercept）把事件流从叠加层手里抢走，
         // 且在叠加层底下启动选区拖动。
         if (!surface.touchEnabled) {
-            scaleDetector.onTouchEvent(event)
-            gestureDetector.onTouchEvent(event)
             return false
         }
         // 抽屉的边缘滑动手势始于屏幕边缘区（~32dp）。Surface 绝不能消费这些触摸：
