@@ -251,9 +251,11 @@ fun TerminalScreen(
         // 任何可见内容；设置页遮住终端时不必改（那一层盖着整个窗口）。
         val window = (view.context as? Activity)?.window
         val terminalBackgroundArgb = terminalBackground.toArgb()
-        if (window != null && appliedWindowBackground.get() != terminalBackgroundArgb) {
-            window.setBackgroundDrawable(terminalBackgroundArgb.toDrawable())
-            appliedWindowBackground.set(terminalBackgroundArgb)
+        SideEffect(terminalBackgroundArgb) {
+            if (window != null && appliedWindowBackground.get() != terminalBackgroundArgb) {
+                window.setBackgroundDrawable(terminalBackgroundArgb.toDrawable())
+                appliedWindowBackground.set(terminalBackgroundArgb)
+            }
         }
     }
     // `termux.properties` 的按键改写（音量键 / Ctrl+Space / back-key）挂在 Activity
