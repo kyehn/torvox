@@ -602,8 +602,13 @@ impl RowCache {
         ranges: Vec<std::ops::Range<usize>>,
         rows: u32,
     ) {
+        // 行迭代给出的行数少于网格行数时，缺的行按空区间补齐——与
+        // `build_row_ranges` 的口径一致（无单元的行映射为空范围）。多出行则说明
+        // 帧里混进了视口外的单元，整份缓存不可信。
         let covers_frame = ranges.last().is_none_or(|last| last.end == frame.len());
-        if ranges.len() == rows as usize && covers_frame {
+        if ranges.len() <= rows as usize && covers_frame {
+            let mut ranges = ranges;
+            ranges.resize(rows as usize, frame.len()..frame.len());
             self.cells = Arc::clone(frame);
             self.ranges = ranges;
         } else {

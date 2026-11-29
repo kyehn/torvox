@@ -174,6 +174,8 @@ impl super::GhosttyTerminal {
                     &previous_ranges,
                     current_row,
                 ));
+                // 行边界两条分支都要记：漏记会让本行在下一帧被当成空区间。
+                row_ends.push(data.len());
                 #[cfg(test)]
                 {
                     reused_rows += 1;
