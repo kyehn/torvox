@@ -173,42 +173,49 @@ internal class BootstrapManager(
      */
     fun installOffline(uri: Uri) {
         startBootstrapJob { onProgress ->
-            val installer = bootstrapInstaller(onProgress)
-            // 把 SAF URI 内容复制到临时缓存文件——安装器需要一个 File
-            // （它会对 zip 做哈希与流式读取）。缓存目录总是可写，
-            // 且会在系统压力下被清理。
-            _bootstrapProgress.value = BootstrapProgress.Downloading(0, 0)
-            val cacheFile = File(context.cacheDir, "offline-bootstrap.zip")
-            try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    cacheFile.outputStream().use { output ->
-                        copyBootstrapArchive(
-                            input = input,
-                            output = output,
-                            onCopied = { copied ->
-                                _bootstrapProgress.value =
-                                    BootstrapProgress.Downloading(copied, 0)
-                            },
-                        )
-                    }
-                } ?: throw java.io.IOException("Failed to open bootstrap file")
-                val result = installer.install(cacheFile)
-                if (result.isSuccess) {
-                    _bootstrapProgress.value = BootstrapProgress.Complete
-                    _bootstrapResult.value = context.getString(R.string.bootstrap_installed_from_file)
-                    logOutcome(true)
-                } else {
-                    _bootstrapResult.value =
-                        context.getString(
-                            R.string.bootstrap_error,
-                            result.exceptionOrNull()?.javaClass?.simpleName,
-                        )
+            BootstrapOrchestrator.withProcessInstallLock(
+                onBusy = {
+                    _bootstrapResult.value = context.getString(R.string.bootstrap_already_in_progress)
                     logOutcome(false)
+                },
+            ) {
+                val installer = bootstrapInstaller(onProgress)
+                // 把 SAF URI 内容复制到临时缓存文件——安装器需要一个 File
+                // （它会对 zip 做哈希与流式读取）。缓存目录总是可写，
+                // 且会在系统压力下被清理。
+                _bootstrapProgress.value = BootstrapProgress.Downloading(0, 0)
+                val cacheFile = File(context.cacheDir, "offline-bootstrap.zip")
+                try {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        cacheFile.outputStream().use { output ->
+                            copyBootstrapArchive(
+                                input = input,
+                                output = output,
+                                onCopied = { copied ->
+                                    _bootstrapProgress.value =
+                                        BootstrapProgress.Downloading(copied, 0)
+                                },
+                            )
+                        }
+                    } ?: throw java.io.IOException("Failed to open bootstrap file")
+                    val result = installer.install(cacheFile)
+                    if (result.isSuccess) {
+                        _bootstrapProgress.value = BootstrapProgress.Complete
+                        _bootstrapResult.value = context.getString(R.string.bootstrap_installed_from_file)
+                        logOutcome(true)
+                    } else {
+                        _bootstrapResult.value =
+                            context.getString(
+                                R.string.bootstrap_error,
+                                result.exceptionOrNull()?.javaClass?.simpleName,
+                            )
+                        logOutcome(false)
+                    }
+                } finally {
+                    // 中转包无论成败都必须删：留在 cacheDir 的是数百 MB 的引导归档，
+                    // 复制中途失败留下的半截内容同样占着空间。
+                    cacheFile.delete()
                 }
-            } finally {
-                // 中转包无论成败都必须删：留在 cacheDir 的是数百 MB 的引导归档，
-                // 复制中途失败留下的半截内容同样占着空间。
-                cacheFile.delete()
             }
         }
     }

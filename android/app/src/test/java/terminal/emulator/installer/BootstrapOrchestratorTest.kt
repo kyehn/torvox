@@ -1,10 +1,18 @@
 package terminal.emulator.installer
 
+import android.content.ContentResolver
+import android.content.Context
+import android.net.Uri
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -13,6 +21,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import terminal.emulator.BootstrapManager
+import terminal.emulator.R
+import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.util.TerminalDispatchers
 import java.io.File
 
 /**
@@ -116,6 +128,44 @@ class BootstrapOrchestratorTest {
         // Release the gate so the test does not leak a parked coroutine.
         gate.complete(Result.failure(IllegalStateException("released")))
         assertTrue(first.await().isFailure)
+    }
+
+    @Test
+    fun `offline install observes the process wide install lock`() = runBlocking {
+        every { installer.isInstalled() } returns false
+        val gate = CompletableDeferred<Result<File>>()
+        val downloadEntered = CompletableDeferred<Unit>()
+        coEvery { downloader.download(any(), any()) } coAnswers {
+            downloadEntered.complete(Unit)
+            gate.await()
+        }
+        val first = async { orchestrator().ensureBootstrap("https://example.com/x.zip") }
+        withTimeout(30_000) { downloadEntered.await() }
+        val tempDir = File.createTempFile("offline-install-lock", "").apply {
+            delete()
+            mkdirs()
+        }
+        val resolver = mockk<ContentResolver>()
+        val uri = Uri.parse("content://test/bootstrap.zip")
+        every { resolver.openInputStream(uri) } returns null
+        val context = mockk<Context>(relaxed = true)
+        every { context.cacheDir } returns tempDir
+        every { context.contentResolver } returns resolver
+        every { context.getString(R.string.bootstrap_already_in_progress) } returns "busy"
+        val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
+        val manager = BootstrapManager(mockk<SettingsRepository>(relaxed = true), context, scope)
+        try {
+            manager.installOffline(uri)
+            val result = withTimeout(5_000) { manager.bootstrapResult.first { it != null } }
+            assertEquals("busy", result)
+            verify(exactly = 0) { resolver.openInputStream(any()) }
+        } finally {
+            scope.cancel()
+            gate.complete(Result.failure(IllegalStateException("released")))
+            assertTrue(first.await().isFailure)
+            tempDir.deleteRecursively()
+        }
+        Unit
     }
 
     @Test

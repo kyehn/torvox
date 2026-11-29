@@ -103,6 +103,17 @@ bootstrap 经 staging 目录的原子安装行为：解压防护、清单建链�
 - **WHEN** staging 已原子换入 prefix
 - **THEN** 安装完成，应用不执行 prefix 内的任何安装后脚本
 
+### Requirement: 所有安装入口共用进程互斥
+
+同一进程内的在线与离线安装 MUST 共用同一把安装互斥锁，锁覆盖下载或中转复制与安装
+全过程；任一入口持锁时，另一入口 MUST 返回 `already_in_progress`，MUST NOT 读取新归档或
+触碰 staging。
+
+#### Scenario: 在线安装期间拒绝离线安装
+
+- **WHEN** 在线安装已持锁且仍在下载，用户随后选择离线归档
+- **THEN** 离线入口返回 `already_in_progress`，不打开所选 URI
+
 ### Requirement: 离线安装的中转包必须清理
 
 离线安装（本地路径选包）MUST 把引导归档复制到应用数据目录下的中转位置，并 MUST 在复制

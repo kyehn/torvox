@@ -33,6 +33,15 @@ class BootstrapOrchestrator(
         const val ERROR_NO_URL = "no_bootstrap_url"
 
         private val processInstalling = AtomicBoolean(false)
+
+        internal suspend fun <T> withProcessInstallLock(onBusy: () -> T, block: suspend () -> T): T {
+            if (!processInstalling.compareAndSet(false, true)) return onBusy()
+            return try {
+                block()
+            } finally {
+                processInstalling.set(false)
+            }
+        }
     }
 
     fun getInstallStatus(): Status = if (installer.isInstalled()) Status.INSTALLED else state.get()
@@ -59,13 +68,10 @@ class BootstrapOrchestrator(
         // 绝不能同时向同一 staging 目录下载/安装
         // ——它们会删除彼此进行中的文件并损坏安装。
         // NOT_INSTALLED 与 ERROR 两种状态都允许重试。
-        if (!processInstalling.compareAndSet(false, true)) {
-            return@withContext Result.failure(Exception(ERROR_ALREADY_IN_PROGRESS))
-        }
-        try {
+        withProcessInstallLock(
+            onBusy = { Result.failure(Exception(ERROR_ALREADY_IN_PROGRESS)) },
+        ) {
             ensureBootstrapLocked(bootstrapUrl)
-        } finally {
-            processInstalling.set(false)
         }
     }
 
