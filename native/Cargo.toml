@@ -2,7 +2,7 @@
 name = "native"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.99"
+rust-version = "1.100"
 description = "Terminal engine"
 # 基准共用断言工具放在 `benches/support.rs`：它不是基准目标，关掉自动发现，
 # 否则 Cargo 会把它当成一个无 `main` 的 bench 目标去编译。
