@@ -1,9 +1,10 @@
+use super::super::clipboard_requests::CLIPBOARD_REQUESTS;
 use super::super::registry::session_handle;
 use super::super::{
     Env, EnvUnowned, Event, FLOOD_SHED_WARN_THROTTLE, JClass, JString,
     MAX_FLOOD_SHED_ANSWERS_PER_FRAME, MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION,
-    ThrowRuntimeExAndFailure, cancel_request, expire_stale_requests, flood_shed_warn_throttled,
-    jlong, register_request, take_request_slot, unanswered_clipboard_reads,
+    ThrowRuntimeExAndFailure, expire_stale_requests, flood_shed_warn_throttled, jlong,
+    unanswered_clipboard_reads,
 };
 
 use crate::terminal::session::SessionError;
@@ -50,7 +51,7 @@ pub(super) fn handle_clipboard_reads(
     // 工作不属于削减回写，把它算进预算会让负载下的整帧削减全被推迟，遥遥无期。
     let mut flood_shed_deadline: Option<std::time::Instant> = None;
     // 每会话「未作答计数」的帧内缓存：`unanswered_clipboard_reads` 要锁
-    // `REQUEST_REGISTRY` 并遍历全表，而一个 8KB 输出块可含数百条读请求、一帧十块即
+    // `CLIPBOARD_REQUESTS` 并遍历全表，而一个 8KB 输出块可含数百条读请求、一帧十块即
     // 数千次全表扫描——洪泛削减本是为挡住病态远端，不能自己先成为瓶颈。
     // 只缓存**已超限**的会话：削减分支不注册槽位，故其计数在本帧内不变；未超限的
     // 会话走正常分支会注册槽位使计数 +1，缓存会失准，故逐条重算（每会话至多
@@ -115,7 +116,8 @@ pub(super) fn handle_clipboard_reads(
             }
             continue;
         }
-        let request_id = register_request(session_id, selection.clone());
+        let request_id =
+            CLIPBOARD_REQUESTS.register(session_id, selection.clone(), std::time::Instant::now());
         pending_events.push(Event::ClipboardRead {
             session_id,
             request_id,
@@ -123,7 +125,7 @@ pub(super) fn handle_clipboard_reads(
         });
         if session_handle(session_id).is_none() {
             // 会话已消失：丢弃槽位，避免它白占本会话的「未作答」额度。
-            cancel_request(session_id, request_id);
+            CLIPBOARD_REQUESTS.cancel(session_id, request_id);
         }
     }
     // 退回队列：同一会话的退回请求一次灌回并只裁一次。逐条灌回时每次 push 后都要
@@ -232,7 +234,7 @@ pub(super) fn clipboard_result_inner<'local>(
 /// 写回应答要等主端写入锁（最坏 `WRITE_BACK_TIMEOUT`），故不能在答复到达的线程
 /// （宿主 UI 线程）上做，也不能在渲染线程上做。
 fn deliver_host_answer(session_id: u64, request_id: u64, answer: Option<String>) -> bool {
-    let Some(slot) = take_request_slot(session_id, request_id) else {
+    let Some(slot) = CLIPBOARD_REQUESTS.take(session_id, request_id) else {
         return false;
     };
     let Some(sender) = answer_job_sender() else {
