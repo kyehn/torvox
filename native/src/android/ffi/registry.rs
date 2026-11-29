@@ -5,6 +5,9 @@
 //! 锁上，等不到安全点就放不出锁——整台终端冻在 safepoint 上。故注册表锁只在本模块
 //! 内取得：本模块只提供不抛错的访问器，可能抛错的工作一律在调用点、锁外完成。
 //!
+//! 会话句柄也关在本模块内（[`SessionHandle`]）：模块外只能经本模块的访问器取句柄，
+//! 而那些访问器都在读锁释放之后才返回——等会话锁不得跨注册表锁。
+//!
 //! 锁顺序：`SESSION_REGISTRY` → `Session` → `exit_code`（见 `ffi` 模块文档）。
 
 use std::collections::HashMap;
@@ -19,6 +22,29 @@ use super::{AtomicI32, AtomicI64, Mutex, RenderWake, Session, SessionEntry};
 static SESSION_REGISTRY: LazyLock<RwLock<HashMap<u64, SessionEntry>>> =
     LazyLock::new(|| RwLock::new(HashMap::new()));
 
+/// 会话句柄的持有者：字段私有，模块外取不出句柄。
+///
+/// 会话句柄 MUST 在注册表读锁内取得、锁外使用——等会话锁不得跨过注册表锁
+/// （注册表读锁挡住销毁/切换会话的写锁）。把句柄关进本类型，字段的可见性
+/// 即纪律：模块外拿不到 `Arc<Mutex<Session>>`，只能经本模块的访问器
+/// （[`session_handle`] 等）取——那些访问器都在读锁释放之后才返回句柄。
+pub(super) struct SessionHandle(Arc<Mutex<Session>>);
+
+impl SessionHandle {
+    /// 造句柄：注册表项的构造方使用。
+    pub(super) fn new(session: Arc<Mutex<Session>>) -> Self {
+        Self(session)
+    }
+
+    /// 取出会话句柄：只能按值取。
+    ///
+    /// 按值取是关键：`with_entry` 给的是 `&SessionEntry`，取不出里面的句柄，
+    /// 故模块外无法在注册表读锁内拿到句柄去取会话锁。
+    pub(super) fn into_arc(self) -> Arc<Mutex<Session>> {
+        self.0
+    }
+}
+
 /// 在注册表读锁内读会话条目；会话未登记时返回 `None`。
 ///
 /// 闭包不得抛 JNI 异常：读锁在闭包执行期间持有。需要据此判失败的分支一律在调用点
@@ -31,7 +57,7 @@ pub(super) fn with_entry<T>(session_id: u64, work: impl FnOnce(&SessionEntry) ->
 
 /// 取会话句柄（`Arc<Mutex<Session>>`）；注册表读锁在返回前即释放。
 pub(super) fn session_handle(session_id: u64) -> Option<Arc<Mutex<Session>>> {
-    with_entry(session_id, |entry| Arc::clone(&entry.session))
+    with_entry(session_id, |entry| Arc::clone(&entry.session.0))
 }
 
 /// 取渲染唤醒器；会话已销毁时返回 `None`。
@@ -54,7 +80,7 @@ pub(super) struct FrameHandles {
 /// 取帧所需的共享件；会话未登记时返回 `None`。
 pub(super) fn frame_handles(session_id: u64) -> Option<FrameHandles> {
     with_entry(session_id, |entry| FrameHandles {
-        session: Arc::clone(&entry.session),
+        session: Arc::clone(&entry.session.0),
         rendered_cursor: Arc::clone(&entry.rendered_cursor),
         rendered_scrollback: Arc::clone(&entry.rendered_scrollback),
         rendered_viewport_row: Arc::clone(&entry.rendered_viewport_row),
@@ -81,7 +107,7 @@ pub(super) fn session_handles() -> Vec<(u64, Arc<Mutex<Session>>)> {
     SESSION_REGISTRY
         .read()
         .iter()
-        .map(|(id, entry)| (*id, Arc::clone(&entry.session)))
+        .map(|(id, entry)| (*id, Arc::clone(&entry.session.0)))
         .collect()
 }
 

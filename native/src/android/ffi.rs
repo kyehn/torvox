@@ -233,7 +233,9 @@ impl RenderWake {
 }
 
 struct SessionEntry {
-    session: Arc<Mutex<Session>>,
+    /// 会话句柄：关在 [`registry::SessionHandle`] 里，模块外取不出来——
+    /// 会话句柄 MUST 在注册表读锁内取得、锁外使用，这条纪律由字段可见性保证。
+    session: registry::SessionHandle,
     /// 本会话渲染循环的唤醒源。PTY 输出到达（读线程）与 Kotlin 侧信号共用它。
     render_wake: Arc<RenderWake>,
     /// 渲染线程每消费一帧新数据就以 `Release` 写入本会话**那一帧**的光标格
@@ -310,7 +312,7 @@ impl SessionEntry {
             )
         };
         Self {
-            session,
+            session: registry::SessionHandle::new(session),
             render_wake,
             rendered_cursor: Arc::new(AtomicI64::new(RENDERED_CURSOR_NONE)),
             rendered_scrollback: Arc::new(AtomicI32::new(RENDERED_SCROLLBACK_NONE)),

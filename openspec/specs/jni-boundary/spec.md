@@ -275,11 +275,12 @@ JNI 抛错（`env.throw_new`／`env.throw`）可能触发 JVM 的 GC safepoint�
 
 会话注册表与它的读写锁 MUST 只在 `registry` 模块内取得；模块外 MUST 经该模块的
 访问器（`with_entry`、`session_handle`、`session_handles`、`session_ids`、
-`render_wake`、`with_registry_mut`）访问注册表。
+`render_wake`、`with_registry_mut`）访问注册表。会话句柄 MUST 同样只由该模块解出：
+模块外 MUST NOT 能在注册表读锁内取得 `Arc<Mutex<Session>>`。
 
-这条约束 MUST 由 Rust 可见性保证（注册表与锁是 `registry` 模块的私有项），
-MUST NOT 只靠人工复核：静态扫描看不穿 `let ... else` 的 `else` 块，写不出既可靠
-又不误报的规则，故不用扫描固化。
+这条约束 MUST 由 Rust 可见性保证（注册表、锁与句柄都关在 `registry` 模块的私有项
+里），MUST NOT 只靠人工复核：静态扫描看不穿 `let ... else` 的 `else` 块，写不出
+既可靠又不误报的规则，故不用扫描固化。
 
 写锁改动的结果（被摘下的会话条目等）MUST 在写锁释放之后才交给调用方：
 `Session::drop` 会杀死子进程并 join 其读取线程（数十至数百毫秒），持锁销毁会把
@@ -289,6 +290,12 @@ MUST NOT 只靠人工复核：静态扫描看不穿 `let ... else` 的 `else` �
 
 - **WHEN** 在 `registry` 模块之外直接取得注册表的读锁或写锁
 - **THEN** 编译 MUST 失败（注册表与锁是模块私有项）
+
+#### Scenario: 模块外在注册表读锁内取会话句柄
+
+- **WHEN** `registry` 模块之外的代码在注册表读锁内想取出会话句柄去取会话锁
+- **THEN** 编译 MUST 失败：`with_entry` 给的 `&SessionEntry` 取不出里面的句柄
+      （句柄只能按值从 `registry` 模块的私有类型里取出）
 
 #### Scenario: 销毁会话不在写锁内丢弃条目
 
