@@ -505,6 +505,11 @@ struct RenderState {
     kitty_cell_height: f32,
     kitty_frames: Vec<crate::terminal::ghostty_terminal::KittyPlacementFrame>,
     kitty_instances: Vec<crate::render::KittyGraphicsInstance>,
+    /// 已上传图集的逐条目布局（与 `kitty_frames` 等长）。
+    ///
+    /// 复用图集时必须逐条目比对：只比总尺寸不够——删掉一个放置再补一个同宽的，
+    /// 总宽不变而后继条目整体移位，旧 UV 会采样到别人的像素。
+    kitty_atlas_entries: Vec<Option<crate::render::kitty::AtlasEntry>>,
     kitty_uploaded_generation: u64,
     /// Kitty 叠加层自上次**成功呈现**以来是否发生过变化（新增/替换/删除图像）。
     ///
@@ -738,6 +743,7 @@ fn render_state_mut() -> parking_lot::MutexGuard<'static, Option<RenderState>> {
             kitty_cell_height: 0.0,
             kitty_frames: Vec::new(),
             kitty_instances: Vec::new(),
+            kitty_atlas_entries: Vec::new(),
             kitty_uploaded_generation: u64::MAX,
             kitty_overlay_dirty: false,
             dirty: AtomicBool::new(false),
@@ -781,28 +787,33 @@ fn repack_kitty_atlas(
     uploaded_generation: u64,
 ) {
     let max_side = render_state.renderer.max_texture_side();
-    render_state.kitty_instances = if let Some((atlas, atlas_width, atlas_height, instances)) =
-        crate::render::kitty::pack_and_build(
-            &render_state.kitty_frames,
-            cell_width,
-            cell_height,
-            max_side,
-        ) {
-        // 图集被拒（超设备上限、长度不符、尺寸溢出）时纹理为空，而留着按旧图集
-        // 算好的实例会让 `kgp_present` 恒真：绑定组恒 `None` 图像永不出现，
-        // 部分帧增量渲染却被永久关掉，且每帧都因尺寸漂移重打包一次。
-        if render_state
-            .renderer
-            .set_kgp_atlas(&atlas, atlas_width, atlas_height)
+    render_state.kitty_instances =
+        if let Some((atlas, atlas_width, atlas_height, entries, instances)) =
+            crate::render::kitty::pack_and_build(
+                &render_state.kitty_frames,
+                cell_width,
+                cell_height,
+                max_side,
+            )
         {
-            instances
+            // 图集被拒（超设备上限、长度不符、尺寸溢出）时纹理为空，而留着按旧图集
+            // 算好的实例会让 `kgp_present` 恒真：绑定组恒 `None` 图像永不出现，
+            // 部分帧增量渲染却被永久关掉，且每帧都因尺寸漂移重打包一次。
+            if render_state
+                .renderer
+                .set_kgp_atlas(&atlas, atlas_width, atlas_height)
+            {
+                render_state.kitty_atlas_entries = entries;
+                instances
+            } else {
+                render_state.kitty_atlas_entries.clear();
+                Vec::new()
+            }
         } else {
+            render_state.renderer.set_kgp_atlas(&[], 0, 0);
+            render_state.kitty_atlas_entries.clear();
             Vec::new()
-        }
-    } else {
-        render_state.renderer.set_kgp_atlas(&[], 0, 0);
-        Vec::new()
-    };
+        };
     render_state.kitty_uploaded_generation = uploaded_generation;
 }
 

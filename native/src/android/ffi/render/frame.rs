@@ -483,6 +483,7 @@ fn defer_kitty_update(render_state: &mut RenderState, session_changed: bool) {
         render_state.kitty_overlay_dirty = true;
         render_state.kitty_frames.clear();
         render_state.kitty_instances.clear();
+        render_state.kitty_atlas_entries.clear();
     }
 }
 
@@ -660,6 +661,7 @@ pub(super) fn render_new_frame(
         if kitty_generation == 0 {
             render_state.kitty_frames.clear();
             render_state.kitty_instances.clear();
+            render_state.kitty_atlas_entries.clear();
             if render_state.kitty_uploaded_generation != 0 {
                 render_state.renderer.set_kgp_atlas(&[], 0, 0);
                 render_state.kitty_uploaded_generation = 0;
@@ -682,12 +684,19 @@ pub(super) fn render_new_frame(
                     render_state.renderer.max_texture_side(),
                 )
             {
-                // 同图集复用：仅重建实例。防御已上传图集尺寸漂移则全量重传。
-                let (uploaded_width, uploaded_height) = (
-                    render_state.renderer.kgp_atlas_width,
-                    render_state.renderer.kgp_atlas_height,
+                // 同图集复用：仅重建实例。判据是尺寸与逐条目布局都未变——
+                // 只比总尺寸时，删一个放置再补一个同宽的会让后继条目整体移位，
+                // 旧图集里的像素与新 UV 对不上。
+                let reusable = crate::render::kitty::atlas_layout_reusable(
+                    (
+                        render_state.renderer.kgp_atlas_width,
+                        render_state.renderer.kgp_atlas_height,
+                    ),
+                    &render_state.kitty_atlas_entries,
+                    (atlas_width, atlas_height),
+                    &entries,
                 );
-                if atlas_width == uploaded_width && atlas_height == uploaded_height {
+                if reusable {
                     render_state.kitty_instances = crate::render::kitty::build_kitty_instances(
                         &render_state.kitty_frames,
                         atlas_width,
@@ -912,9 +921,16 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
                 &render_state.kitty_frames,
                 render_state.renderer.max_texture_side(),
             )
-            .filter(|(layout_width, layout_height, _)| {
-                *layout_width == render_state.renderer.kgp_atlas_width
-                    && *layout_height == render_state.renderer.kgp_atlas_height
+            .filter(|(layout_width, layout_height, entries)| {
+                crate::render::kitty::atlas_layout_reusable(
+                    (
+                        render_state.renderer.kgp_atlas_width,
+                        render_state.renderer.kgp_atlas_height,
+                    ),
+                    &render_state.kitty_atlas_entries,
+                    (*layout_width, *layout_height),
+                    entries,
+                )
             })
             .map(|(layout_width, layout_height, entries)| {
                 crate::render::kitty::build_kitty_instances(

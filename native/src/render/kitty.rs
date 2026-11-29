@@ -10,10 +10,19 @@ use std::borrow::Cow;
 use crate::render::KittyGraphicsInstance;
 use crate::terminal::ghostty_terminal::KittyPlacementFrame;
 
-/// 图集条目：放置在图集中的像素偏移（实例 UV 归一化用）。
+/// 图集条目：放置在图集中的像素矩形（实例 UV 归一化用）。
+///
+/// 派生比较供复用路径逐条目比对布局：**偏移与尺寸都要一致**才说明已上传图集里
+/// 的像素仍落在新 UV 所指的位置上。只比偏移不够——同一批偏移下，条目高度换了
+/// （同一幅图换了裁剪高度）时，图集里那一列的像素构成已变，UV 却按新尺寸取样，
+/// 采到的是别的条目或透明区。
+#[derive(PartialEq, Eq)]
 pub(crate) struct AtlasEntry {
     atlas_x: u32,
     atlas_y: u32,
+    /// 条目在图集内的像素宽高（源子矩形钳制后的尺寸）。
+    width: u32,
+    height: u32,
 }
 
 /// 图集字节预算：取图像存储上限（`KGP_STORAGE_LIMIT`）。
@@ -83,6 +92,8 @@ fn layout_strip(frames: &[KittyPlacementFrame]) -> Option<StripLayout> {
         entries.push(Some(AtlasEntry {
             atlas_x: width,
             atlas_y: 0,
+            width: rect.2,
+            height: rect.3,
         }));
         clamped.push(rect);
         // 条目紧挨着排：采样越界由着色器按条目钳制（见 `kitty_graphics.wgsl` 的
@@ -132,6 +143,8 @@ fn plan_atlas(frames: &[KittyPlacementFrame]) -> Option<AtlasPlan<'_>> {
                     entries: vec![Some(AtlasEntry {
                         atlas_x: 0,
                         atlas_y: 0,
+                        width: frame.image_width,
+                        height: frame.image_height,
                     })],
                 },
             });
@@ -340,11 +353,8 @@ pub(crate) fn build_kitty_instances(
                 frame.viewport_col as f32 * grid_cell_width + frame.cell_offset_x as f32,
                 frame.viewport_row as f32 * grid_cell_height + frame.cell_offset_y as f32,
             ];
-            let (_, _, clamped_width, clamped_height) =
-                clamp_source(frame, frame.image_width, frame.image_height);
-            if clamped_width == 0 || clamped_height == 0 {
-                return None;
-            }
+            // UV 区域取条目自身的尺寸：它就是打包时写入图集的源子矩形尺寸，
+            // 与图集里的像素严格对应（重算钳制会与打包口径分叉的风险仍在）。
             Some(KittyGraphicsInstance::new(
                 quad_origin,
                 [frame.pixel_width as f32, frame.pixel_height as f32],
@@ -353,8 +363,8 @@ pub(crate) fn build_kitty_instances(
                     entry.atlas_y as f32 / atlas_height_float,
                 ],
                 [
-                    clamped_width as f32 / atlas_width_float,
-                    clamped_height as f32 / atlas_height_float,
+                    entry.width as f32 / atlas_width_float,
+                    entry.height as f32 / atlas_height_float,
                 ],
                 1.0,
             ))
@@ -382,13 +392,19 @@ pub(crate) fn layout_entries(
     Some((layout.width, layout.height, layout.entries))
 }
 
-/// 打包产物：（图集 RGBA，宽，高，实例）。
-type AtlasInstances<'a> = (Cow<'a, [u8]>, u32, u32, Vec<KittyGraphicsInstance>);
+/// 打包产物：（图集 RGBA，宽，高，条目表，实例）。
+type AtlasInstances<'a> = (
+    Cow<'a, [u8]>,
+    u32,
+    u32,
+    Vec<Option<AtlasEntry>>,
+    Vec<KittyGraphicsInstance>,
+);
 
 /// 一站式：打包图集 + 构建实例（FFI 渲染线程入口）。
 /// 无可见放置时返回 None（调用方清空实例与图集）。
 #[must_use]
-pub fn pack_and_build(
+pub(crate) fn pack_and_build(
     frames: &[KittyPlacementFrame],
     grid_cell_width: f32,
     grid_cell_height: f32,
@@ -403,7 +419,23 @@ pub fn pack_and_build(
         grid_cell_width,
         grid_cell_height,
     );
-    Some((atlas, atlas_width, atlas_height, instances))
+    Some((atlas, atlas_width, atlas_height, entries, instances))
+}
+
+/// 已上传图集能否原样复用：图集尺寸与**逐条目**布局都一致。
+///
+/// 只比总尺寸不够：删掉一个放置再补一个同宽的新放置，图集总宽不变，而它之后
+/// 的条目整体左移——此时复用旧图集会让新 UV 采样到别人的像素。只比条目偏移
+/// 同样不够：同一批偏移下条目高度换了（同一幅图换了裁剪高度），图集里那一列
+/// 的像素构成已变，UV 按新尺寸取样就会采到透明区或相邻条目。条目表与 `frames`
+/// 等长，逐项比较（偏移 + 尺寸）即可精确判定。
+pub(crate) fn atlas_layout_reusable(
+    uploaded: (u32, u32),
+    uploaded_entries: &[Option<AtlasEntry>],
+    layout: (u32, u32),
+    entries: &[Option<AtlasEntry>],
+) -> bool {
+    uploaded == layout && uploaded_entries == entries
 }
 
 #[cfg(test)]
@@ -484,6 +516,27 @@ mod tests {
     fn empty_frames_yield_no_atlas() {
         assert!(pack_atlas(&[], TEST_MAX_SIDE).is_none());
         assert!(layout_entries(&[], TEST_MAX_SIDE).is_none());
+    }
+
+    /// 指定像素尺寸的放置帧（源子矩形即整幅图）。
+    fn frame_of_size(width: u32, height: u32) -> KittyPlacementFrame {
+        KittyPlacementFrame {
+            image_id: 3,
+            viewport_col: 0,
+            viewport_row: 0,
+            pixel_width: width,
+            pixel_height: height,
+            source_x: 0,
+            source_y: 0,
+            source_width: width,
+            source_height: height,
+            cell_offset_x: 0,
+            cell_offset_y: 0,
+            z: 0,
+            image_width: width,
+            image_height: height,
+            image_rgba: vec![128u8; (width * height * 4) as usize].into(),
+        }
     }
 
     /// 条目在图集里紧挨着排，UV 覆盖的正是条目自己的纹素。
@@ -630,5 +683,82 @@ mod tests {
             build_kitty_instances(&frames, atlas_width, atlas_height, &entries, 8.0, 16.0);
         assert_eq!(instances.len(), 1);
         assert_eq!(instances[0].quad_origin, [0.0, -32.0]);
+    }
+
+    /// 复用判据必须逐条目比对：总尺寸相同而条目整体移位时，已上传图集里的像素
+    /// 与新的 UV 对不上，必须重打包。
+    ///
+    /// 判别力：把判据改成只比总尺寸，本条断言立即变红——两组布局都是 3x2。
+    #[test]
+    fn atlas_reuse_requires_identical_entry_layout() {
+        // 1x1 + 2x2 与 2x2 + 1x1 的总宽都是 3，但条目落点分别是 [0,1] 与 [0,2]。
+        let first = vec![test_frame(), green_frame_at(0, 0)];
+        let second = vec![green_frame_at(0, 0), test_frame()];
+        let (width_a, height_a, entries_a) = layout_entries(&first, TEST_MAX_SIDE).expect("layout");
+        let (width_b, height_b, entries_b) =
+            layout_entries(&second, TEST_MAX_SIDE).expect("layout");
+        assert_eq!(
+            (width_a, height_a),
+            (width_b, height_b),
+            "前提：两组布局总尺寸相同，只靠尺寸无法区分"
+        );
+        assert!(
+            !atlas_layout_reusable(
+                (width_a, height_a),
+                &entries_a,
+                (width_b, height_b),
+                &entries_b
+            ),
+            "条目移位后不得复用旧图集"
+        );
+        assert!(
+            atlas_layout_reusable(
+                (width_a, height_a),
+                &entries_a,
+                (width_a, height_a),
+                &entries_a
+            ),
+            "同一布局必须可复用"
+        );
+    }
+
+    /// 复用判据必须逐条目比对**尺寸**：同一批偏移下条目高度换了（同一幅图换了
+    /// 裁剪高度），图集里那一列的像素构成已变，UV 按新尺寸取样就会采到透明区。
+    ///
+    /// 判别力：把判据改成只比偏移与总尺寸，本条断言立即变红——两组布局都是
+    /// 3x2，落点也都是 [0,1]，只有条目高度不同。
+    #[test]
+    fn atlas_reuse_requires_identical_entry_sizes() {
+        let tall_first = vec![frame_of_size(1, 2), frame_of_size(2, 1)];
+        let tall_second = vec![frame_of_size(1, 1), frame_of_size(2, 2)];
+        let (width_a, height_a, entries_a) =
+            layout_entries(&tall_first, TEST_MAX_SIDE).expect("layout");
+        let (width_b, height_b, entries_b) =
+            layout_entries(&tall_second, TEST_MAX_SIDE).expect("layout");
+        assert_eq!(
+            (width_a, height_a),
+            (width_b, height_b),
+            "前提：两组布局总尺寸相同"
+        );
+        assert_eq!(
+            entries_a
+                .iter()
+                .map(|entry| entry.as_ref().map(|entry| entry.atlas_x))
+                .collect::<Vec<_>>(),
+            entries_b
+                .iter()
+                .map(|entry| entry.as_ref().map(|entry| entry.atlas_x))
+                .collect::<Vec<_>>(),
+            "前提：两组布局的条目落点也相同，只差尺寸"
+        );
+        assert!(
+            !atlas_layout_reusable(
+                (width_a, height_a),
+                &entries_a,
+                (width_b, height_b),
+                &entries_b
+            ),
+            "条目尺寸变化后不得复用旧图集"
+        );
     }
 }
