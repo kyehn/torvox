@@ -531,7 +531,8 @@ constructor(
             }
         }
         // 首次启动：固定一个按设备自适应的默认字号，使网格在用户触碰字号滑块前即可读。
-        viewModelScope.launch {
+        // 进写入队列：设置存储的写入 MUST 串行（见 [clearAppData] 的同一条理由）。
+        settingsWriteQueue.submit {
             // 屏幕宽与字号上界同源（runtime.screenWidthDp → resources.configuration）：
             // 自建 widthPixels/density 换算是窗口物理宽，与上界用的 configuration
             // 在系统字体缩放/多窗口下不同值，自适应默认字号会按另一个宽度推导。
@@ -621,50 +622,58 @@ constructor(
      * 清空设置内容，删除与用户数据（files 目录下的 home/usr）无关的设置与缓存数据，
      * 并重建 DataStore 的 prefs 目录，使下一次设置写入不会失败。
      *
-     * 全部在 IO 调度器上完成，成功提示经 [transientMessages] 投递（与 `setFontFamily`
-     * 同款）：通道线程安全，界面层在主线程订阅并呈现，不要求调用方切线程。
+     * 整条清除进 [settingsWriteQueue]：清除 MUST 与其它设置变更串行。清除前提交的
+     * 写入若落在清除之后，DataStore 的内存态会把清除前的值重新写回新文件——「已清除」
+     * 的提示遂成假话，用户刚清掉的设置又回来了。队列的顺序在**调用点**确定，故清除
+     * 排在它之前的全部变更之后、它之后的全部变更之前。
+     *
+     * 成功提示经 [transientMessages] 投递（与 `setFontFamily` 同款）：通道线程安全，
+     * 界面层在主线程订阅并呈现，不要求调用方切线程。
      * 有条目删不掉时记错误日志且**不**提示成功——抛异常会经协程默认处理器杀掉整个
      * 进程，而无条件提示又会让用户被告知「已清除」而 `settings.preferences_pb` 原封不动。
      */
     fun clearAppData() {
-        viewModelScope.launch(TerminalDispatchers.inputOutput) {
-            // 先停掉防抖写入：用户在 300ms 窗口内改完 URL 就点清除，
-            // 落盘会发生在删除之后并重建 preferences_pb，清除静默不生效。
-            settingsRepository.dropPendingBootstrapUrlEdits()
-            try {
-                // 先经 DataStore 清空内容：它缓存着已读入的状态，只删文件的话
-                // 内存态仍是旧值，下一次写入还会把旧值整份写回。
-                // 清空失败按未清除记账：照旧提示「已清除」就是把假话当事实。
-                val settingsReset =
-                    runCatchingCancellable { settingsRepository.clearAllSettings() }
-                        .onFailure { LogUtil.error("TerminalViewModel", "clear app data failed to reset settings", it) }
-                        .isSuccess
-                // 进程级 DataStore 单例仍在运行：删后必须重建，
-                // 否则下一次设置写入失败。
-                val watchedDirs = listOf("prefs")
-                val undeletedWatchedDirs =
-                    watchedDirs.filterNot { deletedOrAbsent(context.getDir(it, Context.MODE_PRIVATE)) }
-                // listFiles() 返回 null 是 I/O 失败而非「目录为空」：按未清除记账。
-                val cacheEntries = context.cacheDir.listFiles()
-                val undeletedCacheEntries =
-                    cacheEntries?.filterNot { deletedOrAbsent(it) }?.map { it.name }
-                        ?: listOf("${context.cacheDir.name}(不可枚举)")
-                val survivors =
-                    undeletedWatchedDirs + undeletedCacheEntries +
-                        if (settingsReset) emptyList() else listOf("settings")
-                // 重建必须无条件执行：删除与重建必须成对——目录一旦消失，进程级
-                // DataStore 单例将因父目录缺失而写不进去，此后所有设置写入全失败，
-                // 比不清除更糟。
-                watchedDirs.forEach { context.getDir(it, Context.MODE_PRIVATE) }
-                if (survivors.isNotEmpty()) {
-                    LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
-                    return@launch
-                }
-                transientMessages.send(context.getString(R.string.clear_app_data_done))
-            } finally {
-                // 无论成败都重新接受编辑：否则清除后用户再改 URL 永不落盘。
-                settingsRepository.rearmBootstrapUrlEdits()
+        settingsWriteQueue.submit { clearAppDataNow() }
+    }
+
+    /** 清除的实际执行体；由 [clearAppData] 排进写入队列。 */
+    private suspend fun clearAppDataNow() {
+        // 先停掉防抖写入：用户在 300ms 窗口内改完 URL 就点清除，
+        // 落盘会发生在删除之后并重建 preferences_pb，清除静默不生效。
+        settingsRepository.dropPendingBootstrapUrlEdits()
+        try {
+            // 先经 DataStore 清空内容：它缓存着已读入的状态，只删文件的话
+            // 内存态仍是旧值，下一次写入还会把旧值整份写回。
+            // 清空失败按未清除记账：照旧提示「已清除」就是把假话当事实。
+            val settingsReset =
+                runCatchingCancellable { settingsRepository.clearAllSettings() }
+                    .onFailure { LogUtil.error("TerminalViewModel", "clear app data failed to reset settings", it) }
+                    .isSuccess
+            // 进程级 DataStore 单例仍在运行：删后必须重建，
+            // 否则下一次设置写入失败。
+            val watchedDirs = listOf("prefs")
+            val undeletedWatchedDirs =
+                watchedDirs.filterNot { deletedOrAbsent(context.getDir(it, Context.MODE_PRIVATE)) }
+            // listFiles() 返回 null 是 I/O 失败而非「目录为空」：按未清除记账。
+            val cacheEntries = context.cacheDir.listFiles()
+            val undeletedCacheEntries =
+                cacheEntries?.filterNot { deletedOrAbsent(it) }?.map { it.name }
+                    ?: listOf("${context.cacheDir.name}(不可枚举)")
+            val survivors =
+                undeletedWatchedDirs + undeletedCacheEntries +
+                    if (settingsReset) emptyList() else listOf("settings")
+            // 重建必须无条件执行：删除与重建必须成对——目录一旦消失，进程级
+            // DataStore 单例将因父目录缺失而写不进去，此后所有设置写入全失败，
+            // 比不清除更糟。
+            watchedDirs.forEach { context.getDir(it, Context.MODE_PRIVATE) }
+            if (survivors.isNotEmpty()) {
+                LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
+                return
             }
+            transientMessages.send(context.getString(R.string.clear_app_data_done))
+        } finally {
+            // 无论成败都重新接受编辑：否则清除后用户再改 URL 永不落盘。
+            settingsRepository.rearmBootstrapUrlEdits()
         }
     }
 
