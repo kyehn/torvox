@@ -38,6 +38,19 @@ pub use pipeline::GpuUniforms;
 #[cfg(test)]
 pub(crate) use pipeline::QUAD_CORNERS;
 
+/// 测试计数器 `thread_local!` 的初始化值。
+///
+/// 刻意走非常量函数：clippy 在 aarch64-linux-android 目标上把 `thread_local!`
+/// 的 const 初始化误判为「可改成 const」（host 目标不报），而本仓禁止在生产
+/// 代码里写 `#[allow]`——非常量初始化即让该 lint 不再插手。
+///
+/// 渲染侧的几个计数器（预热遍、UV 归一化）共用此处，避免同一段理由与同一个
+/// 变通在每处各写一遍。
+#[cfg(test)]
+pub(crate) fn test_counter_initial() -> u64 {
+    0
+}
+
 /// 串行化 GPU 基准：软件 Vulkan（Mesa Lavapipe）下每个测试各自建设备，
 /// 并行争抢 CPU 会使吞吐阈值抖动，故整段基准持有锁，保证一次只跑一个。
 #[cfg(test)]
