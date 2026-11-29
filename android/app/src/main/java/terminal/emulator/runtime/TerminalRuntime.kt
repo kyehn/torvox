@@ -2502,7 +2502,7 @@ constructor(
      * 应用字体设置，返回 native 应用结果：true 全会话成功，false 任一失败，
      * null 无会话可验证（调用方此时不得清除设置）。
      */
-    suspend fun applyFontSettings(): Boolean? {
+    suspend fun applyFontSettings(): Boolean? = renderContractMutex.withLock {
         val fontSizeTenths = computeFontSizeTenths()
         appliedFontSizeTenths = fontSizeTenths
         val fontFamily = settingsRepository.fontFamily.first()
@@ -2534,7 +2534,7 @@ constructor(
                 applied = false
             }
         }
-        return applied
+        applied
     }
 
     /**

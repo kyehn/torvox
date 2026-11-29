@@ -487,10 +487,19 @@ LRU 的最近使用次序 MUST 仍按帧刷新：每帧每个不同字形刷一�
 后一次提交 MUST NOT 在前一次原生应用尚未结束时越过它，避免持久化顺序或最终原生状态与
 用户操作顺序相反。
 
+运行期的 `applyFontSettings`、`applySettings` 与建会话后的渲染契约下发 MUST 共用
+`renderContractMutex`；字体应用的设置快照与原生逐会话下发 MUST 位于锁内，MUST NOT
+绕过该锁与另一份完整契约交错覆盖。
+
 #### Scenario: 家族应用期间提交字号
 
 - **WHEN** 一次字体家族提交仍在执行原生应用，随后用户提交新字号
 - **THEN** 字号提交等待家族提交完成后再持久化并应用，不并发交错
+
+#### Scenario: 完整契约下发期间应用字体设置
+
+- **WHEN** 另一次渲染契约下发仍持有 `renderContractMutex`
+- **THEN** `applyFontSettings` 等待锁释放后才读取快照并进入 Bridge
 
 ### Requirement: 字体列表只在真正显示时枚举一次
 
