@@ -450,7 +450,15 @@ fn kitty_cache_invalidation(
     if content_changed || cell_geometry_changed {
         return KittyCacheInvalidation {
             // 换会话时新会话终端侧的图像几何可能不同，即便网格尺寸未变也要同步。
-            sync_cell_size: cell_geometry_changed || session_changed,
+            //
+            // 「空图集 → 首张图像」这一跳同样要同步：会话此前一直是纯文本，
+            // 终端侧从未收到**渲染侧**的单元格几何——宿主推去的是按 surface
+            // 像素整除的近似值（光栅缩放时每列差 1px），终端据此算出的图像
+            // 像素尺寸与渲染侧对不上（80 列宽的图像即差 80px，压到相邻单元格
+            // 上）。生成戳是「图像存储是否为空」的唯一判据（上游：0 即存储为
+            // 空，且撤销后不复用 0），故它为 0 即本会话还从未有过图像，
+            // 终端侧也就从未拿到过渲染侧的几何。
+            sync_cell_size: cell_geometry_changed || session_changed || previous.generation == 0,
             refetch_placements: true,
             overlay_dirty: true,
             repack_atlas: generation_changed || session_changed,

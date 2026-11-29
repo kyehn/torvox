@@ -159,6 +159,33 @@ fn generation_change_repacks_atlas_only() {
     assert!(!invalidation.sync_cell_size, "生成戳变化不涉及单元格尺寸");
 }
 
+/// 「空图集 → 首张图像」这一跳必须把渲染侧的单元格几何同步到终端侧。
+///
+/// 会话此前一直是纯文本：终端侧从未收到**渲染侧**的单元格几何——宿主推去的
+/// 是按 surface 像素整除的近似值（光栅缩放时每列差 1px）。终端按近似值算出的
+/// 图像像素尺寸与渲染侧对不上：80 列宽的图像即差 80px，压到相邻单元格上。
+///
+/// 判别力：旧实现只在「几何变化」或「换会话」时同步，这一跳两者都不成立
+/// （几何未变、还是同一个会话），于是尺寸永远对不上。
+#[test]
+fn first_image_after_pure_text_syncs_cell_size() {
+    let previous = KittyPlacementKeys {
+        generation: 0,
+        ..keys()
+    };
+    let first_image = KittyPlacementKeys {
+        generation: 1,
+        ..previous
+    };
+    let invalidation = kitty_cache_invalidation(first_image, previous, false);
+    assert!(
+        invalidation.sync_cell_size,
+        "首张图像前必须把渲染侧的单元格几何同步到终端侧"
+    );
+    assert!(invalidation.refetch_placements, "首张图像须重查放置");
+    assert!(invalidation.repack_atlas, "首张图像须重打包图集");
+}
+
 /// 纯文本会话（生成戳 0）不触发任何图像路径，但撤下图像时仍须整帧重绘，
 /// 否则累加器里残留的图像像素不会消失。
 #[test]
