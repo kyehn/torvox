@@ -576,6 +576,22 @@ rules:
         - "**/*/androidTest/*"
         # onStartCommand has no scope; dedicated daemon-thread bridge.
         - "**/installer/BootstrapInstallService.kt"
+  - id: no-plain-run-catching
+    patterns:
+      - pattern: runCatching { ... }
+    message: "`runCatching` catches `CancellationException` and breaks structured concurrency. Use `runCatchingCancellable` from `terminal.emulator.util`."
+    severity: ERROR
+    languages: [kotlin]
+    paths:
+      exclude:
+        - "**/*/test/*"
+        - "**/*/tests/*"
+        - "**/*/androidTest/*"
+        # benchmark 模块是独立的仪器测试模块（`targetProjectPath = ":app"`），
+        # 不依赖 app 的实现类，拿不到 `runCatchingCancellable`；它那几处
+        # `runCatching` 只用来断言「解析确实抛错」，全程同步、无协程，
+        # 不存在吞取消信号的问题。
+        - "**/benchmark/src/**"
   - id: no-non-null-assertion
     patterns:
       - pattern: $VAR!!
