@@ -911,7 +911,7 @@ fun TerminalScreen(
                                         )
                                     searchJobHolder.get()?.cancel()
                                     searchDebouncer.cancel()
-                                    scope.launch { clearNativeSearch() }
+                                    searchJobHolder.set(scope.launch { clearNativeSearch() })
                                 } else {
                                     searchState = searchState.copy(query = coerced)
                                     searchJobHolder.get()?.cancel()
@@ -942,7 +942,7 @@ fun TerminalScreen(
                                 searchDebouncer.cancel()
                                 searchJobHolder.get()?.cancel()
                                 surfaceRef.value?.clearSearchHighlights()
-                                scope.launch { clearNativeSearch() }
+                                searchJobHolder.set(scope.launch { clearNativeSearch() })
                             },
                             modifier = Modifier.testTag("TextSearchBar"),
                         )
