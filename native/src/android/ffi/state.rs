@@ -320,6 +320,45 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getPtyS
 /// 返回 true 表示本次写入已生效（或无需写入）。会话锁被 PTY 写入按住时返回 false 且
 /// **不阻塞**：调用方（渲染循环）保留上一次已提交的值，下一帧重试。拖动选区时每帧都会
 /// 调用本函数，阻塞在这里等于把每帧拖到 PTY 输出的时长（真机实测单帧 100ms+）。
+/// 选区写入的结果。
+///
+/// 三态不可并成两态：会话未知（无从写入）与写入未生效（下一帧重试）对调用方的
+/// 处置不同——前者按「无需写入」收场，后者必须让调用方保留旧值并重试。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SelectionWrite {
+    /// 已写入终端。
+    Written,
+    /// 会话未知：无从写入。
+    UnknownSession,
+    /// 会话锁不可用：本次未写入。
+    SessionLocked,
+}
+
+/// 把选区写入终端。
+///
+/// 会话句柄在注册表读锁内取得、锁外使用：拖动选区逐帧调用，注册表读锁挡住
+/// 写锁（销毁/切换会话），等会话锁不得跨过它。取锁用 `try_lock`——拿不到
+/// 就回「未设置」，不排队（选区拖动是逐帧的）。与 `setScrollOffset` 同款。
+pub(super) fn write_selection(
+    session_id: u64,
+    start: (u32, u32),
+    end: (u32, u32),
+    has_selection: bool,
+) -> SelectionWrite {
+    let Some(session) = session_handle(session_id) else {
+        return SelectionWrite::UnknownSession;
+    };
+    let Some(session) = session.try_lock() else {
+        return SelectionWrite::SessionLocked;
+    };
+    if has_selection {
+        session.terminal().set_selection(start, end);
+    } else {
+        session.terminal().clear_selection();
+    }
+    SelectionWrite::Written
+}
+
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSelection(
     mut unowned_env: EnvUnowned<'_>,
@@ -332,29 +371,18 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSele
     has_selection: jboolean,
 ) -> jboolean {
     jni_export_guard!(&mut unowned_env, JNI_TRUE, |_env| {
-        let id = session_id as u64;
-        // 注册表读锁 → 会话锁：与全局锁序一致。选区写入在两把锁内完成，
-        // 会话锁用 `try_lock`——拿不到就回「未设置」，不排队（选区拖动是逐帧的）。
-        let applied = match with_entry(id, |entry| {
-            let Some(session) = entry.session.try_lock() else {
-                return false;
-            };
-            if has_selection == jni::sys::JNI_TRUE {
-                session.terminal().set_selection(
-                    (start_row.max(0) as u32, start_col.max(0) as u32),
-                    (end_row.max(0) as u32, end_col.max(0) as u32),
-                );
-            } else {
-                session.terminal().clear_selection();
-            }
-            true
-        }) {
-            Some(applied) => applied,
+        let outcome = write_selection(
+            session_id as u64,
+            (start_row.max(0) as u32, start_col.max(0) as u32),
+            (end_row.max(0) as u32, end_col.max(0) as u32),
+            has_selection == jni::sys::JNI_TRUE,
+        );
+        match outcome {
             // 会话未知：无从设置选区，按「未设置」回缺省值。
-            None => return Ok(JNI_TRUE),
-        };
-        if !applied {
-            return Ok(JNI_FALSE);
+            SelectionWrite::UnknownSession => return Ok(JNI_TRUE),
+            // 会话锁被占住：本次未写入，调用方保留旧值、下一帧重试。
+            SelectionWrite::SessionLocked => return Ok(JNI_FALSE),
+            SelectionWrite::Written => {}
         }
         // 置脏标志：选区变化必须重绘，即便终端空闲（VT 线程也会重推 CellData，
         // 此处只是唤醒渲染门控而不必等待它）。

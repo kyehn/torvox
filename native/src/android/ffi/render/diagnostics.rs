@@ -100,8 +100,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_renderW
         // BufferQueue 不可 reconfigure 复活，实测会永久黑屏）。
         // `new_output` 是破坏性消费：只在计数非负（帧未被判失败）时取，未呈现的新数据
         // 必须留在通道里等下一帧，否则失败帧会吞掉它。
-        // 会话锁序：注册表读锁 → 会话锁 → RENDER_STATE（`setSelection` 同款，
-        // 不可跨作用域持有）。
+        // 锁序：注册表读锁 → 会话锁 → RENDER_STATE（各锁不得跨作用域持有）。
         //
         // `new_output` 与备用屏标志都从注册表的共享原子量读取，**不取会话锁**：
         // 滚动期间 PTY 洪流会把会话锁按住数十毫秒，渲染线程若在此排队，Kotlin

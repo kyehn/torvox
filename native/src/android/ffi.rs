@@ -1076,6 +1076,8 @@ mod search_highlight_repaint_tests;
 #[cfg(test)]
 mod search_highlight_tests;
 #[cfg(test)]
+mod selection_tests;
+#[cfg(test)]
 mod session_entry_flag_tests;
 #[cfg(test)]
 mod session_registry_tests;
