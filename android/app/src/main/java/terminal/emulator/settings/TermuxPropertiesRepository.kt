@@ -121,7 +121,7 @@ constructor(@ApplicationContext private val context: Context) {
      */
     private fun locate(home: File, name: String): File? {
         val primary = File(File(home, ".termux"), name)
-        if (primary.exists()) {
+        if (Files.exists(primary.toPath(), LinkOption.NOFOLLOW_LINKS)) {
             return primary.takeIf { isReadableRegularFile(it) }
         }
         val secondary = File(File(home, ".config/termux"), name)

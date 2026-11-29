@@ -76,6 +76,21 @@ class TermuxPropertiesRepositoryTest {
 
     /** 配置只在启动时读一次：启动后文件被改写，当前进程不跟着变。 */
     @Test
+    fun `a dangling symlinked primary path does not fall back to the secondary path`() {
+        val link = File(homeDirectory(), ".termux/termux.properties")
+        link.parentFile?.mkdirs()
+        java.nio.file.Files.createSymbolicLink(
+            link.toPath(),
+            File(homeDirectory(), "missing-target").toPath(),
+        )
+        writeConfig(".config/termux/termux.properties", "fullscreen = true")
+        val repository = TermuxPropertiesRepository(context)
+        load(repository)
+        assertFalse(repository.configuration.value.properties.fullscreen)
+        assertNull(repository.configuration.value.propertiesPath)
+    }
+
+    @Test
     fun `the configuration is read only once`() {
         writeConfig(".termux/termux.properties", "fullscreen = true")
         val repository = TermuxPropertiesRepository(context)
