@@ -15,8 +15,8 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 273 | 70725 | 534959 | 3 | 30 | 0.04% |
-| 全量 | 541 | 107081 | 820117 | 26 | 257 | 0.24% |
+| 生产 | 274 | 70659 | 534155 | 3 | 30 | 0.04% |
+| 全量 | 543 | 107144 | 820657 | 26 | 257 | 0.24% |
 
 复算日期：2026-11-29（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 始终与首次基线相同；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
@@ -42,15 +42,17 @@
   106031 行；该次复算为实例构建入口收敛（`CachedInstances::rebuild` 单入口、删除
   `build_instances_from_cell_data`）、适配器失败原因透传与两处失效文档链接修复。克隆集合仍为
   3 / 26 处，两口径重复率均为 0.04% / 0.24%，与基线逐项一致。
-- 2026-11-29：生产 69849 → 70725 行、全量 106031 → 107081 行；该次复算一度出现第 4 至
-  第 6 处生产口径克隆：会话注册表锁收进 `registry` 模块时新增的
+- 2026-11-29：两次复算。生产 69849 → 70659 行、全量 106031 → 107144 行；首次复算一度出现
+  第 4 至第 6 处生产口径克隆：会话注册表锁收进 `registry` 模块时新增的
   `render_frame_lock_tests.rs` 与被改写的 `grid_size_query_tests.rs`、
   `query_channel_tests.rs`、`busy_marker_tests.rs` 各自抄了一份「建会话 → 登记注册表 →
   摘除登记」与「占住会话锁 → 断言锁确已被占住」夹具，规范口径命中 3 处（8 至 10 行）。
   按本规范「同一夹具在两处以上复制时 MUST 收敛为一处共享实现」，该夹具已收敛为
   `registry::register_mock_session`、`registry::remove_session` 与
   `registry::occupy_session_lock` 三个测试夹具，各调用点的判据与超时不变；收敛后生产口径
-  回到 3 处克隆、全量口径回到 26 处，重复率 0.04% / 0.24%，与基线逐项一致。
+  回到 3 处克隆、全量口径回到 26 处，重复率 0.04% / 0.24%，与基线逐项一致。再次复算在
+  OSC 52 读取请求登记表独立成模块、字体目录模块拆分与新帧路径按阶段拆分之后进行，克隆
+  集合与首次基线逐项相同，行数增长来自上述改造及其配套用例。
 
 生产口径三处命中的判定：
 
@@ -300,13 +302,13 @@ if __name__ == "__main__":
 
 | 仓库 | 生产 | 测试 | 合计 |
 | --- | --- | --- | --- |
-| torvox | 42886 | 51908 | 94794 |
+| torvox | 42909 | 52089 | 94998 |
 | termux-app | 26637 | 2471 | 29108 |
 | ghostty-android-terminal | 22381 | 2850 | 25231 |
 | 两个参考项目生产之和 | 49018 | 5321 | 54339 |
 
-判定：生产口径 42886 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
-51908 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
+判定：生产口径 42909 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
+52089 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
 导出相反结论」的条款，该项判定为**不可判定**，并以生产口径数字作为后续复算基线。
 不得以删测试的方式满足规模约束。
 
@@ -320,10 +322,11 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 的配套用例、字形缓存样式面判据与图集回收改造，生产口径仍低于参考项目之和 49018。该日另一次
 复算记录生产 41835 → 42010、测试 51211 → 51318，生产文件 227 个、测试文件 359 → 360 个；
 增长来自剪贴板读应答的唯一写线程改造与其回归用例、cell_builder 的无高亮行级免判与两处用例
-铺陈去重，生产口径仍低于参考项目之和 49018。2026-11-29 的复算记录生产 42010 → 42886、测试
-51318 → 51908，生产文件 227 → 233 个、测试文件 360 → 363 个；增长来自会话注册表锁收进
-`registry` 模块与选区写入的锁纪律修复、Kitty 叠加层缓存与单元颜色规则的深模块改造及其配套
-用例，生产口径仍低于参考项目之和 49018。
+铺陈去重，生产口径仍低于参考项目之和 49018。2026-11-29 的复算记录生产 42010 → 42909、测试
+51318 → 52089，生产文件 227 → 234 个、测试文件 360 → 364 个；增长来自会话注册表锁收进
+`registry` 模块与选区写入的锁纪律修复、Kitty 叠加层缓存与单元颜色规则的深模块改造、OSC 52
+读取请求登记表独立成模块、字体目录模块拆分、新帧路径按阶段拆分及其配套用例，生产口径仍低于
+参考项目之和 49018。
 
 参考项目取自 `termux-app`（v0.119.0-beta.3 分支）与 `ghostty-android-terminal` 的浅克隆，
 与 `docs/specification/DESIGN.md` 点名的两个参考项目一致。
@@ -331,14 +334,15 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 ## 静态形状扫描
 
 - semgrep：`semgrep scan --config .semgrep/rules.yml --json --metrics=off
-  --disable-version-check .`，55 条规则扫过 1740 个文件，**0 findings、0 errors**。
-  扫描文件数随代码树增长（首次基线 1691 → 1693 → 1694 → 1713 → 1717 → 1721 → 1723 → 1740）。
+  --disable-version-check .`，56 条规则扫过 1742 个文件，**0 findings、0 errors**。
+  扫描文件数随代码树增长（首次基线 1691 → 1693 → 1694 → 1713 → 1717 → 1721 → 1723 → 1740 →
+  1742）。
   2026-11-27 的一次复算曾报 637 处：全部来自新增的全仓审查留档——逐文件 SHA-256 摘要列与
   处置表的提交号列命中 `no-git-short-hash-in-source-and-docs`。两列已撤除（`STYLE.md` 本就
   禁止文档出现哈希），复扫 0 findings、0 errors。
   扫描须在 git 仓库内执行并配置 `origin` 远端，否则规则集里的远端引用无法解析。
 - aislop 0.23.1：`npx --yes aislop@latest scan --json native/src`，`score` 100、label
-  `Healthy`、`errors` 0、`warnings` 0、`coverage.supportedFiles` 123、`unsupportedFiles` 0。
+  `Healthy`、`errors` 0、`warnings` 1、`coverage.supportedFiles` 124、`unsupportedFiles` 0。
   此前登记的 `complexity/file-too-large` 告警（`render/cell_builder.rs`）随测试体拆到
   `render/cell_builder/tests/` 后消失，告警归零。按 `code-health`「超大文件阈值必须跨源码
   语言一致应用」，本仓不得为凑行数阈值拆分生产源码文件。该工具扫不到 Kotlin 源码，只能
@@ -349,7 +353,10 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   Healthy、0 errors、0 warnings、`supportedFiles` 116、`unsupportedFiles` 0；同参数在同日
   更早一次提交树上复跑亦为 116，故上条的 117 与同参数复跑结果不符，据实订正（该次基线
   数字未参与任何判定，仅作留档）。2026-11-29 复算为 score 100、Healthy、0 errors、
-  0 warnings、`supportedFiles` 123、`unsupportedFiles` 0。
+  0 warnings、`supportedFiles` 123、`unsupportedFiles` 0；同日更晚一次复算为 score 100、
+  Healthy、0 errors、1 warning、`supportedFiles` 124、`unsupportedFiles` 0，该 1 条告警是
+  `complexity/file-too-large`（`render/font/font_db.rs`，1210 行，越过工具 1100 行的提示
+  线）。按 `code-health` 的同一口径，行数不构成拆分理由，该告警只作事实留档。
 - clippy pedantic（一次性评估，非门禁；2026-11-27 复算）：`cargo clippy --all-targets --
   -W clippy::pedantic` 给出 605 条告警，分类为数值转换 425 条（`cast_sign_loss` 144、
   `cast_possible_truncation` 118、`cast_precision_loss` 114、`cast_possible_wrap` 49）、
@@ -581,7 +588,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 
 | 项 | 规范依据 | 落地方案（未实施） | 当次实测基线 |
 | --- | --- | --- | --- |
-| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60` 两步 | aislop：score 100、Healthy、0 errors、0 warnings、supportedFiles 123；jscpd：生产口径 3 处克隆 / 30 行 / 0.04% |
+| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60` 两步 | aislop：score 100、Healthy、0 errors、1 warning、supportedFiles 124；jscpd：生产口径 3 处克隆 / 30 行 / 0.04% |
 | rapidocr OCR 自动化 | `docs/specification/TESTING.md` 环境节 | `scripts/` 增 OCR 判定脚本并在 CI 模拟器步骤调用 | 未实跑（本次无截图产物） |
 | CI 产物哈希比对 | `vercel-labs-wterm` 研究结论 | CI 增产物 sha256 记录步骤 | CI 现无产物哈希步骤 |
 | Android 15+ 16KB 页 `.so` 对齐 | `GlobalTechInfo-RedTerm` 研究结论 | `android/app/build.gradle.kts` 按 AGP 16KB 对齐指南调整打包 | `android/app/build.gradle.kts` 现无 16KB 对齐配置 |
@@ -595,8 +602,8 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **12**（2026-11-24 起，最近一次 2026-11-29：
-2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 一次），
+静态形状扫描与依赖事实复算。当前计数为 **13**（2026-11-24 起，最近一次 2026-11-29：
+2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 两次），
 已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的基线逐项对照，出现
 偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
 
@@ -648,6 +655,13 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 一次复算相同；SLOC 与行数增长来源已写明；形状扫描相对基线仅 `expect` 26 → 27（新增一处在
 渲染的去重基线断言，与其余不变量断言同一形态），semgrep 0 findings、0 errors，aislop score
 100、0 告警；依赖坐标与版本逐项未变。
+
+2026-11-29 的另一次复算：在 OSC 52 读取请求登记表独立成模块、字体目录模块拆分、新帧路径按
+阶段拆分与离线安装进程互斥锁之后的新代码树上复算：规范口径克隆集合仍为首次基线那 3 / 26 处，
+严格口径 52 处命中的集合与同日更早一次复算逐项相同（集合差为空），SLOC 与行数增长来源已写明；
+形状扫描逐项与基线一致（`unwrap` 0、`expect` 27、`panic!` 5、`unsafe` 132），semgrep 0 findings、
+0 errors，aislop score 100、1 warning（`render/font/font_db.rs` 越过 1100 行提示线，按
+`code-health` 的同一口径不作拆分理由），依赖坐标与版本逐项未变。
 
 ## vendor 与硬编码核对
 
