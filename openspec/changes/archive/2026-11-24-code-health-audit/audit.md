@@ -15,8 +15,8 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 274 | 70672 | 534266 | 3 | 30 | 0.04% |
-| 全量 | 544 | 107191 | 821103 | 26 | 257 | 0.24% |
+| 生产 | 276 | 70850 | 535039 | 3 | 30 | 0.04% |
+| 全量 | 553 | 107903 | 826439 | 27 | 265 | 0.25% |
 
 复算日期：2026-11-29（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 始终与首次基线相同；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
@@ -57,6 +57,13 @@
   进行：生产 70659 → 70672 行、全量 107144 → 107191 行（源文件 543 → 544），增长来自
   新增的 IME 用例与启动、基准修复的配套改动；克隆集合仍为首次基线那 3 / 26 处，两口径
   重复率均为 0.04% / 0.24%，与基线逐项一致。
+- 2026-11-29：又一次复算。生产 70672 → 70850 行、全量 107191 → 107903 行（源文件 274 →
+  276、544 → 553），增长来自设置写入顺序化、配置路径三态探测、字体族纠正性清除的条件删除、
+  清除应用数据的删除改为不跟随符号链接（新增 `util/FileDeletion.kt`）与其配套用例。规范口径
+  的克隆集合仍是首次基线那 3 处（生产 0.04%）；全量口径新增 1 处命中，是
+  `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形 import 段（9 行），判为天然相似
+  （理由见下方全量口径判定第 1 类），故全量口径重复率由 0.24% 升到 0.25% 是新增一处
+  import 段命中与分母增长共同所致，不是新增真重复。
 
 生产口径三处命中的判定：
 
@@ -67,20 +74,23 @@
 3. `res/drawable/launcher_monochrome.xml` 与 `res/drawable/logo_art.xml` 的 `<vector>` 头与
    `<group>` 变换。Android drawable 不支持跨文件引用几何，单色版必须自带路径。
 
-全量口径比生产口径多出的 23 处命中，判定为：
+全量口径比生产口径多出的 24 处命中，判定为：
 
-- 22 处是跨文件的同形包声明与 import 段。其中 21 处在测试文件之间，1 处
+- 23 处是跨文件的同形包声明与 import 段。其中 22 处在测试文件之间，1 处
   （`SettingsDataStoreProvider.kt` 与 `SettingsRepositoryTest.kt`）一端是生产文件的头部、
   另一端是测试文件的同形头部；`HardKeyboardMultipleArrivalTest.kt` 与
   `StickyCtrlInterruptInstrumentedTest.kt`、`RenderPauseSemanticsTest.kt` 与
   `VtCorrectnessInstrumentedTest.kt` 两组的片段尾部各带本用例自己的说明注释，被判为同一
-  类 import 样板。各文件按需 import 同一组 JUnit、Compose 与测试 API，合并同样只得到
+  类 import 样板。新增的一处是 `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形 import
+  段（9 行）：两文件各自按需 import 同一组 JUnit 与被测类，合并同样只得到只为转发符号的
+  中间层。各文件按需 import 同一组 JUnit、Compose 与测试 API，合并同样只得到
   只为转发符号的中间层。
 - 1 处是 `TermuxPropertiesParserTest.kt` 内两段结构相同的测试数据（坏对象只丢一项与相邻
   用例的同形断言段）。两用例断言的键不同，抽公共夹具会掩盖各自的不变量。
 
 结论：生产口径无真重复，未做代码改动。生产口径三处命中的文件对与首次基线完全相同，
-重复率由 0.05% 降到 0.04% 是分母增长所致，不是新增或消除克隆。
+重复率由 0.05% 降到 0.04% 是分母增长所致，不是新增或消除克隆。全量口径新增的一处为
+import 段命中，同样不构成真重复。
 
 复算期间曾出现第 4 处生产口径克隆：`native/src/terminal/pty/tests.rs` 内
 `chdir_changes_working_directory` 与 `missing_working_directory_falls_back_to_root`
@@ -96,14 +106,18 @@
 
 - 工具与参数：`jscpd` 4.0.5，`--min-lines 5 --min-tokens 40`，范围为 `native/src` 与
   `android/app/src/main`，并排除测试专用文件（`tests/` 目录、`*_tests.rs`、`*Test.kt`）。
-- 结果：52 处命中，其中 35 处触及生产文件（34 处两侧均为生产代码、1 处一侧生产一侧测试），
+- 结果：53 处命中，其中 36 处触及生产文件（35 处两侧均为生产代码、1 处一侧生产一侧测试），
   17 处两侧均为测试代码（测试夹具、断言样板与仅测试使用的计数器）。
   相对 2026-11-28 的同参数复扫，新增的一处是 `android/ffi/render/kitty_cache/tests.rs` 内
   两个用例各自的缓存构造段（6 行），其余命中集合不变，即上述逐类判定沿用不变。
+  2026-11-29 的又一次复扫相对同日上一次：原先 `DocumentMutations.kt` 与
+  `DocumentQueries.kt` 之间那处 6 行的 import 段命中消失，改为 `util/FileDeletion.kt`
+  的 import 段与这两个文件各命中一处（同一段 import 现在出现在三个文件里）。三处都属
+  第 1 类的 import 段样板，判定不变。
 
-触及生产文件的 35 处逐类判定：
+触及生产文件的 36 处逐类判定：
 
-1. Kotlin 的包声明与 import 段（13 处）：各文件按需 import 同一组 Compose 与项目符号，
+1. Kotlin 的包声明与 import 段（14 处）：各文件按需 import 同一组 Compose 与项目符号，
    合并只能靠通配导入或门面对象，换来的是可读性与静态检查退化，违 `STYLE.md` 的一次性
    抽象禁令。判为天然相似。
 2. Android 资源（3 处）：`launcher_monochrome.xml` 与 `logo_art.xml` 的 `<vector>` 头与
