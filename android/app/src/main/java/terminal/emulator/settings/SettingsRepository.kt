@@ -339,10 +339,18 @@ constructor(private val provider: SettingsDataStoreProvider) {
 
     suspend fun setFontFamily(family: String) = put(Keys.FONT_FAMILY, family)
 
-    /** 清除无效的字体族设置（DESIGN 字体选择节：设置数据错误 → 清除设置数据）。 */
-    suspend fun clearFontFamily() {
+    /**
+     * 清除无效的字体族设置（DESIGN 字体选择节：设置数据错误 → 清除设置数据）。
+     *
+     * 只在存储值仍等于 [expected] 时才删。清除的依据是「读到的那份快照」，快照可能
+     * 已经过时：会话启动路径读到无效族、原生拒绝它之后，用户已在设置页选了别的族并
+     * 落盘。DataStore 的写事务按到达顺序提交，无条件删除若落在用户写入之后，就会把
+     * 用户的新选择一并抹掉，且没有任何提示。条件删除把纠正与被纠正的那个值绑在一起：
+     * 值已经变了，就不再是同一个错误。
+     */
+    suspend fun clearFontFamily(expected: String) {
         provider.dataStore.edit { prefs ->
-            prefs.remove(Keys.FONT_FAMILY)
+            if (prefs[Keys.FONT_FAMILY] == expected) prefs.remove(Keys.FONT_FAMILY)
         }
     }
 

@@ -128,6 +128,10 @@ name 表里，只有读完 `fonts.xml` 声明的全部文件才能得到。渲�
 设置（`SettingsRepository.clearFontFamily`），使会话回落默认；MUST NOT 只弹 toast
 掩盖失败。无会话可验证（返回 null）时不做处理。
 
+清除 MUST 只作用于被判定为无效的那个值：MUST NOT 删除与判定依据不同的当前值。
+判定依据是读到的那份快照，而快照可能已经过时——用户此刻已选了别的族并落盘，
+无条件删除会把用户的新选择一并抹掉，且没有任何提示。
+
 #### Scenario: 无效 family 被清除
 
 - **WHEN** `setFontFamily` native 返回 false
@@ -137,6 +141,11 @@ name 表里，只有读完 `fonts.xml` 声明的全部文件才能得到。渲�
 
 - **WHEN** `setFontFamily` 因无会话返回 null
 - **THEN** 设置保持原值，不清除也不报错
+
+#### Scenario: 迟到的纠正不抹掉更新的选择
+
+- **WHEN** 依据旧快照判定某个 family 无效，而存储值已被用户改成另一个 family
+- **THEN** 当前值保持不变，不清除也不报错
 
 ### Requirement: 主字体选择降级梯次
 

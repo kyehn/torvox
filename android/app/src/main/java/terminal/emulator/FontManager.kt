@@ -67,7 +67,7 @@ internal class FontManager(
     private suspend fun clearUnknownFontFamily(requestedFamily: String, applied: Boolean?) {
         if (applied != false) return
         LogUtil.error("FontManager", "Unknown font family, clearing setting: $requestedFamily")
-        settingsRepository.clearFontFamily()
+        settingsRepository.clearFontFamily(requestedFamily)
     }
 
     /**

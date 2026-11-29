@@ -185,8 +185,24 @@ class SettingsRepositoryTest {
         assertEquals("", repository.fontFamily.first())
         repository.setFontFamily("Noto Sans Mono")
         assertEquals("Noto Sans Mono", repository.fontFamily.first())
-        repository.clearFontFamily()
+        repository.clearFontFamily("Noto Sans Mono")
         assertEquals("", repository.fontFamily.first())
+    }
+
+    /**
+     * 迟到的纠正性清除不得抹掉用户刚选的新族。
+     *
+     * 清除的依据是「读到的那份快照」：会话启动路径读到无效族、原生拒绝它之后，用户
+     * 已在设置页选了别的族并落盘。DataStore 的写事务按到达顺序提交，纠正若落在用户
+     * 写入之后就会把新选择一并删掉——用户的选择无声消失，且没有任何提示。
+     */
+    @Test
+    fun `clearing a stale invalid font family keeps a newer user choice`() = runTest {
+        repository.setFontFamily("Invalid Family")
+        val staleSnapshot = repository.fontFamily.first()
+        repository.setFontFamily("Valid Family")
+        repository.clearFontFamily(staleSnapshot)
+        assertEquals("Valid Family", repository.fontFamily.first())
     }
 
     @Test
