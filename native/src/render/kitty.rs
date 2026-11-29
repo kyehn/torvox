@@ -10,14 +10,15 @@ use std::borrow::Cow;
 use crate::render::KittyGraphicsInstance;
 use crate::terminal::ghostty_terminal::KittyPlacementFrame;
 
-/// 图集条目：放置在图集中的像素矩形（实例 UV 归一化用）。
+/// 图集条目：像素来源及其在图集中的矩形（实例 UV 归一化用）。
 ///
-/// 派生比较供复用路径逐条目比对布局：**偏移与尺寸都要一致**才说明已上传图集里
-/// 的像素仍落在新 UV 所指的位置上。只比偏移不够——同一批偏移下，条目高度换了
-/// （同一幅图换了裁剪高度）时，图集里那一列的像素构成已变，UV 却按新尺寸取样，
-/// 采到的是别的条目或透明区。
+/// 派生比较供复用路径逐条目比对：图像 id、源子矩形、图集落点与尺寸全部一致，
+/// 才说明已上传像素仍与新 UV 一一对应。
 #[derive(PartialEq, Eq)]
 pub(crate) struct AtlasEntry {
+    image_id: u32,
+    source_x: u32,
+    source_y: u32,
     atlas_x: u32,
     atlas_y: u32,
     /// 条目在图集内的像素宽高（源子矩形钳制后的尺寸）。
@@ -90,6 +91,9 @@ fn layout_strip(frames: &[KittyPlacementFrame]) -> Option<StripLayout> {
             continue;
         }
         entries.push(Some(AtlasEntry {
+            image_id: frame.image_id,
+            source_x: rect.0,
+            source_y: rect.1,
             atlas_x: width,
             atlas_y: 0,
             width: rect.2,
@@ -141,6 +145,9 @@ fn plan_atlas(frames: &[KittyPlacementFrame]) -> Option<AtlasPlan<'_>> {
                     width: frame.image_width,
                     height: frame.image_height,
                     entries: vec![Some(AtlasEntry {
+                        image_id: frame.image_id,
+                        source_x: 0,
+                        source_y: 0,
                         atlas_x: 0,
                         atlas_y: 0,
                         width: frame.image_width,
@@ -422,13 +429,10 @@ pub(crate) fn pack_and_build(
     Some((atlas, atlas_width, atlas_height, entries, instances))
 }
 
-/// 已上传图集能否原样复用：图集尺寸与**逐条目**布局都一致。
+/// 已上传图集能否原样复用：图集尺寸与逐条目像素来源、布局都一致。
 ///
-/// 只比总尺寸不够：删掉一个放置再补一个同宽的新放置，图集总宽不变，而它之后
-/// 的条目整体左移——此时复用旧图集会让新 UV 采样到别人的像素。只比条目偏移
-/// 同样不够：同一批偏移下条目高度换了（同一幅图换了裁剪高度），图集里那一列
-/// 的像素构成已变，UV 按新尺寸取样就会采到透明区或相邻条目。条目表与 `frames`
-/// 等长，逐项比较（偏移 + 尺寸）即可精确判定。
+/// 条目表与 `frames` 等长；图像 id、源子矩形、图集落点或尺寸任一变化都会改变
+/// 打包后的像素，必须重传，不能只凭图集总尺寸复用。
 pub(crate) fn atlas_layout_reusable(
     uploaded: (u32, u32),
     uploaded_entries: &[Option<AtlasEntry>],
@@ -719,6 +723,55 @@ mod tests {
                 &entries_a
             ),
             "同一布局必须可复用"
+        );
+    }
+
+    /// 图集布局相同但像素来源改变时，必须重打包而非复用旧像素。
+    #[test]
+    fn atlas_reuse_requires_identical_pixel_sources() {
+        let source_frame = |image_id, source_x| {
+            let mut frame = frame_of_size(2, 1);
+            frame.image_id = image_id;
+            frame.pixel_width = 1;
+            frame.source_x = source_x;
+            frame.source_width = 1;
+            frame
+        };
+        let first = vec![source_frame(3, 0)];
+        let moved_source = vec![source_frame(3, 1)];
+        let other_image = vec![source_frame(4, 0)];
+        let (width, height, entries) = layout_entries(&first, TEST_MAX_SIDE).expect("layout");
+        let (moved_width, moved_height, moved_entries) =
+            layout_entries(&moved_source, TEST_MAX_SIDE).expect("layout");
+        let (other_width, other_height, other_entries) =
+            layout_entries(&other_image, TEST_MAX_SIDE).expect("layout");
+        assert_eq!(
+            (width, height),
+            (moved_width, moved_height),
+            "前提：源原点变化不改变图集布局尺寸"
+        );
+        assert_eq!(
+            (width, height),
+            (other_width, other_height),
+            "前提：换图也不改变图集布局尺寸"
+        );
+        assert!(
+            !atlas_layout_reusable(
+                (width, height),
+                &entries,
+                (moved_width, moved_height),
+                &moved_entries
+            ),
+            "源子矩形原点变化后不得复用旧图集"
+        );
+        assert!(
+            !atlas_layout_reusable(
+                (width, height),
+                &entries,
+                (other_width, other_height),
+                &other_entries
+            ),
+            "图像 id 变化后不得复用旧图集"
         );
     }
 
