@@ -159,6 +159,11 @@ pub(super) fn append_row_instances(
         // 光标标记由 [`cursor_marker_geometry`] 从它收缩。字形四边形**不**用
         // 收缩后的尺寸，否则组合记号等会被光标标记尺寸裁掉。
         let quad_size = [cell_width * cell_span, cell_height];
+        let cursor_marker = if is_cursor {
+            cursor_marker_geometry(cursor, quad_origin, cell_width, cell_height, cell_span)
+        } else {
+            None
+        };
         // 方块光标恒为整格矩形（spec cursor-rendering「方块光标按整格几何」）：
         // termux 的 TerminalRenderer 把光标画在 [基线 − 行高, 基线]，即整格。
         // 跟随字形位图会让同一光标随格内字符变高变矮、越出本行——空单元格取
@@ -199,15 +204,10 @@ pub(super) fn append_row_instances(
             // 标记锚在单元盒，不锚字形位图（spec cursor-rendering
             // 「光标标记锚在单元盒」）：位图高度随字符变化，锚它会让同一个光标
             // 在空单元格与文本格之间变高变矮，降部字形还会把标记带出行界。
-            let marker = if is_cursor {
-                cursor_marker_geometry(cursor, quad_origin, cell_width, cell_height, cell_span)
-            } else {
-                None
-            };
             // 标记只盖住细条，而全量帧以 Clear(主题背景) 铺底、部分帧只清脏带：
             // 非默认底色（选区/SGR 48）或装饰线必须另有整格四边形承载，
             // 否则细光标所在的空白格重绘后会丢掉底色与下划线。
-            if marker.is_none()
+            if cursor_marker.is_none()
                 || blank_cell_needs_quad(
                     emitted_flags,
                     false,
@@ -225,7 +225,7 @@ pub(super) fn append_row_instances(
                     emitted_flags,
                 );
             }
-            if let Some((marker_origin, marker_size)) = marker {
+            if let Some((marker_origin, marker_size)) = cursor_marker {
                 push_flat_instance(
                     instances,
                     marker_origin,
@@ -310,10 +310,7 @@ pub(super) fn append_row_instances(
 
             // 竖线/下划线光标：在字形之上追加细标记（原文颜色不动，
             // 标记盖在上层保证可见）；标记锚在单元盒，不锚字形位图。
-            if is_cursor
-                && let Some((marker_origin, marker_size)) =
-                    cursor_marker_geometry(cursor, quad_origin, cell_width, cell_height, cell_span)
-            {
+            if let Some((marker_origin, marker_size)) = cursor_marker {
                 push_flat_instance(
                     instances,
                     marker_origin,
@@ -388,6 +385,17 @@ pub(super) fn append_row_instances(
                 effective_background,
                 cell_data_entry.flags,
             );
+            if let Some((marker_origin, marker_size)) = cursor_marker {
+                push_flat_instance(
+                    instances,
+                    marker_origin,
+                    marker_size,
+                    cell_data_entry,
+                    effective_foreground,
+                    cursor.marker_background(),
+                    cell_data_entry.flags,
+                );
+            }
         }
     }
 }

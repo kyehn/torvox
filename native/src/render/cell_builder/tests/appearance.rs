@@ -438,3 +438,49 @@ fn bar_cursor_on_glyph_cell_emits_glyph_plus_marker() {
         "marker must stay thin relative to the glyph quad"
     );
 }
+
+/// 缺字形文本格也必须保留细光标，不能只画单元格背景。
+#[test]
+fn thin_cursor_survives_missing_glyph() {
+    for style in [
+        crate::terminal::ghostty_terminal::CursorStyle::Bar,
+        crate::terminal::ghostty_terminal::CursorStyle::Underline,
+    ] {
+        let mut font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
+        font_pipeline.font_id = None;
+        let mut cache = CachedInstances::new(24, 80);
+        let result = cache.rebuild(
+            &[cell_data(0, 0, 'A', [1.0; 4], [0.0; 4], 0)],
+            CellInstanceConfig {
+                rows: 24,
+                cols: 80,
+                grid_cell_width: 1024.0 / 80.0,
+                grid_cell_height: 1024.0 / 24.0,
+                cursor: CellCursor {
+                    row: 0,
+                    col: 0,
+                    visible: true,
+                    style,
+                    color: [1.0, 1.0, 1.0, 1.0],
+                },
+                search_highlights: &[],
+                default_background: [0.0; 4],
+            },
+            &mut font_pipeline,
+            None,
+        );
+        assert!(result.is_some());
+        assert_eq!(
+            cache.instances().len(),
+            2,
+            "{style:?} 缺字形时须有背景与光标两枚四边形"
+        );
+        assert_eq!(cache.instances()[0].atlas_size, [0.0; 2]);
+        assert_eq!(cache.instances()[1].atlas_size, [0.0; 2]);
+        assert_eq!(
+            cache.instances()[1].background,
+            [1.0, 1.0, 1.0, CURSOR_MARKER_ALPHA_SCALE],
+            "{style:?} 缺字形时第二枚四边形必须是光标标记"
+        );
+    }
+}
