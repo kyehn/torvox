@@ -371,108 +371,6 @@ pub(crate) fn render_paused_flag() -> bool {
     RENDER_PAUSED_FLAG.load(Ordering::Acquire)
 }
 
-/// Kitty 放置缓存键：任一项变化都意味着放置几何可能已变，须重查放置。
-///
-/// 抽成结构体而非散落字段，是为了让失效规则可单测钉住。
-///
-/// 「放置生成戳」是上游 `RenderState::image_placements_generation` 的契约：
-/// 放置被增删、移动、随滚动或重排都会推进它，上游文档写明的用法即
-/// 「值变了就读一次列表」。视口滚动同样推进它（可见放置列表变了），
-/// 故滚动、重排、撤下共用这一个信号，不必再拼凑视口差量。
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-struct KittyPlacementKeys {
-    session_id: u64,
-    /// 图像内容生成戳：只驱动图集重传（像素变了吗）。
-    generation: u64,
-    /// 放置生成戳：驱动放置重查（图的位置/集合变了吗）。
-    placement_generation: u64,
-    rows: u32,
-    cols: u32,
-}
-
-impl KittyPlacementKeys {
-    /// 渲染态初值：每个字段都取「不可能与真实值相等」的哨兵。
-    ///
-    /// 「尚未查询过」必须与任何真实键都不同，否则首帧会被误判成「键未变」，
-    /// 从而跳过重查与整帧重绘，残留图像像素会黏在首帧上。
-    fn sentinel() -> Self {
-        Self {
-            session_id: 0,
-            generation: u64::MAX,
-            placement_generation: u64::MAX,
-            rows: u32::MAX,
-            cols: u32::MAX,
-        }
-    }
-}
-
-/// Kitty 缓存失效判定：把「哪些变化要做什么」集中到一处，避免散落的条件比较
-/// 随字段增删而漏判。
-struct KittyCacheInvalidation {
-    /// 须把单元格像素尺寸同步到终端侧：上游按该尺寸重算图像像素尺寸。
-    sync_cell_size: bool,
-    /// 须重查放置（渲染状态锁外查询会话）。
-    refetch_placements: bool,
-    /// 须整帧重绘：上一帧留在累加器里的图像像素已失效。
-    overlay_dirty: bool,
-    /// 须重打包图集（图像增删或换会话）。
-    repack_atlas: bool,
-}
-
-/// 依据放置键与单元格几何变化判定 Kitty 缓存如何失效。
-///
-/// 纯文本会话（生成戳 0）没有图像路径：只按需清掉残留图像并整帧重绘。
-///
-/// 有图像时，放置生成戳一变就重查：它是上游写明的契约（「值变了就读一次
-/// 列表」），覆盖放置被增删、移动、随滚动或重排的全部情形。ED2 撤下放置
-/// 同样推进它，故首次清屏即撤下图像，不必等第二次。
-fn kitty_cache_invalidation(
-    current: KittyPlacementKeys,
-    previous: KittyPlacementKeys,
-    cell_geometry_changed: bool,
-) -> KittyCacheInvalidation {
-    let session_changed = current.session_id != previous.session_id;
-    let generation_changed = current.generation != previous.generation;
-    // 与视口无关的放置键：任一变化都必须重查。
-    let content_changed = session_changed
-        || generation_changed
-        || current.placement_generation != previous.placement_generation
-        || current.rows != previous.rows
-        || current.cols != previous.cols;
-    if current.generation == 0 {
-        return KittyCacheInvalidation {
-            sync_cell_size: false,
-            refetch_placements: false,
-            // 撤下图像（或换会话）时累加器里仍有旧像素，必须整帧重绘清掉；
-            // 纯文本会话的滚动不涉及叠加层，不必为此丢掉脏带渲染。
-            overlay_dirty: session_changed || cell_geometry_changed || previous.generation != 0,
-            repack_atlas: false,
-        };
-    }
-    if content_changed || cell_geometry_changed {
-        return KittyCacheInvalidation {
-            // 换会话时新会话终端侧的图像几何可能不同，即便网格尺寸未变也要同步。
-            //
-            // 「空图集 → 首张图像」这一跳同样要同步：会话此前一直是纯文本，
-            // 终端侧从未收到**渲染侧**的单元格几何——宿主推去的是按 surface
-            // 像素整除的近似值（光栅缩放时每列差 1px），终端据此算出的图像
-            // 像素尺寸与渲染侧对不上（80 列宽的图像即差 80px，压到相邻单元格
-            // 上）。生成戳是「图像存储是否为空」的唯一判据（上游：0 即存储为
-            // 空，且撤销后不复用 0），故它为 0 即本会话还从未有过图像，
-            // 终端侧也就从未拿到过渲染侧的几何。
-            sync_cell_size: cell_geometry_changed || session_changed || previous.generation == 0,
-            refetch_placements: true,
-            overlay_dirty: true,
-            repack_atlas: generation_changed || session_changed,
-        };
-    }
-    KittyCacheInvalidation {
-        sync_cell_size: false,
-        refetch_placements: false,
-        overlay_dirty: false,
-        repack_atlas: false,
-    }
-}
 struct RenderState {
     renderer: crate::render::context::Renderer,
     font_pipeline: crate::render::font::FontPipeline,
@@ -500,26 +398,9 @@ struct RenderState {
     palette: crate::terminal::theme::Palette,
     /// 预分配的脏行掩码，跨帧复用以避免逐帧 `Vec<bool>` 分配（约 100-300 字节 × 120fps）。
     dirty_mask: Vec<bool>,
-    /// Kitty 图像缓存（按会话键控）：VT 线程经生成戳推送变更通知，
-    /// 渲染线程仅在放置键变化时查询放置，平时复用实例。
-    kitty_keys: KittyPlacementKeys,
-    kitty_cell_width: f32,
-    kitty_cell_height: f32,
-    kitty_frames: Vec<crate::terminal::ghostty_terminal::KittyPlacementFrame>,
-    kitty_instances: Vec<crate::render::KittyGraphicsInstance>,
-    /// 已上传图集的逐条目布局（与 `kitty_frames` 等长）。
-    ///
-    /// 复用图集时必须逐条目比对：只比总尺寸不够——删掉一个放置再补一个同宽的，
-    /// 总宽不变而后继条目整体移位，旧 UV 会采样到别人的像素。
-    kitty_atlas_entries: Vec<Option<crate::render::kitty::AtlasEntry>>,
-    kitty_uploaded_generation: u64,
-    /// Kitty 叠加层自上次**成功呈现**以来是否发生过变化（新增/替换/删除图像）。
-    ///
-    /// 变化的那一帧必须全量重绘：旧图像的像素仍留在累加器里，不清就会留下残影。
-    /// 图像保持不变时叠加层每帧照画，不需要全量——否则一张静止的图片会把终端
-    /// 钉在全量帧的代价上（SwiftShader 实测全量帧 ~500ms，终端掉到 1-2fps）。
-    /// 呈现失败时不清标记，下一帧仍按「有变化」处理，避免残影被永久留下。
-    kitty_overlay_dirty: bool,
+    /// Kitty 叠加层缓存（按会话键控）：放置帧、实例、图集布局与失效协议。
+    /// VT 线程经生成戳推送变更通知，渲染线程仅在放置键变化时查询放置，平时复用实例。
+    kitty: crate::android::ffi::render::kitty_cache::KittyOverlayCache,
     /// 内容脏标志：由改动延迟渲染输入的 JNI 入口
     /// （`setSearchHighlights`/`clearSearchHighlights`、`setFontSizeInPlace`）置位，
     /// 渲染线程在 `render_inner` 中用一次 `getAndSet(false)` 交换消费。与每会话的
@@ -740,14 +621,7 @@ fn render_state_mut() -> parking_lot::MutexGuard<'static, Option<RenderState>> {
             last_scroll_px: 0.0,
             palette: crate::terminal::theme::default_dark().palette.clone(),
             dirty_mask: Vec::new(),
-            kitty_keys: KittyPlacementKeys::sentinel(),
-            kitty_cell_width: 0.0,
-            kitty_cell_height: 0.0,
-            kitty_frames: Vec::new(),
-            kitty_instances: Vec::new(),
-            kitty_atlas_entries: Vec::new(),
-            kitty_uploaded_generation: u64::MAX,
-            kitty_overlay_dirty: false,
+            kitty: crate::android::ffi::render::kitty_cache::KittyOverlayCache::new(),
             dirty: AtomicBool::new(false),
             full_repaint: false,
             scroll_frame_pending: false,
@@ -779,44 +653,6 @@ static ACTIVE_SESSION_ID: AtomicU64 = AtomicU64::new(0);
 
 fn next_session_id() -> u64 {
     NEXT_SESSION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// 整包重传 KGP 图集：打包成功则替换图集与实例，失败则两者清空。
-fn repack_kitty_atlas(
-    render_state: &mut RenderState,
-    cell_width: f32,
-    cell_height: f32,
-    uploaded_generation: u64,
-) {
-    let max_side = render_state.renderer.max_texture_side();
-    render_state.kitty_instances =
-        if let Some((atlas, atlas_width, atlas_height, entries, instances)) =
-            crate::render::kitty::pack_and_build(
-                &render_state.kitty_frames,
-                cell_width,
-                cell_height,
-                max_side,
-            )
-        {
-            // 图集被拒（超设备上限、长度不符、尺寸溢出）时纹理为空，而留着按旧图集
-            // 算好的实例会让 `kgp_present` 恒真：绑定组恒 `None` 图像永不出现，
-            // 部分帧增量渲染却被永久关掉，且每帧都因尺寸漂移重打包一次。
-            if render_state
-                .renderer
-                .set_kgp_atlas(&atlas, atlas_width, atlas_height)
-            {
-                render_state.kitty_atlas_entries = entries;
-                instances
-            } else {
-                render_state.kitty_atlas_entries.clear();
-                Vec::new()
-            }
-        } else {
-            render_state.renderer.set_kgp_atlas(&[], 0, 0);
-            render_state.kitty_atlas_entries.clear();
-            Vec::new()
-        };
-    render_state.kitty_uploaded_generation = uploaded_generation;
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1056,7 +892,6 @@ mod grid_size_query_tests;
 #[cfg(test)]
 mod idle_repaint_gate_tests;
 #[cfg(test)]
-mod kitty_placement_keys_tests;
 #[cfg(test)]
 mod notification_poll_tests;
 #[cfg(test)]

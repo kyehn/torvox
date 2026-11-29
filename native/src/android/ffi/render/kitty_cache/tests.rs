@@ -1,4 +1,9 @@
-use super::{KittyPlacementKeys, kitty_cache_invalidation};
+//! Kitty 叠加层缓存的判定表与生命周期。
+//!
+//! 前一组用例走模块的公开接口 [`super::KittyOverlayCache::plan`]，钉的是「本帧
+//! 要做什么」；后一组直接钉失效判定本身，覆盖各键组合的完整四元组。
+
+use super::{KittyFrameInput, KittyOverlayCache, KittyPlacementKeys, kitty_cache_invalidation};
 
 fn keys() -> KittyPlacementKeys {
     KittyPlacementKeys {
@@ -8,6 +13,85 @@ fn keys() -> KittyPlacementKeys {
         rows: 24,
         cols: 80,
     }
+}
+
+/// 键与几何都没变时本帧没有任何锁外工作：否则每帧都要放锁重取、重解码整幅图。
+#[test]
+fn plan_is_noop_for_unchanged_keys() {
+    let mut cache = KittyOverlayCache::new();
+    cache.keys = keys();
+    cache.cell_width = 10.0;
+    cache.cell_height = 20.0;
+    let plan = cache.plan(keys(), (10.0, 20.0));
+    assert!(plan.is_noop(), "未变化的一帧不得放锁做锁外工作");
+}
+
+/// 单元格几何变化要先同步尺寸到终端侧再重查（旧帧像素按旧几何解算）。
+#[test]
+fn plan_requests_sync_and_refetch_when_cell_changes() {
+    let mut cache = KittyOverlayCache::new();
+    cache.keys = keys();
+    cache.cell_width = 10.0;
+    cache.cell_height = 20.0;
+    let plan = cache.plan(keys(), (11.0, 20.0));
+    assert!(!plan.is_noop());
+    assert!(plan.sync_cell_size, "几何变化须同步尺寸到终端侧");
+    assert!(plan.refetch_placements, "几何变化须重查放置");
+}
+
+/// 纯文本会话首帧：脏标记置位，呈现成功后清掉。
+#[test]
+fn apply_then_present_clears_overlay_dirty() {
+    let mut cache = KittyOverlayCache::new();
+    let mut renderer = crate::render::context::Renderer::new_with_no_surface();
+    let plain = KittyPlacementKeys {
+        generation: 0,
+        ..KittyPlacementKeys::sentinel()
+    };
+    cache.apply(
+        KittyFrameInput {
+            keys: plain,
+            cell_width: 10.0,
+            cell_height: 20.0,
+            fetched_placements: Vec::new(),
+            cell_size_synced: true,
+        },
+        &mut renderer,
+    );
+    assert!(cache.overlay_dirty(), "纯文本首帧须整帧重绘");
+    assert!(cache.instances().is_empty());
+    cache.mark_presented();
+    assert!(!cache.overlay_dirty(), "呈现成功须清掉脏标记");
+}
+
+/// 尺寸未同步时整帧推迟且**不推进键**：下一帧仍会重试完整同步。
+#[test]
+fn unsynced_cell_size_defers_without_advancing_keys() {
+    let mut cache = KittyOverlayCache::new();
+    let mut renderer = crate::render::context::Renderer::new_with_no_surface();
+    let image_keys = KittyPlacementKeys {
+        generation: 1,
+        ..KittyPlacementKeys::sentinel()
+    };
+    cache.apply(
+        KittyFrameInput {
+            keys: image_keys,
+            cell_width: 10.0,
+            cell_height: 20.0,
+            fetched_placements: Vec::new(),
+            cell_size_synced: false,
+        },
+        &mut renderer,
+    );
+    assert!(
+        !cache.overlay_dirty(),
+        "同会话内尺寸未同步不改脏标记（下一帧重试即可）"
+    );
+    let plan = cache.plan(image_keys, (10.0, 20.0));
+    assert!(
+        plan.sync_cell_size && plan.refetch_placements,
+        "键未推进，下一帧必须重试完整同步与重查"
+    );
 }
 
 /// 任一放置键变化都必须重查放置。
@@ -206,4 +290,78 @@ fn pure_text_session_skips_image_paths_but_clears_residue() {
 
     let still_plain = kitty_cache_invalidation(plain, plain, false);
     assert!(!still_plain.overlay_dirty, "纯文本会话状态未变时不重绘");
+}
+
+/// 单元格几何未同步时：同会话保留缓存（图像不得消失），换会话丢弃并整帧重绘。
+///
+/// 判别力：把推迟分支改成无条件清空时，同会话断言立刻判红；改成无条件保留时，
+/// 换会话断言判红（旧会话的图像会被画到新会话上）。
+#[test]
+fn unsynced_sync_keeps_cache_for_same_session_and_discards_on_session_change() {
+    use crate::render::KittyGraphicsInstance;
+    use crate::terminal::ghostty_terminal::KittyPlacementFrame;
+
+    let mut cache = KittyOverlayCache::new();
+    cache.keys = keys();
+    cache.cell_width = 10.0;
+    cache.cell_height = 20.0;
+    cache.frames = vec![KittyPlacementFrame {
+        image_id: 1,
+        viewport_col: 0,
+        viewport_row: 0,
+        pixel_width: 4,
+        pixel_height: 4,
+        source_x: 0,
+        source_y: 0,
+        source_width: 4,
+        source_height: 4,
+        cell_offset_x: 0,
+        cell_offset_y: 0,
+        z: 0,
+        image_width: 4,
+        image_height: 4,
+        image_rgba: vec![0u8; 64].into(),
+    }];
+    cache.instances = vec![KittyGraphicsInstance::new(
+        [0.0; 2], [4.0; 2], [0.0; 2], [4.0; 2], 1.0,
+    )];
+    let mut renderer = crate::render::context::Renderer::new_with_no_surface();
+
+    cache.apply(
+        KittyFrameInput {
+            keys: keys(),
+            cell_width: 10.0,
+            cell_height: 20.0,
+            fetched_placements: Vec::new(),
+            cell_size_synced: false,
+        },
+        &mut renderer,
+    );
+    assert_eq!(cache.frames.len(), 1, "同会话抢锁失败不得丢弃放置帧");
+    assert_eq!(
+        cache.instances.len(),
+        1,
+        "同会话抢锁失败不得让屏幕上的图像消失"
+    );
+
+    let other_session = KittyPlacementKeys {
+        session_id: 8,
+        ..keys()
+    };
+    cache.apply(
+        KittyFrameInput {
+            keys: other_session,
+            cell_width: 10.0,
+            cell_height: 20.0,
+            fetched_placements: Vec::new(),
+            cell_size_synced: false,
+        },
+        &mut renderer,
+    );
+    assert!(cache.frames.is_empty(), "换会话必须丢弃上一会话的放置帧");
+    assert!(cache.instances.is_empty(), "换会话必须丢弃上一会话的实例");
+    assert!(
+        cache.overlay_dirty(),
+        "丢弃后必须整帧重绘，清掉累加器里的旧图像像素"
+    );
 }

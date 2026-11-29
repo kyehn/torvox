@@ -1,10 +1,10 @@
 use super::super::query::session_query_channel;
 use super::super::registry::{frame_handles, session_handle, with_entry};
 use super::super::{
-    EnvUnowned, GhosttyTerminal, JClass, KittyPlacementKeys, Ordering, RenderState,
-    SLOW_RENDER_INNER_THROTTLE, ThrowRuntimeExAndFailure, jint, jlong, kitty_cache_invalidation,
-    pack_rendered_cursor, render_state_mut, repack_kitty_atlas,
+    EnvUnowned, GhosttyTerminal, JClass, Ordering, RenderState, SLOW_RENDER_INNER_THROTTLE,
+    ThrowRuntimeExAndFailure, jint, jlong, pack_rendered_cursor, render_state_mut,
 };
+use super::kitty_cache::{KittyFrameInput, KittyPlacementKeys};
 // 仅 Android 构建使用的 JNI 布尔类型与常量：放在 cfg 门闸内，否则宿主构建
 // （cargo test 跑在 Linux 上）会把它们判成未使用的导入。
 #[cfg(target_os = "android")]
@@ -129,8 +129,7 @@ fn draw_cached_frame(
         font_pipeline,
         search_highlights,
         dirty_mask,
-        kitty_instances,
-        kitty_overlay_dirty,
+        kitty,
         last_frame,
         ..
     } = render_state;
@@ -145,8 +144,8 @@ fn draw_cached_frame(
         font_pipeline,
         &search_highlights.current,
         Some(&dirty_mask[..]),
-        kitty_instances,
-        *kitty_overlay_dirty,
+        kitty.instances(),
+        kitty.overlay_dirty(),
     )
 }
 
@@ -477,15 +476,6 @@ fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> b
 /// 同会话内只推迟更新、保留缓存：清掉实例会让屏幕上的图像消失到下一次成功同步
 /// （静态图像可能再无输出）。换会话时旧缓存属于上一会话，必须丢弃——空闲路径会
 /// 拿残留的放置帧按新几何重建实例，把上一会话的图像画到新会话上。
-fn defer_kitty_update(render_state: &mut RenderState, session_changed: bool) {
-    if session_changed {
-        render_state.kitty_overlay_dirty = true;
-        render_state.kitty_frames.clear();
-        render_state.kitty_instances.clear();
-        render_state.kitty_atlas_entries.clear();
-    }
-}
-
 /// 阶段 3 的新帧路径：绘制本帧单元数据。
 ///
 /// 返回 `(渲染计数, 各段时间点)`；计数 0 表示本帧没有呈现（滚动在途，或取锁期间
@@ -543,9 +533,8 @@ pub(super) fn render_new_frame(
             },
         ));
     }
-    // Kitty 同步：生成戳为 0 且无缓存时跳过查询（纯文本零开销）；
-    // 会话/生成戳/滚动/网格任一变化才重查放置；图集仅在生成戳变化时
-    // 打包重传，滚动/缩放只经无拷贝布局重建实例。
+    // Kitty 同步：失效规则与缓存状态都在 `KittyOverlayCache` 内，调用方只问
+    // 「本帧要做什么」并在渲染状态锁外做完，再把结果交回去。
     // 全局锁序：渲染状态锁内绝不嵌套注册表与会话锁。会话查询在锁外完成
     // 后再重取渲染状态锁应用结果，消除渲染线程与主题线程的环形等待。
     let kitty_generation = cursor_info.kitty_generation;
@@ -561,20 +550,9 @@ pub(super) fn render_new_frame(
         rows,
         cols,
     };
-    let kitty_cell_changed = (grid_cell_width - render_state.kitty_cell_width).abs() > f32::EPSILON
-        || (grid_cell_height - render_state.kitty_cell_height).abs() > f32::EPSILON;
-    // 失效规则集中在 `kitty_cache_invalidation`：放置键或单元格几何变化才重查，
-    // 纯文本会话零开销跳过。放置键含上游的「放置生成戳」，故滚动、撤下、
-    // 重排都各自推进它，无需另设视口差量通道。
-    let invalidation =
-        kitty_cache_invalidation(kitty_keys, render_state.kitty_keys, kitty_cell_changed);
-    // 单元格几何失步：终端侧仍为旧值时上游按旧几何重算像素尺寸，
-    // 与新来源口径不一致。先同步新尺寸到终端再重查
-    // （先排空命令积压再处理查询，命令先发即先生效，无竞态）。
-    let need_cell_sync = invalidation.sync_cell_size;
-    let need_kitty_fetch = invalidation.refetch_placements;
-    let sync_cell_width = grid_cell_width.max(1.0) as u32;
-    let sync_cell_height = grid_cell_height.max(1.0) as u32;
+    let kitty_plan = render_state
+        .kitty
+        .plan(kitty_keys, (grid_cell_width, grid_cell_height));
     // 单元格尺寸是否已同步到终端侧。false 表示本次没同步（会话已销毁或会话锁
     // 被占住）：Kitty 缓存的更新据此推迟到下一帧——终端侧仍是旧几何时按新几何
     // 重建实例，图像的像素尺寸与落点会与终端算出的放置对不上。
@@ -585,37 +563,40 @@ pub(super) fn render_new_frame(
     // 保持锁不放手：放锁再重取只给旁路线程开一个抢锁窗口——UI 线程的滚动
     // 回调每帧都要这把锁，渲染线程在窗口里被挤到队尾，一帧可空等数十毫秒
     // （真机实测 39 毫秒慢帧，落在重取锁的等待里）。
-    let (mut locked, fetched_kitty_frames, keys_done, query_done, lock2_done) = if need_cell_sync
-        || need_kitty_fetch
-    {
-        drop(locked);
-        let keys_done = std::time::Instant::now();
-        if need_cell_sync {
-            cell_size_synced = sync_cell_pixel_size(session_id, sync_cell_width, sync_cell_height);
-        }
-        // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
-        // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
-        // 不再排队，按帧取会话锁的写入路径也不再排队。
-        let fetched_kitty_frames = if need_kitty_fetch && cell_size_synced {
-            session_query_channel(session_id)
-                .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
+    let (mut locked, fetched_kitty_frames, keys_done, query_done, lock2_done) =
+        if kitty_plan.is_noop() {
+            let now = std::time::Instant::now();
+            (locked, Vec::new(), now, now, now)
         } else {
-            Vec::new()
+            drop(locked);
+            let keys_done = std::time::Instant::now();
+            if kitty_plan.sync_cell_size {
+                cell_size_synced = sync_cell_pixel_size(
+                    session_id,
+                    grid_cell_width.max(1.0) as u32,
+                    grid_cell_height.max(1.0) as u32,
+                );
+            }
+            // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
+            // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
+            // 不再排队，按帧取会话锁的写入路径也不再排队。
+            let fetched_kitty_frames = if kitty_plan.refetch_placements && cell_size_synced {
+                session_query_channel(session_id)
+                    .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
+            } else {
+                Vec::new()
+            };
+            let query_done = std::time::Instant::now();
+            let locked = lock_render_state();
+            let lock2_done = locked.lock_done;
+            (
+                locked,
+                fetched_kitty_frames,
+                keys_done,
+                query_done,
+                lock2_done,
+            )
         };
-        let query_done = std::time::Instant::now();
-        let locked = lock_render_state();
-        let lock2_done = locked.lock_done;
-        (
-            locked,
-            fetched_kitty_frames,
-            keys_done,
-            query_done,
-            lock2_done,
-        )
-    } else {
-        let now = std::time::Instant::now();
-        (locked, Vec::new(), now, now, now)
-    };
     let render_state = locked.get()?;
     if render_state.renderer.surface.is_none() {
         // collect 之后 surface 才被拆走：本帧数据已被 VT 破坏性取出，丢弃就再没有
@@ -639,84 +620,18 @@ pub(super) fn render_new_frame(
             },
         ));
     }
-    // 强制重查：旧帧像素尺寸按旧几何解算，必须按新几何重算。
-    //
-    // 单元格几何未同步到终端侧时，本帧整体推迟 Kitty 缓存的更新：终端侧仍按旧
-    // 几何换算图像像素尺寸，此时按新几何重建实例，图像的尺寸与落点会与终端算出的
-    // 放置对不上。缓存键也不推进——下一帧据此重试（同步一旦成功即恢复）。
-    if !cell_size_synced {
-        defer_kitty_update(
-            render_state,
-            kitty_keys.session_id != render_state.kitty_keys.session_id,
-        );
-    } else if invalidation.overlay_dirty {
-        // 本帧刷新了 kitty 状态（图像增删或放置集合/几何变化）：上一帧留在
-        // 累加器里的图像像素已失效，必须整帧重绘才能去掉残影。状态未变的
-        // 帧不需要全量——叠加层每帧照画，文本层照旧走脏带。
-        render_state.kitty_overlay_dirty = true;
-        render_state.kitty_keys = kitty_keys;
-        render_state.kitty_cell_width = grid_cell_width;
-        render_state.kitty_cell_height = grid_cell_height;
-        if kitty_generation == 0 {
-            render_state.kitty_frames.clear();
-            render_state.kitty_instances.clear();
-            render_state.kitty_atlas_entries.clear();
-            if render_state.kitty_uploaded_generation != 0 {
-                render_state.renderer.set_kgp_atlas(&[], 0, 0);
-                render_state.kitty_uploaded_generation = 0;
-            }
-        } else {
-            // 锁外已取回放置帧，此处仅应用，不再持渲染状态锁查询会话。
-            if invalidation.refetch_placements {
-                render_state.kitty_frames = fetched_kitty_frames;
-            }
-            if invalidation.repack_atlas {
-                repack_kitty_atlas(
-                    render_state,
-                    grid_cell_width,
-                    grid_cell_height,
-                    kitty_generation,
-                );
-            } else if let Some((atlas_width, atlas_height, entries)) =
-                crate::render::kitty::layout_entries(
-                    &render_state.kitty_frames,
-                    render_state.renderer.max_texture_side(),
-                )
-            {
-                // 同图集复用：仅重建实例。判据是尺寸与逐条目布局都未变——
-                // 只比总尺寸时，删一个放置再补一个同宽的会让后继条目整体移位，
-                // 旧图集里的像素与新 UV 对不上。
-                let reusable = crate::render::kitty::atlas_layout_reusable(
-                    (
-                        render_state.renderer.kgp_atlas_width,
-                        render_state.renderer.kgp_atlas_height,
-                    ),
-                    &render_state.kitty_atlas_entries,
-                    (atlas_width, atlas_height),
-                    &entries,
-                );
-                if reusable {
-                    render_state.kitty_instances = crate::render::kitty::build_kitty_instances(
-                        &render_state.kitty_frames,
-                        atlas_width,
-                        atlas_height,
-                        &entries,
-                        grid_cell_width,
-                        grid_cell_height,
-                    );
-                } else {
-                    repack_kitty_atlas(
-                        render_state,
-                        grid_cell_width,
-                        grid_cell_height,
-                        kitty_generation,
-                    );
-                }
-            } else {
-                render_state.kitty_instances.clear();
-            }
-        }
-    }
+    // 缓存自行决定推迟、重查、重打包或按新几何重建；单元格几何未同步时整帧
+    // 推迟且不推进键——下一帧据此重试（同步一旦成功即恢复）。
+    render_state.kitty.apply(
+        KittyFrameInput {
+            keys: kitty_keys,
+            cell_width: grid_cell_width,
+            cell_height: grid_cell_height,
+            fetched_placements: fetched_kitty_frames,
+            cell_size_synced,
+        },
+        &mut render_state.renderer,
+    );
     let cursor = build_cursor(render_state, &cursor_info);
     // 用预分配的缓冲构建脏掩码。
     let rows_usize = rows as usize;
@@ -798,7 +713,7 @@ pub(super) fn render_new_frame(
     render_state.scroll_pending_since = None;
     match result {
         Ok(()) => {
-            render_state.kitty_overlay_dirty = false;
+            render_state.kitty.mark_presented();
             render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
             render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
             Ok((
@@ -899,58 +814,20 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
         render_state.full_repaint,
     );
     render_state.full_repaint = false;
-    // Idle Kitty 同步：字体/缩放变化不经过 VT（无 New 帧），缓存实例
-    // 会按旧单元格尺寸错位。纯本地经布局重建（无 RPC，图集未变不重传）。
-    //
-    // 刻意**不**推进 `kitty_cell_width/height`：上游按下单时的单元格像素算
-    // `pixel_width/height`，本地重建只换了几何、没有重查放置，缓存的显示尺寸仍是
-    // 旧口径。推进键会让下一新帧的 `cell_geometry_changed` 恒假，于是既不
-    // `set_cell_pixel_size` 也不重查放置，图像就此停在旧尺寸上。留在旧键上，
-    // 下一次有输出的帧会走完整的同步+重查（各一次），本帧则先按新几何近似呈现。
-    if !render_state.kitty_frames.is_empty() {
-        let (idle_font_width, idle_font_height) = render_state.font_pipeline.cell_metrics();
-        let idle_scale = render_state.font_pipeline.get_raster_scale();
-        let idle_cell_width = idle_font_width * idle_scale;
-        let idle_cell_height = idle_font_height * idle_scale;
-        let idle_cell_changed = (idle_cell_width - render_state.kitty_cell_width).abs()
-            > f32::EPSILON
-            || (idle_cell_height - render_state.kitty_cell_height).abs() > f32::EPSILON;
-        if idle_cell_changed {
-            let rebuilt = crate::render::kitty::layout_entries(
-                &render_state.kitty_frames,
-                render_state.renderer.max_texture_side(),
-            )
-            .filter(|(layout_width, layout_height, entries)| {
-                crate::render::kitty::atlas_layout_reusable(
-                    (
-                        render_state.renderer.kgp_atlas_width,
-                        render_state.renderer.kgp_atlas_height,
-                    ),
-                    &render_state.kitty_atlas_entries,
-                    (*layout_width, *layout_height),
-                    entries,
-                )
-            })
-            .map(|(layout_width, layout_height, entries)| {
-                crate::render::kitty::build_kitty_instances(
-                    &render_state.kitty_frames,
-                    layout_width,
-                    layout_height,
-                    &entries,
-                    idle_cell_width,
-                    idle_cell_height,
-                )
-            });
-            if let Some(instances) = rebuilt {
-                render_state.kitty_instances = instances;
-            }
-        }
-    }
+    // Idle Kitty 同步：字体/缩放变化不经过 VT（无 New 帧），缓存实例会按旧单元格
+    // 尺寸错位。纯本地经布局重建（无 RPC，图集未变不重传），且刻意不推进缓存键
+    // ——理由见 `KittyOverlayCache::reflow`。
+    let (idle_font_width, idle_font_height) = render_state.font_pipeline.cell_metrics();
+    let idle_scale = render_state.font_pipeline.get_raster_scale();
+    render_state.kitty.reflow(
+        (idle_font_width * idle_scale, idle_font_height * idle_scale),
+        &mut render_state.renderer,
+    );
     let prepare_done = std::time::Instant::now();
     let result = draw_cached_frame(render_state, cursor);
     let render_done = std::time::Instant::now();
     if result.is_ok() {
-        render_state.kitty_overlay_dirty = false;
+        render_state.kitty.mark_presented();
         render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
         render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
         // 注意：空闲时**不**更新 `last_frame`——单元未变。
@@ -991,7 +868,7 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
 
 #[cfg(test)]
 mod tests {
-    use super::{NewFrame, defer_kitty_update, render_new_frame, sync_cell_pixel_size};
+    use super::{NewFrame, render_new_frame, sync_cell_pixel_size};
     use crate::terminal::ghostty_terminal::{CursorInfo, CursorStyle};
 
     /// 单元格尺寸同步不得在注册表读锁内等会话锁。
@@ -1063,67 +940,6 @@ mod tests {
         });
     }
 
-    /// 单元格几何未同步时：同会话保留缓存（图像不得消失），换会话丢弃。
-    ///
-    /// 判别力：把 [`defer_kitty_update`] 改成无条件清空时，同会话断言立刻判红；
-    /// 改成无条件保留时，换会话断言判红（旧会话的图像会被画到新会话上）。
-    #[test]
-    fn failed_cell_size_sync_discards_kitty_cache_only_on_session_change() {
-        use crate::render::KittyGraphicsInstance;
-        use crate::terminal::ghostty_terminal::KittyPlacementFrame;
-
-        let mut state = super::super::super::render_state_mut();
-        let render_state = state.as_mut().expect("渲染状态");
-        render_state.kitty_frames = vec![KittyPlacementFrame {
-            image_id: 1,
-            viewport_col: 0,
-            viewport_row: 0,
-            pixel_width: 4,
-            pixel_height: 4,
-            source_x: 0,
-            source_y: 0,
-            source_width: 4,
-            source_height: 4,
-            cell_offset_x: 0,
-            cell_offset_y: 0,
-            z: 0,
-            image_width: 4,
-            image_height: 4,
-            image_rgba: vec![0u8; 64].into(),
-        }];
-        render_state.kitty_instances = vec![KittyGraphicsInstance::new(
-            [0.0; 2], [4.0; 2], [0.0; 2], [4.0; 2], 1.0,
-        )];
-
-        defer_kitty_update(render_state, false);
-        assert_eq!(
-            render_state.kitty_frames.len(),
-            1,
-            "同会话抢锁失败不得丢弃放置帧"
-        );
-        assert_eq!(
-            render_state.kitty_instances.len(),
-            1,
-            "同会话抢锁失败不得让屏幕上的图像消失"
-        );
-
-        defer_kitty_update(render_state, true);
-        assert!(
-            render_state.kitty_frames.is_empty(),
-            "换会话必须丢弃上一会话的放置帧"
-        );
-        assert!(
-            render_state.kitty_instances.is_empty(),
-            "换会话必须丢弃上一会话的实例"
-        );
-        assert!(
-            render_state.kitty_overlay_dirty,
-            "丢弃后必须整帧重绘，清掉累加器里的旧图像像素"
-        );
-        // 归还全局渲染态：其它用例可能复用同一份状态。
-        render_state.kitty_overlay_dirty = false;
-    }
-
     /// 单元格尺寸命令未送达时不得报告同步成功，也不得用旧几何查询放置。
     #[test]
     fn cell_size_sync_failure_defers_placement_query() {
@@ -1152,10 +968,11 @@ mod tests {
                 ),
             );
         });
+        // 换成全新缓存（键为哨兵）：本用例要的正是「键全变 -> 先同步尺寸」这条路径。
         super::super::super::render_state_mut()
             .as_mut()
             .expect("渲染状态")
-            .kitty_keys = super::KittyPlacementKeys::sentinel();
+            .kitty = crate::android::ffi::render::kitty_cache::KittyOverlayCache::new();
 
         let synced = sync_cell_pixel_size(SESSION_ID, 10, 20);
         let frame = NewFrame {

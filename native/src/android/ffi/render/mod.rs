@@ -4,6 +4,7 @@ mod clipboard;
 mod control;
 mod diagnostics;
 mod frame;
+pub(crate) mod kitty_cache;
 mod overlay;
 mod pump;
 mod session_ops;
