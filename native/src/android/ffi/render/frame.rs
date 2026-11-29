@@ -459,7 +459,7 @@ pub(super) struct RenderTiming {
 /// 在等会话锁时会把整台终端的会话操作一起堵住。取锁用 `try_lock`：等锁不得
 /// 发生在逐帧路径上（拿不到即跳过，本帧的 Kitty 更新随之推迟，见调用点）。
 ///
-/// 返回 false 表示本次未同步：会话已销毁，或会话锁正被别处占住。
+/// 返回 false 表示本次未同步：会话已销毁、会话锁正被占住，或尺寸命令未能入队。
 fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> bool {
     let Some(session) = session_handle(session_id) else {
         return false;
@@ -469,8 +469,7 @@ fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> b
     };
     session
         .terminal()
-        .set_cell_pixel_size(cell_width, cell_height);
-    true
+        .set_cell_pixel_size(cell_width, cell_height)
 }
 
 /// 单元格几何未同步时对已缓存 Kitty 状态的处置。
@@ -597,7 +596,7 @@ pub(super) fn render_new_frame(
         // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
         // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
         // 不再排队，按帧取会话锁的写入路径也不再排队。
-        let fetched_kitty_frames = if need_kitty_fetch {
+        let fetched_kitty_frames = if need_kitty_fetch && cell_size_synced {
             session_query_channel(session_id)
                 .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
         } else {
@@ -1123,6 +1122,76 @@ mod tests {
         );
         // 归还全局渲染态：其它用例可能复用同一份状态。
         render_state.kitty_overlay_dirty = false;
+    }
+
+    /// 单元格尺寸命令未送达时不得报告同步成功，也不得用旧几何查询放置。
+    #[test]
+    fn cell_size_sync_failure_defers_placement_query() {
+        use crate::terminal::ghostty_terminal::Command;
+
+        const SESSION_ID: u64 = 0x7A3E_0004;
+
+        let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
+        let (full_command_tx, _full_command_rx) = flume::bounded::<Command>(1);
+        full_command_tx
+            .send(Command::Write(Vec::new()))
+            .expect("占满命令通道");
+        let (query_tx, query_rx) = flume::bounded(1);
+        {
+            let mut session = session.lock();
+            let terminal = session.terminal_mut();
+            terminal.cmd_tx = full_command_tx;
+            terminal.query_tx = query_tx;
+        }
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.insert(
+                SESSION_ID,
+                super::super::super::SessionEntry::new(
+                    std::sync::Arc::clone(&session),
+                    std::sync::Arc::new(super::super::super::RenderWake::default()),
+                ),
+            );
+        });
+        super::super::super::render_state_mut()
+            .as_mut()
+            .expect("渲染状态")
+            .kitty_keys = super::KittyPlacementKeys::sentinel();
+
+        let synced = sync_cell_pixel_size(SESSION_ID, 10, 20);
+        let frame = NewFrame {
+            cells: std::sync::Arc::new(Vec::new()),
+            cursor_info: CursorInfo {
+                row: 0,
+                col: 0,
+                at_wide_tail: false,
+                visible: true,
+                style: CursorStyle::Block,
+                scrollback_length: 0,
+                viewport_row: 0,
+                scroll_request_id: 0,
+                rows: 1,
+                cols: 1,
+                kitty_generation: 1,
+                kitty_placement_generation: 1,
+                frame_seq: 0,
+                changed_rows: 0,
+            },
+            rows: 1,
+            cols: 1,
+            latest_scroll_request_id: 0,
+        };
+        let (count, _) = render_new_frame(SESSION_ID, frame).expect("渲染帧不得报错");
+        let query = query_rx.try_recv();
+        super::super::super::registry::with_registry_mut(|registry| {
+            registry.remove(&SESSION_ID);
+        });
+
+        assert!(!synced, "命令投递失败不得报告同步成功");
+        assert_eq!(count, 0, "无 surface 时本帧不得呈现");
+        assert!(
+            matches!(query, Err(flume::TryRecvError::Empty)),
+            "单元格尺寸未同步时不得发起 Kitty 放置查询"
+        );
     }
 
     /// 纯文本稳态的新帧路径不得放开渲染状态锁。

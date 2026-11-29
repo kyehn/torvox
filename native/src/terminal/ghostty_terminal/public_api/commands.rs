@@ -197,13 +197,16 @@ impl GhosttyTerminal {
     }
 
     /// 更新单元格像素尺寸：Kitty 图像几何与鼠标像素映射依赖它。
-    pub fn set_cell_pixel_size(&self, cell_width: u32, cell_height: u32) {
+    /// 返回命令是否成功入队；失败时调用方不得把新尺寸视为已同步。
+    pub fn set_cell_pixel_size(&self, cell_width: u32, cell_height: u32) -> bool {
         if let Err(error) = self.cmd_tx.try_send(Command::SetCellPixelSize {
             cell_width,
             cell_height,
         }) {
             self.warn_command_dropped("set_cell_pixel_size", &error);
+            return false;
         }
+        true
     }
 
     /// 请求 RIS 全重置：恢复初始状态并清空回滚。
