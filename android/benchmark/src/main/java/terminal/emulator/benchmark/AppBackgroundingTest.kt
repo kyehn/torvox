@@ -28,15 +28,16 @@ class AppBackgroundingTest {
     }
 
     @Test
-    fun keepsNewestRecordOfSameComponent() {
+    fun keepsTopmostRecordOfSameComponent() {
+        // 实测：同一组件在两个任务里各有一段记录，栈顶任务的那段先打印。
         val states = parseActivityStates(
-            "* Hist  #1: ActivityRecord{aaaa u0 com.termux/terminal.emulator.MainActivity t33}\n" +
+            "* Hist  #0: ActivityRecord{56de70 u0 com.termux/terminal.emulator.MainActivity t422}\n" +
                 "      state=RESUMED delayedResume=false finishing=false\n" +
-                "* Hist  #0: ActivityRecord{bbbb u0 com.termux/terminal.emulator.MainActivity t33}\n" +
+                "* Hist  #0: ActivityRecord{461797c u0 com.termux/terminal.emulator.MainActivity t421}\n" +
                 "      state=STOPPED delayedResume=false finishing=false\n",
         )
 
-        assertEquals("STOPPED", states["com.termux/terminal.emulator.MainActivity"])
+        assertEquals("RESUMED", states["com.termux/terminal.emulator.MainActivity"])
     }
 }
 

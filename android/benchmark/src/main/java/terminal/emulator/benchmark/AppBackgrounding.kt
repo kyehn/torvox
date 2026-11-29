@@ -19,8 +19,8 @@ private const val STOPPED_STATE = "STOPPED"
 /**
  * 解析 `dumpsys activity activities` 里各 Activity 的生命周期状态。
  *
- * 记录头带组件名，同一段里的 `state=` 行是该记录的状态。同一组件可能有多段记录
- * （`Hist #0` 是最新的那段），取最先出现的那段。
+ * 记录头带组件名，同一段里的 `state=` 行是该记录的状态。任务栈自顶向下打印，栈内
+ * 记录按 `Hist` 序号从大到小打印（序号越大越靠近栈顶），故最先出现的那段记录最新。
  */
 internal fun parseActivityStates(output: String): Map<String, String> {
     val states = linkedMapOf<String, String>()
