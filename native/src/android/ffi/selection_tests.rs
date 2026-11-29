@@ -4,30 +4,10 @@ use std::time::Duration;
 use parking_lot::Mutex;
 
 use super::state::{SelectionWrite, write_selection};
-use super::{RenderWake, SessionEntry};
 use crate::terminal::session::Session;
 
 /// VT 线程排空期限：整套测试并行跑时，5s 会把 CPU 调度延迟误判成 VT 线程卡死。
 const VT_DRAIN_BUDGET: Duration = Duration::from_secs(30);
-
-/// 登记一个 mock 会话并返回其句柄。
-fn register_mock_session(session_id: u64) -> Arc<Mutex<Session>> {
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
-        );
-    });
-    session
-}
-
-/// 摘除登记：注册表是进程级全局量，遗留的条目会被别的用例一起泵到。
-fn unregister_session(session_id: u64) {
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
-}
 
 /// 把一段输出写进网格并排空：选区高亮按行烘焙，没有内容就无从判别。
 fn write_grid_content(session: &Arc<Mutex<Session>>, content: &[u8]) {
@@ -70,7 +50,7 @@ fn cell_colors(session: &Arc<Mutex<Session>>, row: u32, col: u32) -> ([f32; 4], 
 fn selection_write_is_baked_into_the_cell_data() {
     const SESSION_ID: u64 = 0x5E1E_C710;
 
-    let session = register_mock_session(SESSION_ID);
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
     write_grid_content(&session, b"hello");
     let (foreground, background) = cell_colors(&session, 0, 0);
     assert_ne!(
@@ -113,7 +93,7 @@ fn selection_write_is_baked_into_the_cell_data() {
         "清除选区必须去掉反白"
     );
 
-    unregister_session(SESSION_ID);
+    super::registry::remove_session(SESSION_ID);
 }
 
 /// 会话锁被占住时必须立刻回「未设置」，不得排队。
@@ -124,7 +104,7 @@ fn selection_write_is_baked_into_the_cell_data() {
 fn selection_write_reports_the_locked_session_without_queueing() {
     const SESSION_ID: u64 = 0x5E1E_C711;
 
-    let session = register_mock_session(SESSION_ID);
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
     let guard = session.lock();
     let started = std::time::Instant::now();
     assert_eq!(
@@ -143,7 +123,7 @@ fn selection_write_reports_the_locked_session_without_queueing() {
         "会话锁释放后必须能写进去：上一次「未设置」只是本帧未生效"
     );
 
-    unregister_session(SESSION_ID);
+    super::registry::remove_session(SESSION_ID);
 }
 
 /// 会话未知：无从写入，按「无需写入」处理，不当作失败。

@@ -97,6 +97,48 @@ pub(super) fn try_write_registry(timeout: std::time::Duration) -> bool {
     SESSION_REGISTRY.try_write_for(timeout).is_some()
 }
 
+/// 测试专用：登记一个 mock 会话，返回会话句柄与其 PTY 观察柄。
+///
+/// 「建会话 → 登记注册表」在多个用例里复制：注册表是进程级全局量，登记与摘除
+/// 的成对语义只有一份，收在一处后各用例只剩自己关心的部分。
+#[cfg(test)]
+pub(super) fn register_mock_session(
+    session_id: u64,
+) -> (
+    Arc<Mutex<Session>>,
+    crate::terminal::mock_pty::MockPtyHandle,
+) {
+    let (session, pty_handle) = crate::terminal::mock_pty::mock_arc_session();
+    with_registry_mut(|registry| {
+        registry.insert(
+            session_id,
+            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
+        );
+    });
+    (session, pty_handle)
+}
+
+/// 测试专用：摘除登记的会话。
+#[cfg(test)]
+pub(super) fn remove_session(session_id: u64) {
+    with_registry_mut(|registry| {
+        registry.remove(&session_id);
+    });
+}
+
+/// 测试专用：占住会话锁，返回守卫。
+///
+/// 「占住会话锁 → 断言锁确已被占住」在多个用例里复制：守卫类型与占住方式只有
+/// 一份，收在一处后各用例只剩自己关心的部分。
+#[cfg(test)]
+pub(super) fn occupy_session_lock(
+    session: &Arc<Mutex<Session>>,
+) -> parking_lot::MutexGuard<'_, Session> {
+    let guard = session.lock();
+    assert!(session.try_lock().is_none(), "前置条件：会话锁须已被占住");
+    guard
+}
+
 /// 全部已登记会话的 id。
 pub(super) fn session_ids() -> Vec<u64> {
     SESSION_REGISTRY.read().keys().copied().collect()

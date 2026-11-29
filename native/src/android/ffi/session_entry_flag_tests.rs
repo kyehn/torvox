@@ -5,7 +5,6 @@ use jni::sys::JNI_FALSE;
 use parking_lot::Mutex;
 
 use super::{RenderWake, SessionEntry};
-use crate::terminal::session::Session;
 
 /// 渲染采样读的是注册表里的共享原子量，不是会话锁后的字段：一旦有人改成
 /// 另建一个标志，这条指针相等断言会先红，避免慢帧修复被静默回退。
@@ -40,21 +39,13 @@ fn entry_shares_session_flags_for_lock_free_sampling() {
 /// 断言便测不到锁。
 #[test]
 fn input_path_state_queries_do_not_take_the_session_lock() {
-    use parking_lot::MutexGuard;
-
     const SESSION_ID: u64 = 0xF11E_5EED_BEEF;
 
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    let entry = SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default()));
-
     // 登记进注册表：读取路径必须能真的找到这条会话才谈得上「读它的标志」。
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(SESSION_ID, entry);
-    });
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
 
     // 占住会话锁：此后任何 `session.lock()` 都会阻塞到 guard 被丢弃。
-    let guard: MutexGuard<'_, Session> = session.lock();
-    assert!(session.try_lock().is_none(), "前置条件：会话锁须已被占住");
+    let guard = super::registry::occupy_session_lock(&session);
 
     // 走导出所用的读取路径（注册表查找 + 共享原子量读），全程不碰会话锁。
     let alt_screen = super::state::read_terminal_flag_jboolean(SESSION_ID, |entry| {
@@ -67,7 +58,5 @@ fn input_path_state_queries_do_not_take_the_session_lock() {
     assert_eq!(mouse_tracking, JNI_FALSE, "鼠标上报初始须为假");
 
     drop(guard);
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&SESSION_ID);
-    });
+    super::registry::remove_session(SESSION_ID);
 }

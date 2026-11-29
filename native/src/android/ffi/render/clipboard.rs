@@ -326,7 +326,6 @@ fn write_back_clipboard_answer(job: ClipboardAnswerJob) {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
 
     use super::{
         Event, SessionError, clipboard_write_back_session_gone, deliver_host_answer,
@@ -341,16 +340,7 @@ mod tests {
     ///
     /// 两条用例的这段铺陈完全相同：各写一份就是一处真重复（jscpd 命中）。
     fn register_read_request(session_id: u64) -> (u64, MockPtyHandle) {
-        let (session, handle) = crate::terminal::mock_pty::mock_arc_session();
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.insert(
-                session_id,
-                super::super::super::SessionEntry::new(
-                    Arc::clone(&session),
-                    Arc::new(super::super::super::RenderWake::default()),
-                ),
-            );
-        });
+        let (_session, handle) = super::super::super::registry::register_mock_session(session_id);
         let mut pending_events = Vec::new();
         handle_clipboard_reads(vec![(session_id, "c".to_string())], &mut pending_events);
         let request_id = match pending_events.as_slice() {
@@ -392,9 +382,7 @@ mod tests {
 
     /// 从会话注册表移除测试会话。
     fn remove_session(session_id: u64) {
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.remove(&session_id);
-        });
+        super::super::super::registry::remove_session(session_id);
     }
 
     /// 一段工作的 panic 不得带走下一段：应答写线程是进程内唯一的，它一死，

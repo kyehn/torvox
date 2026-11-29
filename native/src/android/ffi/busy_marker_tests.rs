@@ -5,7 +5,6 @@ use parking_lot::Mutex;
 
 use super::state::busy_elapsed_nanos;
 use super::{RenderWake, SessionEntry};
-use crate::terminal::session::Session;
 
 /// 忙标记未置位时读出的时长恒为 0。
 ///
@@ -55,18 +54,11 @@ fn entry_shares_session_busy_markers() {
 /// 看门狗按在写入洪流上，反而在最需要诊断的时候拿不到读数。
 #[test]
 fn busy_marker_reads_do_not_take_the_session_lock() {
-    use parking_lot::MutexGuard;
-
     const SESSION_ID: u64 = 0xB051_0000_0001;
 
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    let entry = SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default()));
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(SESSION_ID, entry);
-    });
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
 
-    let guard: MutexGuard<'_, Session> = session.lock();
-    assert!(session.try_lock().is_none(), "前置条件：会话锁须已被占住");
+    let guard = super::registry::occupy_session_lock(&session);
 
     // 空闲时两个标记都是 0；读它们不得阻塞（本测试若取锁会死锁）。
     super::registry::with_entry(SESSION_ID, |entry| {
@@ -82,7 +74,5 @@ fn busy_marker_reads_do_not_take_the_session_lock() {
     .expect("会话须已登记");
 
     drop(guard);
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&SESSION_ID);
-    });
+    super::registry::remove_session(SESSION_ID);
 }

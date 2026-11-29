@@ -1,7 +1,3 @@
-use std::sync::Arc;
-
-use super::{RenderWake, SessionEntry};
-
 /// 取查询通道不得等会话锁：查询走 UI 线程（标题刷新与击键同级、搜索逐键），
 /// 会话锁会被 PTY 收割与 VT 解析按住数十毫秒。
 ///
@@ -16,19 +12,12 @@ fn query_channel_lookup_does_not_take_the_session_lock() {
     const SESSION_ID: u64 = 0x9E00_0001;
     const LOOKUP_BUDGET: Duration = Duration::from_secs(2);
 
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
     // 终端那条通道先取好：会话锁不可重入，占住之后不能再取。
     let terminal_channel = session.lock().terminal().query_channel();
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(
-            SESSION_ID,
-            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
-        );
-    });
 
     // 占住会话锁：此后任何 `session.lock()` 都会阻塞到本 guard 被丢弃。
-    let guard = session.lock();
-    assert!(session.try_lock().is_none(), "前置条件：会话锁须已被占住");
+    let guard = super::registry::occupy_session_lock(&session);
 
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
@@ -46,7 +35,5 @@ fn query_channel_lookup_does_not_take_the_session_lock() {
     );
 
     drop(guard);
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&SESSION_ID);
-    });
+    super::registry::remove_session(SESSION_ID);
 }

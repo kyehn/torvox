@@ -1,15 +1,14 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use super::registry::{
-    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, with_entry, with_registry_mut,
+    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, with_entry,
 };
 use super::render::pump_sessions;
 use super::{
     ACTIVE_SESSION_ID, MAX_FLOOD_SHED_ANSWERS_PER_FRAME,
     MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION, Ordering, RENDERED_CURSOR_NONE,
-    RENDERED_SCROLLBACK_NONE, RenderWake, SessionEntry, pack_rendered_cursor,
+    RENDERED_SCROLLBACK_NONE, pack_rendered_cursor,
 };
-use crate::terminal::session::Session;
 use jni::sys::jlong;
 
 /// 会话注册表与活跃会话 id 是进程级全局量：两个用例各自登记会话再驱动
@@ -22,25 +21,17 @@ const READ_REQUEST: &[u8] = b"\x1b]52;c;?\x07";
 /// 洪泛削减的空串应答。
 const EMPTY_ANSWER: &[u8] = b"\x1b]52;c;\x07";
 
-/// 把会话登记为**非活跃**会话并驱动一帧，随后还原活跃 id 并摘除登记。
+/// 把已登记的会话当作**非活跃**会话驱动一帧，随后还原活跃 id 并摘除登记。
 ///
-/// 两个洪泛用例共用这段登记/驱动骨架：各写一份时任何一处漏掉「还原活跃 id」
+/// 两个洪泛用例共用这段驱动骨架：各写一份时任何一处漏掉「还原活跃 id」
 /// 或「摘除登记」都会让后续用例读到别人的会话——这类串味只会偶发，
 /// 而在本模块外它读到的正是生产注册表。
-fn pump_once_as_background(session: &Arc<parking_lot::Mutex<Session>>, session_id: u64) {
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(Arc::clone(session), Arc::new(RenderWake::default())),
-        );
-    });
+fn pump_once_as_background(session_id: u64) {
     let previous_active = ACTIVE_SESSION_ID.load(std::sync::atomic::Ordering::Acquire);
     ACTIVE_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
     pump_sessions();
     ACTIVE_SESSION_ID.store(previous_active, std::sync::atomic::Ordering::Release);
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 帧内光标载体的读回：未发布 → 无值，发布可见格 → 该格，发布隐藏格 → 无值，
@@ -52,14 +43,8 @@ fn pump_once_as_background(session: &Arc<parking_lot::Mutex<Session>>, session_i
 #[test]
 fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_C0DE_u64;
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(session, Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(session_id);
     let publish = |id: u64, packed: i64| {
         with_entry(id, |entry| {
             entry.rendered_cursor.store(packed, Ordering::Release);
@@ -101,9 +86,7 @@ fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
 
     assert_eq!(rendered_cursor_packed(session_id + 1), None);
 
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 已呈现帧计数：首帧前为 0，写入后按序读回，未知会话 → `None`。
@@ -112,14 +95,8 @@ fn rendered_cursor_reads_published_cell_and_separates_unknown_session() {
 #[test]
 fn presented_frame_seq_reads_count_and_separates_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_F4A0_u64;
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(session, Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(session_id);
 
     assert_eq!(presented_frame_seq(session_id), Some(0));
     with_entry(session_id, |entry| {
@@ -130,9 +107,7 @@ fn presented_frame_seq_reads_count_and_separates_unknown_session() {
 
     assert_eq!(presented_frame_seq(session_id + 1), None);
 
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 帧内回滚长度载体：首帧未取走 → 无值；发布后 → 该帧长度；未知会话 → `None`。
@@ -141,14 +116,8 @@ fn presented_frame_seq_reads_count_and_separates_unknown_session() {
 #[test]
 fn rendered_scrollback_separates_unpublished_from_unknown_session() {
     let _access = REGISTRY_ACCESS.lock();
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_5C40_u64;
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(session, Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(session_id);
 
     assert_eq!(
         rendered_scrollback(session_id),
@@ -164,9 +133,7 @@ fn rendered_scrollback_separates_unpublished_from_unknown_session() {
 
     assert_eq!(rendered_scrollback(session_id + 1), None);
 
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 会话注册表查找的统一入口：未知会话 → `None`，已登记会话 → 读到条目。
@@ -177,14 +144,8 @@ fn rendered_scrollback_separates_unpublished_from_unknown_session() {
 #[test]
 fn session_entry_lookup_separates_unknown_session_from_idle_one() {
     let _registry_access = REGISTRY_ACCESS.lock();
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x5EED_5EED_u64;
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(session, Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(session_id);
 
     let busy_marker = with_entry(session_id, |entry| {
         entry.vt_busy_since_nanos.load(Ordering::Acquire)
@@ -200,9 +161,7 @@ fn session_entry_lookup_separates_unknown_session_from_idle_one() {
         "未知会话必须与「已知但空闲」区分开"
     );
 
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 按会话读标量量：未知会话回落到默认值。
@@ -213,14 +172,8 @@ fn session_entry_lookup_separates_unknown_session_from_idle_one() {
 #[test]
 fn session_scalar_falls_back_to_default_for_unknown_session() {
     let _registry_access = REGISTRY_ACCESS.lock();
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
     let session_id = 0x005C_A1A5_u64;
-    with_registry_mut(|registry| {
-        registry.insert(
-            session_id,
-            SessionEntry::new(session, Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(session_id);
 
     assert_eq!(
         super::state::session_scalar(session_id as jlong, |entry| {
@@ -235,9 +188,7 @@ fn session_scalar_falls_back_to_default_for_unknown_session() {
         "未知会话必须回落到默认值"
     );
 
-    with_registry_mut(|registry| {
-        registry.remove(&session_id);
-    });
+    super::registry::remove_session(session_id);
 }
 
 /// 后台会话的读请求同样必须被收割并应答。
@@ -247,8 +198,9 @@ fn session_scalar_falls_back_to_default_for_unknown_session() {
 /// 变成了写回 PTY 的 `ESC ] 52 ; c ; BEL`（洪泛削减的空串应答）。
 #[test]
 fn background_session_read_requests_are_answered() {
+    const SESSION_ID: u64 = 98_060_401;
     let _registry_access = REGISTRY_ACCESS.lock();
-    let (session, handle) = crate::terminal::mock_pty::mock_arc_session();
+    let (session, handle) = super::registry::register_mock_session(SESSION_ID);
     // 单块输出里塞够请求数：超上限的那些走洪泛削减，就地作答空串——
     // 那条应答就是「请求确实被处理了」的外部可见证据。
     let mut flood = Vec::new();
@@ -256,7 +208,7 @@ fn background_session_read_requests_are_answered() {
         flood.extend_from_slice(READ_REQUEST);
     }
     session.lock().inject_output_for_test(&flood);
-    pump_once_as_background(&session, 98_060_401);
+    pump_once_as_background(SESSION_ID);
 
     let answered = String::from_utf8_lossy(&handle.written()).into_owned();
     assert!(
@@ -276,8 +228,9 @@ fn background_session_read_requests_are_answered() {
 /// 渲染线程一帧内上千次带锁写入。断言的是「写回次数有上界」这一可观测结果。
 #[test]
 fn flood_shed_answers_are_capped_per_frame() {
+    const SESSION_ID: u64 = 98_060_402;
     let _registry_access = REGISTRY_ACCESS.lock();
-    let (session, handle) = crate::terminal::mock_pty::mock_arc_session();
+    let (session, handle) = super::registry::register_mock_session(SESSION_ID);
     // 两块输出，每块塞满请求：远超每帧回写上限，也远超单会话未作答上限。
     // 一块输出按 8KB 计（PTY 读取缓冲），塞满请求即约 900 条一块。
     let mut flood = Vec::new();
@@ -287,7 +240,7 @@ fn flood_shed_answers_are_capped_per_frame() {
     for _ in 0..2 {
         session.lock().inject_output_for_test(&flood);
     }
-    pump_once_as_background(&session, 98_060_402);
+    pump_once_as_background(SESSION_ID);
 
     let written = handle.written();
     let answers = written
@@ -320,8 +273,9 @@ fn flood_shed_answers_are_capped_per_frame() {
 /// 断言的是可观测结果：一帧内削减回写占用的墙钟时间有界。
 #[test]
 fn flood_shed_write_back_shares_one_frame_budget() {
+    const SESSION_ID: u64 = 98_060_403;
     let _registry_access = REGISTRY_ACCESS.lock();
-    let (session, handle) = crate::terminal::mock_pty::mock_arc_session();
+    let (session, handle) = super::registry::register_mock_session(SESSION_ID);
     // 子进程不读 stdin：每次写入都等满排空期限。
     handle.block_writes();
     let mut flood = Vec::new();
@@ -332,7 +286,7 @@ fn flood_shed_write_back_shares_one_frame_budget() {
         session.lock().inject_output_for_test(&flood);
     }
     let started = std::time::Instant::now();
-    pump_once_as_background(&session, 98_060_403);
+    pump_once_as_background(SESSION_ID);
     let elapsed = started.elapsed();
     assert!(
         elapsed < std::time::Duration::from_millis(300),

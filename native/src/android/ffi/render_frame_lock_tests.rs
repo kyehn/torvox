@@ -1,8 +1,6 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{RenderWake, SessionEntry};
-
 /// 取帧共享件的取得必须释放注册表锁：取得之后（生产代码此刻起去等会话锁），
 /// 注册表写锁仍须能取得。
 ///
@@ -13,13 +11,7 @@ fn frame_handles_release_the_registry_lock_before_waiting_for_the_session() {
     const SESSION_ID: u64 = 0x7A3E_0001;
     const LOCK_BUDGET: Duration = Duration::from_millis(500);
 
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(
-            SESSION_ID,
-            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
-        );
-    });
+    let (session, _handle) = super::registry::register_mock_session(SESSION_ID);
 
     let handles = super::registry::frame_handles(SESSION_ID).expect("会话已登记");
     assert!(
@@ -29,9 +21,7 @@ fn frame_handles_release_the_registry_lock_before_waiting_for_the_session() {
     // 共享件与注册表项同源：帧路径发布的载体就是读方读的那一份。
     assert!(Arc::ptr_eq(&handles.session, &session));
 
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&SESSION_ID);
-    });
+    super::registry::remove_session(SESSION_ID);
 }
 
 /// 探针本身须有判别力：注册表读锁在手时写锁取不到。
@@ -41,13 +31,7 @@ fn frame_handles_release_the_registry_lock_before_waiting_for_the_session() {
 fn the_registry_write_probe_fails_while_a_read_lock_is_held() {
     const SESSION_ID: u64 = 0x7A3E_0002;
 
-    let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    super::registry::with_registry_mut(|registry| {
-        registry.insert(
-            SESSION_ID,
-            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
-        );
-    });
+    let (_session, _handle) = super::registry::register_mock_session(SESSION_ID);
 
     // `with_entry` 的闭包在注册表读锁内执行：在闭包里探测写锁必须失败。
     let acquired = super::registry::with_entry(SESSION_ID, |_| {
@@ -58,7 +42,5 @@ fn the_registry_write_probe_fails_while_a_read_lock_is_held() {
         "读锁在手时写锁不得取到：探针无判别力"
     );
 
-    super::registry::with_registry_mut(|registry| {
-        registry.remove(&SESSION_ID);
-    });
+    super::registry::remove_session(SESSION_ID);
 }
