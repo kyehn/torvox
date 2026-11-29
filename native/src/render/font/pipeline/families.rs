@@ -256,13 +256,6 @@ impl FontPipeline {
         ordered
     }
 
-    /// 主字体是否覆盖本 locale 的 CJK 代表字符。与回退层取舍同源，见
-    /// [`Self::primary_covers_cjk_probe`]——两处若各判一次，
-    /// 上报的状态可能与渲染器实际是否装了回退层相反。
-    fn primary_supports_cjk(&self) -> bool {
-        self.primary_covers_cjk_probe()
-    }
-
     /// 实际供出字形的面里，除主字体与 [`Self::cjk_fallback_names`] 之外的族名。
     ///
     /// 按 [`super::super::glyph_cache::GlyphCache::used_faces`] 的首次命中顺序去重保留：
@@ -318,7 +311,7 @@ impl FontPipeline {
         } else if let Some(reason) = self.cjk_fallback_skip_reason {
             // 按设计不装：不是缺失，不该报「未检测到」。
             (reason.state(), Vec::new())
-        } else if self.primary_supports_cjk() {
+        } else if self.primary_covers_cjk_probe() {
             (CjkFallbackState::SkippedPrimaryCovers, Vec::new())
         } else {
             (CjkFallbackState::None, Vec::new())
