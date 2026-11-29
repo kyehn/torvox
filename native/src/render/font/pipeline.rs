@@ -205,81 +205,6 @@ fn glyph_bearing_y_matches_the_centering_fallback_contract() {
     assert_eq!((cjk_bearing, cjk_raw), (-6.0, -6.0));
 }
 
-/// 面本身是否已具备请求的字重/样式。
-///
-/// 判据与 [`fontdb::Query`] 的语义对齐：字重按「≥ 请求值」取（600 之类不算 bold，
-/// 700 才算），样式只要不是正体即算（Oblique 同样覆盖斜体请求）。
-///
-/// 只在「查询把基底面自己选回来」时用（见
-/// [`FontPipeline::resolve_style_face`]）：那一刻答案决定的是「用真面还是合成」。
-fn face_has_style(face: &fontdb::FaceInfo, bold: bool, italic: bool) -> bool {
-    (!bold || face.weight >= fontdb::Weight::BOLD)
-        && (!italic || face.style != fontdb::Style::Normal)
-}
-
-/// 回归钉：「查询把基底面自己选回来」时，判据决定的是用真面还是合成。
-///
-/// 判反了的表现是「用户把粗体族设为主字体后，粗体比别处更粗」——合成叠在已经是
-/// 粗体的位图上。真实字体库里复现「查询选中基底面」很不稳定（取决于设备上装了
-/// 哪些面），故在此直接钉住判据本身。
-#[test]
-fn face_has_style_only_accepts_a_face_that_already_carries_the_style() {
-    let face = |weight: u16, style: fontdb::Style| fontdb::FaceInfo {
-        id: fontdb::ID::default(),
-        source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
-        index: 0,
-        families: vec![("Test".to_string(), fontdb::Language::English_UnitedStates)],
-        post_script_name: "Test".to_string(),
-        style,
-        weight: fontdb::Weight(weight),
-        stretch: fontdb::Stretch::Normal,
-        monospaced: true,
-    };
-    let regular = face(400, fontdb::Style::Normal);
-    // 请求粗体：正体不算，半粗（600）不算，到 700 才算。
-    assert!(!face_has_style(&regular, true, false));
-    assert!(!face_has_style(
-        &face(600, fontdb::Style::Normal),
-        true,
-        false
-    ));
-    assert!(face_has_style(
-        &face(700, fontdb::Style::Normal),
-        true,
-        false
-    ));
-    assert!(face_has_style(
-        &face(900, fontdb::Style::Normal),
-        true,
-        false
-    ));
-    // 请求斜体：Italic 与 Oblique 都算（倾斜体同样覆盖斜体请求）。
-    assert!(!face_has_style(&regular, false, true));
-    assert!(face_has_style(
-        &face(400, fontdb::Style::Italic),
-        false,
-        true
-    ));
-    assert!(face_has_style(
-        &face(400, fontdb::Style::Oblique),
-        false,
-        true
-    ));
-    // 同时请求：两项须同时满足，否则仍要合成。
-    assert!(!face_has_style(
-        &face(700, fontdb::Style::Normal),
-        true,
-        true
-    ));
-    assert!(face_has_style(
-        &face(700, fontdb::Style::Italic),
-        true,
-        true
-    ));
-    // 未请求任何样式时恒真：这条路径本就不会问到（调用方已提前返回）。
-    assert!(face_has_style(&regular, false, false));
-}
-
 impl FontPipeline {
     /// 新建字体管线：按给定图集尺寸与逻辑字号初始化。
     #[must_use]
@@ -718,22 +643,11 @@ impl FontPipeline {
         self.glyph_information_with_synthesis(ch, synthesis)
     }
 
-    /// 查找同族内符合请求字重/样式的面：基底面已符合时返回同一 id，
-    /// 无匹配面时返回 None（由调用方改用合成）。
+    /// 查找同族内符合请求字重/样式的面，结果记入 `style_face_cache`。
     ///
-    /// 「返回同一 id」不是无操作：它让调用方走**真面**路径（不合成）。用户把粗体
-    /// 或斜体族设为主字体时，fontdb 的查询只会把基底面自己选回来；此时若判为
-    /// 「无匹配面」，调用方会在已经是粗/斜的位图上再合成一遍——粗体叠成双粗、
-    /// 斜体斜两次，而那正是本函数要避免的结果。
-    ///
-    /// fontdb 的 `query` 是**最佳匹配**而非严格过滤：族内没有粗/斜面时它仍会
-    /// 把某个常规面选回来，且该面的 ID 不一定是基底面——同一字体文件被装进库两次
-    /// （系统扫描一遍、用户字体目录或 `load_font_file` 再装一遍）就属于这种情形，
-    /// 两个 ID 同族同字形、样式都是 Normal。故命中面 MUST 自己带有所请求的样式，
-    /// 否则一律合成：把重复的常规面当成「更贴合的面」会让斜体整段直立显示。
-    ///
-    /// 结果记在 `style_face_cache`，使 fontdb 查询每个 (字体, 粗, 斜)
-    /// 组合至多执行一次，而非每帧每个样式单元一次。
+    /// 取面判据与「返回同一 id 即跳过合成」的契约见
+    /// [`super::font_db::select_style_face`]；缓存使 fontdb 查询每个
+    /// (字体, 粗, 斜) 组合至多执行一次，而非每帧每个样式单元一次。
     pub(crate) fn resolve_style_face(
         &mut self,
         base_id: fontdb::ID,
@@ -744,41 +658,8 @@ impl FontPipeline {
         if let Some(cached) = self.caches.style_face_cache.get(&key) {
             return *cached;
         }
-        let font_database = self.font_system.db();
-        let base = font_database.face(base_id)?;
-        let base_already_styled = face_has_style(base, bold, italic);
-        let family = base.families.first()?.0.clone();
-        let query = fontdb::Query {
-            families: &[fontdb::Family::Name(&family)],
-            weight: if bold {
-                fontdb::Weight::BOLD
-            } else {
-                fontdb::Weight::NORMAL
-            },
-            stretch: fontdb::Stretch::Normal,
-            style: if italic {
-                fontdb::Style::Italic
-            } else {
-                fontdb::Style::Normal
-            },
-        };
-        let matched = font_database.query(&query);
-        let result = match matched {
-            // 命中面确实带有所请求的样式：用它出真字形，不合成。
-            Some(id)
-                if id != base_id
-                    && font_database
-                        .face(id)
-                        .is_some_and(|face| face_has_style(face, bold, italic)) =>
-            {
-                Some(id)
-            }
-            // 基底面自己就是所需的粗/斜面（查询把它或它的同族重复面选了回来）：
-            // 返回基底面以跳过合成，避免在已是粗/斜的位图上再合成一遍。
-            Some(_) => base_already_styled.then_some(base_id),
-            // 族内连一个候选都没有：只能合成。
-            None => None,
-        };
+        let result =
+            super::font_db::select_style_face(self.font_system.db(), base_id, bold, italic);
         self.caches.style_face_cache.put(key, result);
         result
     }
@@ -797,14 +678,7 @@ impl FontPipeline {
         if let Some(&cached) = self.caches.face_glyph_id_cache.get(&key) {
             return Some(cached);
         }
-        let gid = self
-            .font_system
-            .db()
-            .with_face_data(face_id, |font_data, face_index| {
-                let font_ref = swash::FontRef::from_index(font_data, face_index as usize)?;
-                Some(font_ref.charmap().map(ch))
-            })
-            .flatten()?;
+        let gid = super::font_db::face_glyph_id(self.font_system.db(), face_id, ch)?;
         self.caches.face_glyph_id_cache.put(key, gid);
         Some(gid)
     }

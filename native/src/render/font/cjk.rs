@@ -53,7 +53,7 @@ impl FontPipeline {
 
         let fonts_xml = super::font_db::system_fonts_xml_document();
         self.cjk_fallback_ids = fonts_xml.map_or_else(Vec::new, |document| {
-            Self::match_fonts_xml_fallbacks(
+            super::font_db::match_fonts_xml_fallbacks(
                 self.font_system.db(),
                 &document.families,
                 system_locale,
@@ -87,55 +87,6 @@ impl FontPipeline {
         );
     }
 
-    pub(crate) fn match_fonts_xml_fallbacks(
-        font_database: &fontdb::Database,
-        families: &super::font_db::FontsXmlFamilies,
-        system_locale: &str,
-        max_results: usize,
-    ) -> Vec<fontdb::ID> {
-        let lang_fallbacks = &families.lang_fallbacks;
-        let langs = super::font_db::locale_fonts_xml_langs(system_locale);
-        let mut ids = Vec::new();
-        for wanted in langs {
-            let Some((_, filenames)) = lang_fallbacks
-                .iter()
-                .find(|(lang, _)| lang.split(',').any(|tag| tag == *wanted))
-            else {
-                continue;
-            };
-            for (filename, index) in filenames {
-                let same_file: Vec<(fontdb::ID, u32)> = font_database
-                    .faces()
-                    .filter_map(|face| {
-                        let path = super::font_db::face_source_path(face)?;
-                        path.file_name()
-                            .and_then(|name| name.to_str())
-                            .filter(|name| name.eq_ignore_ascii_case(filename))?;
-                        Some((face.id, face.index))
-                    })
-                    .collect();
-                // 纯 fonts.xml 精确命中：仅 (文件名, 索引) 一致才算，不做族名猜测。
-                let hit = same_file
-                    .iter()
-                    .find(|(_, face_index)| *face_index == *index)
-                    .map(|(id, _)| *id);
-                if let Some(id) = hit
-                    && !ids.contains(&id)
-                {
-                    log::debug!("FONTS_XML_FALLBACK: file='{filename}' index={index} id={id:?}");
-                    ids.push(id);
-                }
-                if ids.len() >= max_results {
-                    return ids;
-                }
-            }
-            if !ids.is_empty() {
-                break;
-            }
-        }
-        ids
-    }
-
     pub(crate) fn find_glyph_anywhere(&mut self, ch: char) -> Option<(fontdb::ID, u16)> {
         #[cfg(test)]
         {
@@ -148,15 +99,9 @@ impl FontPipeline {
             if face.id == primary {
                 continue;
             }
-            let gid = font_database
-                .with_face_data(face.id, |font_data, face_index| {
-                    let font_ref = swash::FontRef::from_index(font_data, face_index as usize)?;
-                    let charmap = font_ref.charmap();
-                    let gid = charmap.map(ch);
-                    (gid != 0).then_some(gid)
-                })
-                .flatten();
-            if let Some(gid) = gid {
+            if let Some(gid) = super::font_db::face_glyph_id(font_database, face.id, ch)
+                && gid != 0
+            {
                 candidates.push((face.id, gid));
             }
         }

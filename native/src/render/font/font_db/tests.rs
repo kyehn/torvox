@@ -859,3 +859,66 @@ fn face_covers_latin_for_host_text_faces() {
         "比例文本面必须覆盖拉丁"
     );
 }
+
+/// 回归钉：「查询把基底面自己选回来」时，判据决定的是用真面还是合成。
+///
+/// 判反了的表现是「用户把粗体族设为主字体后，粗体比别处更粗」——合成叠在已经是
+/// 粗体的位图上。真实字体库里复现「查询选中基底面」很不稳定（取决于设备上装了
+/// 哪些面），故在此直接钉住判据本身。
+#[test]
+fn face_has_style_only_accepts_a_face_that_already_carries_the_style() {
+    let face = |weight: u16, style: fontdb::Style| fontdb::FaceInfo {
+        id: fontdb::ID::default(),
+        source: fontdb::Source::Binary(std::sync::Arc::new(Vec::<u8>::new())),
+        index: 0,
+        families: vec![("Test".to_string(), fontdb::Language::English_UnitedStates)],
+        post_script_name: "Test".to_string(),
+        style,
+        weight: fontdb::Weight(weight),
+        stretch: fontdb::Stretch::Normal,
+        monospaced: true,
+    };
+    let regular = face(400, fontdb::Style::Normal);
+    // 请求粗体：正体不算，半粗（600）不算，到 700 才算。
+    assert!(!super::face_has_style(&regular, true, false));
+    assert!(!super::face_has_style(
+        &face(600, fontdb::Style::Normal),
+        true,
+        false
+    ));
+    assert!(super::face_has_style(
+        &face(700, fontdb::Style::Normal),
+        true,
+        false
+    ));
+    assert!(super::face_has_style(
+        &face(900, fontdb::Style::Normal),
+        true,
+        false
+    ));
+    // 请求斜体：Italic 与 Oblique 都算（倾斜体同样覆盖斜体请求）。
+    assert!(!super::face_has_style(&regular, false, true));
+    assert!(super::face_has_style(
+        &face(400, fontdb::Style::Italic),
+        false,
+        true
+    ));
+    assert!(super::face_has_style(
+        &face(400, fontdb::Style::Oblique),
+        false,
+        true
+    ));
+    // 同时请求：两项须同时满足，否则仍要合成。
+    assert!(!super::face_has_style(
+        &face(700, fontdb::Style::Normal),
+        true,
+        true
+    ));
+    assert!(super::face_has_style(
+        &face(700, fontdb::Style::Italic),
+        true,
+        true
+    ));
+    // 未请求任何样式时恒真：这条路径本就不会问到（调用方已提前返回）。
+    assert!(super::face_has_style(&regular, false, false));
+}

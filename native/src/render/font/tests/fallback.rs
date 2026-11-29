@@ -2,6 +2,7 @@ use std::fmt::Write;
 
 use super::*;
 use crate::render::font::cjk::MAX_CJK_FALLBACK_FONTS;
+use crate::render::font::font_db;
 
 /// 回归钉：样式面判定须随 `clear_identity_caches` 一并失效。
 ///
@@ -420,7 +421,7 @@ fn cjk_fallback_layer_respects_the_cap() {
     let xml = format!(
         r#"<familyset version="23"><family lang="zh-Hans">{fonts_xml}</family></familyset>"#
     );
-    let ids = FontPipeline::match_fonts_xml_fallbacks(
+    let ids = font_db::match_fonts_xml_fallbacks(
         &font_database,
         &crate::render::font::font_db::parse_fonts_xml_document(&xml).families,
         "zh-CN",
@@ -452,7 +453,7 @@ fn fonts_xml_index_match_resolves_exact_face() {
     let xml = format!(
         r#"<familyset version="23"><family lang="zh-Hans"><font weight="400" style="normal" index="{index}">{filename}</font></family></familyset>"#
     );
-    let ids = FontPipeline::match_fonts_xml_fallbacks(
+    let ids = font_db::match_fonts_xml_fallbacks(
         &font_database,
         &crate::render::font::font_db::parse_fonts_xml_document(&xml).families,
         "zh-CN",
@@ -474,7 +475,7 @@ fn fonts_xml_missing_file_falls_back_to_scan() {
     // 文件名未知：无精确命中，调用方改由扫描结果填充。
     let (font_database, _, _) = cjk_font_db_with_ttc_face();
     let xml = r#"<familyset version="23"><family lang="zh-Hans"><font index="2">NoSuchFont-Regular.ttc</font></family></familyset>"#;
-    let ids = FontPipeline::match_fonts_xml_fallbacks(
+    let ids = font_db::match_fonts_xml_fallbacks(
         &font_database,
         &crate::render::font::font_db::parse_fonts_xml_document(xml).families,
         "zh-CN",
@@ -494,7 +495,7 @@ fn fonts_xml_duplicate_entries_deduplicated() {
     let xml = format!(
         r#"<familyset version="23"><family lang="zh-Hans"><font weight="100" style="normal" index="{index}">{filename}</font><font weight="400" style="normal" index="{index}">{filename}</font><font weight="900" style="normal" index="{index}">{filename}</font></family></familyset>"#
     );
-    let ids = FontPipeline::match_fonts_xml_fallbacks(
+    let ids = font_db::match_fonts_xml_fallbacks(
         &font_database,
         &crate::render::font::font_db::parse_fonts_xml_document(&xml).families,
         "zh-CN",
@@ -548,7 +549,7 @@ fn fonts_xml_result_order_follows_xml_order() {
     let xml = format!(
         r#"<familyset version="23"><family lang="zh-Hans"><font weight="400" style="normal" index="{first_index}">{first_filename}</font><font weight="400" style="normal" index="{second_index}">{second_filename}</font></family></familyset>"#
     );
-    let ids = FontPipeline::match_fonts_xml_fallbacks(
+    let ids = font_db::match_fonts_xml_fallbacks(
         &font_database,
         &crate::render::font::font_db::parse_fonts_xml_document(&xml).families,
         "zh-CN",

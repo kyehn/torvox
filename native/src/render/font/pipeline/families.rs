@@ -150,7 +150,7 @@ impl FontPipeline {
                 // 设置页选中的其余族要到这里才真正加载。
                 #[cfg(target_os = "android")]
                 if !family_files.is_empty()
-                    && Self::find_font_by_name(self.font_system.db(), family_name).is_none()
+                    && font_db::find_font_by_name(self.font_system.db(), family_name).is_none()
                 {
                     let loaded =
                         font_db::load_family_files(self.font_system.db_mut(), family_files);
@@ -160,7 +160,7 @@ impl FontPipeline {
                 // （见 font_db::family_files）。
                 #[cfg(not(target_os = "android"))]
                 let _ = family_files;
-                face_id = Self::find_font_by_name(self.font_system.db(), family_name);
+                face_id = font_db::find_font_by_name(self.font_system.db(), family_name);
             }
             let Some(id) = face_id else {
                 // 用户选中的族未安装（或族名拼错）：保留当前字面并出声，否则界面显示
@@ -197,7 +197,7 @@ impl FontPipeline {
             return true;
         }
         self.user_font_face(family_name).is_some()
-            || Self::find_font_by_name(self.font_system.db(), family_name).is_some()
+            || font_db::find_font_by_name(self.font_system.db(), family_name).is_some()
     }
 
     #[cfg(test)]
@@ -363,102 +363,6 @@ impl FontPipeline {
         }
     }
 
-    fn find_font_by_name(
-        font_database: &fontdb::Database,
-        family_name: &str,
-    ) -> Option<fontdb::ID> {
-        // 同一族跨多个文件时取面 MUST 正体优先：族文件顺序对用户投放字体是
-        // `read_dir` 顺序（非字典序），Bold/Italic 排在 Regular 前面时取首面会把
-        // 整屏无样式正文画成那个样式，且样式请求因「基面已带样式」不再合成。
-        // 与 `pick_primary_face`（文件内取面）同一口径。
-        let exact = font_database.faces().filter(|face| {
-            face.families
-                .iter()
-                .any(|(family, _)| family.eq_ignore_ascii_case(family_name))
-        });
-        if let Some(face) = font_db::pick_upright_or_first(exact) {
-            return Some(face.id);
-        }
-        // fonts.xml 别名（如 sans-serif）精确优先于模糊匹配：别名指向的
-        // 文件名在已加载库中直接定位，不加载新文件，避免模糊命中错误字形。
-        #[cfg(target_os = "android")]
-        if let Some(id) = Self::find_font_by_alias(font_database, family_name) {
-            return Some(id);
-        }
-        let cleaned = family_name.replace(['_', '-'], " ").trim().to_lowercase();
-        // 归一后为空（名字只有分隔符或空白）时到此为止：`contains("")` 恒真，
-        // 继续下去会把这个坏名字匹配到库内**任意**字族，「找不到该族」于是被
-        // 报成成功，设置页显示选中的是一个用户根本没选过的字体。
-        if cleaned.is_empty() {
-            return None;
-        }
-        // 模糊匹配同样 MUST 正体优先：族内面序不可控（用户投放的族文件按
-        // `read_dir` 顺序装库），首个命中不能当成答案。取到粗/斜面会让整屏无样式
-        // 正文按那个样式画，且样式请求因「基面已带样式」不再合成——与精确匹配
-        // 分支同一根因（见 [`Self::find_font_by_name`] 的起始注释）。
-        let cleaned_nospace: String = cleaned
-            .chars()
-            .filter(|character| !character.is_whitespace())
-            .collect();
-        if let Some(face) = font_db::pick_upright_or_first(font_database.faces().filter(|face| {
-            face.families.iter().any(|(family, _)| {
-                let fam_lower = family.to_lowercase();
-                fam_lower == cleaned || fam_lower.contains(&cleaned)
-            })
-        })) {
-            return Some(face.id);
-        }
-        if let Some(face) = font_db::pick_upright_or_first(font_database.faces().filter(|face| {
-            face.families.iter().any(|(family, _)| {
-                family
-                    .to_lowercase()
-                    .chars()
-                    .filter(|character| !character.is_whitespace())
-                    .eq(cleaned_nospace.chars())
-            })
-        })) {
-            return Some(face.id);
-        }
-        if family_name.eq_ignore_ascii_case("monospace") {
-            return font_db::pick_upright_or_first(
-                font_database.faces().filter(|face| face.monospaced),
-            )
-            .map(|face| face.id);
-        }
-        None
-    }
-
-    /// 经 `fonts.xml` 别名定位已加载字体：别名→文件名→库中同名源文件。
-    /// 只做精确查找，不加载新文件。
-    #[cfg(target_os = "android")]
-    fn find_font_by_alias(
-        font_database: &fontdb::Database,
-        family_name: &str,
-    ) -> Option<fontdb::ID> {
-        for (alias, filenames) in font_db::fonts_xml_aliases() {
-            if !alias.eq_ignore_ascii_case(family_name) {
-                continue;
-            }
-            for filename in filenames {
-                for face in font_database.faces() {
-                    let path = match &face.source {
-                        fontdb::Source::File(path) => path,
-                        fontdb::Source::SharedFile(path, _) => path,
-                        fontdb::Source::Binary(_) => continue,
-                    };
-                    if path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.eq_ignore_ascii_case(filename))
-                    {
-                        return Some(face.id);
-                    }
-                }
-            }
-        }
-        None
-    }
-
     /// 装入字体文件到当前字体库，返回作为族基面的那个面的族名。
     ///
     /// 该面被记住（见 `user_font_faces`）：按族名选中时用它，
@@ -516,6 +420,7 @@ impl FontPipeline {
 #[cfg(test)]
 mod tests {
     use super::{FontPipeline, is_regular_face, pick_primary_face};
+    use crate::render::font::font_db;
 
     /// 构造样本面：只提供判据用得到的字段（与 `face_has_style` 的测试同款）。
     ///
@@ -655,7 +560,7 @@ mod tests {
             .load_font_file(&regular_path)
             .expect("系统字体可装入");
         let selected =
-            FontPipeline::find_font_by_name(&database, &family).expect("刚装入的族必须能按名选中");
+            font_db::find_font_by_name(&database, &family).expect("刚装入的族必须能按名选中");
         let face = database.face(selected).expect("选中的面在库内");
         assert!(
             is_regular(face),
@@ -668,7 +573,7 @@ mod tests {
         // 仍是粗/斜面——上面钉住的缺陷只是换了个入口。
         if family.contains(' ') {
             let normalized_query = family.replace(' ', "_");
-            let selected = FontPipeline::find_font_by_name(&database, &normalized_query)
+            let selected = font_db::find_font_by_name(&database, &normalized_query)
                 .expect("分隔符归一后的族名必须仍能选中该族");
             let face = database.face(selected).expect("选中的面在库内");
             assert!(
@@ -694,7 +599,7 @@ mod tests {
         );
         for name in ["-", "_", " ", "--__"] {
             assert_eq!(
-                FontPipeline::find_font_by_name(font_database, name),
+                font_db::find_font_by_name(font_database, name),
                 None,
                 "族名 {name:?} 归一后为空，不得匹配到任何面"
             );

@@ -198,6 +198,23 @@ pub(crate) fn db_has_monospaced(font_database: &fontdb::Database) -> bool {
     font_database.faces().any(|face| face.monospaced)
 }
 
+/// 面能否解析 `ch` 的字形号：`None` 表示面数据不可用，`Some(0)` 表示该面没有此码位。
+///
+/// 「这个面支不支持某码位」的判定全部走此处：`face_covers`、宿主扫描与管线缓存
+/// 各写一份 `with_face_data` + charmap 时，面数据不可用时的兜底口径会分叉。
+pub(crate) fn face_glyph_id(
+    font_database: &fontdb::Database,
+    face_id: fontdb::ID,
+    ch: char,
+) -> Option<swash::GlyphId> {
+    font_database
+        .with_face_data(face_id, |font_data, face_index| {
+            let font_ref = swash::FontRef::from_index(font_data, face_index as usize)?;
+            Some(font_ref.charmap().map(ch))
+        })
+        .flatten()
+}
+
 /// 面的 charmap 是否覆盖 `probe`。
 ///
 /// 「这个面支不支持 CJK」的全部判定都走此处：主字体是否覆盖 locale 代表字符
@@ -208,13 +225,7 @@ pub(crate) fn face_covers(
     face_id: fontdb::ID,
     probe: char,
 ) -> bool {
-    font_database
-        .with_face_data(face_id, |font_data, face_index| {
-            swash::FontRef::from_index(font_data, face_index as usize)
-                .map(|font| font.charmap().map(probe) != 0)
-        })
-        .flatten()
-        .unwrap_or(false)
+    face_glyph_id(font_database, face_id, probe).is_some_and(|glyph_id| glyph_id != 0)
 }
 
 /// 本 locale 的 CJK 代表字符：CJK 字体按 locale 分片（CN 字体未必覆盖谚文音节），
@@ -399,6 +410,25 @@ pub(crate) fn current_locale() -> String {
     CURRENT_LOCALE.read().clone()
 }
 
+/// 按 locale 候选标签的优先级，列出 `fonts.xml` 中命中的 `lang` 回退条目组。
+///
+/// 一个 `lang` 属性可并列多个标签（如 `zh-Hans,zh-CN`），故按标签整体匹配；
+/// 同一组可能被多个候选标签命中，去重由调用方按需处理。
+fn matching_lang_fallbacks<'a>(
+    families: &'a FontsXmlFamilies,
+    locale: &str,
+) -> impl Iterator<Item = &'a [(String, u32)]> + 'a {
+    locale_fonts_xml_langs(locale)
+        .iter()
+        .filter_map(move |wanted| {
+            families
+                .lang_fallbacks
+                .iter()
+                .find(|(lang, _)| lang.split(',').any(|tag| tag == *wanted))
+                .map(|(_, entries)| entries.as_slice())
+        })
+}
+
 /// 当前语言对应的区域回退条目 `(文件名, ttc_index)`（简中 → `zh-Hans` 的 `NotoSansCJK`）。
 /// 保留 `ttc_index` 供面级匹配使用；按 locale 优先级取首个匹配的 `lang` 块。
 #[cfg(any(target_os = "android", test))]
@@ -406,16 +436,9 @@ pub(crate) fn locale_fallback_entries(
     families: &FontsXmlFamilies,
     locale: &str,
 ) -> Vec<(String, u32)> {
-    for wanted in locale_fonts_xml_langs(locale) {
-        if let Some((_, filenames)) = families
-            .lang_fallbacks
-            .iter()
-            .find(|(lang, _)| lang.split(',').any(|tag| tag == *wanted))
-        {
-            return filenames.clone();
-        }
-    }
-    Vec::new()
+    matching_lang_fallbacks(families, locale)
+        .next()
+        .map_or_else(Vec::new, |entries| entries.to_vec())
 }
 
 /// 当前语言对应的区域回退族文件名（简中 → `zh-Hans` 的 `NotoSansCJK`）。
@@ -425,6 +448,51 @@ pub(crate) fn locale_fallback_files(families: &FontsXmlFamilies, locale: &str) -
         .into_iter()
         .map(|(filename, _)| filename)
         .collect()
+}
+
+/// 把 `fonts.xml` 的 `lang` 回退声明解析为库内已装入的面 id。
+///
+/// 仅按 `(文件名, ttc_index)` 精确命中，不做族名猜测：返回顺序即 `fonts.xml`
+/// 文档顺序，也就是平台自身的回退优先级。首组候选没有任何已装入的面时继续尝试
+/// 下一组候选标签，直到命中或候选耗尽。
+pub(crate) fn match_fonts_xml_fallbacks(
+    font_database: &fontdb::Database,
+    families: &FontsXmlFamilies,
+    system_locale: &str,
+    max_results: usize,
+) -> Vec<fontdb::ID> {
+    let mut ids = Vec::new();
+    for entries in matching_lang_fallbacks(families, system_locale) {
+        for (filename, index) in entries {
+            let same_file: Vec<(fontdb::ID, u32)> = font_database
+                .faces()
+                .filter_map(|face| {
+                    let path = face_source_path(face)?;
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .filter(|name| name.eq_ignore_ascii_case(filename))?;
+                    Some((face.id, face.index))
+                })
+                .collect();
+            let hit = same_file
+                .iter()
+                .find(|(_, face_index)| *face_index == *index)
+                .map(|(id, _)| *id);
+            if let Some(id) = hit
+                && !ids.contains(&id)
+            {
+                log::debug!("FONTS_XML_FALLBACK: file='{filename}' index={index} id={id:?}");
+                ids.push(id);
+            }
+            if ids.len() >= max_results {
+                return ids;
+            }
+        }
+        if !ids.is_empty() {
+            break;
+        }
+    }
+    ids
 }
 
 /// 面的来源路径：文件面与共享文件面给出路径，内嵌二进制面无路径可循。
@@ -687,6 +755,72 @@ pub(crate) fn pick_upright_or_first<'a>(
     first
 }
 
+/// 面本身是否已具备请求的字重/样式。
+///
+/// 判据与 [`fontdb::Query`] 的语义对齐：字重按「≥ 请求值」取（600 之类不算 bold，
+/// 700 才算），样式只要不是正体即算（Oblique 同样覆盖斜体请求）。
+///
+/// 只在「查询把基底面自己选回来」时用（见 [`select_style_face`]）：那一刻答案
+/// 决定的是「用真面还是合成」。
+pub(crate) fn face_has_style(face: &fontdb::FaceInfo, bold: bool, italic: bool) -> bool {
+    (!bold || face.weight >= fontdb::Weight::BOLD)
+        && (!italic || face.style != fontdb::Style::Normal)
+}
+
+/// 同族内为请求的字重/样式选面：基底面已符合时返回同一 id，无匹配面时返回
+/// `None`（由调用方改用合成）。
+///
+/// 「返回同一 id」不是无操作：它让调用方走**真面**路径（不合成）。用户把粗体
+/// 或斜体族设为主字体时，fontdb 的查询只会把基底面自己选回来；此时若判为
+/// 「无匹配面」，调用方会在已经是粗/斜的位图上再合成一遍——粗体叠成双粗、
+/// 斜体斜两次。
+///
+/// fontdb 的 `query` 是**最佳匹配**而非严格过滤：族内没有粗/斜面时它仍会
+/// 把某个常规面选回来，且该面的 ID 不一定是基底面——同一字体文件被装进库两次
+/// （系统扫描一遍、用户字体目录或 `load_font_file` 再装一遍）就属于这种情形，
+/// 两个 ID 同族同字形、样式都是 Normal。故命中面 MUST 自己带有所请求的样式，
+/// 否则一律合成：把重复的常规面当成「更贴合的面」会让斜体整段直立显示。
+pub(crate) fn select_style_face(
+    font_database: &fontdb::Database,
+    base_id: fontdb::ID,
+    bold: bool,
+    italic: bool,
+) -> Option<fontdb::ID> {
+    let base = font_database.face(base_id)?;
+    let base_already_styled = face_has_style(base, bold, italic);
+    let family = base.families.first()?.0.clone();
+    let query = fontdb::Query {
+        families: &[fontdb::Family::Name(&family)],
+        weight: if bold {
+            fontdb::Weight::BOLD
+        } else {
+            fontdb::Weight::NORMAL
+        },
+        stretch: fontdb::Stretch::Normal,
+        style: if italic {
+            fontdb::Style::Italic
+        } else {
+            fontdb::Style::Normal
+        },
+    };
+    match font_database.query(&query) {
+        // 命中面确实带有所请求的样式：用它出真字形，不合成。
+        Some(id)
+            if id != base_id
+                && font_database
+                    .face(id)
+                    .is_some_and(|face| face_has_style(face, bold, italic)) =>
+        {
+            Some(id)
+        }
+        // 基底面自己就是所需的粗/斜面（查询把它或它的同族重复面选了回来）：
+        // 返回基底面以跳过合成，避免在已是粗/斜的位图上再合成一遍。
+        Some(_) => base_already_styled.then_some(base_id),
+        // 族内连一个候选都没有：只能合成。
+        None => None,
+    }
+}
+
 /// 主字体面选择梯次（fonts.xml 是默认主字体的唯一来源）：
 /// 1. 声明的等宽文件按词干匹配——fonts.xml 给文件名、fontdb 给家族名，先用
 ///    「分隔符归一 + 精确相等」，再退「去空白后精确相等」，覆盖 Droid Sans Mono
@@ -766,6 +900,100 @@ pub(crate) fn select_primary_face(
             family_lower(face)
         );
         return Some(face.id);
+    }
+    None
+}
+
+/// 按族名在库内选面：精确族名优先，其次 `fonts.xml` 别名，最后归一化模糊匹配。
+///
+/// 同一族跨多个文件时取面 MUST 正体优先：族文件顺序对用户投放字体是
+/// `read_dir` 顺序（非字典序），Bold/Italic 排在 Regular 前面时取首面会把
+/// 整屏无样式正文画成那个样式，且样式请求因「基面已带样式」不再合成。
+/// 与 `pick_primary_face`（文件内取面）同一口径。
+pub(crate) fn find_font_by_name(
+    font_database: &fontdb::Database,
+    family_name: &str,
+) -> Option<fontdb::ID> {
+    let exact = font_database.faces().filter(|face| {
+        face.families
+            .iter()
+            .any(|(family, _)| family.eq_ignore_ascii_case(family_name))
+    });
+    if let Some(face) = pick_upright_or_first(exact) {
+        return Some(face.id);
+    }
+    // fonts.xml 别名（如 sans-serif）精确优先于模糊匹配：别名指向的
+    // 文件名在已加载库中直接定位，不加载新文件，避免模糊命中错误字形。
+    #[cfg(target_os = "android")]
+    if let Some(id) = find_font_by_alias(font_database, family_name) {
+        return Some(id);
+    }
+    let cleaned = family_name.replace(['_', '-'], " ").trim().to_lowercase();
+    // 归一后为空（名字只有分隔符或空白）时到此为止：`contains("")` 恒真，
+    // 继续下去会把这个坏名字匹配到库内**任意**字族，「找不到该族」于是被
+    // 报成成功，设置页显示选中的是一个用户根本没选过的字体。
+    if cleaned.is_empty() {
+        return None;
+    }
+    // 模糊匹配同样 MUST 正体优先：族内面序不可控（用户投放的族文件按
+    // `read_dir` 顺序装库），首个命中不能当成答案。取到粗/斜面会让整屏无样式
+    // 正文按那个样式画，且样式请求因「基面已带样式」不再合成——与精确匹配
+    // 分支同一根因（见 `find_font_by_name` 的起始注释）。
+    let cleaned_nospace: String = cleaned
+        .chars()
+        .filter(|character| !character.is_whitespace())
+        .collect();
+    if let Some(face) = pick_upright_or_first(font_database.faces().filter(|face| {
+        face.families.iter().any(|(family, _)| {
+            let fam_lower = family.to_lowercase();
+            fam_lower == cleaned || fam_lower.contains(&cleaned)
+        })
+    })) {
+        return Some(face.id);
+    }
+    if let Some(face) = pick_upright_or_first(font_database.faces().filter(|face| {
+        face.families.iter().any(|(family, _)| {
+            family
+                .to_lowercase()
+                .chars()
+                .filter(|character| !character.is_whitespace())
+                .eq(cleaned_nospace.chars())
+        })
+    })) {
+        return Some(face.id);
+    }
+    if family_name.eq_ignore_ascii_case("monospace") {
+        return pick_upright_or_first(font_database.faces().filter(|face| face.monospaced))
+            .map(|face| face.id);
+    }
+    None
+}
+
+/// 经 `fonts.xml` 别名定位已加载字体：别名→文件名→库中同名源文件。
+/// 只做精确查找，不加载新文件。
+#[cfg(target_os = "android")]
+pub(crate) fn find_font_by_alias(
+    font_database: &fontdb::Database,
+    family_name: &str,
+) -> Option<fontdb::ID> {
+    for (alias, filenames) in fonts_xml_aliases() {
+        if !alias.eq_ignore_ascii_case(family_name) {
+            continue;
+        }
+        for filename in filenames {
+            for face in font_database.faces() {
+                let Some(path) = face_source_path(face) else {
+                    continue;
+                };
+                if path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.eq_ignore_ascii_case(filename))
+                {
+                    return Some(face.id);
+                }
+            }
+        }
     }
     None
 }
