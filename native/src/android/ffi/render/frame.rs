@@ -4,7 +4,8 @@ use super::super::{
     EnvUnowned, GhosttyTerminal, JClass, Ordering, RenderState, SLOW_RENDER_INNER_THROTTLE,
     ThrowRuntimeExAndFailure, jint, jlong, pack_rendered_cursor, render_state_mut,
 };
-use super::kitty_cache::{KittyFrameInput, KittyPlacementKeys};
+use super::kitty_cache::{KittyFrameInput, KittyPlacementKeys, KittySyncPlan};
+use crate::terminal::ghostty_terminal::KittyPlacementFrame;
 // 仅 Android 构建使用的 JNI 布尔类型与常量：放在 cfg 门闸内，否则宿主构建
 // （cargo test 跑在 Linux 上）会把它们判成未使用的导入。
 #[cfg(target_os = "android")]
@@ -147,6 +148,31 @@ fn draw_cached_frame(
         kitty.instances(),
         kitty.overlay_dirty(),
     )
+}
+
+/// 绘制缓存帧并推进「已呈现」记账；失败时归还脏标志供重试。
+///
+/// 两条帧路径共用：成功后推进 Kitty 已呈现状态、搜索高亮基线与滚动像素基线；
+/// 失败时记日志并置脏、要求整帧重绘——失败帧可能只画了一半，重试必须整幅覆盖。
+/// 空闲路径是字体/主题等「只置 dirty、无新帧」改动的唯一送达通道：失败后不归还
+/// 该标志，改动就再没有任何触发点。
+///
+/// 返回 1 = 已呈现，-1 = 呈现失败。
+fn present_cached_frame(render_state: &mut RenderState, cursor: crate::render::CellCursor) -> jint {
+    match draw_cached_frame(render_state, cursor) {
+        Ok(()) => {
+            render_state.kitty.mark_presented();
+            render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
+            render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
+            1
+        }
+        Err(error) => {
+            log_frame_failure(&error);
+            render_state.dirty.store(true, Ordering::Release);
+            render_state.full_repaint = true;
+            -1
+        }
+    }
 }
 
 /// 建立单元管线与图集纹理（一次性）。
@@ -451,6 +477,42 @@ pub(super) struct RenderTiming {
     render_done: std::time::Instant,
 }
 
+impl RenderTiming {
+    /// 未做锁外工作的帧：`keys`/`query`/`lock2` 三个时间点都等于取锁时刻。
+    fn without_out_of_lock_work(
+        lock_done: std::time::Instant,
+        prepare_done: std::time::Instant,
+        render_done: std::time::Instant,
+    ) -> Self {
+        Self {
+            lock_done,
+            keys_done: lock_done,
+            query_done: lock_done,
+            lock2_done: lock_done,
+            prepare_done,
+            render_done,
+        }
+    }
+
+    /// 取锁后未进入绘制就放弃的帧：已发生的锁外工作照实记录，绘制段为零。
+    fn aborted(
+        lock_done: std::time::Instant,
+        keys_done: std::time::Instant,
+        query_done: std::time::Instant,
+        lock2_done: std::time::Instant,
+    ) -> Self {
+        let now = std::time::Instant::now();
+        Self {
+            lock_done,
+            keys_done,
+            query_done,
+            lock2_done,
+            prepare_done: now,
+            render_done: now,
+        }
+    }
+}
+
 /// 把单元格像素尺寸同步到终端侧；拿不到会话锁即跳过（下一帧重试）。
 ///
 /// **不持注册表锁**：会话句柄在注册表读锁内取得、锁外使用——会话锁可被 PTY
@@ -471,11 +533,139 @@ fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> b
         .set_cell_pixel_size(cell_width, cell_height)
 }
 
-/// 单元格几何未同步时对已缓存 Kitty 状态的处置。
+/// 锁外 Kitty 工作的结果：取回的放置与单元格几何是否已同步。
+struct KittySyncOutcome {
+    fetched_placements: Vec<KittyPlacementFrame>,
+    cell_size_synced: bool,
+}
+
+impl KittySyncOutcome {
+    /// 无需锁外工作（纯文本稳态）。
+    fn skipped() -> Self {
+        Self {
+            fetched_placements: Vec::new(),
+            cell_size_synced: true,
+        }
+    }
+}
+
+/// 锁外执行 Kitty 计划：同步单元格像素尺寸到终端侧，并按需重查放置。
 ///
-/// 同会话内只推迟更新、保留缓存：清掉实例会让屏幕上的图像消失到下一次成功同步
-/// （静态图像可能再无输出）。换会话时旧缓存属于上一会话，必须丢弃——空闲路径会
-/// 拿残留的放置帧按新几何重建实例，把上一会话的图像画到新会话上。
+/// 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常毫秒级返回
+/// （卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者不再排队，按帧取会话锁
+/// 的写入路径也不再排队。
+///
+/// 单元格几何未同步时不得发起放置查询：终端侧仍按旧几何换算图像像素尺寸，
+/// 查回的放置按新几何重建会与终端算出的落点对不上。同步失败即整帧推迟，
+/// 调用方据此不推进缓存键。
+fn resolve_kitty_plan(
+    session_id: u64,
+    plan: &KittySyncPlan,
+    (cell_width, cell_height): (f32, f32),
+) -> KittySyncOutcome {
+    let cell_size_synced = !plan.sync_cell_size
+        || sync_cell_pixel_size(
+            session_id,
+            cell_width.max(1.0) as u32,
+            cell_height.max(1.0) as u32,
+        );
+    let fetched_placements = if plan.refetch_placements && cell_size_synced {
+        session_query_channel(session_id)
+            .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
+    } else {
+        Vec::new()
+    };
+    KittySyncOutcome {
+        fetched_placements,
+        cell_size_synced,
+    }
+}
+
+/// 计算本帧脏行、消费内容脏标志，并把本帧单元存入帧缓存；返回绘制用光标。
+///
+/// 脏行来源二选一，判据在构建侧给出、渲染侧不得另行推断：
+/// · 快径——帧序号连续（本帧的前一帧就是手里的上一帧）时，直接采用帧内携带的
+///   保守脏行掩码（抽取路径记账：被重新抽取过的行）；
+/// · 回退——中间帧被邮箱覆盖过（序号跳号）或尺寸/会话不一致时，逐行比较。
+///   逐行比较是整帧读两遍（24×80 实测 48.6µs/帧），而掩码路径只读被标脏的行。
+///
+/// 内容脏标志在此消费而非函数入口：提前返回（滚动在途、无 surface）没有呈现
+/// 任何内容，不能把「字体/主题已变」这类仅靠该标志送达的信号吃掉。
+fn prepare_new_frame(
+    render_state: &mut RenderState,
+    session_id: u64,
+    cells: std::sync::Arc<Vec<crate::terminal::ghostty_terminal::CellData>>,
+    cursor_info: crate::terminal::ghostty_terminal::CursorInfo,
+    rows: u32,
+    cols: u32,
+) -> crate::render::CellCursor {
+    let cursor = build_cursor(render_state, &cursor_info);
+    // 用预分配的缓冲构建脏掩码。
+    let rows_usize = rows as usize;
+    // 先取不可变快照：掩码是对 `render_state.dirty_mask` 的 `&mut` 借用，
+    // 无法与下方对 `render_state` 其他字段的读取共存。
+    let previous_cursor_row =
+        render_state
+            .last_frame
+            .as_ref()
+            .and_then(|(_, old_cursor_info, _, _, cached_session)| {
+                if *cached_session == session_id {
+                    Some(old_cursor_info.row)
+                } else {
+                    None
+                }
+            });
+    let dirty_mask = &mut render_state.dirty_mask;
+    dirty_mask.clear();
+    dirty_mask.resize(rows_usize, false);
+    let mask_usable = match &render_state.last_frame {
+        Some((_, old_cursor_info, old_rows, old_cols, cached_session)) => {
+            *cached_session == session_id
+                && *old_rows == rows
+                && *old_cols == cols
+                && old_cursor_info.frame_seq.checked_add(1) == Some(cursor_info.frame_seq)
+                && rows <= u64::BITS
+        }
+        None => false,
+    };
+    match &render_state.last_frame {
+        Some(_) if mask_usable => {
+            let mask = cursor_info.changed_rows;
+            for (row, slot) in dirty_mask[..rows_usize].iter_mut().enumerate() {
+                *slot = (mask >> row) & 1 == 1;
+            }
+        }
+        Some((old_cells, _, old_rows, old_cols, cached_session))
+            if *cached_session == session_id && *old_rows == rows && *old_cols == cols =>
+        {
+            crate::render::cell_builder::diff_dirty_rows_into(
+                old_cells,
+                &cells,
+                rows,
+                &mut dirty_mask[..rows_usize],
+            );
+        }
+        _ => {
+            dirty_mask[..rows_usize].fill(true);
+        }
+    }
+    mark_dirty_rows(
+        dirty_mask,
+        rows_usize,
+        cursor.row,
+        previous_cursor_row,
+        &render_state.search_highlights.current,
+        &render_state.search_highlights.drawn,
+        render_state.full_repaint,
+    );
+    render_state.full_repaint = false;
+    render_state.dirty.swap(false, Ordering::AcqRel);
+    // 本帧先入缓存再绘制：新帧与空闲帧都从缓存取单元数据，绘制参数序列
+    // 只有一处。绘制失败时缓存里已是本帧，下一次重试直接重画它。
+    render_state.last_frame = Some((cells, cursor_info, rows, cols, session_id));
+    cursor
+}
+
 /// 阶段 3 的新帧路径：绘制本帧单元数据。
 ///
 /// 返回 `(渲染计数, 各段时间点)`；计数 0 表示本帧没有呈现（滚动在途，或取锁期间
@@ -521,16 +711,10 @@ pub(super) fn render_new_frame(
             render_state.scroll_frame_pending = false;
             render_state.scroll_pending_since = None;
         }
+        let now = std::time::Instant::now();
         return Ok((
             0,
-            RenderTiming {
-                lock_done,
-                keys_done: lock_done,
-                query_done: lock_done,
-                lock2_done: lock_done,
-                prepare_done: std::time::Instant::now(),
-                render_done: std::time::Instant::now(),
-            },
+            RenderTiming::without_out_of_lock_work(lock_done, now, now),
         ));
     }
     // Kitty 同步：失效规则与缓存状态都在 `KittyOverlayCache` 内，调用方只问
@@ -553,50 +737,25 @@ pub(super) fn render_new_frame(
     let kitty_plan = render_state
         .kitty
         .plan(kitty_keys, (grid_cell_width, grid_cell_height));
-    // 单元格尺寸是否已同步到终端侧。false 表示本次没同步（会话已销毁或会话锁
-    // 被占住）：Kitty 缓存的更新据此推迟到下一帧——终端侧仍是旧几何时按新几何
-    // 重建实例，图像的像素尺寸与落点会与终端算出的放置对不上。
-    let mut cell_size_synced = true;
     // 锁外工作只在真有工作时才放锁：单元格尺寸同步要按全局锁序先放开渲染
     // 状态锁（否则 RENDER_STATE → 注册表 → 会话构成反向嵌套），放置查询也
     // 不能在锁内等 VT 回复（最长 500 毫秒）。两件事都不做时（纯文本稳态）
     // 保持锁不放手：放锁再重取只给旁路线程开一个抢锁窗口——UI 线程的滚动
     // 回调每帧都要这把锁，渲染线程在窗口里被挤到队尾，一帧可空等数十毫秒
     // （真机实测 39 毫秒慢帧，落在重取锁的等待里）。
-    let (mut locked, fetched_kitty_frames, keys_done, query_done, lock2_done) =
-        if kitty_plan.is_noop() {
-            let now = std::time::Instant::now();
-            (locked, Vec::new(), now, now, now)
-        } else {
-            drop(locked);
-            let keys_done = std::time::Instant::now();
-            if kitty_plan.sync_cell_size {
-                cell_size_synced = sync_cell_pixel_size(
-                    session_id,
-                    grid_cell_width.max(1.0) as u32,
-                    grid_cell_height.max(1.0) as u32,
-                );
-            }
-            // 渲染状态锁与会话锁之外查询：仅放置键变化时触发；刚推送帧时通常
-            // 毫秒级返回（卡住时由 500 毫秒超时兜底），期间其他渲染状态消费者
-            // 不再排队，按帧取会话锁的写入路径也不再排队。
-            let fetched_kitty_frames = if kitty_plan.refetch_placements && cell_size_synced {
-                session_query_channel(session_id)
-                    .map_or_default(|query_tx| GhosttyTerminal::take_kitty_placements_on(&query_tx))
-            } else {
-                Vec::new()
-            };
-            let query_done = std::time::Instant::now();
-            let locked = lock_render_state();
-            let lock2_done = locked.lock_done;
-            (
-                locked,
-                fetched_kitty_frames,
-                keys_done,
-                query_done,
-                lock2_done,
-            )
-        };
+    let (mut locked, kitty_sync, keys_done, query_done, lock2_done) = if kitty_plan.is_noop() {
+        let now = std::time::Instant::now();
+        (locked, KittySyncOutcome::skipped(), now, now, now)
+    } else {
+        drop(locked);
+        let keys_done = std::time::Instant::now();
+        let kitty_sync =
+            resolve_kitty_plan(session_id, &kitty_plan, (grid_cell_width, grid_cell_height));
+        let query_done = std::time::Instant::now();
+        let locked = lock_render_state();
+        let lock2_done = locked.lock_done;
+        (locked, kitty_sync, keys_done, query_done, lock2_done)
+    };
     let render_state = locked.get()?;
     if render_state.renderer.surface.is_none() {
         // collect 之后 surface 才被拆走：本帧数据已被 VT 破坏性取出，丢弃就再没有
@@ -607,17 +766,9 @@ pub(super) fn render_new_frame(
         render_state.scroll_pending_since = None;
         // 放弃渲染也带着各段时间点：取锁与锁外查询的等待是真实开销，丢掉它
         // 就只剩一个「本帧没画」的事实，看不出这一帧是被锁拖住还是被查询拖住。
-        let now = std::time::Instant::now();
         return Ok((
             0,
-            RenderTiming {
-                lock_done,
-                keys_done,
-                query_done,
-                lock2_done,
-                prepare_done: now,
-                render_done: now,
-            },
+            RenderTiming::aborted(lock_done, keys_done, query_done, lock2_done),
         ));
     }
     // 缓存自行决定推迟、重查、重打包或按新几何重建；单元格几何未同步时整帧
@@ -627,128 +778,34 @@ pub(super) fn render_new_frame(
             keys: kitty_keys,
             cell_width: grid_cell_width,
             cell_height: grid_cell_height,
-            fetched_placements: fetched_kitty_frames,
-            cell_size_synced,
+            fetched_placements: kitty_sync.fetched_placements,
+            cell_size_synced: kitty_sync.cell_size_synced,
         },
         &mut render_state.renderer,
     );
-    let cursor = build_cursor(render_state, &cursor_info);
-    // 用预分配的缓冲构建脏掩码。
-    let rows_usize = rows as usize;
-    // 先取不可变快照：掩码是对 `render_state.dirty_mask` 的 `&mut` 借用，
-    // 无法与下方对 `render_state` 其他字段的读取共存。
-    let previous_cursor_row =
-        render_state
-            .last_frame
-            .as_ref()
-            .and_then(|(_, old_cursor_info, _, _, cached_session)| {
-                if *cached_session == session_id {
-                    Some(old_cursor_info.row)
-                } else {
-                    None
-                }
-            });
-    let dirty_mask = &mut render_state.dirty_mask;
-    dirty_mask.clear();
-    dirty_mask.resize(rows_usize, false);
-    // 脏行来源二选一，判据在构建侧给出、渲染侧不得另行推断：
-    // · 快径——帧序号连续（本帧的前一帧就是手里的上一帧）时，直接采用帧内携带的
-    //   保守脏行掩码（抽取路径记账：被重新抽取过的行）；
-    // · 回退——中间帧被邮箱覆盖过（序号跳号）或尺寸/会话不一致时，逐行比较。
-    //   逐行比较是整帧读两遍（24×80 实测 48.6µs/帧），而掩码路径只读被标脏的行。
-    let mask_usable = match &render_state.last_frame {
-        Some((_, old_cursor_info, old_rows, old_cols, cached_session)) => {
-            *cached_session == session_id
-                && *old_rows == rows
-                && *old_cols == cols
-                && old_cursor_info.frame_seq.checked_add(1) == Some(cursor_info.frame_seq)
-                && rows <= u64::BITS
-        }
-        None => false,
-    };
-    match &render_state.last_frame {
-        Some(_) if mask_usable => {
-            let mask = cursor_info.changed_rows;
-            for (row, slot) in dirty_mask[..rows_usize].iter_mut().enumerate() {
-                *slot = (mask >> row) & 1 == 1;
-            }
-        }
-        Some((old_cells, _, old_rows, old_cols, cached_session))
-            if *cached_session == session_id && *old_rows == rows && *old_cols == cols =>
-        {
-            crate::render::cell_builder::diff_dirty_rows_into(
-                old_cells,
-                &cells,
-                rows,
-                &mut dirty_mask[..rows_usize],
-            );
-        }
-        _ => {
-            dirty_mask[..rows_usize].fill(true);
-        }
-    }
-    mark_dirty_rows(
-        dirty_mask,
-        rows_usize,
-        cursor.row,
-        previous_cursor_row,
-        &render_state.search_highlights.current,
-        &render_state.search_highlights.drawn,
-        render_state.full_repaint,
-    );
-    render_state.full_repaint = false;
-    // 内容脏标志在此消费而非函数入口：上面的提前返回（例如无 surface）没有
-    // 呈现任何内容，不能把「字体/主题已变」这类仅靠该标志送达的信号吃掉。
-    render_state.dirty.swap(false, Ordering::AcqRel);
-    // 本帧先入缓存再绘制：新帧与空闲帧都从缓存取单元数据，绘制参数序列
-    // 只有一处。绘制失败时缓存里已是本帧，下一次重试直接重画它。
-    render_state.last_frame = Some((cells, cursor_info, rows, cols, session_id));
+    // 脏行记账、内容脏标志的消费与本帧入缓存是一段：脏行比较要用更新前的
+    // `last_frame` 作基线，而本帧必须在绘制前入缓存（绘制失败时下一次重试
+    // 直接重画它）。
+    let cursor = prepare_new_frame(render_state, session_id, cells, cursor_info, rows, cols);
     let prepare_done = std::time::Instant::now();
-    let result = draw_cached_frame(render_state, cursor);
+    let count = present_cached_frame(render_state, cursor);
     let render_done = std::time::Instant::now();
     // 新帧已就位（成功呈现，或留待空闲重绘重试）：滚动在途状态解除。
     // 渲染失败时同样解除——那一帧的单元数据已存进 `last_frame`，重试由
     // `dirty` 标志驱动；若标志不解，重试会被空闲路径自己挡掉。
     render_state.scroll_frame_pending = false;
     render_state.scroll_pending_since = None;
-    match result {
-        Ok(()) => {
-            render_state.kitty.mark_presented();
-            render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
-            render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
-            Ok((
-                1,
-                RenderTiming {
-                    lock_done,
-                    keys_done,
-                    query_done,
-                    lock2_done,
-                    prepare_done,
-                    render_done,
-                },
-            ))
-        }
-        Err(error) => {
-            log_frame_failure(&error);
-            // receive_cell_data() 是破坏性取数，VT 去重基线已推进，未呈现的帧
-            // 不会被 VT 补发。本帧 cells 已在 last_frame（绘制前存入），并置
-            // dirty 确保下一帧（Idle 或 New）重试，避免该帧内容永久丢失；
-            // 全量标记同样归还，重试才能覆盖失败帧可能只画了一半的区域。
-            render_state.dirty.store(true, Ordering::Release);
-            render_state.full_repaint = true;
-            Ok((
-                -1,
-                RenderTiming {
-                    lock_done,
-                    keys_done,
-                    query_done,
-                    lock2_done,
-                    prepare_done,
-                    render_done,
-                },
-            ))
-        }
-    }
+    Ok((
+        count,
+        RenderTiming {
+            lock_done,
+            keys_done,
+            query_done,
+            lock2_done,
+            prepare_done,
+            render_done,
+        },
+    ))
 }
 
 /// 阶段 3 的空闲路径：复用上一帧的单元数据，按门控决定是否重绘。
@@ -824,46 +881,13 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
         &mut render_state.renderer,
     );
     let prepare_done = std::time::Instant::now();
-    let result = draw_cached_frame(render_state, cursor);
+    let count = present_cached_frame(render_state, cursor);
     let render_done = std::time::Instant::now();
-    if result.is_ok() {
-        render_state.kitty.mark_presented();
-        render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
-        render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
-        // 注意：空闲时**不**更新 `last_frame`——单元未变。
-    }
-    match result {
-        Ok(()) => Ok((
-            1,
-            RenderTiming {
-                lock_done,
-                keys_done: lock_done,
-                query_done: lock_done,
-                lock2_done: lock_done,
-                prepare_done,
-                render_done,
-            },
-        )),
-        Err(error) => {
-            log_frame_failure(&error);
-            // 空闲路径是字体/主题等「只置 dirty、无新帧」改动的唯一送达通道：
-            // 本帧失败已把该标志换走，不归还就再没有任何触发点，改动永久丢失。
-            // 全量标记同理——失败帧可能只画了部分区域，重试必须整幅覆盖。
-            render_state.dirty.store(true, Ordering::Release);
-            render_state.full_repaint = true;
-            Ok((
-                -1,
-                RenderTiming {
-                    lock_done,
-                    keys_done: lock_done,
-                    query_done: lock_done,
-                    lock2_done: lock_done,
-                    prepare_done,
-                    render_done,
-                },
-            ))
-        }
-    }
+    // 注意：空闲时**不**更新 `last_frame`——单元未变。
+    Ok((
+        count,
+        RenderTiming::without_out_of_lock_work(lock_done, prepare_done, render_done),
+    ))
 }
 
 #[cfg(test)]
