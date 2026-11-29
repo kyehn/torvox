@@ -199,27 +199,29 @@ internal class FontManager(
 
     fun setFontFamily(family: String) {
         scope.launch(TerminalDispatchers.inputOutput) {
-            try {
-                LogUtil.debug("FontManager", "Setting font family: $family")
-                settingsRepository.setFontFamily(family)
-                val applied = runtime.applyFontSettings()
-                val bridge = runtime.bridge()
-                clearUnknownFontFamily(family, applied)
-                publishFontState(bridge)
-                LogUtil.debug("FontManager", "Font applied: ${_defaultFontName.value}")
-                val message =
-                    if (applied == false) {
-                        context.getString(R.string.font_apply_failed, family)
-                    } else {
-                        context.getString(R.string.font_applied, _defaultFontName.value)
-                    }
-                messages.send(message)
-            } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
-                LogUtil.error("FontManager", "setFontFamily failed for $family", exception)
-                messages.send(
-                    context.getString(R.string.font_apply_failed, exception.message ?: ""),
-                )
+            fontApplyMutex.withLock {
+                try {
+                    LogUtil.debug("FontManager", "Setting font family: $family")
+                    settingsRepository.setFontFamily(family)
+                    val applied = runtime.applyFontSettings()
+                    val bridge = runtime.bridge()
+                    clearUnknownFontFamily(family, applied)
+                    publishFontState(bridge)
+                    LogUtil.debug("FontManager", "Font applied: ${_defaultFontName.value}")
+                    val message =
+                        if (applied == false) {
+                            context.getString(R.string.font_apply_failed, family)
+                        } else {
+                            context.getString(R.string.font_applied, _defaultFontName.value)
+                        }
+                    messages.send(message)
+                } catch (exception: Exception) {
+                    if (exception is CancellationException) throw exception
+                    LogUtil.error("FontManager", "setFontFamily failed for $family", exception)
+                    messages.send(
+                        context.getString(R.string.font_apply_failed, exception.message ?: ""),
+                    )
+                }
             }
         }
     }
