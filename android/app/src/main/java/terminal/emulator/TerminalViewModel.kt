@@ -88,8 +88,9 @@ constructor(
     /**
      * `~/.termux/termux.properties` 的最新解析结果。
      *
-     * 视图只读这里，不自己读文件：该文件是外部输入，读取时机（启动、回前台、
-     * 设置变化）统一由运行期裁定，视图多处各自读会出现「键栏用新布局、边距还是旧的」。
+     * 视图只读这里，不自己读文件：该文件是外部输入，读取时机由运行期裁定——进程启动
+     * 时读一次，之后的外部改写等下次启动才生效（见 `TermuxPropertiesRepository.loadOnce`）。
+     * 视图多处各自读会出现「键栏用新布局、边距还是旧的」。
      */
     val termuxConfiguration: StateFlow<TermuxConfiguration> = termuxProperties.configuration
 
