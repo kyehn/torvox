@@ -473,6 +473,19 @@ fn sync_cell_pixel_size(session_id: u64, cell_width: u32, cell_height: u32) -> b
     true
 }
 
+/// 单元格几何未同步时对已缓存 Kitty 状态的处置。
+///
+/// 同会话内只推迟更新、保留缓存：清掉实例会让屏幕上的图像消失到下一次成功同步
+/// （静态图像可能再无输出）。换会话时旧缓存属于上一会话，必须丢弃——空闲路径会
+/// 拿残留的放置帧按新几何重建实例，把上一会话的图像画到新会话上。
+fn defer_kitty_update(render_state: &mut RenderState, session_changed: bool) {
+    if session_changed {
+        render_state.kitty_overlay_dirty = true;
+        render_state.kitty_frames.clear();
+        render_state.kitty_instances.clear();
+    }
+}
+
 /// 阶段 3 的新帧路径：绘制本帧单元数据。
 ///
 /// 返回 `(渲染计数, 各段时间点)`；计数 0 表示本帧没有呈现（滚动在途，或取锁期间
@@ -631,12 +644,11 @@ pub(super) fn render_new_frame(
     // 单元格几何未同步到终端侧时，本帧整体推迟 Kitty 缓存的更新：终端侧仍按旧
     // 几何换算图像像素尺寸，此时按新几何重建实例，图像的尺寸与落点会与终端算出的
     // 放置对不上。缓存键也不推进——下一帧据此重试（同步一旦成功即恢复）。
-    // 旧实例必须清掉：换会话时它们属于上一会话，留着就是把上一会话的图像画到新
-    // 会话上。
     if !cell_size_synced {
-        render_state.kitty_overlay_dirty = true;
-        render_state.kitty_frames.clear();
-        render_state.kitty_instances.clear();
+        defer_kitty_update(
+            render_state,
+            kitty_keys.session_id != render_state.kitty_keys.session_id,
+        );
     } else if invalidation.overlay_dirty {
         // 本帧刷新了 kitty 状态（图像增删或放置集合/几何变化）：上一帧留在
         // 累加器里的图像像素已失效，必须整帧重绘才能去掉残影。状态未变的
@@ -964,7 +976,7 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
 
 #[cfg(test)]
 mod tests {
-    use super::{NewFrame, render_new_frame, sync_cell_pixel_size};
+    use super::{NewFrame, defer_kitty_update, render_new_frame, sync_cell_pixel_size};
     use crate::terminal::ghostty_terminal::{CursorInfo, CursorStyle};
 
     /// 单元格尺寸同步不得在注册表读锁内等会话锁。
@@ -1034,6 +1046,67 @@ mod tests {
         super::super::super::registry::with_registry_mut(|registry| {
             registry.remove(&SESSION_ID);
         });
+    }
+
+    /// 单元格几何未同步时：同会话保留缓存（图像不得消失），换会话丢弃。
+    ///
+    /// 判别力：把 [`defer_kitty_update`] 改成无条件清空时，同会话断言立刻判红；
+    /// 改成无条件保留时，换会话断言判红（旧会话的图像会被画到新会话上）。
+    #[test]
+    fn failed_cell_size_sync_discards_kitty_cache_only_on_session_change() {
+        use crate::render::KittyGraphicsInstance;
+        use crate::terminal::ghostty_terminal::KittyPlacementFrame;
+
+        let mut state = super::super::super::render_state_mut();
+        let render_state = state.as_mut().expect("渲染状态");
+        render_state.kitty_frames = vec![KittyPlacementFrame {
+            image_id: 1,
+            viewport_col: 0,
+            viewport_row: 0,
+            pixel_width: 4,
+            pixel_height: 4,
+            source_x: 0,
+            source_y: 0,
+            source_width: 4,
+            source_height: 4,
+            cell_offset_x: 0,
+            cell_offset_y: 0,
+            z: 0,
+            image_width: 4,
+            image_height: 4,
+            image_rgba: vec![0u8; 64].into(),
+        }];
+        render_state.kitty_instances = vec![KittyGraphicsInstance::new(
+            [0.0; 2], [4.0; 2], [0.0; 2], [4.0; 2], 1.0,
+        )];
+
+        defer_kitty_update(render_state, false);
+        assert_eq!(
+            render_state.kitty_frames.len(),
+            1,
+            "同会话抢锁失败不得丢弃放置帧"
+        );
+        assert_eq!(
+            render_state.kitty_instances.len(),
+            1,
+            "同会话抢锁失败不得让屏幕上的图像消失"
+        );
+
+        defer_kitty_update(render_state, true);
+        assert!(
+            render_state.kitty_frames.is_empty(),
+            "换会话必须丢弃上一会话的放置帧"
+        );
+        assert!(
+            render_state.kitty_instances.is_empty(),
+            "换会话必须丢弃上一会话的实例"
+        );
+        assert!(
+            render_state.kitty_overlay_dirty,
+            "丢弃后必须整帧重绘，清掉累加器里的旧图像像素"
+        );
+        // 归还全局渲染态：其它用例可能复用同一份状态。
+        render_state.kitty_overlay_dirty = false;
     }
 
     /// 纯文本稳态的新帧路径不得放开渲染状态锁。
