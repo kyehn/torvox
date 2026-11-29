@@ -4,6 +4,8 @@ import android.content.Context
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import terminal.emulator.util.DirectoryListing
+import terminal.emulator.util.deleteEntryOrFail
+import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.FileNotFoundException
@@ -139,7 +141,7 @@ internal class DocumentMutations(
         val rawFile = File(root, documentId)
         if (TerminalDocumentsProvider.isHomeLink(rawFile, root)) {
             // docId 指向链接自身：只删链接 inode，不断其目标整棵树。
-            deleteOrFail(rawFile, "Failed to delete symlink")
+            deleteEntryOrFail(rawFile, "Failed to delete symlink")
             notifyParentOf(rawFile, root)
             return
         }
@@ -148,7 +150,7 @@ internal class DocumentMutations(
             // "" 或 "." 解码回根目录自身：拒绝，否则一次调用清空整个家目录。
             throw FileNotFoundException("Refusing to delete the root document")
         }
-        deleteWithoutFollowingSymlinks(file)
+        deleteTreeWithoutFollowingSymlinks(file)
         notifyParentOf(file, root)
         notifyDocument(file, root)
     }
@@ -229,7 +231,7 @@ internal class DocumentMutations(
             // 同文件系统 rename 极少失败：目标已占位已在上一步排除，
             // 剩下的是 IO 错误；退化为复制加删除，保证语义完整。
             val copied = copyTree(source, targetParent, source.name)
-            deleteWithoutFollowingSymlinks(source)
+            deleteTreeWithoutFollowingSymlinks(source)
             notifyChildren(sourceParentFile, root)
             notifyChildren(targetParent, root)
             val copiedId = requireDocId(copied, root)
@@ -245,57 +247,13 @@ internal class DocumentMutations(
         return newId
     }
 
-    /**
-     * 不跟随链接、不递归栈的删除：`ln -s . loop` 会让 deleteRecursively 在链接目标里打转至 StackOverflow（Error 绕过 catch
-     * 让整进程崩溃）； 2000+ 层深目录同样爆栈。链接只删 inode 本身。
-     */
-    fun deleteWithoutFollowingSymlinks(file: File) {
-        // 先序走一遍收目录，文件与链接沿途直删；再按逆序删目录，
-        // 保证子先于父。上一步任一子删失败即抛，不重排空转。
-        val directories = ArrayList<File>()
-        val stack = ArrayDeque<File>()
-        stack.addLast(file)
-        while (stack.isNotEmpty()) {
-            val current = stack.removeLast()
-            if (!Files.isSymbolicLink(current.toPath()) && current.isDirectory) {
-                directories.add(current)
-                current.listFiles()?.forEach { stack.addLast(it) }
-            } else {
-                deleteOrFail(current, "Failed to delete")
-            }
-        }
-        for (directoryIndex in directories.indices.reversed()) {
-            deleteOrFail(directories[directoryIndex], "Failed to delete directory")
-        }
-    }
-
-    /**
-     * 删除单个条目；条目已不在时视为成功。
-     *
-     * 真机 logcat 实证：文件管理器「覆盖」＝先删目标再拷入，而它缓存的列表里常有
-     * 终端侧 `rm` 掉的**幽灵行**——删幽灵时目标已不存在，此前的实现抛 IOException，
-     * 跨 Binder 变成 RuntimeException（`exists=false` 那两条未捕获异常即此），
-     * 客户端只能报操作失败。删除的后置条件是「不再存在」，已满足就没有失败可言。
-     * 确实删不掉（权限、目录非空）时抛 [FileNotFoundException]：框架
-     * `DocumentsProvider.call` 只把这一种类型原样转交，其余一律包成 RuntimeException。
-     */
-    private fun deleteOrFail(target: File, message: String) {
-        if (target.delete()) return
-        if (!Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)) return
-        throw FileNotFoundException(
-            "$message '${target.path}' " +
-                "(exists=${target.exists()}, isDirectory=${target.isDirectory()}, " +
-                "canWrite=${target.canWrite()}, isSymlink=${Files.isSymbolicLink(target.toPath())})",
-        )
-    }
-
     private fun copyTree(source: File, targetParent: File, baseName: String = source.name): File {
         val target = uniqueChild(targetParent, baseName)
         try {
             copyTreeInto(source, target, source, target)
         } catch (failure: IOException) {
             // 半截复制产物不能留给客户端：尽力清掉再把原错抛出去。
-            runCatchingCancellable { deleteWithoutFollowingSymlinks(target) }
+            runCatchingCancellable { deleteTreeWithoutFollowingSymlinks(target) }
             throw failure
         }
         return target

@@ -41,9 +41,11 @@ import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.ui.TerminalInputEncoder
 import terminal.emulator.util.TerminalDispatchers
+import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
 import terminal.emulator.util.formatWorkingDirectory
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
+import java.io.FileNotFoundException
 import javax.inject.Inject
 
 /**
@@ -677,8 +679,25 @@ constructor(
         }
     }
 
-    /** 目录已删除或本就不存在返回 true；存在却删不掉返回 false。 */
-    private fun deletedOrAbsent(file: File): Boolean = !file.exists() || file.deleteRecursively()
+    /**
+     * 条目已删掉或本就不存在返回 true；删不掉返回 false。
+     *
+     * 删除 MUST 不跟随符号链接：`File.deleteRecursively()` 判目录用的是跟随语义的
+     * `isDirectory()`，指向目录的链接会让遍历走进**链接目标**并删掉目标里的内容——
+     * 清缓存清到了链接之外的数据，而删除本身还「成功」。本仓另两条删除路径（文档
+     * 提供者的删除、引导安装的清理）都自带这层守卫，这里改用同一份实现。
+     *
+     * 「本就不存在」由删除器自己判定（删不掉时再探一次），不经 `File.exists()`：
+     * 后者遇 IO 错误即返回 false，于是探测失败会被当成「已经不在了」——删不掉的条目
+     * 被计成已清除，「已清除」的提示遂成假话。
+     */
+    private fun deletedOrAbsent(file: File): Boolean = try {
+        deleteTreeWithoutFollowingSymlinks(file)
+        true
+    } catch (exception: FileNotFoundException) {
+        LogUtil.error("TerminalViewModel", "clear app data: failed to delete ${file.name}: ${exception.message}")
+        false
+    }
 
     // ══════════════════════════════════════════════════════════════════════
     // 二、会话编排与设置 setter
