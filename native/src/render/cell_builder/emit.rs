@@ -87,6 +87,73 @@ fn push_flat_instance(
     });
 }
 
+/// 一个单元解析后的前景、背景与生效属性位。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct ResolvedCellColors {
+    /// 字形与背景四边形的文字色。
+    pub(super) foreground: [f32; 4],
+    /// 字形四边形的底色（方块光标时是光标色）。
+    pub(super) background: [f32; 4],
+    /// 送到着色器的属性位：SGR 8 隐藏时清零（隐藏单元只保留背景与光标）。
+    pub(super) flags: u32,
+    /// 是否为 SGR 8 隐藏单元：隐藏单元不发字形，只发背景四边形。
+    pub(super) concealed: bool,
+}
+
+/// 解析一个单元的前景、背景与属性位。
+///
+/// 四条规则的**顺序**是行为的一部分，且顺序此前只存在于发射循环的语句先后里：
+/// 反显换色 -> 搜索高亮叠加（混合基准恒为反显后的原背景）-> SGR 8 隐藏清零属性位
+/// -> 方块光标反色（文字色取上述步骤算出的背景）。任一步换位都会改变可见颜色
+/// （例如先混合再反色会让「当前命中」与「其余命中」同色）。
+///
+/// `is_cursor` 由调用方判定：只有光标所在格参与方块光标反色。
+pub(super) fn resolve_cell_colors(
+    cell: &crate::terminal::ghostty_terminal::CellData,
+    cursor: CellCursor,
+    is_cursor: bool,
+    highlight: Option<[u8; 4]>,
+) -> ResolvedCellColors {
+    let mut foreground = cell.foreground;
+    let mut background = cell.background;
+    // SGR 7 反显：交换前景与背景
+    // 检查反显属性（新布局中为第 2 位，与旧路径
+    // pack_style_flags -> shader 所用的 `cell.reverse` 位位置一致）。
+    // 与 termux TerminalRenderer.java:182-187 一致（选区与
+    // reverseVideo 归入同一处前景/背景交换），也与 Ghostty 的
+    // 渲染器反显处理一致。
+    if (cell.flags >> cell_flags::REVERSE) & 1 == 1 {
+        std::mem::swap(&mut foreground, &mut background);
+    }
+    // 搜索高亮叠加（施加在终端烘焙的选区反显之上）。
+    if let Some(highlight) = highlight {
+        apply_search_highlight(&mut foreground, &mut background, highlight);
+    }
+    // SGR 8：与 xterm 一致，保留背景与光标，跳过字形及全部前景装饰。
+    let concealed = (cell.flags >> cell_flags::CONCEAL) & 1 == 1;
+    let flags = if concealed { 0 } else { cell.flags };
+    // 方块光标恒为整格矩形（spec cursor-rendering「方块光标按整格几何」）：
+    // termux 的 TerminalRenderer 把光标画在 [基线 - 行高, 基线]，即整格。
+    // 跟随字形位图会让同一光标随格内字符变高变矮、越出本行——空单元格取
+    // 'M' 位图高度，文本单元格取该字形位图高度，两者不等。
+    if is_cursor && matches!(cursor.style, CursorStyle::Block) {
+        // 方块光标整格反色（termux `invertCursorTextColor`）：背景取光标色、
+        // 文字取原格背景色。旧实现把光标色按 0.7 叠在格背景上、前景不动，
+        // 深色主题下白字压在半透明光标上对比度极低，「光标遮住文字」即由此而来。
+        // 取**反显与高亮之后**的背景而非单元原始底色：那才是该格的目标底色，
+        // 用原始底色会让高亮格的光标文字变成另一种颜色。
+        let text_color = background;
+        background = cursor.color;
+        foreground = text_color;
+    }
+    ResolvedCellColors {
+        foreground,
+        background,
+        flags,
+        concealed,
+    }
+}
+
 /// 构建单个网格行的实例。全量与增量构建器共用，
 /// 使两条路径的单元级逻辑保持一致。
 // 渲染热路径：参数由双构建路径共享调用，成组改结构体只增间接无收益。
@@ -115,26 +182,13 @@ pub(super) fn append_row_instances(
             cell_data_entry.col as f32 * cell_width,
             cell_data_entry.row as f32 * cell_height,
         ];
-        let mut foreground = cell_data_entry.foreground;
-        let mut background = cell_data_entry.background;
-        // SGR 7 反显：交换前景与背景色
-        // 检查反显属性（新布局中为第 2 位，与旧路径
-        // pack_style_flags → shader 所用的 `cell.reverse` 位位置一致）。
-        // 与 termux TerminalRenderer.java:182-187 一致（选区与
-        // reverseVideo 归入同一处前景/背景交换），也与 Ghostty 的
-        // 渲染器反显处理一致。
-        if (cell_data_entry.flags >> cell_flags::REVERSE) & 1 == 1 {
-            std::mem::swap(&mut foreground, &mut background);
-        }
-
-        // 搜索高亮叠加（施加在终端烘焙的
-        // 选区反显之上）。
-        if has_highlights
-            && let Some(hl) =
-                cell_highlight(cell_data_entry.row, cell_data_entry.col, highlights_by_row)
-        {
-            apply_search_highlight(&mut foreground, &mut background, *hl);
-        }
+        // 反显、搜索高亮、SGR 8 与方块光标反色都在 `resolve_cell_colors` 里
+        // 按固定顺序算完；本循环只负责把这些颜色发成四边形。
+        let highlight = if has_highlights {
+            cell_highlight(cell_data_entry.row, cell_data_entry.col, highlights_by_row).copied()
+        } else {
+            None
+        };
         // (spec cursor-rendering "宽字符光标几何"): 宽字符
         // 光标必须覆盖整个字形。build_cell_data 为每个宽字符只发出一条
         // width=2 的 CellData（尾部网格列没有自己的
@@ -150,11 +204,13 @@ pub(super) fn append_row_instances(
         let is_cursor = cursor.visible
             && cell_data_entry.row == cursor.row
             && cell_data_entry.col == cursor.col;
-        // SGR 8：与 xterm 一致，保留背景与光标，跳过字形及全部前景装饰。
-        let concealed = (cell_data_entry.flags >> cell_flags::CONCEAL) & 1 == 1;
-        let emitted_flags = if concealed { 0 } else { cell_data_entry.flags };
-        let mut effective_foreground = foreground;
-        let mut effective_background = background;
+        let colors = resolve_cell_colors(cell_data_entry, cursor, is_cursor, highlight);
+        let ResolvedCellColors {
+            foreground: effective_foreground,
+            background: effective_background,
+            flags: emitted_flags,
+            concealed,
+        } = colors;
         // 整格四边形：字形、空单元格背景与下划线光标宽度都取它；竖线/下划线
         // 光标标记由 [`cursor_marker_geometry`] 从它收缩。字形四边形**不**用
         // 收缩后的尺寸，否则组合记号等会被光标标记尺寸裁掉。
@@ -164,22 +220,6 @@ pub(super) fn append_row_instances(
         } else {
             None
         };
-        // 方块光标恒为整格矩形（spec cursor-rendering「方块光标按整格几何」）：
-        // termux 的 TerminalRenderer 把光标画在 [基线 − 行高, 基线]，即整格。
-        // 跟随字形位图会让同一光标随格内字符变高变矮、越出本行——空单元格取
-        // 'M' 位图高度，文本单元格取该字形位图高度，两者不等。
-        if is_cursor && matches!(cursor.style, CursorStyle::Block) {
-            // 方块光标整格反色（termux `invertCursorTextColor`，见
-            // `docs/persistence/termux-app.md`）：背景取光标色、文字取原格背景色。
-            // 旧实现把光标色按 0.7 叠在格背景上、前景不动，深色主题下白字压在
-            // 半透明光标上对比度极低，「光标遮住文字」即由此而来。反色后文字与
-            // 光标底的对比度由主题保证（光标色与背景色本就必须可区分）。
-            // 取 `background` 而非 `default_background`：SGR 反显与搜索高亮已把
-            // 该格的目标底色算进 `background`，用默认底色会让高亮格的光标文字
-            // 变成另一种颜色。
-            effective_background = cursor.color;
-            effective_foreground = background;
-        }
         if concealed
             || character == ' '
             || character == '\0'

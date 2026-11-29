@@ -484,3 +484,154 @@ fn thin_cursor_survives_missing_glyph() {
         );
     }
 }
+
+// ── 颜色解析（resolve_cell_colors）：规则与顺序的直接断言 ──────────────
+//
+// 上面一组用例经完整构建断言实例颜色（覆盖端到端），这一组直接钉解析规则本身：
+// 四条规则的**顺序**是行为的一部分，端到端用例分散在不同构造里，顺序被改动时
+// 只会有一部分变红；这里每条规则一条断言，改顺序即定位到具体一步。
+
+use crate::render::cell_builder::emit::resolve_cell_colors;
+
+fn resolve_cell(
+    foreground: [f32; 4],
+    background: [f32; 4],
+    flags: u32,
+    cursor: CellCursor,
+    is_cursor: bool,
+    highlight: Option<[u8; 4]>,
+) -> crate::render::cell_builder::emit::ResolvedCellColors {
+    let cell = cell_data(0, 0, 'A', foreground, background, flags);
+    resolve_cell_colors(&cell, cursor, is_cursor, highlight)
+}
+
+/// 无反显/高亮/光标时颜色原样透出。
+#[test]
+fn resolve_plain_cell_keeps_colors() {
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        0,
+        CellCursor::default(),
+        false,
+        None,
+    );
+    assert_eq!(resolved.foreground, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(resolved.background, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(resolved.flags, 0);
+    assert!(!resolved.concealed);
+}
+
+/// SGR 7 反显交换前景与背景。
+#[test]
+fn resolve_reverse_swaps_colors() {
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        1 << cell_flags::REVERSE,
+        CellCursor::default(),
+        false,
+        None,
+    );
+    assert_eq!(resolved.foreground, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(resolved.background, [1.0, 0.0, 0.0, 1.0]);
+}
+
+/// SGR 8 隐藏清零属性位（着色器据此不画前景装饰），但保留背景。
+#[test]
+fn resolve_conceal_zeroes_flags_and_keeps_background() {
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        1 << cell_flags::CONCEAL,
+        CellCursor::default(),
+        false,
+        None,
+    );
+    assert!(resolved.concealed);
+    assert_eq!(resolved.flags, 0, "隐藏单元不得把属性位送给着色器");
+    assert_eq!(
+        resolved.background,
+        [0.0, 0.0, 1.0, 1.0],
+        "隐藏单元仍保留底色"
+    );
+}
+
+/// 方块光标的文字色取**反显与高亮之后**的背景，而不是单元原始底色。
+///
+/// 判别力：取原始底色时，高亮格的光标文字会变成另一种颜色（与同格其余文字
+/// 不一致），而这类格子在端到端用例里恰好没被构造。
+#[test]
+fn resolve_block_cursor_text_uses_resolved_background() {
+    let cursor = CellCursor {
+        row: 0,
+        col: 0,
+        visible: true,
+        style: CursorStyle::Block,
+        color: [0.0, 1.0, 0.0, 1.0],
+    };
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        1 << cell_flags::REVERSE,
+        cursor,
+        true,
+        None,
+    );
+    // 反显后背景是原前景色；方块光标把它当文字色。
+    assert_eq!(
+        resolved.background,
+        [0.0, 1.0, 0.0, 1.0],
+        "方块光标底色取光标色"
+    );
+    assert_eq!(
+        resolved.foreground,
+        [1.0, 0.0, 0.0, 1.0],
+        "文字色取反显后的目标底色，而非单元原始背景"
+    );
+}
+
+/// 细光标（竖线/下划线）不参与反色：颜色与无光标时一致。
+#[test]
+fn resolve_thin_cursor_keeps_colors() {
+    let cursor = CellCursor {
+        row: 0,
+        col: 0,
+        visible: true,
+        style: CursorStyle::Bar,
+        color: [0.0, 1.0, 0.0, 1.0],
+    };
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        0,
+        cursor,
+        true,
+        None,
+    );
+    assert_eq!(resolved.foreground, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(resolved.background, [0.0, 0.0, 1.0, 1.0]);
+}
+
+/// 搜索高亮的混合基准是**反显之后**的背景：先混合再反色会让当前命中与其余
+/// 命中渲染成同一块颜色。
+#[test]
+fn resolve_highlight_blends_on_resolved_background() {
+    // alpha 低于交换阈值：只混合不换色。
+    let highlight = Some([255, 255, 0, 64]);
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        0,
+        CellCursor::default(),
+        false,
+        highlight,
+    );
+    let alpha = crate::terminal::ghostty_terminal::GhosttyTerminal::byte_to_float(64);
+    assert!(
+        (resolved.background[2] - (1.0 - alpha)).abs() < 1e-6,
+        "底色应朝高亮色混合"
+    );
+    assert!((resolved.background[0] - alpha).abs() < 1e-6);
+    assert_eq!(resolved.foreground, [1.0, 0.0, 0.0, 1.0], "低 alpha 不换色");
+}
