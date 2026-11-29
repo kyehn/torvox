@@ -166,6 +166,32 @@ class TermuxPropertiesRepositoryTest {
         assertNull(repository.configuration.value.colorsPath)
     }
 
+    /**
+     * 配置目录坏掉时必须留痕。
+     *
+     * `~/.termux` 被建成普通文件时，配置路径落在「父路径不是目录」上，探测失败。
+     * 把探测失败与「文件不存在」压成同一个布尔，用户看到的就只是默认配置，
+     * 没有任何线索说明自己的文件为什么没生效（规范：读取失败 MUST 记录错误）。
+     */
+    @Test
+    fun `a broken config directory is reported as an error`() {
+        val termuxDirectory = File(homeDirectory(), ".termux")
+        termuxDirectory.parentFile?.mkdirs()
+        termuxDirectory.writeText("not a directory")
+        val repository = TermuxPropertiesRepository(context)
+        load(repository)
+        assertEquals(TermuxProperties(), repository.configuration.value.properties)
+        val errors = repository.configuration.value.errors
+        assertTrue(
+            "配置目录损坏必须留痕: $errors",
+            errors.any { it.startsWith("termux.properties: stat failed") },
+        )
+        assertTrue(
+            "配置目录损坏必须留痕: $errors",
+            errors.any { it.startsWith("colors.properties: stat failed") },
+        )
+    }
+
     /** 超过 64 KiB 的配色文件按无效处理：配色文件是手写的小文件。 */
     @Test
     fun `an oversized colours file is skipped`() {

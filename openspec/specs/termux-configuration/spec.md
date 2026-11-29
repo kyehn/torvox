@@ -55,6 +55,12 @@
 - **WHEN** `termux.properties` 超过 64 KiB
 - **THEN** 该文件不被读取，日志里有一条体积超限的说明，应用使用内置默认值
 
+#### Scenario: 配置路径无法探测
+
+- **WHEN** `~/.termux` 是普通文件（或配置路径因权限、IO 错误无法探测）
+- **THEN** 应用使用内置默认值且不崩溃，日志里有一条说明该路径无法读取，
+      MUST NOT 与「文件不存在」同解而毫无留痕
+
 #### Scenario: 启动后不重读
 
 - **WHEN** 应用启动后外部进程修改了 `termux.properties`
