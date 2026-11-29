@@ -24,7 +24,7 @@ Android 原生库 MUST 使用 `cargo ndk` 构建，MUST NOT 使用 cargo 的 zig
 先产出 `.so` 并填充 `jniLibs/`，再构建 APK。Gradle 的 `compileOptions` MUST 使用
 `JavaVersion.VERSION_17`；`minSdkVersion` MUST 为 31、`compileSdkVersion` MUST 为 37、
 `targetSdkVersion` MUST 为 28；`versionCode` MUST 为 2000、`versionName` MUST 为 0.1.0。
-Rust 最低版本 MUST 为 1.99，`edition` 最低为 2024。
+Rust 最低版本 MUST 为 1.100，`edition` 最低为 2024。
 
 只支持 `arm64-v8a` 与 `x86_64` 架构，其中 `x86_64` 用于构建、测试与模拟器测试。
 构建产物 MUST NOT 提交到仓库。
