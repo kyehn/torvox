@@ -321,6 +321,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                         return false
                     }
                     val committedText = text?.toString() ?: return false
+                    if (committedText.isEmpty() && !composing.isComposing) return true
                     val (ctrlActive, altActive) = activeStickyModifiers()
 
                     if (composing.isComposing) {

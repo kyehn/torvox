@@ -33,6 +33,16 @@ HOME、END、PGUP、PGDN 等）此前走裸序列直写 PTY，不读粘滞态：
 - **THEN** PTY 收到 `CSI 1;2A`：修饰键位为 1+1(Shift)=2，
       MUST NOT 因 Shift 被丢弃而退化成裸 `CSI A`
 
+### Requirement: 空提交不消费一次性修饰键
+
+无组字内容的 `commitText("")` MUST 作为无输出的成功操作返回，MUST NOT 写入 PTY，也
+MUST NOT 消费 CTRL/ALT 的 Once 态；一次性修饰键只能随实际输入消费。
+
+#### Scenario: 点亮 CTRL 后收到空提交
+
+- **WHEN** CTRL 为 Once，输入法在无组字内容时调用 `commitText("")`
+- **THEN** CTRL 保持 Once，下一次实际提交仍带 CTRL
+
 ### Requirement: 回车族载荷必须是 CR 而非 LF
 
 回车键族（`KEYCODE_ENTER` / `KEYCODE_NUMPAD_ENTER` / `KEYCODE_DPAD_CENTER`）在
