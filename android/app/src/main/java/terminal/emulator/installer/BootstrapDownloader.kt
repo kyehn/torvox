@@ -73,7 +73,13 @@ class BootstrapDownloader(
                 return@withContext try {
                     staged.delete()
                     sourceFile.inputStream().use { input ->
-                        FileOutputStream(staged).use { output -> input.copyTo(output) }
+                        FileOutputStream(staged).use { output ->
+                            copyBootstrapArchive(
+                                input = input,
+                                output = output,
+                                shouldAbort = { !isActive },
+                            )
+                        }
                     }
                     Result.success(staged)
                 } catch (exception: IOException) {

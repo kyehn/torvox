@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import terminal.emulator.installer.BootstrapDownloader
 import terminal.emulator.installer.BootstrapInstaller
@@ -98,7 +100,7 @@ internal class BootstrapManager(
      * 重置进度状态，并把失败映射为同一条错误消息。
      * 调用方提供安装主体，它会收到共享的进度回调。
      */
-    private fun startBootstrapJob(block: suspend (BootstrapProgressCallback) -> Unit) {
+    private fun startBootstrapJob(block: suspend CoroutineScope.(BootstrapProgressCallback) -> Unit) {
         // CAS 使快速连点安装按钮无法启动两个并发安装。
         if (!_bootstrapRunning.compareAndSet(false, true)) return
         scope.launch(TerminalDispatchers.inputOutput) {
@@ -112,6 +114,9 @@ internal class BootstrapManager(
                 block(onProgress)
             } catch (exception: Exception) {
                 if (exception is CancellationException) throw exception
+                if (!currentCoroutineContext().isActive) {
+                    throw CancellationException("Bootstrap cancelled", exception)
+                }
                 LogUtil.error("BootstrapManager", "Bootstrap failed", exception)
                 _bootstrapResult.value =
                     context.getString(R.string.bootstrap_error, exception.javaClass.simpleName)
@@ -191,6 +196,7 @@ internal class BootstrapManager(
                             copyBootstrapArchive(
                                 input = input,
                                 output = output,
+                                shouldAbort = { !isActive },
                                 onCopied = { copied ->
                                     _bootstrapProgress.value =
                                         BootstrapProgress.Downloading(copied, 0)
