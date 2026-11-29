@@ -153,7 +153,9 @@ MUST NOT 缩放——真正的性能门禁在优化档位。
   `flush` 里 `build_cell_data` 约 8.4µs（其中干净行整段拷贝约 5µs、行边界划分
   约 1.3µs），其余约 15µs 是 VT 线程唤醒与调度延迟加非抽取路径的 VT 工作。
   剩余大头是线程往返延迟而非计算，故 MUST NOT 再在抽取路径上找收益；要再压就得
-  改 `flush()` 的同步契约
+  改 `flush()` 的同步契约。另需注意：该基准每轮都写 `\n`，稳态落在**滚动**区间
+  （实测每帧 `reused=0`、`extracted=24`，抽取段约 30µs），即它量的是 `cat`/构建日志
+  这类持续滚动输出，不是逐键不滚动的情形；判读该数字时不得据此推断「键入总是重抽整屏」
 
 ### Requirement: 已评估性能改动的取舍台账
 
@@ -303,7 +305,15 @@ MUST NOT 只留结论而丢掉数字。二十四条条目的具体内容由下�
   `reused=0`、`extracted=24`，抽取段 30µs/帧（行缓存只在显式滚动命令路径生效）。
   改按 `RowIteration::id()` 键控可把重抽换成整行拷贝（约 6–8µs/帧），但要逐格重写
   `row` 字段，且选区变化不改行 id——以 id 为准会把旧选区的反白颜色留在缓存里。收益
-  上限 24µs/帧 = 16.7ms 帧预算的 0.14%，与第⑩项同量级，故否决；㉒ 否决把行边界
+  上限 24µs/帧 = 16.7ms 帧预算的 0.14%，与第⑩项同量级，故否决。**上游合同已实测证伪
+  这条替代路径**：就地改写一行（`CSI 2;1HX`）之后，该行的 `RowIteration::id()` 与改写
+  前完全相同（探针记录 `row=1 dirty=true id_hit=true`）——id 不随内容变化而失效，与
+  上游「An id disappears when ... it is changed in place by the terminal」的字面叙述不符。
+  于是「id 仍在缓存里」推不出「内容没变」，按 id 取内容会把改写前的旧行画出来。已按该
+  思路实现并跑过全量用例：`frame_seq_and_changed_rows_track_reextracted_rows`、
+  `cell_data_rows_stay_consistent_across_writes` 等判红后撤消。上游 `RowIteration` 也不
+  提供任何内容指纹（`dirty` 是保守置位，`id` 如上），故在不抽取整行的前提下没有 sound
+  的复用判据；除非上游补一个「内容未变」的判据，该项保持否决；㉒ 否决把行边界
   （`build_row_ranges`）随帧传递以省掉下游重算——每帧曾有四次全网格扫描：渲染侧
   `rebuild_into_cache` 一次、逐行去重 `diff_dirty_rows_into` 两次、VT 侧
   `RowCache::store` 一次，实测各约 1.1µs、合计约 4.5µs/帧（占 16.7ms 帧预算的
