@@ -9,13 +9,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.FontInfo
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.availableFontFamilies
 import terminal.emulator.util.TerminalDispatchers
 
@@ -31,6 +30,7 @@ internal class FontManager(
     private val context: Context,
     private val scope: CoroutineScope,
     private val messages: TransientMessageChannel,
+    private val writeQueue: SettingsWriteQueue,
 ) {
     private val _availableFonts = MutableStateFlow<List<String>>(emptyList())
 
@@ -170,13 +170,6 @@ internal class FontManager(
         }
     }
 
-    // 串行化完整的字体应用链（DataStore 写入 + bridge 字体重载 + 网格重排）。
-    // 没有它，快速拖动滑块会启动并发 IO 协程，
-    // 使原生 setFontSizeInPlace 调用乱序交错
-    // （实测一次拖动中值从 96 跳到 280）并在序列中途重排网格
-    // ——即布局错乱的反馈来源。
-    private val fontApplyMutex = Mutex()
-
     /**
      * 轻量的拖动预览：把字号应用到原生管线并刷新单元格度量，
      * 但不写设置、不重排网格。开销足够低，可每个拖动步都运行；
@@ -186,42 +179,47 @@ internal class FontManager(
         runtime.setFontSizePreview(size)
     }
 
+    /**
+     * 提交一次字号变更：落盘、原生应用与字体状态发布整条链串行执行。
+     *
+     * 家族与字号共用同一条 [SettingsWriteQueue]：快速拖动滑块会连续提交多个字号，
+     * 并发执行时原生 `setFontSizeInPlace` 的调用乱序交错（实测一次拖动中值从 96
+     * 跳到 280）并在序列中途重排网格——即布局错乱的反馈来源。队列还保证落盘顺序
+     * 与用户的操作顺序一致：互斥锁只保证不并发，锁的授予顺序是协程到达锁的顺序，
+     * 不是用户提交变更的顺序。
+     */
     fun setFontSize(size: Float) {
-        scope.launch(TerminalDispatchers.inputOutput) {
-            fontApplyMutex.withLock {
-                settingsRepository.setFontSize(size)
-                runtime.applyFontSettings()
-                val bridge = runtime.bridge()
-                publishFontState(bridge)
-            }
+        writeQueue.submit {
+            settingsRepository.setFontSize(size)
+            runtime.applyFontSettings()
+            publishFontState(runtime.bridge())
         }
     }
 
+    /** 提交一次字体家族变更：与字号共用同一条队列，故两者不会交错。 */
     fun setFontFamily(family: String) {
-        scope.launch(TerminalDispatchers.inputOutput) {
-            fontApplyMutex.withLock {
-                try {
-                    LogUtil.debug("FontManager", "Setting font family: $family")
-                    settingsRepository.setFontFamily(family)
-                    val applied = runtime.applyFontSettings()
-                    val bridge = runtime.bridge()
-                    clearUnknownFontFamily(family, applied)
-                    publishFontState(bridge)
-                    LogUtil.debug("FontManager", "Font applied: ${_defaultFontName.value}")
-                    val message =
-                        if (applied == false) {
-                            context.getString(R.string.font_apply_failed, family)
-                        } else {
-                            context.getString(R.string.font_applied, _defaultFontName.value)
-                        }
-                    messages.send(message)
-                } catch (exception: Exception) {
-                    if (exception is CancellationException) throw exception
-                    LogUtil.error("FontManager", "setFontFamily failed for $family", exception)
-                    messages.send(
-                        context.getString(R.string.font_apply_failed, exception.message ?: ""),
-                    )
-                }
+        writeQueue.submit {
+            try {
+                LogUtil.debug("FontManager", "Setting font family: $family")
+                settingsRepository.setFontFamily(family)
+                val applied = runtime.applyFontSettings()
+                val bridge = runtime.bridge()
+                clearUnknownFontFamily(family, applied)
+                publishFontState(bridge)
+                LogUtil.debug("FontManager", "Font applied: ${_defaultFontName.value}")
+                val message =
+                    if (applied == false) {
+                        context.getString(R.string.font_apply_failed, family)
+                    } else {
+                        context.getString(R.string.font_applied, _defaultFontName.value)
+                    }
+                messages.send(message)
+            } catch (exception: Exception) {
+                if (exception is CancellationException) throw exception
+                LogUtil.error("FontManager", "setFontFamily failed for $family", exception)
+                messages.send(
+                    context.getString(R.string.font_apply_failed, exception.message ?: ""),
+                )
             }
         }
     }

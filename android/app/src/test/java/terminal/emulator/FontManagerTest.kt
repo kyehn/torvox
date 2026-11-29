@@ -8,12 +8,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.util.TerminalDispatchers
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -44,6 +47,7 @@ class FontManagerTest {
             context = mockk<Context>(relaxed = true),
             scope = scope,
             messages = TransientMessageChannel(),
+            writeQueue = SettingsWriteQueue(),
         )
         try {
             manager.setFontFamily("A")
@@ -57,5 +61,57 @@ class FontManagerTest {
             releaseFamilyApply.countDown()
             scope.cancel()
         }
+    }
+
+    /**
+     * 字号的落盘顺序必须与提交顺序一致：用户先选 20sp 再选 30sp，存下的必须是 30sp。
+     *
+     * 互斥锁只保证不并发，锁的授予顺序是协程到达锁的顺序而不是提交顺序；队列在
+     * 调用点同步入队，故落盘顺序恒等于提交顺序。
+     */
+    @Test
+    fun `font size commits persist in submission order`() = runBlocking {
+        val writes = CopyOnWriteArrayList<Float>()
+        val firstWriteStarted = CountDownLatch(1)
+        val releaseFirstWrite = CountDownLatch(1)
+        val secondWriteDone = CountDownLatch(1)
+        val settingsRepository = mockk<SettingsRepository>()
+        coEvery { settingsRepository.setFontSize(any()) } coAnswers {
+            val size = firstArg<Float>()
+            if (size == FIRST_SIZE) {
+                firstWriteStarted.countDown()
+                releaseFirstWrite.await(5, TimeUnit.SECONDS)
+            }
+            writes += size
+            if (size == SECOND_SIZE) secondWriteDone.countDown()
+        }
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.bridge() } returns null
+        coEvery { runtime.applyFontSettings() } returns true
+        val manager = FontManager(
+            runtime = runtime,
+            settingsRepository = settingsRepository,
+            context = mockk<Context>(relaxed = true),
+            scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput),
+            messages = TransientMessageChannel(),
+            writeQueue = SettingsWriteQueue(),
+        )
+        try {
+            manager.setFontSize(FIRST_SIZE)
+            assertTrue("第一次字号写入未开始", firstWriteStarted.await(5, TimeUnit.SECONDS))
+            manager.setFontSize(SECOND_SIZE)
+            val secondLandedEarly = secondWriteDone.await(300, TimeUnit.MILLISECONDS)
+            releaseFirstWrite.countDown()
+            assertFalse("后一次字号提交越过了前一次", secondLandedEarly)
+            assertTrue("第二次字号写入未落盘", secondWriteDone.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf(FIRST_SIZE, SECOND_SIZE), writes.toList())
+        } finally {
+            releaseFirstWrite.countDown()
+        }
+    }
+
+    private companion object {
+        const val FIRST_SIZE = 20f
+        const val SECOND_SIZE = 30f
     }
 }

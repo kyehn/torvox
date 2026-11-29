@@ -35,6 +35,7 @@ import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.MacroParser
 import terminal.emulator.settings.MacroStep
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.ShellEntry
 import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
@@ -67,6 +68,12 @@ constructor(
     @ApplicationContext private val context: Context,
     private val settingsRepository: SettingsRepository,
     private val termuxProperties: TermuxPropertiesRepository,
+    /**
+     * 设置变更的串行队列：一次变更（落盘 + 下发）按用户的操作顺序执行。
+     *
+     * 队列由单例持有，作用域与应用同寿：ViewModel 被销毁时待写的设置变更仍能落盘。
+     */
+    private val settingsWriteQueue: SettingsWriteQueue,
     val runtime: TerminalRuntime,
     /**
      * 应用内瞬时提示的投递通道：终端页与设置页各自订阅并以 Snackbar 呈现。
@@ -138,13 +145,14 @@ constructor(
             context = context,
             scope = viewModelScope,
             messages = transientMessages,
+            writeQueue = settingsWriteQueue,
         )
 
     private val themeManager =
         ThemeManager(
             settingsRepository = settingsRepository,
             runtime = runtime,
-            scope = viewModelScope,
+            writeQueue = settingsWriteQueue,
         )
 
     // ── 引导转发（实现在 BootstrapManager） ──
@@ -777,7 +785,7 @@ constructor(
      */
     fun setLogLevel(level: LogLevel) {
         applyLogLevel(level)
-        viewModelScope.launch { settingsRepository.setLogLevel(level.ordinal) }
+        settingsWriteQueue.submit { settingsRepository.setLogLevel(level.ordinal) }
     }
 
     /**
@@ -802,16 +810,24 @@ constructor(
     /** 死键（组合符）状态：组合键本身不产生输出，等下一次击键合成。 */
     private val deadKeys = DeadKeyState()
 
+    /**
+     * Shell 启动入口的增删改：进同一条设置写入队列。
+     *
+     * 队列保证落盘顺序与用户的操作顺序一致：保存与删除各自启一个协程时，两个写
+     * 事务到达 DataStore 的先后不由调用顺序决定，「先存后删」可能只剩一条。
+     */
     fun saveShellEntry(name: String, command: String) {
-        viewModelScope.launch { settingsRepository.saveShellEntry(ShellEntry(name.trim(), command)) }
+        settingsWriteQueue.submit {
+            settingsRepository.saveShellEntry(ShellEntry(name.trim(), command))
+        }
     }
 
     fun removeShellEntry(name: String) {
-        viewModelScope.launch { settingsRepository.removeShellEntry(name) }
+        settingsWriteQueue.submit { settingsRepository.removeShellEntry(name) }
     }
 
     fun activateShellEntry(name: String) {
-        viewModelScope.launch { settingsRepository.activateShellEntry(name) }
+        settingsWriteQueue.submit { settingsRepository.activateShellEntry(name) }
     }
 
     // ══════════════════════════════════════════════════════════════════════

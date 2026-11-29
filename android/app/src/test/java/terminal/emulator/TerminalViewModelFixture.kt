@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.flowOf
 import terminal.emulator.runtime.RuntimeState
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
 import java.util.concurrent.CountDownLatch
@@ -59,6 +60,7 @@ internal fun createTestViewModel(
         context = context,
         settingsRepository = settingsRepository,
         termuxProperties = termuxProperties,
+        settingsWriteQueue = SettingsWriteQueue(),
         runtime = runtime,
         transientMessages = TransientMessageChannel(),
     )
