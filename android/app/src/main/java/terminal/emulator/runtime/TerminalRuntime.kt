@@ -2522,17 +2522,27 @@ constructor(
                     applied = (applied ?: true) && familyResult
                 }
                 entry.bridge.setFontSizeInPlace(fontSizeTenths)
-                syncGridDimensions(entry.bridge)
-                // 网格必须随字体变化。syncGridDimensions 只读取既有的原生网格
-                // （重启后仍是默认的 80x24）；若不按 Surface 与新字体度量重算 rows/cols，
-                // 渲染器会按 surface/80 x surface/24（13.5x92）布置网格，
-                // 而字形却按 41.2x81.4 的单元格光栅化——字体显得巨大且行重叠。
-                // 重算并 resize 活动会话。
-                recomputeGridFromFontMetrics()
             } catch (exception: Exception) {
+                // 取消是协作式终止，必须照原样重抛：吞掉它会把一次取消报成
+                // 「字族无效」，调用方随即清掉用户的字体族设置。
+                if (exception is CancellationException) throw exception
                 LogUtil.error("Runtime", "applyFontSettings failed for session", exception)
                 applied = false
             }
+        }
+        // 网格只随**活动会话**重算（与 applySettings 同口径）：网格尺寸存在全局
+        // 状态里，界面按它排版、按它钳选区，而后台会话在 Surface 尺寸变化时不被
+        // 触及（见 switchSession 的注释），它的网格往往与活动会话不同。逐会话
+        // 同步会把后台会话的旧网格发布成全局网格，用户的选区随之被按旧网格钳掉，
+        // 而选区只缩不涨。
+        //
+        // 网格必须随字体变化：syncGridDimensions 只读取既有的原生网格
+        // （重启后仍是默认的 80x24）；若不按 Surface 与新字体度量重算 rows/cols，
+        // 渲染器会按 surface/80 x surface/24（13.5x92）布置网格，
+        // 而字形却按 41.2x81.4 的单元格光栅化——字体显得巨大且行重叠。
+        sessionRegistry.activeEntry()?.let { active ->
+            syncGridDimensions(active.bridge)
+            recomputeGridFromFontMetrics()
         }
         applied
     }

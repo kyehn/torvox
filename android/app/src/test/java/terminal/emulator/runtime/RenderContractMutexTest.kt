@@ -7,6 +7,7 @@ import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -19,6 +20,7 @@ import terminal.emulator.TransientMessageChannel
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.rasterScaleRange
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.CountDownLatch
@@ -40,10 +42,12 @@ class RenderContractMutexTest {
             ),
         )
         every { settingsRepository.fontFamily } returns flowOf("")
+        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
+        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
         val runtime = TerminalRuntime(
             context = ApplicationProvider.getApplicationContext<Context>(),
             settingsRepository = settingsRepository,
-            termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true),
+            termuxProperties = termuxProperties,
             transientMessages = TransientMessageChannel(),
         )
         val fontFamilyCalled = CountDownLatch(1)
