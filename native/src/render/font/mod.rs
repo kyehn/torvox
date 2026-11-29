@@ -243,9 +243,9 @@ pub(crate) fn uv_computations() -> u64 {
 /// 输入。它是 `Copy`，故逐单元取用时只拷贝这几项，不必克隆整份字形信息
 /// （`GlyphInfo` 还带图集分配 id 与整形器位置，逐单元克隆纯属浪费）。
 pub struct GlyphDraw {
-    /// 图集 UV 偏移（左上角，归一化到 [0,1]）。
+    /// 图集 UV 偏移（左上角，归一化到 \[0,1\]）。
     pub atlas_offset: [f32; 2],
-    /// 图集 UV 尺寸（宽高，归一化到 [0,1]）。
+    /// 图集 UV 尺寸（宽高，归一化到 \[0,1\]）。
     pub atlas_size: [f32; 2],
     /// 字形左边距（物理像素）。
     pub bearing_x: f32,
