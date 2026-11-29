@@ -62,9 +62,9 @@ internal fun AppearanceSectionContent(
     // （见清单），组合不会重建，`rememberSaveable` 里的旧值于是可能落在新上界之外。
     // 不就地收敛时：拇指被 Slider 钳在轨末、读数仍打印旧值、实际渲染由原生钳到上界，
     // 三者互不相同，而首次触摸会把上界写回。区间一收紧就同步收敛。
-    LaunchedEffect(fontSizeUpperBound) {
+    LaunchedEffect(fontSize, fontSizeUpperBound) {
         sliderFontSize =
-            SettingsRepository.clampFontSize(sliderFontSize, spToPxScale, screenWidthDp)
+            SettingsRepository.clampFontSize(fontSize, spToPxScale, screenWidthDp)
     }
     Column {
         FontSizeSlider(

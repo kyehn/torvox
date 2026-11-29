@@ -134,6 +134,38 @@ class SettingsSliderRowRobolectricTest {
     }
 
     @Test
+    fun `appearance slider follows external font size changes`() {
+        val fontSize = mutableStateOf(12f)
+        composeRule.setContent {
+            MaterialTheme {
+                AppearanceSectionContent(
+                    fontSize = fontSize.value,
+                    spToPxScale = 1f,
+                    screenWidthDp = 1200f,
+                    fontFamily = "",
+                    availableFonts = emptyList(),
+                    defaultFontName = "",
+                    fontInfo = null,
+                    onFontSizePreview = {},
+                    onFontSizeCommitted = {},
+                    onFontFamilySelected = {},
+                    onFontsVisible = {},
+                    textColor = Color.White,
+                    secondaryText = Color.LightGray,
+                    accentColor = Color.Cyan,
+                    backgroundColor = Color.Transparent,
+                )
+            }
+        }
+        assertEquals(12f, sliderRangeInfo().current, 0f)
+
+        fontSize.value = 18f
+        composeRule.waitForIdle()
+
+        assertEquals(18f, sliderRangeInfo().current, 0f)
+    }
+
+    @Test
     fun `disabled slider ignores value changes`() {
         val value = mutableStateOf(12f)
         val changes = mutableListOf<Float>()
