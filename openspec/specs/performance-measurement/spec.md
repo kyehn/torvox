@@ -523,6 +523,25 @@ MUST NOT 用窗口开始前的图层名——按 home 之后内容层图层已�
 - **WHEN** 热启动场景读终端内容层的帧
 - **THEN** MUST 取启动之后重建的图层，MUST NOT 用窗口开始前的图层名
 
+### Requirement: 切后台的前置条件按 Activity 生命周期判定
+
+基准把被测应用切到后台再切回前台时，MUST 等到被测应用的 Activity 真的停下，MUST NOT 只
+看焦点是否离开：焦点离开只说明窗口不再在前台，Activity 还在跑，这时把应用拉回前台，系
+统认为界面一直都在前台，这次启动不是切前台，启动态是 UNKNOWN 而不是 HOT（实测：按 home
+后立即拉起必得 UNKNOWN，等 Activity 停下再拉起得 HOT）。
+
+等不到 Activity 停下 MUST 判红，MUST NOT 把「没退到后台」当成通过。
+
+#### Scenario: 切后台等到 Activity 停下
+
+- **WHEN** 基准把被测应用切到后台再切回前台
+- **THEN** MUST 等到被测应用的 Activity 停下才切回前台，MUST NOT 只等焦点离开
+
+#### Scenario: Activity 没停下即判红
+
+- **WHEN** 切后台后被测应用的 Activity 在等待上限内没有停下
+- **THEN** 该次测量 MUST 判红，MUST NOT 继续切回前台
+
 ### Requirement: 空载场景的判据面
 
 空载场景 MUST 同时取三个互相独立的面判定「没有持续绘制」：系统侧逐图层的终端内容帧、

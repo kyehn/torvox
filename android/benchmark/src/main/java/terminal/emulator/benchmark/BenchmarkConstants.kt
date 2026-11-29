@@ -69,6 +69,17 @@ internal const val CONTENT_FRAME_WAIT_ATTEMPT_COUNT = 10
 internal const val CONTENT_FRAME_WAIT_INTERVAL_MILLIS = 100L
 
 /**
+ * 等被测应用的 Activity 停下的上限；超时即判红，不把「没退到后台」当成通过。
+ *
+ * 实测（本机 AVD，API 35 模拟器，软件渲染）按 home 后 Activity 停下要 0.5 秒上下，
+ * 宿主被抢占时更慢；上限取 5 秒。
+ */
+internal const val APP_STOPPED_TIMEOUT_MILLIS = 5_000L
+
+/** 等 Activity 停下的轮询间隔：每次轮询本身要取一次活动管理器 dump。 */
+internal const val APP_STOPPED_POLL_MILLIS = 100L
+
+/**
  * 稳态空载场景的静置窗口（毫秒）：矩阵 S4 的负载是「静置 10 秒」。
  */
 internal const val IDLE_WINDOW_MILLIS = 10_000L

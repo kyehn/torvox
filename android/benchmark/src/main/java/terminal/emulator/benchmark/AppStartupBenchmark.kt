@@ -127,6 +127,10 @@ class AppStartupBenchmark {
      * 是那两秒而不是应用。故这里自己走系统侧 `am start -W`：TotalTime 与冷启动同口径
      * （跨应用可比），启动态顺带证明这轮确实是热启动而非冷启动或温启动。
      *
+     * 切后台的前置条件是 Activity 真的停下，不是「焦点已经离开」：焦点离开只说明窗口
+     * 不在前台，Activity 还在跑，这时把应用拉回前台，系统认为界面一直都在前台，这次
+     * 启动不是切前台，启动态是 UNKNOWN 而不是 HOT。
+     *
      * 终端内容层的 Surface 随界面回到前台重新创建：图层在窗口开始前并不存在，故窗口
      * 结束后取名读到的帧全部落在本轮。取名 MUST 放在启动之后——按 home 后图层已被销毁，
      * 窗口前取名会直接失败。
@@ -147,6 +151,12 @@ class AppStartupBenchmark {
                 startAndWait(device, launcherActivity)
                 device.waitForIdle()
                 pressHome()
+                // HOME 只是发出切前台的请求，系统稍后才停掉 Activity：这时就把应用拉回
+                // 前台，系统认为界面一直都在前台，这次启动不是「切回前台」，启动态是
+                // UNKNOWN 而不是 HOT。
+                check(awaitAppStopped(device, TARGET_PACKAGE, APP_STOPPED_TIMEOUT_MILLIS)) {
+                    "热启动准备：按 home 后 Activity 没有停下，切前台量到的不是热启动"
+                }
             },
             measureBlock = {
                 measureScenario(device, "hotStart", store, iteration, scenarioById("S3")) { _, _ ->
