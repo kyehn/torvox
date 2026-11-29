@@ -408,7 +408,10 @@ rules:
   # 短提交号：要求至少一位数字且至少一个 a-f 字母，否则纯字母词会被误判
   # （defaced 这类 7 字母词恰好全落在十六进制字符集里）。7~39 位覆盖 git 短号。
   - id: no-git-short-hash-in-source-and-docs
-    pattern-regex: '\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,39}\b'
+    # `ActivityRecord{<散列>` 是 Android `dumpsys` 的运行时标识（见
+    # `AppBackgrounding.kt` 记录的 `ActivityRecord{<散列> u<用户> <组件> t<任务>}`
+    # 格式），不是提交坐标；负向后顾把它排除，避免真实设备输出节选被误判。
+    pattern-regex: '(?<!ActivityRecord\{)\b(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])[0-9a-f]{7,39}\b'
     message: "源码与文档不得出现 git 短提交号。改用标签、版本号或可解析坐标。"
     severity: ERROR
     languages: [generic]
