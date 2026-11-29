@@ -588,13 +588,22 @@ impl RowCache {
         (shifted_cells, shifted_ranges, reusable)
     }
 
-    /// 记录本帧输出与其行边界。行边界推导失败时保持缓存为空：
+    /// 记录本帧输出与其行边界。行边界与帧长度不符时保持缓存为空：
     /// 错位的区间会把别行的内容写进本行，比不缓存更糟。
+    ///
+    /// 边界由抽取循环在逐行拼接时顺手记下（每行的终点就是当时的 `data.len()`），
+    /// MUST NOT 再扫一遍网格反推行边界——那是一次白做的工作（24×80 实测约 1.3µs）。
     ///
     /// 只存一份共享引用：整网格约 184KB（24×80），另存一份等于每帧多一次
     /// 整网格分配与拷贝，而帧邮箱与去重基线拿到的正是同一份内容。
-    pub(crate) fn store(&mut self, frame: &Arc<Vec<CellData>>, rows: u32) {
-        if let Some(ranges) = crate::terminal::ghostty_terminal::build_row_ranges(frame, rows) {
+    pub(crate) fn store(
+        &mut self,
+        frame: &Arc<Vec<CellData>>,
+        ranges: Vec<std::ops::Range<usize>>,
+        rows: u32,
+    ) {
+        let covers_frame = ranges.last().is_none_or(|last| last.end == frame.len());
+        if ranges.len() == rows as usize && covers_frame {
             self.cells = Arc::clone(frame);
             self.ranges = ranges;
         } else {

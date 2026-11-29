@@ -116,6 +116,8 @@ impl super::GhosttyTerminal {
             None
         };
         let mut data = Vec::with_capacity(size);
+        // 每行终点的行边界：逐行拼接时顺手记下，故不变量「边界覆盖整帧」由构造保证。
+        let mut row_ends: Vec<usize> = Vec::with_capacity(rows as usize);
         // 本帧内容与上一帧是否逐字节相同：抽取路径顺手判定，供帧发布去重使用。
         // 无可比基线（缓存不可复用）或视口整体平移时一律判「变」。
         let mut content_changed = !reusable_rows || shifted_clean.is_some();
@@ -409,6 +411,7 @@ impl super::GhosttyTerminal {
                 }
             }
             data.extend_from_slice(&row_data);
+            row_ends.push(data.len());
             current_row += 1;
         }
         // 行迭代在此自然结束：它持有 `RowIterator` 的可变借用与快照的共享借用，
@@ -427,8 +430,18 @@ impl super::GhosttyTerminal {
         //
         // 缓存只存一份共享引用（不拷贝整网格）：下一帧据此少走 22 行的逐单元 FFI
         // 往返（实测同一 `RenderState` 跨帧复用时，改一行只判脏该行与末行）。
+        // 行边界：由逐行终点还原成区间（起点是上一行的终点）。
+        let mut range_start = 0usize;
+        let ranges: Vec<std::ops::Range<usize>> = row_ends
+            .into_iter()
+            .map(|end| {
+                let range = range_start..end;
+                range_start = end;
+                range
+            })
+            .collect();
         let frame = Arc::new(data);
-        row_cache.store(&frame, rows);
+        row_cache.store(&frame, ranges, rows);
         if let Err(clean_error) = snapshot.clean() {
             log::warn!("build_cell_data: snapshot clean failed: {clean_error}");
         }
