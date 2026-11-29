@@ -549,6 +549,21 @@ fn rebuild_into_cache(
     // 增量帧只重建脏行：干净行的字形早已在图集里——缓存代际一致即证明它们
     // 没被驱逐、UV 也没搬迁——预热整屏纯属白费（实测整屏预热 68µs，
     // 而一行脏行的重建只要几微秒）。全量重建才预热整屏。
+    // 整屏预热：三条降级路径（预热挤出干净行字形、脏行发射期间图集搬迁）共用
+    // 同一份参数，只此一处写出，避免三处名单各自漂移。
+    let warm_full = |font_pipeline: &mut crate::render::font::FontPipeline,
+                     cluster_text: &mut String| {
+        warm_frame_glyphs(
+            cell_data,
+            &row_ranges,
+            None,
+            cursor,
+            grid_cell_width,
+            grid_cell_height,
+            font_pipeline,
+            cluster_text,
+        );
+    };
     warm_frame_glyphs(
         cell_data,
         &row_ranges,
@@ -563,16 +578,7 @@ fn rebuild_into_cache(
         // 预热把干净行的字形挤出了图集：缓存行的旧 UV 已失效，必须降级为全量
         // 重建；全量重建要整帧字形都在图集里，否则发射遍边建边光栅化会再次驱逐。
         incremental = false;
-        warm_frame_glyphs(
-            cell_data,
-            &row_ranges,
-            None,
-            cursor,
-            grid_cell_width,
-            grid_cell_height,
-            font_pipeline,
-            &mut cluster_text,
-        );
+        warm_full(font_pipeline, &mut cluster_text);
     }
     if incremental {
         let dirty = dirty_mask.expect("incremental 蕴含脏掩码存在");
@@ -590,16 +596,7 @@ fn rebuild_into_cache(
         }
         // 脏行发射期间图集搬迁：已拼接的带作废，整帧重建覆盖它们。
         // 先重新预热整屏——脏行发射可能驱逐了干净行依赖的字形。
-        warm_frame_glyphs(
-            cell_data,
-            &row_ranges,
-            None,
-            cursor,
-            grid_cell_width,
-            grid_cell_height,
-            font_pipeline,
-            &mut cluster_text,
-        );
+        warm_full(font_pipeline, &mut cluster_text);
     }
     rebuild_all_rows(
         cell_data,
