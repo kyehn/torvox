@@ -703,10 +703,10 @@ constructor(
     private var lastMetaRefreshMs: Long = 0L
 
     /**
-     * 按 id 升序合并会话列表：已有条目连同标题与工作目录一起保留。
+     * 按 id 升序合并会话列表：已有条目连同标题一起保留。
      *
      * 运行期收集器与 [createSession] 做的是同一件事。两处各写一份时，任一处漏掉
-     * `previousById` 就会把其余会话当成新条目、清掉抽屉里已取回的标题与目录；
+     * `previousById` 就会把其余会话当成新条目、清掉抽屉里已取回的标题；
      * 排序也只在这里发生，避免「谁负责排序」有两处答案。
      */
     private fun mergeSessions(previous: List<SessionInfo>, ids: List<Long>): List<SessionInfo> {
@@ -748,19 +748,13 @@ constructor(
                 runCatchingCancellable { NativeBridge.getSessionTitles(sessionIds.toLongArray()) }
                     .onFailure { LogUtil.warn("TerminalViewModel", "getSessionTitles failed", it) }
                     .getOrNull()
-            // 目录与标题同批取回：两者都由一次会话列表刷新消费，分两次往返只是
-            // 把同一次 JNI 成本付两遍。
-            val directories =
-                runCatchingCancellable { NativeBridge.getSessionPwds(sessionIds.toLongArray()) }
-                    .onFailure { LogUtil.warn("TerminalViewModel", "getSessionPwds failed", it) }
-                    .getOrNull()
             withContext(TerminalDispatchers.main) {
                 _state.update { current ->
                     if (current.sessions.map { it.sessionId }.sorted() != sessionIds) {
                         current
                     } else {
                         current.copy(
-                            sessions = mergeSessionMetas(current.sessions, sessionIds, titles, directories),
+                            sessions = mergeSessionMetas(current.sessions, sessionIds, titles),
                         )
                     }
                 }

@@ -42,26 +42,10 @@ pub(super) fn get_session_titles_inner(env: &mut Env<'_>, session_ids: jlongArra
     collect_session_strings(env, session_ids, "getSessionTitles", session_title)
 }
 
-/// 按传入顺序返回各会话的 OSC 7 工作目录；未知会话或尚未上报的会话为 null。
-///
-/// 与 `getSessionTitles` 同批发生（抽屉打开时一次刷新），理由相同：逐会话各发一次
-/// 就是 N 次同步 JNI，而列表刷新是按帧节流的路径。
-#[unsafe(no_mangle)]
-pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getSessionPwds<'local>(
-    mut unowned_env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    session_ids: jlongArray,
-) -> jobjectArray {
-    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        collect_session_strings(env, session_ids, "getSessionPwds", session_pwd)
-    })
-}
-
 /// 批量取字符串的公共实现：按传入顺序为每个会话取一项，取不到的留 `null`。
 ///
-/// 标题与工作目录的批量查询只差一个取数函数。各写一遍意味着两处都要维护
-/// 「读数组 → 建 `String[]` → 逐元素填充 → 任一步失败返回 null」这套 JNI 序列，
-/// 而其中任何一步写错都表现为「某些项为空」，极难定位。
+/// 各写一遍意味着要维护「读数组 → 建 `String[]` → 逐元素填充 → 任一步失败返回 null」
+/// 这套 JNI 序列，而其中任何一步写错都表现为「某些项为空」，极难定位。
 fn collect_session_strings(
     env: &mut Env<'_>,
     session_ids: jlongArray,
@@ -165,33 +149,4 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTitl
 pub(super) fn session_title(session_id: u64) -> Option<String> {
     let query_tx = session_query_channel(session_id)?;
     Some(crate::terminal::ghostty_terminal::GhosttyTerminal::title_on(&query_tx))
-}
-
-/// 会话的 OSC 7 工作目录；会话未知返回 `None`，尚未上报时是 `Some("")`。
-///
-/// 两者必须分开：空串是「shell 还没报」，调用方据此保留上一次已知目录；
-/// `None` 是「会话没了」，调用方据此清掉该行。
-fn session_pwd(session_id: u64) -> Option<String> {
-    let query_tx = session_query_channel(session_id)?;
-    Some(crate::terminal::ghostty_terminal::GhosttyTerminal::pwd_on(
-        &query_tx,
-    ))
-}
-
-/// 返回某会话从 OSC 7 记录的工作目录（原始 URI），shell 尚未上报时为空串。
-///
-/// 与 `getTitle` 同一契约：会话未知即抛，不返回空串冒充「未知目录」。
-#[unsafe(no_mangle)]
-pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getPwd<'local>(
-    mut unowned_env: EnvUnowned<'local>,
-    _class: JClass<'local>,
-    session_id: jlong,
-) -> jstring {
-    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(pwd) = session_pwd(session_id as u64) else {
-            throw_session_missing(env, "getPwd");
-            return Ok(std::ptr::null_mut());
-        };
-        string_to_jstring(env, &pwd)
-    })
 }

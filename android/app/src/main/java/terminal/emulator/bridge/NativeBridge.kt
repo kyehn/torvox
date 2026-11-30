@@ -124,14 +124,6 @@ object NativeBridge {
      */
     @JvmStatic external fun getSessionTitles(sessionIds: LongArray): Array<String?>?
 
-    /**
-     * 按传入顺序返回各会话的 OSC 7 工作目录；未知会话或尚未上报的会话为 null，
-     * 已上报但 shell 未报目录的为空串。
-     *
-     * 与 [getSessionTitles] 同批取回：会话列表刷新原本是逐会话各发一次查询。
-     */
-    @JvmStatic external fun getSessionPwds(sessionIds: LongArray): Array<String?>?
-
     /** 活跃会话 ID；数组为空即无会话。 */
     @JvmStatic external fun listSessions(): LongArray
 
@@ -356,14 +348,6 @@ object NativeBridge {
      * 本导出供单会话场景与仪器测试使用。
      */
     @JvmStatic external fun getTitle(sessionId: Long): String?
-
-    /**
-     * 会话的工作目录（OSC 7），shell 尚未上报时为空串；会话未知抛异常。
-     *
-     * 空串表示「还不知道」，与「在根目录」不同：调用方据此保留上一次已知目录，
-     * 而不是把标题清空。会话列表按批量查询 [getSessionPwds] 取回全部目录。
-     */
-    @JvmStatic external fun getPwd(sessionId: Long): String?
 
     /** 会话的回滚行数。 */
     @JvmStatic external fun scrollbackLength(sessionId: Long): Int

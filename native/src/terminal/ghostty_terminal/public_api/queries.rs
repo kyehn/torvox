@@ -6,8 +6,8 @@ use super::super::GhosttyTerminal;
 use super::super::commands::Query;
 use super::super::types::{
     DISCONNECTED_COLS, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
-    DISCONNECTED_PWD, DISCONNECTED_ROWS, DISCONNECTED_SCROLLBACK, DISCONNECTED_TITLE, DumpedGrid,
-    QUERY_TIMEOUT_MS, SearchSelection, SearchViewportHighlights,
+    DISCONNECTED_ROWS, DISCONNECTED_SCROLLBACK, DISCONNECTED_TITLE, DumpedGrid, QUERY_TIMEOUT_MS,
+    SearchSelection, SearchViewportHighlights,
 };
 
 impl GhosttyTerminal {
@@ -153,18 +153,6 @@ impl GhosttyTerminal {
             DISCONNECTED_TITLE.to_string(),
             "title",
         )
-    }
-
-    /// 终端从 OSC 7 记录的工作目录（原始值，通常是 `file://host/path`）。
-    ///
-    /// shell 在每次提示符前上报；空串表示尚未上报，调用方不得把它当成「根目录」。
-    pub fn pwd(&self) -> String {
-        Self::pwd_on(&self.query_tx)
-    }
-
-    /// [`Self::pwd`] 的通道外置版，理由同 [`Self::title_on`]。
-    pub(crate) fn pwd_on(query_tx: &Sender<Query>) -> String {
-        Self::query_on(query_tx, Query::Pwd, DISCONNECTED_PWD.to_string(), "pwd")
     }
 
     /// 回滚区行数；查询失败时回退为 0。

@@ -382,66 +382,6 @@ class NativeBridgeSmokeTest {
     }
 
     /**
-     * OSC 7 的工作目录经 JNI 回报：`pwd` 与批量版必须同源，且批量版按实参顺序。
-     *
-     * 顺序断言有判别力：会话抽屉按自己的会话表回填，若原生按注册表顺序返回，
-     * 会话一多就会把目录写到别的会话标题下。
-     */
-    @Test
-    fun `getSessionPwds tracks OSC 7 in the requested order`() {
-        withSession { firstId ->
-            withSession { secondId ->
-                // 任何 OSC 7 之前是空串而不是 null：会话活着但没有目录可报。
-                assertEquals("", NativeBridge.getPwd(firstId))
-                NativeBridge.feedTerminal(firstId, "\u001b]7;file://host/tmp/first\u0007".toByteArray())
-                NativeBridge.feedTerminal(secondId, "\u001b]7;file://host/tmp/second\u0007".toByteArray())
-                assertTrue(
-                    "两个工作目录都必须被 VT 线程应用",
-                    awaitTrue("pwd applied") {
-                        NativeBridge.getPwd(firstId)?.endsWith("/tmp/first") == true &&
-                            NativeBridge.getPwd(secondId)?.endsWith("/tmp/second") == true
-                    },
-                )
-                assertEquals(
-                    listOf("/tmp/first", "/tmp/second"),
-                    NativeBridge
-                        .getSessionPwds(longArrayOf(firstId, secondId))
-                        ?.toList()
-                        ?.map { it?.substringAfter("file://host") },
-                )
-                assertEquals(
-                    listOf("/tmp/second", "/tmp/first"),
-                    NativeBridge
-                        .getSessionPwds(longArrayOf(secondId, firstId))
-                        ?.toList()
-                        ?.map { it?.substringAfter("file://host") },
-                )
-                // 未知会话是 null：调用方据此区分「还没有目录」与「会话没了」。
-                assertEquals(
-                    listOf("/tmp/first", null),
-                    NativeBridge
-                        .getSessionPwds(longArrayOf(firstId, 999_999L))
-                        ?.toList()
-                        ?.map { it?.substringAfter("file://host") },
-                )
-            }
-        }
-    }
-
-    /** `getPwd` 对未知会话抛 `IllegalStateException`（与其余按会话查询一致）。 */
-    @Test
-    fun `getPwd throws on an unknown session`() {
-        withSession { _ ->
-            try {
-                NativeBridge.getPwd(999_999L)
-                org.junit.Assert.fail("unknown session must throw")
-            } catch (expected: IllegalStateException) {
-                assertNotNull(expected.message)
-            }
-        }
-    }
-
-    /**
      * 选词（`selectWordAt`）经 JNI 的往返：派生词界 → 装进终端 → 按返回的界限取回该词。
      *
      * Rust 侧 `select_word_at_derives_installs_and_returns_bounds` 只覆盖了内部调用；

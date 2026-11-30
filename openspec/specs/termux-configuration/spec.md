@@ -288,8 +288,7 @@ MUST 把解析位置同步到该对象的闭合符之后，使同一行里其余
 ### Requirement: default-working-directory 的解析
 
 `default-working-directory` MUST 支持 `~`、`~/x`、相对路径与绝对路径；相对路径按
-家目录解析。尾部的 `/` MUST 被归一（`/` 自身除外），否则会话抽屉会随 shell 的
-OSC 7 上报在同一次会话里换名字。
+家目录解析。尾部的 `/` MUST 被归一（`/` 自身除外），保证下发给 PTY 的路径唯一。
 
 解析结果 MUST 落在真实存在且可读的目录上，否则回退家目录：目录不存在或不可读时 PTY 会直接失败，
 配置里的一个笔误不该让应用「打不开终端」。
@@ -302,7 +301,7 @@ OSC 7 上报在同一次会话里换名字。
 #### Scenario: 尾部斜杠被归一
 
 - **WHEN** `default-working-directory` 写成 `~/work/`
-- **THEN** 工作目录是 `~/work`，OSC 7 上报的名字不带尾斜杠
+- **THEN** 工作目录是 `~/work`，PTY 收到的路径不带尾斜杠
 
 ### Requirement: terminal-cursor-style 的取值
 

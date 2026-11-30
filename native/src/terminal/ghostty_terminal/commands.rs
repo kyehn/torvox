@@ -131,11 +131,6 @@ pub enum Query {
     CursorVisible(Sender<bool>),
     /// 查询终端标题。
     Title(Sender<String>),
-    /// 终端从 OSC 7 记录的工作目录（原始 URI，未解析）。
-    ///
-    /// 与 [`Self::Title`] 同一条同步查询路径：shell 在每次提示符前上报，调用方
-    /// 按需拉取即可，不必让 VT 线程为每次写入多推一帧。
-    Pwd(Sender<String>),
     /// 查询某个终端模式是否开启。
     ModeGet(libghostty_vt::mode::Mode, Sender<bool>),
     /// 查询回滚区行数。

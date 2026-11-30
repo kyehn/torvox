@@ -129,7 +129,6 @@ fun SessionDrawer(
                     sessionItemLabel(
                         indexLabel = stringResource(R.string.session_index, index + 1),
                         title = session.title,
-                        workingDirectory = session.workingDirectory,
                     )
                 SessionItem(
                     label = label,
@@ -300,16 +299,14 @@ private class DrawerAction(
  * `numberPart + sessionTitlePart`）：termux 只在有会话名时才换行，本应用没有会话名，
  * 因此标题始终跟在序号后。标题为空时只剩序号，不占第二行。
  *
- * 标题为空而 [workingDirectory] 已知时改显目录：多数 shell 不设标题，此时目录是
- * 唯一能区分两个会话的信息。两者都空（shell 尚未上报任何 OSC）时只留序号——
- * 补一个「未知」只是噪声。
+ * 标题只来自 OSC 0/2；MUST NOT 用 OSC 7 工作目录或其他信息替代——会话列表不消费
+ * 工作目录。
  */
-internal fun sessionItemLabel(indexLabel: String, title: String, workingDirectory: String = ""): AnnotatedString =
+internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedString =
     buildAnnotatedString {
         withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$indexLabel ") }
-        val secondary = title.ifEmpty { workingDirectory }
-        if (secondary.isNotEmpty()) {
-            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(secondary) }
+        if (title.isNotEmpty()) {
+            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(title) }
         }
     }
 

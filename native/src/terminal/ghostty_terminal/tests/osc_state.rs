@@ -1,7 +1,6 @@
-//! OSC 7 / 10 / 11 / 12 与明暗上报：程序探测终端状态的出口。
+//! OSC 10 / 11 / 12 与明暗上报：程序探测终端状态的出口。
 //!
-//! 断言对象是本仓的接线（主题色是否真的成为应答来源、OSC 7 是否被记录），
-//! 不是上游解析器本身。
+//! 断言对象是本仓的接线（主题色是否真的成为应答来源），不是上游解析器本身。
 
 use super::*;
 
@@ -28,26 +27,6 @@ fn query(terminal_under_test: &mut GhosttyTerminal, request: &[u8]) -> String {
     terminal_under_test.flush();
     let responses = terminal_under_test.drain_pty_write_responses();
     String::from_utf8_lossy(&responses.concat()).into_owned()
-}
-
-/// OSC 7 的原始 URI 必须能被读回：工作目录跟踪的数据源。
-#[test]
-fn osc7_pwd_is_tracked_verbatim() {
-    let mut terminal_under_test = terminal();
-    terminal_under_test.vt_write(b"\x1b]7;file://localhost/home/user/src\x07");
-    terminal_under_test.flush();
-    assert_eq!(
-        terminal_under_test.pwd(),
-        "file://localhost/home/user/src",
-        "OSC 7 must be readable as the raw URI"
-    );
-}
-
-/// 空 pwd 表示「shell 尚未上报」，不得被解释成任何目录。
-#[test]
-fn pwd_is_empty_before_any_report() {
-    let terminal_under_test = terminal();
-    assert_eq!(terminal_under_test.pwd(), "");
 }
 
 /// OSC 11（背景）查询必须以主题背景作答：这是程序判断深浅色的依据。
