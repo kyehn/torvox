@@ -816,7 +816,6 @@ mod grid_size_query_tests;
 #[cfg(test)]
 mod idle_repaint_gate_tests;
 #[cfg(test)]
-#[cfg(test)]
 mod notification_poll_tests;
 #[cfg(test)]
 mod panic_payload_tests;
