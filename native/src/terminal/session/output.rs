@@ -101,7 +101,7 @@ impl Session {
     /// 每会话帧处理的最大 VT 输出块数，用于 PTY 输出洪水时限制渲染线程延迟。
     const MAX_CHUNKS_PER_FRAME: u32 = 10;
 
-    /// [`Self::focus_event`] 中 DECSET 1004 模式查询的超时。调用方持会话锁，
+    /// [`Self::focus_event_bytes`] 中 DECSET 1004 模式查询的超时。调用方持会话锁，
     /// 而该锁每帧都被渲染与事件收割取得，故 VT 线程卡住时必须快速失败。
     /// PTY 写入在同一把锁内，其排空上限是 `pty::WRITE_DRAIN_TIMEOUT`。
     pub(super) const FOCUS_MODE_QUERY_TIMEOUT_MS: u64 =
