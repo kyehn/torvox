@@ -299,27 +299,45 @@ fn truncated_clipboard_answers_are_aggregated_per_window() {
 
 /// 回归钉：RIS 全重置必须把 OSC 52 读取扫描器一并归位。
 ///
-/// 扫描器是 VT 之外的**第二份**解析状态。终端被重置而扫描器仍停在半截读取请求上时，
-/// 重置后的输出会继续被当作那条请求的后半段吞掉——用户按「重置终端」后头半行输出
+/// 扫描器是 VT 之外的**第二份**解析状态。终端被重置而扫描器仍停在未闭合的读取请求上时，
+/// 重置后的输出会继续被当作那条请求的选择器名吞掉——用户按「重置终端」后头一段输出
 /// 凭空消失，缓冲区随后溢出并报一条与本次重置无关的「选择器名过长」。
 ///
-/// 本条钉的是会话重置路径确实调用了扫描器的 `reset()`：扫描器已归位，重置后到达的
-/// 完整读取请求才认得出是一条新请求。
+/// 本条钉的是会话重置路径确实调用了扫描器的 `reset()`：扫描器已归位，重置后的字节
+/// 才按地面态透传，重置后到达的完整读取请求也才认得出是一条新请求。
 #[test]
 fn terminal_reset_clears_the_osc52_scan_state() {
     let (mut session, _handle) = crate::terminal::mock_pty::mock_session();
 
-    // 半截读取请求：扫描器停在 `Selection` 态等待选择器名。
-    session.inject_output_for_test(b"\x1b]52;c;");
+    // 未闭合的读取请求：扫描器停在 `Selection` 态等待选择器名。
+    session.inject_output_for_test(b"\x1b]52;cl");
     session.process_output();
     assert!(
         session.take_clipboard_reads().is_empty(),
-        "半截请求不得被收割"
+        "未闭合的请求不得被收割"
     );
 
     session.reset_terminal();
 
-    // 重置后完整的读取请求必须被正常收割。
+    // 重置后的字节按地面态透传给 VT 解析器：不得被当作仍在读取的选择器名吞掉。
+    session.inject_output_for_test(b"hello");
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let mut reached_grid = false;
+    while std::time::Instant::now() < deadline {
+        session.process_output();
+        if session
+            .terminal()
+            .read_line_text(0)
+            .is_some_and(|line| line.contains("hello"))
+        {
+            reached_grid = true;
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(reached_grid, "RIS 重置后的输出必须原样透传给 VT 解析器");
+
+    // 扫描器已归位，重置后到达的完整读取请求才认得出是一条新请求。
     session.inject_output_for_test(b"\x1b]52;c;?\x07");
     session.process_output();
     assert_eq!(
