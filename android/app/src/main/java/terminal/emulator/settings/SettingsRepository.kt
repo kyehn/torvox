@@ -18,8 +18,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -44,7 +42,10 @@ data class ShellEntry(val name: String, val command: String)
 @Singleton
 class SettingsRepository
 @Inject
-constructor(private val provider: SettingsDataStoreProvider) {
+constructor(
+    private val provider: SettingsDataStoreProvider,
+    private val writeQueue: SettingsWriteQueue,
+) {
     private object Keys {
         val FONT_SIZE = floatPreferencesKey("font_size")
         val FONT_FAMILY = stringPreferencesKey("font_family")
@@ -482,9 +483,8 @@ constructor(private val provider: SettingsDataStoreProvider) {
      * 一次引导 URL 编辑：值 + 它所属的「清除轮次」。
      *
      * 轮次（generation）用来区分「清除之前编辑的」与「清除之后编辑的」：清除应用
-     * 数据要删目录并重建 prefs，耗时可能长于剩余的防抖窗口，故清除结束（写入重新
-     * 武装）时那个待写值可能还没到期。轮次让清除之前编辑的值无论何时到期都作废，
-     * 而清除之后的新编辑照常落盘。
+     * 数据要删目录并重建 prefs，耗时可能长于剩余的防抖窗口，故清除之前编辑的值
+     * 无论何时到期都作废，而清除之后的新编辑照常落盘。
      */
     private data class BootstrapUrlEdit(val value: String, val generation: Long)
 
@@ -496,81 +496,68 @@ constructor(private val provider: SettingsDataStoreProvider) {
         )
 
     /**
-     * 防抖写入与清除的互斥：已在途的 `put` 要么先完成（其产物随即被删除），
-     * 要么看到停用而跳过。
-     */
-    private val bootstrapUrlEditMutex = Mutex()
-
-    @Volatile private var bootstrapUrlEditsArmed = true
-
-    /**
      * 清除轮次：每次清除应用数据递增一次。
      *
-     * 停用标志只覆盖「清除进行中」这段窗口，而清除本身要删目录并重建 prefs，耗时
-     * 可能长于剩余的防抖窗口——清除一结束写入就被重新武装，那个清除之前编辑的
-     * 待写值随后到期并落盘，把刚清掉的 URL 又写了回去（「已清除」的提示成了假话）。
-     * 轮次让清除之前的编辑无论何时到期都作废。
+     * 轮次让清除之前的编辑无论何时到期都作废：防抖窗口与清除的耗时互不相干，
+     * 那个待写值可能在清除之后才到期，落盘就会把刚清掉的 URL 写回去
+     * （「已清除」的提示成了假话）。
      */
     private val bootstrapUrlEditGeneration = AtomicLong(0)
 
     /**
-     * 最近一次已落盘的引导 URL，用于去重。
+     * 作废清除之前编辑的引导 URL，并让此后编辑的值带着新轮次落盘。
      *
-     * 刻意不用 `distinctUntilChanged()`：它的「上一个值」藏在算子内部，
-     * `dropPendingBootstrapUrlEdits` 里的 `resetReplayCache()` 碰不到。于是
-     * 「设为 X → 清除应用数据 → 再输入同一个 X」这一串里，第二次的 X 与算子记着的
-     * X 相同而被抑制，`put` 永不执行：会话内安装仍成功（读的是 replay 缓存），
-     * 重启应用后 URL 却又变空，用户以为没保存。
+     * MUST 在清除动作发生的那一刻调用，而不是在清除任务开始执行时：「清除之前/
+     * 之后」由用户的操作顺序决定，与防抖到期时刻、清除任务的执行时刻都无关。
+     * 边界划晚一步，用户在清除之后编辑的 URL 就会随清除一起消失。
+     *
+     * 连带清空 replay 缓存：清除之前编辑的值不再是「最近一次编辑」，安装动作
+     * 不该再拿它当输入。
      */
-    @Volatile private var lastPersistedBootstrapUrl: String? = null
-
-    /**
-     * 丢弃尚未落盘的引导 URL 编辑并暂停防抖写入：清除应用数据前调用，
-     * 否则防抖写入会在删除之后重建 `preferences_pb`，清除静默不生效。
-     * 连带清空 replay 缓存，故其后的 `latestBootstrapUrlEdit()` 不再返回已清除的值。
-     */
-    suspend fun dropPendingBootstrapUrlEdits() {
-        bootstrapUrlEditMutex.withLock {
-            bootstrapUrlEditsArmed = false
-            // 轮次一并推进：清除之前编辑的待写值就此作废，无论它何时到期。
-            bootstrapUrlEditGeneration.incrementAndGet()
-            // 去重基线一并清掉：数据已被删除，重设同一个 URL 必须真的再写一次。
-            lastPersistedBootstrapUrl = null
-            @OptIn(ExperimentalCoroutinesApi::class)
-            bootstrapUrlEdits.resetReplayCache()
-        }
-    }
-
-    /** 重新接受引导 URL 编辑写入：清除完成后调用，此后用户的新编辑照常落盘。 */
-    suspend fun rearmBootstrapUrlEdits() {
-        bootstrapUrlEditMutex.withLock { bootstrapUrlEditsArmed = true }
+    fun invalidatePendingBootstrapUrlEdits() {
+        bootstrapUrlEditGeneration.incrementAndGet()
+        @OptIn(ExperimentalCoroutinesApi::class)
+        bootstrapUrlEdits.resetReplayCache()
     }
 
     init {
         scope.launch {
             @OptIn(FlowPreview::class)
-            bootstrapUrlEdits.debounce(DEBOUNCE_MILLIS).collect { value ->
-                // 落盘失败不得终止收集器：`put` 经 DataStore 做文件 IO，抛出的异常会
-                // 直接结束本 collect，此后用户的所有引导 URL 编辑被静默丢弃（重启后
-                // URL 变空），而日志里毫无痕迹——正是「不隐藏错误」要防的情形。
-                // 取消是协作式终止，必须照原样重抛。
-                try {
-                    bootstrapUrlEditMutex.withLock {
-                        val current = bootstrapUrlEditGeneration.get()
-                        if (
-                            bootstrapUrlEditsArmed &&
-                            value.generation == current &&
-                            value.value != lastPersistedBootstrapUrl
-                        ) {
-                            put(Keys.BOOTSTRAP_URL, value.value)
-                            lastPersistedBootstrapUrl = value.value
-                        }
-                    }
-                } catch (exception: Exception) {
-                    if (exception is CancellationException) throw exception
-                    LogUtil.error(TAG, "bootstrap url edit persist failed", exception)
+            bootstrapUrlEdits.debounce(DEBOUNCE_MILLIS).collect { edit ->
+                // 落盘进设置写入队列：引导 URL 也是一项设置变更，MUST 与其它设置写入
+                // 一样按用户的操作顺序串行。它与清除应用数据的关系尤其要紧：清除要
+                // 删目录并重建 prefs，一次落在清除执行期间的写入会把刚清掉的 URL
+                // 写回去，「已清除」的提示遂成假话。
+                writeQueue.submit { persistBootstrapUrlEdit(edit) }
+            }
+        }
+    }
+
+    /**
+     * 把一版引导 URL 编辑落盘。
+     *
+     * 轮次在**执行时**比对：防抖到期时刻与清除的执行时刻互不相干，只有执行到这一
+     * 步时才知道这一版编辑是不是清除之前留下的。
+     *
+     * 与存储里的现值相同就不重写：清除之后存储值已空，用户重新输入同一个 URL
+     * 必须真的再写一次——拿内存里的「上次落盘值」去重会在清除后把这次写入抑制掉，
+     * 重启后 URL 又是空的。
+     */
+    private suspend fun persistBootstrapUrlEdit(edit: BootstrapUrlEdit) {
+        if (edit.generation != bootstrapUrlEditGeneration.get()) return
+        try {
+            provider.dataStore.edit { prefs ->
+                if (prefs[Keys.BOOTSTRAP_URL] != edit.value) {
+                    prefs[Keys.BOOTSTRAP_URL] = edit.value
                 }
             }
+        } catch (exception: Exception) {
+            // 落盘失败不得终止写入队列：抛出的异常会直接结束队列的消费者，此后
+            // 用户的所有设置变更都写不下去（每次提交都记一条错误日志），而用户
+            // 只看到「设置没保存」。引导 URL 是一个自由文本字段，失败记下即可，
+            // 用户重新编辑一次就能补上；取消是协作式终止，必须照原样重抛。
+            if (exception is CancellationException) throw exception
+            LogUtil.error(TAG, "bootstrap url edit persist failed", exception)
         }
     }
 

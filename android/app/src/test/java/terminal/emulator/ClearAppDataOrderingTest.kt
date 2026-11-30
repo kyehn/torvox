@@ -63,8 +63,10 @@ class ClearAppDataOrderingTest {
         val provider = mockk<SettingsDataStoreProvider>()
         every { provider.dataStore } returns dataStore
         every { provider.screenWidthDp } returns 360f
-        repository = SettingsRepository(provider)
+        // 仓库与 ViewModel 共用同一个队列：生产里两者拿的是同一个单例，
+        // 测试里各给一个就等于凭空造出一条与生产不同的写入路径。
         queue = SettingsWriteQueue()
+        repository = SettingsRepository(provider, queue)
     }
 
     @After
@@ -115,9 +117,52 @@ class ClearAppDataOrderingTest {
         )
     }
 
+    @Test
+    fun `a url edited after the clear was requested still lands`() = runBlocking {
+        // 清除动作之后的引导 URL 编辑 MUST 落盘：清除边界由用户的操作顺序决定，
+        // 不是由清除任务的执行时刻决定。边界划晚一步，用户在清除之后编辑的
+        // URL 就会随清除一起消失，重启后 URL 变空而用户毫无察觉。
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val messages = TransientMessageChannel()
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.state } returns MutableStateFlow(RuntimeState())
+        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
+        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
+        val viewModel =
+            TerminalViewModel(
+                context = context,
+                settingsRepository = repository,
+                termuxProperties = termuxProperties,
+                settingsWriteQueue = queue,
+                runtime = runtime,
+                transientMessages = messages,
+            )
+
+        val clearReported = CompletableDeferred<String>()
+        val collector = launch { messages.flow.collect { clearReported.complete(it) } }
+
+        // 占住队列消费者，让清除停在队列里（清除尚未执行）。
+        val gate = CompletableDeferred<Unit>()
+        queue.submit { gate.await() }
+        viewModel.clearAppData()
+        // 清除已发起、尚未执行时用户又编辑了 URL。
+        repository.recordBootstrapUrlEdit(EDITED_URL)
+        gate.complete(Unit)
+
+        withTimeout(10_000) { clearReported.await() }
+        collector.cancel()
+
+        assertEquals(
+            "清除动作之后的 URL 编辑必须落盘",
+            EDITED_URL,
+            withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
+        )
+    }
+
     private companion object {
         const val TEST_DARK_THEME = "test-default-dark"
         const val TEST_LIGHT_THEME = "test-default-light"
         const val STALE_THEME = "stale-theme"
+        const val EDITED_URL = "https://example.invalid/edited-after-clear.zip"
     }
 }

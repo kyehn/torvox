@@ -62,7 +62,7 @@ class SettingsRepositoryTest {
         val provider = mockk<SettingsDataStoreProvider>()
         every { provider.dataStore } returns dataStore
         every { provider.screenWidthDp } returns 360f
-        repository = SettingsRepository(provider)
+        repository = SettingsRepository(provider, SettingsWriteQueue())
     }
 
     @After
@@ -280,7 +280,7 @@ class SettingsRepositoryTest {
         val provider = mockk<SettingsDataStoreProvider>()
         every { provider.dataStore } returns gated
         every { provider.screenWidthDp } returns 360f
-        val gatedRepository = SettingsRepository(provider)
+        val gatedRepository = SettingsRepository(provider, SettingsWriteQueue())
         val urls = (0..7).map { "https://example.invalid/$it.zip" }
 
         runBlocking {
@@ -328,7 +328,7 @@ class SettingsRepositoryTest {
         val provider = mockk<SettingsDataStoreProvider>()
         every { provider.dataStore } returns gated
         every { provider.screenWidthDp } returns 360f
-        val gatedRepository = SettingsRepository(provider)
+        val gatedRepository = SettingsRepository(provider, SettingsWriteQueue())
         val firstUrl = "https://example.invalid/first.zip"
         val secondUrl = "https://example.invalid/second.zip"
 
@@ -352,15 +352,15 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `dropped debounce edit never lands, rearmed edit does`() {
-        // R16-T6 回归：防抖窗口内（300ms）的编辑若在清除前被丢弃，
-        // 绝不能在删除之后落地重建 preferences_pb；清除完成后新编辑照常落盘。
+    fun `an edit made before the clear never lands`() {
+        // 清除动作之前编辑的引导 URL MUST NOT 在清除之后落盘：清除要删目录并
+        // 重建 prefs，那一版的待写值若在删除之后才到期，就会把刚清掉的 URL
+        // 写回去（「已清除」的提示是假话，URL 悄悄回来了）。
         // 仓库收集器跑在真实 IO 调度器上，故用真实睡眠（2 倍余量），非虚拟时间。
         val droppedUrl = "https://example.invalid/dropped.zip"
-        val rearmedUrl = "https://example.invalid/rearmed.zip"
         kotlinx.coroutines.runBlocking {
             repository.recordBootstrapUrlEdit(droppedUrl)
-            repository.dropPendingBootstrapUrlEdits()
+            repository.invalidatePendingBootstrapUrlEdits()
             assertEquals(null, repository.latestBootstrapUrlEdit())
             Thread.sleep(700)
             assertEquals(
@@ -368,7 +368,16 @@ class SettingsRepositoryTest {
                 "",
                 repository.bootstrapUrl.first(),
             )
-            repository.rearmBootstrapUrlEdits()
+        }
+    }
+
+    @Test
+    fun `an edit made after the clear lands`() {
+        // 清除动作之后的编辑 MUST 照常落盘：用户清完数据又改了 URL，那个 URL
+        // 必须真的存下来，否则重启后 URL 变空而用户毫无察觉。
+        val rearmedUrl = "https://example.invalid/rearmed.zip"
+        kotlinx.coroutines.runBlocking {
+            repository.invalidatePendingBootstrapUrlEdits()
             repository.recordBootstrapUrlEdit(rearmedUrl)
             assertEquals(rearmedUrl, repository.latestBootstrapUrlEdit())
             assertEquals(
@@ -379,21 +388,18 @@ class SettingsRepositoryTest {
     }
 
     @Test
-    fun `a dropped edit never lands when writes are rearmed before the debounce expires`() {
-        // 清除应用数据要删目录并重建 prefs，耗时可能长于剩余的防抖窗口。
-        // 清除一结束写入就被重新武装，而那个待写值此刻才到期——它 MUST NOT
-        // 把清除前的 URL 写回去：否则「已清除」的提示是假话，URL 悄悄回来了。
-        val droppedUrl = "https://example.invalid/dropped.zip"
+    fun `an edit made while the clear is running still lands`() {
+        // 清除进行期间的编辑 MUST NOT 被静默丢弃：用户清完数据后又改了 URL，
+        // 那个 URL 必须落盘，否则重启后 URL 变空而用户毫无察觉。
+        val duringClearUrl = "https://example.invalid/during-clear.zip"
         kotlinx.coroutines.runBlocking {
-            repository.recordBootstrapUrlEdit(droppedUrl)
-            repository.dropPendingBootstrapUrlEdits()
-            // 清除完成：写入在此刻就已重新武装，而防抖窗口还没到期。
-            repository.rearmBootstrapUrlEdits()
+            repository.invalidatePendingBootstrapUrlEdits()
+            repository.recordBootstrapUrlEdit(duringClearUrl)
             Thread.sleep(700)
             assertEquals(
-                "dropped edit must not land after clear",
-                "",
-                repository.bootstrapUrl.first(),
+                "清除进行期间的编辑必须落盘",
+                duringClearUrl,
+                withTimeout(5_000) { repository.bootstrapUrl.first { it == duringClearUrl } },
             )
         }
     }

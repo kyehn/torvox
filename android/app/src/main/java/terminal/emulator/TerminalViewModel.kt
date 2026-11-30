@@ -42,7 +42,6 @@ import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.ui.TerminalInputEncoder
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
-import terminal.emulator.util.formatWorkingDirectory
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.FileNotFoundException
@@ -636,48 +635,44 @@ constructor(
      * 进程，而无条件提示又会让用户被告知「已清除」而 `settings.preferences_pb` 原封不动。
      */
     fun clearAppData() {
+        // 清除的边界在动作发生的那一刻划下：此后编辑的引导 URL 必须落盘，此前编辑的
+        // 必须作废。边界若等清除任务开始执行时才划，队列里等着的清除与防抖窗口里的
+        // 待写值谁都可能落在边界之后——用户在清除之后编辑的 URL 会随清除一起消失。
+        settingsRepository.invalidatePendingBootstrapUrlEdits()
         settingsWriteQueue.submit { clearAppDataNow() }
     }
 
     /** 清除的实际执行体；由 [clearAppData] 排进写入队列。 */
     private suspend fun clearAppDataNow() {
-        // 先停掉防抖写入：用户在 300ms 窗口内改完 URL 就点清除，
-        // 落盘会发生在删除之后并重建 preferences_pb，清除静默不生效。
-        settingsRepository.dropPendingBootstrapUrlEdits()
-        try {
-            // 先经 DataStore 清空内容：它缓存着已读入的状态，只删文件的话
-            // 内存态仍是旧值，下一次写入还会把旧值整份写回。
-            // 清空失败按未清除记账：照旧提示「已清除」就是把假话当事实。
-            val settingsReset =
-                runCatchingCancellable { settingsRepository.clearAllSettings() }
-                    .onFailure { LogUtil.error("TerminalViewModel", "clear app data failed to reset settings", it) }
-                    .isSuccess
-            // 进程级 DataStore 单例仍在运行：删后必须重建，
-            // 否则下一次设置写入失败。
-            val watchedDirs = listOf("prefs")
-            val undeletedWatchedDirs =
-                watchedDirs.filterNot { deletedOrAbsent(context.getDir(it, Context.MODE_PRIVATE)) }
-            // listFiles() 返回 null 是 I/O 失败而非「目录为空」：按未清除记账。
-            val cacheEntries = context.cacheDir.listFiles()
-            val undeletedCacheEntries =
-                cacheEntries?.filterNot { deletedOrAbsent(it) }?.map { it.name }
-                    ?: listOf("${context.cacheDir.name}(不可枚举)")
-            val survivors =
-                undeletedWatchedDirs + undeletedCacheEntries +
-                    if (settingsReset) emptyList() else listOf("settings")
-            // 重建必须无条件执行：删除与重建必须成对——目录一旦消失，进程级
-            // DataStore 单例将因父目录缺失而写不进去，此后所有设置写入全失败，
-            // 比不清除更糟。
-            watchedDirs.forEach { context.getDir(it, Context.MODE_PRIVATE) }
-            if (survivors.isNotEmpty()) {
-                LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
-                return
-            }
-            transientMessages.send(context.getString(R.string.clear_app_data_done))
-        } finally {
-            // 无论成败都重新接受编辑：否则清除后用户再改 URL 永不落盘。
-            settingsRepository.rearmBootstrapUrlEdits()
+        // 先经 DataStore 清空内容：它缓存着已读入的状态，只删文件的话
+        // 内存态仍是旧值，下一次写入还会把旧值整份写回。
+        // 清空失败按未清除记账：照旧提示「已清除」就是把假话当事实。
+        val settingsReset =
+            runCatchingCancellable { settingsRepository.clearAllSettings() }
+                .onFailure { LogUtil.error("TerminalViewModel", "clear app data failed to reset settings", it) }
+                .isSuccess
+        // 进程级 DataStore 单例仍在运行：删后必须重建，
+        // 否则下一次设置写入失败。
+        val watchedDirs = listOf("prefs")
+        val undeletedWatchedDirs =
+            watchedDirs.filterNot { deletedOrAbsent(context.getDir(it, Context.MODE_PRIVATE)) }
+        // listFiles() 返回 null 是 I/O 失败而非「目录为空」：按未清除记账。
+        val cacheEntries = context.cacheDir.listFiles()
+        val undeletedCacheEntries =
+            cacheEntries?.filterNot { deletedOrAbsent(it) }?.map { it.name }
+                ?: listOf("${context.cacheDir.name}(不可枚举)")
+        val survivors =
+            undeletedWatchedDirs + undeletedCacheEntries +
+                if (settingsReset) emptyList() else listOf("settings")
+        // 重建必须无条件执行：删除与重建必须成对——目录一旦消失，进程级
+        // DataStore 单例将因父目录缺失而写不进去，此后所有设置写入全失败，
+        // 比不清除更糟。
+        watchedDirs.forEach { context.getDir(it, Context.MODE_PRIVATE) }
+        if (survivors.isNotEmpty()) {
+            LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
+            return
         }
+        transientMessages.send(context.getString(R.string.clear_app_data_done))
     }
 
     /**
@@ -751,26 +746,22 @@ constructor(
             // 一次批量查询取代逐会话往返：N 个会话原本是 N 次同步 JNI。
             val titles =
                 runCatchingCancellable { NativeBridge.getSessionTitles(sessionIds.toLongArray()) }
+                    .onFailure { LogUtil.warn("TerminalViewModel", "getSessionTitles failed", it) }
                     .getOrNull()
             // 目录与标题同批取回：两者都由一次会话列表刷新消费，分两次往返只是
             // 把同一次 JNI 成本付两遍。
             val directories =
                 runCatchingCancellable { NativeBridge.getSessionPwds(sessionIds.toLongArray()) }
+                    .onFailure { LogUtil.warn("TerminalViewModel", "getSessionPwds failed", it) }
                     .getOrNull()
-            val fresh = sessionIds.mapIndexed { index, sessionId ->
-                SessionInfo(
-                    sessionId = sessionId,
-                    title = titles?.getOrNull(index).orEmpty(),
-                    workingDirectory =
-                    formatWorkingDirectory(directories?.getOrNull(index).orEmpty()),
-                )
-            }
             withContext(TerminalDispatchers.main) {
                 _state.update { current ->
                     if (current.sessions.map { it.sessionId }.sorted() != sessionIds) {
                         current
                     } else {
-                        current.copy(sessions = fresh)
+                        current.copy(
+                            sessions = mergeSessionMetas(current.sessions, sessionIds, titles, directories),
+                        )
                     }
                 }
             }
