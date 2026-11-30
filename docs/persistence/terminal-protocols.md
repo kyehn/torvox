@@ -33,14 +33,17 @@
 | 0 / 2 | 设置窗口标题/图标名 | 上游解析，`Query::Title` 与快照 `title` 观察（会话列表标题） |
 | 1 | 图标名查询 | 上游解析，本仓无消费者 |
 | 4 | 调色板覆盖 | 上游处理，`osc4_palette_override_reaches_dumped_grid` 钉住 |
-| 7 | 工作目录（`file://` URI） | 上游解析，`Query::Pwd` 消费（会话 pwd 展示）；`tests/osc_state.rs` 的 `osc7_pwd_is_tracked_verbatim` 钉住 |
+| 7 | 工作目录（`file://` URI） | 上游解析，本仓不消费（会话标题只取 OSC 0/2）；透传行为有测试（`output_processor.rs` 的 `osc7_and_osc8_pass_through`） |
 | 8 | 超链接 | 上游解析，`commands.rs` 的 `hyperlink_at` 查询网格单元 URI → 长按选区「打开链接」（`text-selection` 规约） |
-| 9 | ConEmu CurrentDir | 上游 pwd 解析的来源之一 |
+| 9 | 桌面通知（iTerm2 扩展） | 上游解析并观察：本仓注册 `on_desktop_notification` 回调，通知按会话归属投递（`desktop-notification` 规约） |
+| 9;4 | 进度上报（ConEmu 扩展） | 上游解析（`on_progress_report` 回调存在），本仓无消费者（进度语义未声明，不立项） |
 | 10 / 11 / 12 | 默认前背景色/光标色设置与查询 | 上游不处理，默认值归内嵌方；本仓经原生主题 setter 置默认色，查询以主题色应答（`tests/osc_state.rs` 的 `osc11_reports_theme_background`） |
 | 22 | 鼠标指针形状 | 上游解析（`mouse::Shape`） |
 | 52 | 剪贴板读写 | 写走上游 `on_clipboard_write` 回调；读取请求由本仓 `output_processor.rs` 的 `ReadScan` 状态机收割并拼帧应答（FR-036） |
+| 99 | 桌面通知（kitty 扩展） | 上游解析器识别为 `CommandType::KittyDesktopNotification`，但绑定未向嵌入方暴露回调，本仓无法采集 |
 | 104 / 110 / 111 / 112 | 颜色重置 | 上游处理，跨分块重组有测试 |
 | 133 | shell 集成标记（prompt 起止） | 上游解析，本仓不消费（DESIGN 未声明 prompt 标记语义） |
+| 777 | 桌面通知（rxvt `notify` 扩展） | 上游解析并观察：走上游 `on_desktop_notification` 回调（同 OSC 9） |
 | 7501 | 程序状态上报 | 上游解析（`ProgramStatus`） |
 
 ### Kitty 系协议
@@ -48,7 +51,8 @@
 - **Kitty 图形协议（APC `ESC_G`）**：完整支持。direct / file / shared memory / temp file 四种介质全部启用（`internal/run.rs` 的 `configure_terminal` 中 `set_kitty_image_from_file_allowed` 等四处配置）；PNG 载荷解码用上游 `kitty::graphics::RustPngDecoder`，进程加载时经 `.init_array` 单次安装（`ghostty_terminal/mod.rs` 的 `install_png_decoder`）；能力探测应答回显被查询的图像 id（`openspec/specs/kitty-graphics/spec.md` 钉住，yazi 等客户端据此判定支持）；z-index 分层、动画（generation 戳）、存储上限（`set_kitty_image_storage_limit`）；**Unicode 虚拟占位符**（U+10EEEE 以 fg 颜色编码图像 id、underline 颜色编码放置 id，组合记号编码图像行列）由上游解码为放置；本仓只在文本层跳过该码位（`ghostty_terminal/types.rs` 的 `KITTY_PLACEHOLDER`，判定在 `render/cell_builder.rs` 的两处构建路径），否则会画出豆腐块盖住图像。
 - **Kitty 键盘协议**：支持。上游 `key::Encoder` 实现全部五档标志（DISAMBIGUATE / REPORT_EVENTS / REPORT_ALTERNATES / REPORT_ALL / REPORT_ASSOCIATED）；编码选项经 `set_options_from_terminal` 从活体终端读 `kitty_keyboard_flags`（`internal/dispatch.rs` 的 `Query::EncodeKeyEvent` 分支），终端侧 DECSET 推送的标志自动生效。
 - **Kitty 颜色协议**：上游 OSC 解析器支持（`CommandType::KittyColorProtocol`）。
-- **Kitty 剪贴板协议 / DnD / 文本尺寸 / 桌面通知**：上游 OSC 解析器可识别（`osc.rs` 的 `CommandType` 枚举），本仓无消费者。
+- **Kitty 剪贴板协议 / DnD / 文本尺寸**：上游 OSC 解析器可识别（`osc.rs` 的 `CommandType` 枚举），本仓无消费者。
+- **Kitty 桌面通知（OSC 99）**：上游解析器识别为 `CommandType::KittyDesktopNotification`，但绑定未向嵌入方暴露回调，本仓无法采集（OSC 9/777 走 `on_desktop_notification`，与 kitty 扩展无关）。
 
 ### 输入编码协议（VT 线程统一编码）
 
@@ -67,13 +71,20 @@
 
 ### 明确不接线（规范已登记，非缺口）
 
+- OSC 1（图标名查询）：标题查询已承载用途，不另设查询。
+- OSC 7 / OSC 1337 `CurrentDir`（工作目录）：会话标题只取 OSC 0/2，工作目录不作展示。
+- OSC 133（shell 集成标记）：DESIGN 未声明 prompt 标记语义。
+- OSC 99（kitty 桌面通知）：绑定未向嵌入方暴露回调。
+- Kitty 剪贴板协议 / DnD / 文本尺寸：无产品需求。
+
 ## 每个协议的作用（速查）
 
 - **CSI/ESC/SGR**：终端控制的母语——光标、擦除、滚动、颜色、属性。
 - **DECSET/DECRST**：开关终端模式（备用屏、应用光标键、鼠标、粘贴括号、同步输出等）。
 - **OSC 0/1/2**：标题/图标名（会话列表显示）。
 - **OSC 4/10/11/12/104/110-112**：调色板与默认色（主题应用、深浅色判断）。
-- **OSC 7 / OSC 9 / OSC 1337 CurrentDir**：工作目录上报（会话 pwd）。
+- **OSC 7 / OSC 1337 CurrentDir**：工作目录上报（本仓不消费；会话标题只取 OSC 0/2）。
+- **OSC 9 / OSC 777**：桌面通知（前台应用内提示、后台系统通知、点击切回会话）。
 - **OSC 8**：超链接（文本可点击跳转）。
 - **OSC 52**：剪贴板读写（终端↔系统剪贴板）。
 - **OSC 133**：shell 集成（命令边界、退出状态着色）。
@@ -98,15 +109,16 @@
 
 ### 上游解析了但本仓不消费的（接线即可，但须先补 DESIGN 声明）
 
+- **OSC 9;4 进度上报**（标签页进度条）：上游 `on_progress_report` 回调存在，本仓无消费者；进度呈现形态未声明，不立项。
 - **OSC 133 shell 集成标记**（prompt 分段、命令退出码着色）：上游解析，本仓不消费。
-- **OSC 9 / 1337 / 777 桌面通知与进度上报**：上游 `on_desktop_notification`/`on_progress_report` 回调存在，本仓判零消费者不接线。
-- **OSC 1337 CurrentDir**：上游 pwd 解析的来源之一（`terminal.rs` 的 `on_pwd_changed` 文档），目前本仓只展示 OSC 7 来源的 pwd。
+- **OSC 1337**（iTerm2 扩展）：上游只实现 `Copy` 与 `CurrentDir`，通知类负载未实现；本仓不接。
+- **OSC 7 / OSC 1337 CurrentDir**（工作目录）：上游 pwd 解析的来源之一（`terminal.rs` 的 `on_pwd_changed` 文档），本仓已删除 pwd 消费链（会话标题只取 OSC 0/2），无展示侧。
 
 ### 绑定层缺口
 
 ### 对照结论
 
-从协议覆盖看，本项目借助 Ghostty 核已覆盖现代终端全部主流协议（kitty 图形/键盘、同步输出、OSC 8 超链接、OSC 7、全格式鼠标、bracketed paste、焦点上报），比 termux-app 更完整。真正的缺口是 sixel/iTerm2 图像——但补它们意味着违反「不重复造轮子 / 单一来源」原则，属于产品决策而非工程缺口。
+从协议覆盖看，本项目借助 Ghostty 核已覆盖现代终端全部主流协议（kitty 图形/键盘、同步输出、OSC 8 超链接、OSC 9/777 桌面通知、全格式鼠标、bracketed paste、焦点上报），比 termux-app 更完整。OSC 7 工作目录上游解析但本仓不消费。真正的缺口是 sixel/iTerm2 图像——但补它们意味着违反「不重复造轮子 / 单一来源」原则，属于产品决策而非工程缺口。
 
 ## termux-app 支持的协议（实测）
 
@@ -148,9 +160,8 @@ termux-app 是自研 VT 引擎（Java，`terminal-emulator` 模块），与本�
 
 ### 近期（接线级，前置是 DESIGN 声明 + 消费者）
 
+- **OSC 9;4 进度上报**：上游 `on_progress_report` 回调已存在，本仓未声明进度呈现形态（标签页进度条、状态栏、仅系统通知三选一），不立项。外部实现对比与协议细节见 `docs/persistence/osc-notifications.md`。
 - **OSC 133 shell 集成标记消费**：上游已解析，接线即可。前置：DESIGN 声明 prompt 分段/退出状态着色语义；消费者为「命令状态高亮」类 UI。
-- **OSC 1337 CurrentDir 纳入 pwd 展示**：上游 pwd 解析已覆盖 OSC 9/1337，只需在会话 pwd 展示侧确认多来源口径。前置：DESIGN 声明 pwd 多来源优先级。
-- **桌面通知/进度上报（OSC 9/1337/777）**：上游 `on_desktop_notification`/`on_progress_report` 回调已存在。前置：DESIGN 声明通知语义（Android 通知栏形态），并与已接线的 BEL 响铃（`bell-character` 三态）区分职责。外部实现对比、协议细节与接线路径见 `docs/persistence/osc-notifications.md`。
 
 ### 中期（绑定层/上游依赖）
 
@@ -164,6 +175,7 @@ termux-app 是自研 VT 引擎（Java，`terminal-emulator` 模块），与本�
 ### 不纳入计划（明禁或已判不立项）
 
 - 会话持久化/恢复、粘贴确认对话框、自定义终端主题、修饰键栏布局编辑器、Model Context Protocol、termux-api 等：PROHIBITED 明禁。
+- 工作目录展示（OSC 7 / OSC 1337 CurrentDir）：会话标题只取 OSC 0/2，pwd 消费链已删除；工作目录展示未声明，不立项。
 - Tektronix 4010/4014、Regis、5250：未声明，不立项（ghostty 核无该协议）。
 - WebSocket/网络终端形态、分屏平铺、ZMODEM 文件传输：未声明，不立项。
 

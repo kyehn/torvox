@@ -5,7 +5,7 @@
 - 上游：<https://github.com/Uzaaft/libghostty-rs>，crate `libghostty-vt`（安全封装 `libghostty-vt-sys`，对 C 库 libghostty-vt 的 FFI 绑定）。
 - 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-11-25 对齐），特性 `log` + `png`，无本地补丁。
 - 统计口径：对 `crates/libghostty-vt/src` 的 `pub` 声明做静态枚举（`pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 模块不计；`pub use` 按导出名逐个计；inherent impl 的公开方法计入）。当前 pin 公开项 **835** 个。
-- 本仓接线程度有两个可复现的口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 与全限定路径命中 41 项**（下限；代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，故系统性低估）；**上游公开声明名与本仓标识符同名 293 项**（上限，含 `rows`/`cols` 等同名成员，方法级项无独立路径，故系统性高估）。真实接线范围介于两者之间，逐项证据见 §2。
+- 本仓接线程度有两个可复现的口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖 82 个上游路径**（下限；导入名 47 个去重 37 个，全限定路径出现 73 处去重 48 个，代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，故系统性低估）；**上游公开声明名与本仓标识符同名 293 项**（上限，含 `rows`/`cols` 等同名成员，方法级项无独立路径，故系统性高估）。真实接线范围介于两者之间，逐项证据见 §2。
 - 目标：只接入“本仓需要且能降低本地复杂度/提高正确性”的 API；不为覆盖率而接线，不引入会话持久化等被禁止能力（见 `docs/specification/PROHIBITED.md`）。
 
 ## 1. 模块总览（上游当前 pin）
@@ -51,7 +51,7 @@
 
 ### 2.1 终端与输出
 
-- `Terminal::{new, vt_write, resize, reset, rows, cols, total_rows, scrollback_rows, cursor_x, cursor_y, title, pwd, active_screen, is_cursor_visible, is_mouse_tracking, scrollbar, mode, set_mode, set_default_fg_color, set_default_bg_color, set_default_cursor_color, set_default_color_palette, default_color_palette, color_palette, set_default_cursor_style, set_scrollback_max_lines, set_scrollback_max_bytes, scroll_viewport, grid_ref, point_from_grid_ref, kitty_graphics, set_selection, selection, on_pty_write, on_bell, on_clipboard_write, on_size}`。
+- `Terminal::{new, vt_write, resize, reset, rows, cols, total_rows, scrollback_rows, cursor_x, cursor_y, title, active_screen, is_cursor_visible, is_mouse_tracking, scrollbar, mode, set_mode, set_default_fg_color, set_default_bg_color, set_default_cursor_color, set_default_color_palette, default_color_palette, color_palette, set_default_cursor_style, set_scrollback_max_lines, set_scrollback_max_bytes, scroll_viewport, grid_ref, point_from_grid_ref, kitty_graphics, set_selection, selection, on_pty_write, on_bell, on_desktop_notification, on_clipboard_write, on_size}`。
 - `terminal::{ScrollViewport, CursorStyle}`（滚动 Top/Bottom/Delta 与主题光标 Block/Bar/Underline）、`mode::{Mode, Kind}`（模式位查询/设置，含 `BRACKETED_PASTE`/`FOCUS_EVENT`/`SYNC_OUTPUT`/`COLOR_SCHEME_REPORT`；`Mode::new`/`Kind::Dec` 仅测试使用）、`report::SizeReportSize`（`on_size` 回调回答 XTWINOPS）。
 - 剪贴板回调：`effect::ClipboardWrite` 及其 `location()`/`contents()`/`reply()` 方法、`effect::ClipboardLocation::{Standard, Primary, Selection}`、`effect::ClipboardWriteError::Busy`（通道满时回 `Err`，不静默）。`ClipboardContent`/`ClipboardContents` 两种类型不具名出现（contents 迭代产物直接按字段读 `mime`/`data`）。
 - 默认色与光标：`set_default_fg_color`/`set_default_bg_color`（主题推送；上游不处理 OSC 10/11 默认色，调色板覆盖 OSC 4 由上游处理）、`set_default_cursor_color`/`set_default_cursor_style`、`set_default_color_palette`/`default_color_palette`/`color_palette`。
@@ -71,7 +71,7 @@
 
 ### 2.4 输入、焦点、粘贴与上报
 
-- `key::{Encoder, Event, Key, Action, Mods}`：按终端模式编码按键（`Encoder::set_options_from_terminal` 同步 DECCKM/keypad 等）。`Encoder::{set_kitty_flags, set_macos_option_as_alt, set_modify_other_keys_state_2}` 均未接线（未实现 kitty keyboard 协商；macOS Option→Alt 与 modifyOtherKeys 状态 2 无产品需求）。Android `KeyEvent` 不属上游，经本仓映射逐字段写 `key::Event`。
+- `key::{Encoder, Event, Key, Action, Mods}`：按终端模式编码按键。`Encoder::set_options_from_terminal` 在每个事件前从活体终端同步 DECCKM、keypad、alt ESC 前缀、modifyOtherKeys 状态与 kitty 键盘协议标志，故 `set_kitty_flags`/`set_modify_other_keys_state_2` 两个显式 setter 不必单独调用——kitty 键盘协议与 modifyOtherKeys 状态 2 均已接线，用例见 `key_encoding_tests.rs` 的 `kitty_disambiguate_reports_escape_by_codepoint` 与 `modify_other_keys_state_two_wraps_modified_chars`。`set_macos_option_as_alt` 未接线：macOS Option→Alt 无产品需求，且上游每次 `set_options_from_terminal` 会把它复位为 False。Android `KeyEvent` 不属上游，经本仓映射逐字段写 `key::Event`。
 - `mouse::{Encoder, Event, Action, Button, Position, EncoderSize}`：鼠标编码跨事件复用，`Encoder::set_options_from_terminal` 同步跟踪模式与编码格式，`EncoderSize` 写入当前网格像素（尺寸写不进编码器时丢这一事件并记日志，不沿用过期尺寸）。`mouse::TrackingMode`/`Format` 不具名——二者取自终端活体状态，本仓不手选。
 - `focus`：焦点开关由 `Mode::FOCUS_EVENT` 判定（会话输出路径直写子 PTY `CSI I`/`CSI O`，不经上游 `focus::Event::encode`）。
 - `paste::encode`：括号化编码（含 `OutOfSpace` 扩容重试）。`paste::is_safe`/`paste::Options`/`Terminal::paste` 未接线的原因见 §3。
@@ -95,7 +95,9 @@
 | 模块/项 | 结论 | 理由 |
 | --- | --- | --- |
 | `report` 其余报告类型 | 暂不接入 | 当前仅需配色变化主动上报；其它报告由终端查询/应答路径按需补。 |
-| `effect` 的设备属性与进度报告等类型 | 暂不接入 | 只需剪贴板回调与尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
+| `effect::DesktopNotification`（OSC 9/777 桌面通知） | 采用 | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 等通知；回调注册见 `ghostty_terminal/internal/run.rs`，分派见 `runtime/DesktopNotificationPlayer.kt`，规约见 `desktop-notification`。 |
+| `effect` 的进度报告类型（`on_progress_report`/`ProgressReport`/`ProgressState`） | 暂不接入 | 进度呈现形态未声明，不立项；有消费者时再注册（见 `code-health` 的「上游 API 取用判定登记」）。 |
+| `effect` 的其余设备属性类型 | 暂不接入 | 只需剪贴板、响铃、桌面通知、尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
 | `paste::is_safe`/`paste::Options`/`Terminal::paste` | 暂不接入 | `paste::encode` 已逐字节中化 NUL/ESC/DEL 等不安全控制字节为空格，bracketed 2004 的包裹与换行转换随终端活体模式生效；`is_safe` 是与终端状态无关的保守拒绝规则，接线收益不足。`Terminal::paste` 的拒绝流程要求确认对话框（PROHIBITED 明禁），故只取编码器。 |
 | `focus::Event::encode` | 暂不替换 | 焦点序列固定、现有实现已正确且无额外状态；替换收益不足以引入接口改动。 |
 | `grid_ref::TrackedGridRef` | 暂不接入 | 选区/搜索已由 `selection`+`search` 覆盖；渲染期 grid_ref 均为帧内瞬态引用，无跨帧跟踪需求。 |
@@ -116,5 +118,6 @@
 ## 5. 维护约定
 
 - 升级 pin 后：先 `git diff` 上游 `crates/libghostty-vt/src` 的 `pub` 面，再按「能消除本地重复/提高正确性」筛选接入点，最后同步本文件的 pin 日期、计数与结论。
+- 计数口径固定：上游公开项按 `crates/libghostty-vt/src` 的 `pub` 声明枚举（排除 `pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 及 `sys` 子模块，`pub use` 按导出名逐个计）；本仓接线按 `native/src` 的 `use libghostty_vt::…` 导入名与正文全限定路径计。
 - 禁止把「未使用项数量」当作目标去强行接线；禁止为使用 API 而绕开上游回调/状态机语义。
 - 若后续引入搜索 UI、更多 Kitty 能力或鼠标手势，优先复用 `search`/`kitty::graphics`/`selection::gesture` 的既有抽象，并在此文档补充“已使用/暂不接入”的理由。

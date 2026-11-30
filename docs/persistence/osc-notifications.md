@@ -5,7 +5,7 @@
 - 主源码：termux-app master、ghostty-org/ghostty main、Uzaaft/libghostty-rs（锁定 rev 见 `native/Cargo.toml`）、connectbot/connectbot 与 connectbot/termlib main。
 - 官方文档：iTerm2 escape codes、kitty desktop-notifications、WezTerm notification_handling、Ghostty docs/vt/osc/9、Windows Terminal progress-bar tutorial。
 - 自动化矩阵：terminfo.dev extensions/notifications-osc-9（探测 14 个后端）。
-- 本文件是研究记录与外部实现对比，不是行为规范；行为规范以 `docs/specification/` 与 `openspec/specs/` 为准。本仓尚未在 `DESIGN.md` 声明 OSC 通知功能，本文只记录外部实现与可能的接线路径，不构成实现承诺。
+- 本文件是研究记录与外部实现对比，不是行为规范；行为规范以 `docs/specification/` 与 `openspec/specs/` 为准。OSC 9/777 通知已在 `DESIGN.md` 声明并接线（规约见 `openspec/specs/desktop-notification/spec.md`）；OSC 9;4 进度上报仍未声明、不立项。本文补外部实现对比与协议细节。
 
 ## termux-app
 
@@ -76,9 +76,9 @@ termlib（Compose + libvterm JNI）`TerminalEmulator` 回调集：`onBell`、`on
 
 ## 对本仓的落地含义
 
-**现状**：本仓已处理 OSC 0/2（标题）、7（cwd）、8（链接）、52（剪贴板，见 `native/src/terminal/ghostty_terminal/internal/run.rs` 的 `register_clipboard_write_callback`），但全仓无 `desktop_notification` 接线——OSC 9/777/99 目前被 libghostty-vt 静默忽略。BEL 响铃已按 termux 语义接线：`on_bell` 回调 → `Event::Bell` → `runtime/BellPlayer.kt` 三态执行（`vibrate`/`beep`/`ignore`），规约见 `openspec/specs/termux-configuration/spec.md` 的「bell-character 的三态执行」。
+**现状**：本仓已处理 OSC 0/2（标题）、8（链接）、52（剪贴板，见 `native/src/terminal/ghostty_terminal/internal/run.rs` 的 `register_clipboard_write_callback`）、9/777（桌面通知）。OSC 7 由上游解析但本仓不消费（会话标题只取 OSC 0/2）。桌面通知已接线：VT 线程注册 `on_desktop_notification` → 有界通知队列（`NotificationQueue`，容量 16，满时丢最旧一条并限频告警）→ 每帧收割为 `Event::DesktopNotification` → Kotlin 侧 `runtime/DesktopNotificationPump` 轮询排空 → `runtime/DesktopNotificationPlayer` 按应用前后台分派（前台应用内提示、后台系统通知，点击切回来源会话），规约见 `openspec/specs/desktop-notification/spec.md`。BEL 响铃已按 termux 语义接线：`on_bell` 回调 → `Event::Bell` → `runtime/BellPlayer.kt` 三态执行（`vibrate`/`beep`/`ignore`），规约见 `openspec/specs/termux-configuration/spec.md` 的「bell-character 的三态执行」。
 
-**可行性（已核实锁定 rev 同样具备）**：`crates/libghostty-vt/src/terminal.rs` 提供：
+**上游能力（已核实锁定 rev 同样具备）**：`crates/libghostty-vt/src/effect.rs` 提供：
 
 - `DesktopNotification { title: &[u8], body: &[u8] }`（借用语义、仅回调期内有效、不保证 UTF-8）
 - `Terminal::on_desktop_notification(...)`（OSC 9 或 OSC 777）
@@ -86,14 +86,14 @@ termlib（Compose + libvterm JNI）`TerminalEmulator` 回调集：`onBell`、`on
 - 绑定侧测试 `desktop_notifications_are_not_assumed_to_be_utf8` 证明回调通路可用
 - 注：OSC 99 在绑定中解析为 `CommandType::KittyDesktopNotification`（osc.rs），但**未发现暴露给嵌入方的回调**——如需 kitty 协议须上游扩展。
 
-**建议接线形状**（沿用 OSC 52 既有模式）：VT 线程注册 `on_desktop_notification` → 有界 flume 通道（`try_send`，满则丢弃+日志）→ JNI 事件 → Kotlin 侧 `NotificationManager`。需要配套的策略层：
+**已落地的接线形状**（沿用 OSC 52 既有模式）：VT 线程注册 `on_desktop_notification` → 有界通知队列（`NotificationQueue`）→ 每帧收割为 `Event::DesktopNotification` → Kotlin 侧 `NotificationManager`。配套策略层：
 
-1. 负载治理：标题/正文长度截断（参照 `truncate_clipboard_payload` 与 Ghostty 的 63/255 上限）、频率限制（参照 BellHandler 的 150ms 限频与窗口限频模式）。
-2. 聚焦抑制：应用在前台/会话可见时不弹通知（WezTerm `SuppressFromFocused*`、ConnectBot 后台才通知、Ghostty 聚焦时 3 秒过期）。
-3. 用户开关：参照 Ghostty `desktop-notifications` 配置与 termux `bell-character` 三态。
-4. Android 特有：Android 13+ 需 `POST_NOTIFICATIONS` 运行时权限；独立 notification channel；点击通知可带回源会话（参照 Ghostty `app.present-surface` 与 ConnectBot 的 host 附加）。
-5. 协议取舍：优先 `OSC 9`（事实标准，iTerm2/Ghostty/kitty/WezTerm/VS Code/Warp 都支持）+ `OSC 777;notify`（带标题，foot/Ghostty/WezTerm 收）；`OSC 9;4` 进度可顺带接（libghostty-vt 已有 `on_progress_report`，termlib 先例）；`OSC 99` 成本高且当前绑定未暴露，建议后续。
-6. 安全：远程程序任意触发通知 → 长度上限、频率限制、聚焦抑制、开关默认值取舍。
+1. 负载治理：负载按替换字符口径解码（非 UTF-8 不丢整条通知）；队列容量 16，满时丢最旧一条并限频告警；排空一轮上限与事件队列同口径（`MAX_NOTIFICATIONS_PER_DRAIN`），产出快于消费时轮询仍能回到等待点。
+2. 前后台分派：按投递时刻读取应用前后台状态（前台应用内提示、后台系统通知），取代「聚焦抑制」——本仓是单窗口应用，前台再弹系统通知只会遮住终端内容。
+3. 用户开关：系统通知投递前检查 `areNotificationsEnabled()`，通知被关掉时留汇总诊断而非让通知凭空消失。
+4. Android 特有：独立 notification channel（`desktop_notification`，`IMPORTANCE_DEFAULT`，与常驻会话通知的 `IMPORTANCE_LOW` 分开）；Android 13+ 的 `POST_NOTIFICATIONS` 运行时权限由宿主申请；点击通知切回来源会话（对应 Ghostty 的 `app.present-surface`）。
+5. 协议取舍：`OSC 9`（事实标准）与 `OSC 777;notify`（带标题）同走上游 `on_desktop_notification` 回调；`OSC 9;4` 进度上报未声明呈现形态，不立项；`OSC 99` 绑定未暴露回调，无法采集。
+6. 安全：远程程序可任意触发通知 → 队列有界、限频告警、前后台分派与系统通知开关共同兜底。
 
 ## 响铃（Bell）与通知呈现对照
 
@@ -133,9 +133,9 @@ termlib（Compose + libvterm JNI）`TerminalEmulator` 回调集：`onBell`、`on
 
 ## 相关现有条目
 
-- `docs/persistence/terminal-protocols.md`：OSC 段已登记 `9 / 1337 / 777` 为"不接：零消费者"，且"将来计划"登记了桌面通知/进度上报条目；本文件提供外部实现对比与接线路径。
+- `docs/persistence/terminal-protocols.md`：OSC 段登记 `9`/`777` 为「上游解析并观察（`on_desktop_notification` 回调）」、`99` 为「绑定未暴露回调」、`9;4` 为「上游解析但本仓不消费」，「将来计划」只留 OSC 9;4 进度上报一条；本文件提供外部实现对比与协议细节。
 - `docs/persistence/termux-app.md`：`bell-character` 属性三态（vibrate/beep/ignore）与 `NotificationUtils` 说明。
-- `docs/persistence/libghostty.md`：`DesktopNotification`/`on_desktop_notification`/`on_progress_report` 列入未使用 API 表，`on_bell` 列入已使用 API 表；本文件补充外部实现对比。
+- `docs/persistence/libghostty.md`：`on_desktop_notification` 列入已使用 API，`on_progress_report` 列入暂不接入；本文件补充外部实现对比。
 
 ## 来源
 
