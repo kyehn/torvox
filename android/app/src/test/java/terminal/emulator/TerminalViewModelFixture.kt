@@ -67,6 +67,33 @@ internal fun createTestViewModel(
 }
 
 /**
+ * 构造被测的 ViewModel：真实的设置仓库与共享的写入队列，运行期与 termux 配置是假件。
+ *
+ * 清除顺序与设置读取线程两条用例各自抄了一份搭建：字段一改就分叉——漏改的那处会在
+ * relaxed mock 上拿到零值而把断言带偏。两条用例的设置仓库与写入队列不同（一条用真实
+ * 文件存储、一条用记录读取线程的假存储），故这两项由调用方传入。
+ */
+internal fun createViewModelWithSettings(
+    context: Context,
+    settingsRepository: SettingsRepository,
+    settingsWriteQueue: SettingsWriteQueue,
+    transientMessages: TransientMessageChannel,
+): TerminalViewModel {
+    val runtime = mockk<TerminalRuntime>(relaxed = true)
+    every { runtime.state } returns MutableStateFlow(RuntimeState())
+    val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
+    every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
+    return TerminalViewModel(
+        context = context,
+        settingsRepository = settingsRepository,
+        termuxProperties = termuxProperties,
+        settingsWriteQueue = settingsWriteQueue,
+        runtime = runtime,
+        transientMessages = transientMessages,
+    )
+}
+
+/**
  * 记录会话切换调用的运行期假件：返回假件与「已切换」信号。
  *
  * 「切换是否发生」是通知点击用例的唯一判据，两条用例各自抄了一份「装 mock + 挂信号」

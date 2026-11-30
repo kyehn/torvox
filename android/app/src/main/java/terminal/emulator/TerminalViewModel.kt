@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -485,12 +486,30 @@ constructor(
     }
 
     /**
+     * 设置读取的作用域：IO 线程。
+     *
+     * 设置读取 MUST NOT 由主线程发起。DataStore 的首次读取会在**调用方**协程里跨挂起
+     * 持有它内部的初始化锁：读在 IO 上做完，锁却要等调用方在自己的调度器上恢复才释放。
+     * 调用方是主线程时，主线程一旦被占用（启动期、Robolectric 的 `runBlocking`、ANR），
+     * 这把锁就迟迟不释放，其它线程的设置读取随之卡住——设置写入队列里的首次启动字号
+     * 正是这样一个读者，整个写入队列会因此停摆，用户看到的是「设置没保存」。
+     *
+     * 作用域的 Job 仍取自 [viewModelScope]：设置读取随 ViewModel 一起结束，不额外
+     * 延长生命周期；换掉的只是调度器。
+     */
+    private val settingsScope: CoroutineScope =
+        CoroutineScope(viewModelScope.coroutineContext + TerminalDispatchers.inputOutput)
+
+    /**
      * 全部持久化设置的单一合并快照。UI 订阅这一条 StateFlow；
      * 按字段访问形如 `settings.fontSize`。
+     *
+     * 上游读取走 [settingsScope]（IO 线程），订阅仍在主线程：StateFlow 的值可从任意
+     * 线程写入，Compose 侧照旧在主线程消费。
      */
     val settings: StateFlow<SettingsRepository.SettingsState> =
         settingsRepository.settings.stateIn(
-            viewModelScope,
+            settingsScope,
             SharingStarted.WhileSubscribed(TIMEOUT_MILLIS),
             // 与按设备自适应的默认值一致，使流建立前的快照
             // 不会闪现固定的 10sp 兜底值；缺省值只从 Repository 取，不在此重算。
@@ -520,14 +539,16 @@ constructor(
      * release 构建的设置页不提供 debug 档位（等级上限是 info）。测试入口
      * 必须能把等级提到 debug，同时不能污染用户设置。
      */
-    private var forcedLogLevel: LogLevel? = null
+    @Volatile private var forcedLogLevel: LogLevel? = null
 
     init {
         // 日志等级：设置流到达即生效（Kotlin 与原生两边同时改）。
         // 首次启动也走这条路径：缺省等级由 `LogLevel.DEFAULT` 给出，
         // 原生侧的等级初值与之对应（见 `native/src/android/mod.rs` 的
         // `level_filter`：同一组 Android 优先级）。
-        viewModelScope.launch {
+        // 收集跑在 IO 线程（见 [settingsScope]）：设置读取不得由主线程发起，
+        // 而应用等级只动 JVM 与原生日志器，不碰界面状态。
+        settingsScope.launch {
             settingsRepository.logLevel.collect { ordinal ->
                 applyLogLevel(forcedLogLevel ?: LogLevel.fromOrdinal(ordinal))
             }

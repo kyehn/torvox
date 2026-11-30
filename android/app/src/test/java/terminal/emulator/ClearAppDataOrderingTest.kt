@@ -15,7 +15,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -26,13 +25,9 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import terminal.emulator.runtime.RuntimeState
-import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsDataStoreProvider
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.SettingsWriteQueue
-import terminal.emulator.settings.TermuxConfiguration
-import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.ui.theme.ThemeRepository
 import java.io.File
 
@@ -81,7 +76,13 @@ class ClearAppDataOrderingTest {
     @Test
     fun `a write submitted before the clear must not land after it`() = runBlocking {
         val messages = TransientMessageChannel()
-        val viewModel = createViewModel(messages)
+        val viewModel =
+            createViewModelWithSettings(
+                context = ApplicationProvider.getApplicationContext(),
+                settingsRepository = repository,
+                settingsWriteQueue = queue,
+                transientMessages = messages,
+            )
 
         val clearReported = CompletableDeferred<String>()
         val collector = collectClearReported(this, messages, clearReported)
@@ -113,7 +114,13 @@ class ClearAppDataOrderingTest {
         // 不是由清除任务的执行时刻决定。边界划晚一步，用户在清除之后编辑的
         // URL 就会随清除一起消失，重启后 URL 变空而用户毫无察觉。
         val messages = TransientMessageChannel()
-        val viewModel = createViewModel(messages)
+        val viewModel =
+            createViewModelWithSettings(
+                context = ApplicationProvider.getApplicationContext(),
+                settingsRepository = repository,
+                settingsWriteQueue = queue,
+                transientMessages = messages,
+            )
 
         val clearReported = CompletableDeferred<String>()
         val collector = collectClearReported(this, messages, clearReported)
@@ -150,27 +157,6 @@ class ClearAppDataOrderingTest {
         messages: TransientMessageChannel,
         clearReported: CompletableDeferred<String>,
     ): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { messages.flow.collect { clearReported.complete(it) } }
-
-    /**
-     * 构造被测的 ViewModel：清除用例只关心设置写入的先后，运行期与 termux 配置是假件。
-     *
-     * 两条用例共用这一份搭建：夹具抄两份时，字段一改就分叉——漏改的那处会在
-     * relaxed mock 上拿到零值而把断言带偏。
-     */
-    private fun createViewModel(messages: TransientMessageChannel): TerminalViewModel {
-        val runtime = mockk<TerminalRuntime>(relaxed = true)
-        every { runtime.state } returns MutableStateFlow(RuntimeState())
-        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
-        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
-        return TerminalViewModel(
-            context = ApplicationProvider.getApplicationContext<Context>(),
-            settingsRepository = repository,
-            termuxProperties = termuxProperties,
-            settingsWriteQueue = queue,
-            runtime = runtime,
-            transientMessages = messages,
-        )
-    }
 
     private companion object {
         const val TEST_DARK_THEME = "test-default-dark"
