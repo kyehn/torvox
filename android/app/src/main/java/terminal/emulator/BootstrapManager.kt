@@ -49,14 +49,25 @@ internal class BootstrapManager(
     /** 最近一次引导安装的进度。 */
     val bootstrapProgress: StateFlow<BootstrapProgress?> = _bootstrapProgress.asStateFlow()
 
-    // 在 UI 线程写入、在 IO 协程读取；volatile 使可见性显式化，
-    // 而不依赖隐式的 happens-before 关系。
-    @Volatile private var bootstrapUrlEdited = false
-
     fun setBootstrapUrl(url: String) {
-        bootstrapUrlEdited = true
         settingsRepository.recordBootstrapUrlEdit(url)
     }
+
+    /**
+     * 安装用的引导 URL：未落盘的最新编辑优先于存储里的值。
+     *
+     * 直接读取防抖后的值：DataStore 写入有防抖
+     * （terminal.emulator.settings.SettingsRepository.DEBOUNCE_MILLIS），
+     * 故用户在输入后立刻点安装时存储里仍是旧 URL。此前此处硬写「500ms」而实际
+     * 是 300ms，改动后就会漂移，故改为引用常量。
+     *
+     * 取值只认仓库的回放缓存，不另设按实例记的「是否编辑过」标志：仓库是单例，
+     * 回放缓存跨管理器实例存活，而按实例记的标志在管理器重建后回到未编辑，
+     * 尚未落盘的编辑遂被忽略——安装改用存储里的旧 URL，用户看到的是另一个包。
+     * 编辑过的输入框即使被清空也优先（空串同样是一次编辑）。
+     */
+    internal suspend fun resolveBootstrapUrl(): String =
+        settingsRepository.latestBootstrapUrlEdit() ?: settingsRepository.bootstrapUrl.first()
 
     /** 把引导结果映射为本地化文案；失败负载是机器可读键（见 [BootstrapOrchestrator]）。 */
     private fun bootstrapOutcomeText(result: Result<String>): String = result.fold(
@@ -140,18 +151,8 @@ internal class BootstrapManager(
                     bootstrapInstaller(onProgress),
                     onProgress = onProgress,
                 )
-            // 直接读取防抖后的值：DataStore 写入有防抖
-            // （terminal.emulator.settings.SettingsRepository.DEBOUNCE_MILLIS），
-            // 故用户在输入后立刻点安装时 first() 仍可能返回旧 URL。此前此处硬写
-            // 「500ms」而实际是 300ms，改动后就会漂移，故改为引用常量。
             // 已编辑的输入框（即使被清空）优先于已存储的 URL。
-            val edited = settingsRepository.latestBootstrapUrlEdit()
-            val url =
-                if (bootstrapUrlEdited && edited != null) {
-                    edited
-                } else {
-                    settingsRepository.bootstrapUrl.first()
-                }
+            val url = resolveBootstrapUrl()
             val result = orchestrator.ensureBootstrap(url)
             _bootstrapResult.value = bootstrapOutcomeText(result)
             logOutcome(result.isSuccess)
