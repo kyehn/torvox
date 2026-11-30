@@ -323,23 +323,35 @@ const PTY_INPUT_BUFFER_BYTES: usize = 4096;
 const TEST_PREFIX: &str = "/data/data/com.termux/files/usr";
 const TEST_TMPDIR: &str = "/data/data/com.termux/files/usr/tmp";
 
-/// 读取 PTY 输出直到出现 `needle`（截止见 `TEST_READ_DEADLINE_SECS`）；返回已读内容，调用方自行断言。
-fn read_until(pty: &PtyPair, needle: &[u8]) -> Vec<u8> {
+/// 读一次 PTY 并追加到 `output`：无数据时按固定步长休眠后续读，其它错误返回 `false`
+/// 让调用方停止。返回调用方是否可以继续下一轮。
+fn read_available(pty: &PtyPair, buf: &mut [u8], output: &mut Vec<u8>) -> bool {
     use crate::terminal::pty::Pty;
 
+    match Pty::read(pty, buf) {
+        Ok(byte_count) => {
+            output.extend_from_slice(&buf[..byte_count]);
+            true
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            std::thread::sleep(Duration::from_millis(TEST_READ_POLL_STEP_MS));
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// 读取 PTY 输出直到出现 `needle`（截止见 `TEST_READ_DEADLINE_SECS`）；返回已读内容，调用方自行断言。
+fn read_until(pty: &PtyPair, needle: &[u8]) -> Vec<u8> {
     let mut buf = [0u8; TEST_READ_BUF_SIZE];
     let mut output = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(TEST_READ_DEADLINE_SECS);
     while std::time::Instant::now() < deadline {
-        match Pty::read(pty, &mut buf) {
-            Ok(byte_count) => output.extend_from_slice(&buf[..byte_count]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(TEST_READ_POLL_STEP_MS));
-            }
-            Err(_) => break,
+        if !read_available(pty, &mut buf, &mut output) {
+            break;
         }
         if output.windows(needle.len()).any(|window| window == needle) {
-            return output;
+            break;
         }
     }
     output
@@ -361,22 +373,29 @@ fn spawn_shell_and_write(env: &ShellEnv, command: &[u8]) -> PtyPair {
     pty
 }
 
+/// 写入一份临时文件并解析其 shebang；文件名与内容由调用点决定。
+fn read_shebang_script(
+    name: &str,
+    content: impl AsRef<[u8]>,
+) -> Option<(std::ffi::CString, Option<std::ffi::CString>)> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(name);
+    std::fs::write(&path, content).unwrap();
+    read_shebang_interpreter(path.to_str().unwrap())
+}
+
 #[test]
 fn shebang_plain_interpreter_parses() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-plain.sh");
-    std::fs::write(&path, "#!/system/bin/sh\nset -eu\n").unwrap();
-    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    let (interpreter, argument) =
+        read_shebang_script("terminal-shebang-plain.sh", "#!/system/bin/sh\nset -eu\n").unwrap();
     assert_eq!(interpreter.to_str().unwrap(), "/system/bin/sh");
     assert!(argument.is_none());
 }
 
 #[test]
 fn shebang_single_argument_parses() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-arg.sh");
-    std::fs::write(&path, "#!/system/bin/sh -eu\n").unwrap();
-    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    let (interpreter, argument) =
+        read_shebang_script("terminal-shebang-arg.sh", "#!/system/bin/sh -eu\n").unwrap();
     assert_eq!(interpreter.to_str().unwrap(), "/system/bin/sh");
     assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
 }
@@ -384,10 +403,8 @@ fn shebang_single_argument_parses() {
 #[test]
 fn shebang_multi_token_argument_stays_single_argument() {
     // 内核把解释器之后的整行作为单个参数：`env -S` 依赖这一点拆出 `python3 -u`。
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-env.sh");
-    std::fs::write(&path, "#!/usr/bin/env -S python3 -u\n").unwrap();
-    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    let (interpreter, argument) =
+        read_shebang_script("terminal-shebang-env.sh", "#!/usr/bin/env -S python3 -u\n").unwrap();
     assert_eq!(interpreter.to_str().unwrap(), "/usr/bin/env");
     assert_eq!(argument.unwrap().to_str().unwrap(), "-S python3 -u");
 }
@@ -395,46 +412,41 @@ fn shebang_multi_token_argument_stays_single_argument() {
 #[test]
 fn shebang_nul_terminates_line() {
     // 内核按 C 字符串复制参数，NUL 之后的内容被忽略。
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-nul.sh");
-    std::fs::write(&path, b"#!/bin/sh -eu\0ignored\n").unwrap();
-    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    let (interpreter, argument) =
+        read_shebang_script("terminal-shebang-nul.sh", b"#!/bin/sh -eu\0ignored\n").unwrap();
     assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
     assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
 }
 
 #[test]
 fn shebang_trims_surrounding_blanks() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-blanks.sh");
-    std::fs::write(&path, "#!  /bin/sh   -eu  \n").unwrap();
-    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    let (interpreter, argument) =
+        read_shebang_script("terminal-shebang-blanks.sh", "#!  /bin/sh   -eu  \n").unwrap();
     assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
     assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
 }
 
 #[test]
 fn shebang_truncated_interpreter_returns_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-truncated.sh");
-    std::fs::write(&path, format!("#!{}", "a".repeat(300))).unwrap();
-    assert!(read_shebang_interpreter(path.to_str().unwrap()).is_none());
+    assert!(
+        read_shebang_script(
+            "terminal-shebang-truncated.sh",
+            format!("#!{}", "a".repeat(300))
+        )
+        .is_none()
+    );
 }
 
 #[test]
 fn shebang_missing_returns_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-plain-bin");
-    std::fs::write(&path, [0x7fu8, b'E', b'L', b'F', 2]).unwrap();
-    assert!(read_shebang_interpreter(path.to_str().unwrap()).is_none());
+    assert!(
+        read_shebang_script("terminal-shebang-plain-bin", [0x7fu8, b'E', b'L', b'F', 2],).is_none()
+    );
 }
 
 #[test]
 fn shebang_bare_marker_returns_none() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("terminal-shebang-bare.sh");
-    std::fs::write(&path, "#!").unwrap();
-    assert!(read_shebang_interpreter(path.to_str().unwrap()).is_none());
+    assert!(read_shebang_script("terminal-shebang-bare.sh", "#!").is_none());
 }
 
 #[test]
@@ -511,17 +523,22 @@ fn base_env_includes_prefix_and_tmpdir_when_set() {
     );
 }
 
+/// 宿主 PATH 固定为 `/system/bin` 的环境构造：三条 PATH 合成用例共用。
+fn env_with_host_path(prefix: Option<&str>, prefix_bin_exists: bool) -> Vec<(String, String)> {
+    base_env_with_host(
+        prefix,
+        &|key| (key == "PATH").then(|| "/system/bin".to_string()),
+        &|dir| prefix_bin_exists && prefix.is_some_and(|prefix| dir == format!("{prefix}/bin")),
+    )
+}
+
 /// PATH 合成：Termux 的 bin 目录在前、宿主 PATH 在后。
 ///
 /// 判别力：宿主 PATH 若被丢弃（只设 `{prefix}/bin`），系统命令
 /// （`am`/`pm`/`getprop`）无法按名解析——DESIGN Shell 节要求原 PATH 保留。
 #[test]
 fn base_env_keeps_host_path_after_prefix_bin() {
-    let env = base_env_with_host(
-        Some(TEST_PREFIX),
-        &|key| (key == "PATH").then(|| "/system/bin".to_string()),
-        &|dir| dir == format!("{TEST_PREFIX}/bin"),
-    );
+    let env = env_with_host_path(Some(TEST_PREFIX), true);
     assert!(
         env.iter()
             .any(|(key, value)| key == "PATH" && value == &format!("{TEST_PREFIX}/bin:/system/bin")),
@@ -532,11 +549,7 @@ fn base_env_keeps_host_path_after_prefix_bin() {
 /// prefix 的 bin 目录不存在时不把它写进 PATH（不得指向不存在的目录）。
 #[test]
 fn base_env_omits_missing_prefix_bin_from_path() {
-    let env = base_env_with_host(
-        Some(TEST_PREFIX),
-        &|key| (key == "PATH").then(|| "/system/bin".to_string()),
-        &|_| false,
-    );
+    let env = env_with_host_path(Some(TEST_PREFIX), false);
     assert!(
         env.iter()
             .any(|(key, value)| key == "PATH" && value == "/system/bin"),
@@ -547,11 +560,7 @@ fn base_env_omits_missing_prefix_bin_from_path() {
 /// failsafe（无 prefix）时保留宿主 PATH，不附加 Termux 的 bin 目录。
 #[test]
 fn base_env_keeps_host_path_without_prefix() {
-    let env = base_env_with_host(
-        None,
-        &|key| (key == "PATH").then(|| "/system/bin".to_string()),
-        &|_| false,
-    );
+    let env = env_with_host_path(None, false);
     assert!(
         env.iter()
             .any(|(key, value)| key == "PATH" && value == "/system/bin"),
@@ -685,14 +694,7 @@ fn build_env_without_prefix_omits_prefix_vars() {
 
 #[test]
 fn spawn_and_read_shell() {
-    use crate::terminal::pty::Pty;
-
-    let pty = PtyPair::spawn("/bin/sh", 24, 80, &ShellEnv::default(), None).expect("spawn failed");
-    pty.set_nonblocking().expect("set_nonblocking failed");
-
-    Pty::write_all(&pty, b"echo hello_vt\n", WRITE_DRAIN_TIMEOUT, true)
-        .1
-        .expect("write failed");
+    let pty = spawn_shell_and_write(&ShellEnv::default(), b"echo hello_vt\n");
 
     let output = read_until(&pty, b"hello_vt");
     assert!(
@@ -972,13 +974,7 @@ fn configure_raw_mode_sets_iutf8_and_clears_ixon_ixoff() {
 fn double_write_then_read_does_not_panic() {
     use crate::terminal::pty::Pty;
 
-    let pty = PtyPair::spawn("/bin/sh", 24, 80, &ShellEnv::default(), None)
-        .expect("spawn must succeed in test env");
-    pty.set_nonblocking().expect("set_nonblocking failed");
-
-    Pty::write_all(&pty, b"echo a\n", WRITE_DRAIN_TIMEOUT, true)
-        .1
-        .expect("first write must succeed");
+    let pty = spawn_shell_and_write(&ShellEnv::default(), b"echo a\n");
     Pty::write_all(&pty, b"echo b\n", WRITE_DRAIN_TIMEOUT, true)
         .1
         .expect("second write must succeed");
@@ -986,12 +982,8 @@ fn double_write_then_read_does_not_panic() {
     let mut buf = [0u8; TEST_READ_BUF_SIZE];
     let mut output = Vec::new();
     for _ in 0..TEST_READ_ATTEMPTS {
-        match Pty::read(&pty, &mut buf) {
-            Ok(byte_count) => output.extend_from_slice(&buf[..byte_count]),
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                std::thread::sleep(Duration::from_millis(TEST_READ_POLL_STEP_MS));
-            }
-            Err(_) => break,
+        if !read_available(&pty, &mut buf, &mut output) {
+            break;
         }
         if output.len() > TEST_MIN_OUTPUT_LEN {
             break;

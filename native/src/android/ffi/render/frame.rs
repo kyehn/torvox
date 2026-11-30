@@ -892,8 +892,36 @@ pub(super) fn render_idle_frame(session_id: u64) -> Result<(jint, RenderTiming),
 
 #[cfg(test)]
 mod tests {
+    use super::super::super::registry::{
+        occupy_session_lock, register_mock_session, remove_session,
+    };
     use super::{NewFrame, render_new_frame, sync_cell_pixel_size};
     use crate::terminal::ghostty_terminal::{CursorInfo, CursorStyle};
+
+    fn single_cell_frame(kitty_generation: u64, kitty_placement_generation: u64) -> NewFrame {
+        NewFrame {
+            cells: std::sync::Arc::new(Vec::new()),
+            cursor_info: CursorInfo {
+                row: 0,
+                col: 0,
+                at_wide_tail: false,
+                visible: true,
+                style: CursorStyle::Block,
+                scrollback_length: 0,
+                viewport_row: 0,
+                scroll_request_id: 0,
+                rows: 1,
+                cols: 1,
+                kitty_generation,
+                kitty_placement_generation,
+                frame_seq: 0,
+                changed_rows: 0,
+            },
+            rows: 1,
+            cols: 1,
+            latest_scroll_request_id: 0,
+        }
+    }
 
     /// 单元格尺寸同步不得在注册表读锁内等会话锁。
     ///
@@ -912,19 +940,10 @@ mod tests {
         const PROBE_BUDGET: Duration = Duration::from_millis(300);
         const SYNC_BUDGET: Duration = Duration::from_secs(2);
 
-        let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.insert(
-                SESSION_ID,
-                super::super::super::SessionEntry::new(
-                    std::sync::Arc::clone(&session),
-                    std::sync::Arc::new(super::super::super::RenderWake::default()),
-                ),
-            );
-        });
+        let (session, _handle) = register_mock_session(SESSION_ID);
 
         // 占住会话锁：此后任何 `session.lock()` 都会阻塞到本 guard 被丢弃。
-        let guard = session.lock();
+        let guard = occupy_session_lock(&session);
 
         let (started_tx, started_rx) = mpsc::channel();
         let (result_tx, result_rx) = mpsc::channel();
@@ -959,9 +978,7 @@ mod tests {
             "会话锁释放后同步必须成功"
         );
 
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.remove(&SESSION_ID);
-        });
+        remove_session(SESSION_ID);
     }
 
     /// 单元格尺寸命令未送达时不得报告同步成功，也不得用旧几何查询放置。
@@ -971,7 +988,7 @@ mod tests {
 
         const SESSION_ID: u64 = 0x7A3E_0004;
 
-        let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
+        let (session, _handle) = register_mock_session(SESSION_ID);
         let (full_command_tx, _full_command_rx) = flume::bounded::<Command>(1);
         full_command_tx
             .send(Command::Write(Vec::new()))
@@ -983,15 +1000,6 @@ mod tests {
             terminal.cmd_tx = full_command_tx;
             terminal.query_tx = query_tx;
         }
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.insert(
-                SESSION_ID,
-                super::super::super::SessionEntry::new(
-                    std::sync::Arc::clone(&session),
-                    std::sync::Arc::new(super::super::super::RenderWake::default()),
-                ),
-            );
-        });
         // 换成全新缓存（键为哨兵）：本用例要的正是「键全变 -> 先同步尺寸」这条路径。
         super::super::super::render_state_mut()
             .as_mut()
@@ -999,33 +1007,10 @@ mod tests {
             .kitty = crate::android::ffi::render::kitty_cache::KittyOverlayCache::new();
 
         let synced = sync_cell_pixel_size(SESSION_ID, 10, 20);
-        let frame = NewFrame {
-            cells: std::sync::Arc::new(Vec::new()),
-            cursor_info: CursorInfo {
-                row: 0,
-                col: 0,
-                at_wide_tail: false,
-                visible: true,
-                style: CursorStyle::Block,
-                scrollback_length: 0,
-                viewport_row: 0,
-                scroll_request_id: 0,
-                rows: 1,
-                cols: 1,
-                kitty_generation: 1,
-                kitty_placement_generation: 1,
-                frame_seq: 0,
-                changed_rows: 0,
-            },
-            rows: 1,
-            cols: 1,
-            latest_scroll_request_id: 0,
-        };
-        let (count, _) = render_new_frame(SESSION_ID, frame).expect("渲染帧不得报错");
+        let (count, _) =
+            render_new_frame(SESSION_ID, single_cell_frame(1, 1)).expect("渲染帧不得报错");
         let query = query_rx.try_recv();
-        super::super::super::registry::with_registry_mut(|registry| {
-            registry.remove(&SESSION_ID);
-        });
+        remove_session(SESSION_ID);
 
         assert!(!synced, "命令投递失败不得报告同步成功");
         assert_eq!(count, 0, "无 surface 时本帧不得呈现");
@@ -1046,30 +1031,9 @@ mod tests {
     /// `keys_done`（中间隔着一次互斥量往返），断言立刻判红。
     #[test]
     fn plain_text_frame_never_releases_the_render_state_lock() {
-        let frame = NewFrame {
-            cells: std::sync::Arc::new(Vec::new()),
-            cursor_info: CursorInfo {
-                row: 0,
-                col: 0,
-                at_wide_tail: false,
-                visible: true,
-                style: CursorStyle::Block,
-                scrollback_length: 0,
-                viewport_row: 0,
-                scroll_request_id: 0,
-                rows: 1,
-                cols: 1,
-                // 生成戳 0 即纯文本会话：无放置可查。
-                kitty_generation: 0,
-                kitty_placement_generation: 0,
-                frame_seq: 0,
-                changed_rows: 0,
-            },
-            rows: 1,
-            cols: 1,
-            latest_scroll_request_id: 0,
-        };
-        let (count, timing) = render_new_frame(4242, frame).expect("纯文本帧不得报错");
+        // 生成戳 0 即纯文本会话：无放置可查。
+        let (count, timing) =
+            render_new_frame(4242, single_cell_frame(0, 0)).expect("纯文本帧不得报错");
         // 无 surface 的宿主单测环境：本帧不呈现，但各段时间点照常给出。
         assert_eq!(count, 0, "无 surface 时本帧不得呈现");
         assert_eq!(

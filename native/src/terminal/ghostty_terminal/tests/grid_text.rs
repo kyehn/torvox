@@ -584,12 +584,8 @@ fn encode_mouse_event_carries_modifiers() {
     assert_ne!(shift, ctrl, "Shift 与 Ctrl 组合不得互相混淆");
 }
 
-/// 一次调用编码 `repeat` 档滚轮：输出必须是单档序列的整数倍，且档位按下→释放成对。
-///
-/// 触摸拖动一个事件常滚过十余行，逐档 `encode_mouse_event` 会让 UI 线程等十余次
-/// VT 应答——这正是「滚动卡顿」的直接来源。批量接口必须让一次往返产出全部档位。
-#[test]
-fn encode_mouse_wheel_batches_every_notch() {
+/// 开启鼠标上报并编码一次单档滚轮：批次倍率与档数上限两组用例共用。
+fn mouse_tracking_terminal_with_single_notch() -> (GhosttyTerminal, Vec<u8>) {
     let mut terminal_under_test = terminal();
     terminal_under_test.vt_write(b"\x1b[?1000h\x1b[?1006h");
     terminal_under_test.flush();
@@ -597,6 +593,16 @@ fn encode_mouse_wheel_batches_every_notch() {
         .encode_mouse_wheel((10.0, 10.0), 3, 0, 10.0, 20.0, 1)
         .expect("wheel encode");
     assert!(!single.is_empty(), "tracking on: one notch must encode");
+    (terminal_under_test, single)
+}
+
+/// 一次调用编码 `repeat` 档滚轮：输出必须是单档序列的整数倍，且档位按下→释放成对。
+///
+/// 触摸拖动一个事件常滚过十余行，逐档 `encode_mouse_event` 会让 UI 线程等十余次
+/// VT 应答——这正是「滚动卡顿」的直接来源。批量接口必须让一次往返产出全部档位。
+#[test]
+fn encode_mouse_wheel_batches_every_notch() {
+    let (terminal_under_test, single) = mouse_tracking_terminal_with_single_notch();
     for repeat in [2u32, 5, 12] {
         let batched = terminal_under_test
             .encode_mouse_wheel((10.0, 10.0), 3, 0, 10.0, 20.0, repeat)
@@ -628,13 +634,7 @@ fn encode_mouse_wheel_batches_every_notch() {
 /// 档数线性堆积应答字节（数十 GiB 的分配足以让进程被 OOM 杀掉）。
 #[test]
 fn encode_mouse_wheel_clamps_notch_count() {
-    let mut terminal_under_test = terminal();
-    terminal_under_test.vt_write(b"\x1b[?1000h\x1b[?1006h");
-    terminal_under_test.flush();
-    let single = terminal_under_test
-        .encode_mouse_wheel((10.0, 10.0), 3, 0, 10.0, 20.0, 1)
-        .expect("wheel encode");
-    assert!(!single.is_empty(), "tracking on: one notch must encode");
+    let (terminal_under_test, single) = mouse_tracking_terminal_with_single_notch();
     let clamped = terminal_under_test
         .encode_mouse_wheel((10.0, 10.0), 3, 0, 10.0, 20.0, u32::MAX)
         .expect("wheel batch encode");
