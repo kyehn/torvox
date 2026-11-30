@@ -763,6 +763,38 @@ fn set_pixel_size_reflected_in_winsize() {
     );
 }
 
+/// 内核 winsize 是下游副本，几何的唯一权威是 `PtyPair` 的缓存。
+///
+/// 并发场景：`resize`（UI 线程）刚把新行列写进内核，而 `set_pixel_size`（渲染线程）
+/// 若先 `TIOCGWINSZ` 读回旧结构再整份写回，就会把对方刚写的行列回退成旧值。
+/// 这里直接把内核改成不一致的旧值（等价于另一线程写下的旧结构）再调
+/// `set_pixel_size`：它必须按缓存的行列写回，而不是把不一致原样保留。
+#[test]
+fn set_pixel_size_writes_the_cached_geometry_not_the_stale_kernel_copy() {
+    let pty = PtyPair::spawn("/bin/sh", 24, 80, &ShellEnv::default(), None).expect("spawn failed");
+    pty.resize(40, 120).expect("resize failed");
+    let master_fd = pty
+        .master_borrowed_fd()
+        .expect("真实 PTY 必须提供主端 fd")
+        .as_raw_fd();
+    let stale = nix::pty::Winsize {
+        ws_row: 1,
+        ws_col: 2,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: TIOCSWINSZ 从 `stale` 读取格式良好的 Winsize 结构；fd 自有且有效。
+    let written = unsafe { libc::ioctl(master_fd, libc::TIOCSWINSZ, &raw const stale) };
+    assert_eq!(written, 0, "TIOCSWINSZ ioctl must succeed");
+    pty.set_pixel_size(640, 480).expect("set_pixel_size failed");
+    let (rows, cols) = pty.get_winsize().expect("TIOCGWINSZ failed");
+    assert_eq!(
+        (rows, cols),
+        (40, 120),
+        "行列必须按缓存写回：保留内核里的旧值就是并发 resize 的丢失更新"
+    );
+}
+
 #[test]
 fn child_pid_is_positive() {
     let pty = PtyPair::spawn("/bin/sh", 24, 80, &ShellEnv::default(), None).expect("spawn failed");

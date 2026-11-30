@@ -4,12 +4,12 @@
 use std::io;
 use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
 use std::path::Path;
-use std::sync::atomic::{AtomicU16, Ordering};
 #[cfg(test)]
 use std::time::Duration;
 
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
+use parking_lot::Mutex;
 use thiserror::Error;
 
 use crate::terminal::shell_env::ShellEnv;
@@ -326,11 +326,17 @@ fn wait_writable(fd: BorrowedFd<'_>, deadline: std::time::Instant) -> io::Result
 pub struct PtyPair {
     master: OwnedFd,
     child_pid: nix::unistd::Pid,
-    /// 原子而非 `Cell`：后者 `Send` 但不 `Sync`，会让整个 `PtyPair`（进而整个
-    /// `Pty` 替身）无法跨线程共享——`resize`/`set_pixel_size`/`child_pid` 都是
-    /// `&self` 方法，本可完全无锁，却被迫与无上界的写入争同一把互斥量。
-    pixel_width: AtomicU16,
-    pixel_height: AtomicU16,
+    /// 内核 winsize 的唯一权威副本，读-改-写全程持锁。
+    ///
+    /// `resize` 与 `set_pixel_size` 分别来自 UI 线程（旋转/输入法）与渲染线程
+    /// （单元格几何同步），两者都必须「只改自己的字段、整份写回」：`TIOCSWINSZ`
+    /// 会整体替换结构体。若各自先 `TIOCGWINSZ` 读回内核再写回，交错时后写的一方
+    /// 会把对方刚写进内核的行列（或像素）覆盖成读到的旧值，内核尺寸于是回退，
+    /// 全屏程序的换行与光标位置随之错乱，直到下一次 resize 才被纠正。
+    ///
+    /// 锁只包住一次 ioctl，与无上界的 PTY 写入无关（后者另由
+    /// [`crate::terminal::session::PtyMaster`] 的写入锁串行化）。
+    winsize: Mutex<nix::pty::Winsize>,
     /// execve 失败回报管道的读端：写端带 `FD_CLOEXEC`，execve 成功即随 exec 关闭，
     /// 父进程读到 EOF；失败时子进程写入 errno 后退出，父进程读到确切 errno。
     ///
@@ -510,8 +516,7 @@ impl PtyPair {
                 Ok(Self {
                     master: master_fd,
                     child_pid: child,
-                    pixel_width: AtomicU16::new(0),
-                    pixel_height: AtomicU16::new(0),
+                    winsize: Mutex::new(winsize),
                     exec_failure_reader: Some(exec_failure_reader),
                 })
             }
@@ -686,24 +691,24 @@ impl PtyPair {
         self.exec_failure_reader.take()
     }
 
-    /// 调整窗口尺寸：经 `TIOCSWINSZ` 写入内核。
+    /// 调整窗口尺寸：改缓存的行列后经 `TIOCSWINSZ` 整份写回内核。
+    ///
+    /// 像素字段同样来自缓存，故不会与并发的 [`Self::set_pixel_size`] 互相覆盖。
     pub fn resize(&self, rows: u16, cols: u16) -> Result<(), PtyError> {
-        let winsize = nix::pty::Winsize {
-            ws_row: rows,
-            ws_col: cols,
-            ws_xpixel: self.pixel_width.load(Ordering::Acquire),
-            ws_ypixel: self.pixel_height.load(Ordering::Acquire),
-        };
+        let mut winsize = self.winsize.lock();
+        winsize.ws_row = rows;
+        winsize.ws_col = cols;
         self.write_winsize(&winsize)
     }
 
     /// 更新缓存的像素尺寸并经 `TIOCSWINSZ`（`ws_xpixel`/`ws_ypixel`）推送给内核，
-    /// 使全屏程序看到真实像素尺寸而非 0。TIOCSWINSZ 会替换整个结构体，
-    /// 故先读回并保留当前 rows/cols。
+    /// 使全屏程序看到真实像素尺寸而非 0。
+    ///
+    /// 行列字段来自缓存而不是 `TIOCGWINSZ` 读回：`TIOCSWINSZ` 会整体替换结构体，
+    /// 以「缓存 + 持锁」为唯一权威才不会把并发 resize 刚写进内核的行列回退成旧值
+    /// （内核副本是我们写下去的下游，不是几何的来源）。
     pub fn set_pixel_size(&self, width: u16, height: u16) -> Result<(), PtyError> {
-        self.pixel_width.store(width, Ordering::Release);
-        self.pixel_height.store(height, Ordering::Release);
-        let mut winsize = self.read_winsize()?;
+        let mut winsize = self.winsize.lock();
         winsize.ws_xpixel = width;
         winsize.ws_ypixel = height;
         self.write_winsize(&winsize)

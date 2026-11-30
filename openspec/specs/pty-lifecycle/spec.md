@@ -336,6 +336,24 @@ PTY winsize 的 `ws_xpixel`/`ws_ypixel`，MUST NOT 让像素字段停留在 0。
 - **WHEN** 切换会话并对齐网格
 - **THEN** 像素字段 MUST 在对齐之后写入，MUST NOT 被对齐动作抹回 0
 
+### Requirement: PTY winsize 以单一缓存为权威，行列与像素写入不得互相覆盖
+
+`TIOCSWINSZ` 会整体替换 winsize 结构体，故 resize（UI 线程：旋转、输入法遮挡、网格
+对齐）与像素尺寸同步（渲染线程：单元格几何）MUST 各自修改同一份缓存副本再整份写回，
+MUST NOT 先 `TIOCGWINSZ` 读回内核再改。两条线程交错时，读回内核的写法会让后写的一方
+把对方刚写进内核的行列（或像素）回退成旧值——内核尺寸回退，全屏程序的换行与光标位置
+错乱，直到下一次 resize 才被纠正。缓存 MUST 以生成时播种的 rows/cols 为初值。
+
+#### Scenario: 像素同步不抹掉刚写入的行列
+
+- **WHEN** 内核 winsize 的行列与缓存不一致（等价于并发 resize 刚把新行列写进内核）
+- **THEN** 随后的像素尺寸同步 MUST 按缓存的行列整份写回，MUST NOT 保留内核里的旧行列
+
+#### Scenario: 生成时以播种值为缓存初值
+
+- **WHEN** PTY 以 24×80 生成，随后仅同步像素尺寸
+- **THEN** 内核 winsize 的行列 MUST 仍为 24 与 80
+
 ### Requirement: OSC 52 读取请求的收割与应答须对每个会话有界
 
 OSC 52 读取请求进入的会话队列 MUST 每帧被排空——**包括后台会话**。队列字段文档
