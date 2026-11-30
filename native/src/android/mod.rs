@@ -28,6 +28,21 @@ fn level_filter(priority: i32) -> log::LevelFilter {
     }
 }
 
+/// 原生侧日志等级的初值：与宿主 `LogLevel.DEFAULT` 同口径。
+///
+/// 判据用 `debug_assertions`：Cargo 的 dev profile 默认开、release profile 默认关，
+/// 与宿主的 `BuildConfig.DEBUG` 同义。宿主随后会用持久化的设置值覆盖它，
+/// 但从库装载到设置流到达之间这个初值已经在生效，故发布构建 MUST NOT 停在调试级
+/// （构建规范要求发布构建的日志等级为信息级）。
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn default_log_level_filter(debug_build: bool) -> log::LevelFilter {
+    if debug_build {
+        log::LevelFilter::Debug
+    } else {
+        log::LevelFilter::Info
+    }
+}
+
 /// 设置日志等级（宿主按设置项调用）。
 ///
 /// 与 Kotlin 侧的 `LogUtil` 共用同一个等级值：两边各自过滤时，
@@ -170,6 +185,29 @@ mod tests {
             log::Level::Trace,
             "native::render"
         )));
+    }
+
+    /// 原生侧的等级初值 MUST 与宿主的构建类型一致。
+    ///
+    /// 判别力：初值若写死调试级，发布构建在「库装载 → 设置流到达」这段窗口里
+    /// 会把调试级日志写进 logcat，与构建规范「发布构建的日志等级 INFO」相悖。
+    #[test]
+    fn default_level_filter_follows_build_type() {
+        assert_eq!(default_log_level_filter(true), log::LevelFilter::Debug);
+        assert_eq!(default_log_level_filter(false), log::LevelFilter::Info);
+    }
+
+    /// 缺省等级 MUST NOT 放出 trace 级诊断。
+    ///
+    /// 判别力：逐帧热路径的 trace 取值只在用户显式选「详细」时进入 logcat；
+    /// 缺省放行它会让正常启动产生成千上万行噪声。
+    #[test]
+    fn default_level_filter_never_allows_trace() {
+        let filter = default_log_level_filter(cfg!(debug_assertions));
+        assert!(!log_enabled(
+            &metadata(log::Level::Trace, "native::render"),
+            filter
+        ));
     }
 
     /// 等级映射：Android 优先级与 `log::LevelFilter` 一一对应。

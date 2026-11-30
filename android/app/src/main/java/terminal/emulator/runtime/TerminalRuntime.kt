@@ -632,8 +632,8 @@ constructor(
     fun requestFailsafeSession() {
         failsafeRequested = true
         // 快捷方式按规范本来就建应急会话（`app-shortcuts`），是正常入口而非异常，
-        // 故记 info：release 缺省等级是警告级（见 LogLevel.DEFAULT），这条默认
-        // 不出声；用户把等级调到「信息及以上」时能看到为何这次用 /system/bin/sh。
+        // 故记 info：release 缺省等级是信息级（见 LogLevel.DEFAULT），这条默认
+        // 就出声，能看到为何这次用 /system/bin/sh。
         LogUtil.info(
             "Runtime",
             "Failsafe session requested — next start uses /system/bin/sh without prefix",

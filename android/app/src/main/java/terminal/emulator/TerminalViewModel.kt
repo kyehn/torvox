@@ -517,7 +517,7 @@ constructor(
      * 本进程强制日志等级：仅宏基准经启动 extra 设置，不写回持久化设置。
      *
      * 宏基准读原生的呈现汇总（debug 级）与首输出标记（info 级）来量化滚动；
-     * release 构建的等级上限是 info，且缺省 WARN 会连首输出都吞掉。测试入口
+     * release 构建的设置页不提供 debug 档位（等级上限是 info）。测试入口
      * 必须能把等级提到 debug，同时不能污染用户设置。
      */
     private var forcedLogLevel: LogLevel? = null

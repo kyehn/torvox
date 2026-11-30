@@ -50,7 +50,7 @@ class LogLevelTest {
 
     @Test
     fun `序号往返不变`() {
-        LogLevel.entries.forEach { level ->
+        LogLevel.availableLevels.forEach { level ->
             assertEquals(level, LogLevel.fromOrdinal(level.ordinal))
         }
     }
@@ -74,5 +74,16 @@ class LogLevelTest {
         assertFalse(LogLevel.releaseLevels.contains(LogLevel.VERBOSE))
         assertTrue(LogLevel.releaseLevels.contains(LogLevel.OFF))
         assertTrue(LogLevel.releaseLevels.contains(LogLevel.ERROR))
+    }
+
+    @Test
+    fun `超出可用集合的等级回退到缺省等级`() {
+        // 持久化值可能来自调试构建（同一个应用 ID 共用同一个 DataStore）。
+        // 发布构建的调试级调用点已被 R8 移除，等级若仍停在被剥离的档位上，
+        // 两侧就对不上：原生侧会照常写出调试级日志。
+        assertEquals(
+            LogLevel.DEFAULT,
+            LogLevel.fromOrdinal(LogLevel.VERBOSE.ordinal, LogLevel.releaseLevels),
+        )
     }
 }

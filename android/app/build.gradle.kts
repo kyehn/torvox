@@ -202,6 +202,43 @@ tasks
     jvmArgs("-Djava.library.path=")
   }
 
+/**
+ * 发布构建必须真的剥离调试级日志调用点。
+ *
+ * 判据是 R8 的映射文件：调用点还在时，映射里会出现 `LogUtil.debug` 的行号帧。
+ * 规则写错（`assumenosideeffects` 的成员签名与编译产物不符）时规则静默匹配不到
+ * 任何成员，调用点原样留在发布 APK 里；而这条规则成立的前提是「发布构建里调试级
+ * 永远不生效」（见 `LogLevel.availableLevels`），前提失守比不剥离更糟。
+ */
+fun registerDebugLogStrippingCheck(variant: String) {
+  val capitalized = variant.replaceFirstChar { it.uppercase() }
+  val mapping = layout.buildDirectory.file("outputs/mapping/$variant/mapping.txt")
+  val check =
+    tasks.register("verify${capitalized}DebugLogsStripped") {
+      group = "verification"
+      description = "Asserts that the $variant build strips debug log call sites."
+      dependsOn("minify${capitalized}WithR8")
+      doLast {
+        val mappingFile = mapping.get().asFile
+        check(mappingFile.isFile) { "The R8 mapping file is missing: $mappingFile" }
+        val content = mappingFile.readText()
+        check(content.contains("terminal.emulator.runtime.LogUtil")) {
+          "The R8 mapping has no LogUtil entry, so it cannot prove anything: $mappingFile"
+        }
+        check("LogUtil.debug" !in content) {
+          "The $variant build still keeps debug log call sites (R8 mapping has LogUtil.debug). " +
+            "Check the assumenosideeffects member signatures in proguard-rules.pro."
+        }
+      }
+    }
+  tasks.matching { it.name == "assemble$capitalized" }.configureEach {
+    dependsOn(check)
+  }
+}
+
+registerDebugLogStrippingCheck("release")
+registerDebugLogStrippingCheck("nix")
+
 val reportConnectedFailures = tasks.register("reportConnectedFailures") {
   description = "Prints connected-test failure names and messages from UTP XML results."
   doLast {

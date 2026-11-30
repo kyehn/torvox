@@ -3,7 +3,7 @@
 #![cfg(target_os = "android")]
 
 use core::ffi::{c_char, c_void};
-use log::{Level, LevelFilter, Log, Metadata, Record};
+use log::{Level, Log, Metadata, Record};
 use std::ffi::CString;
 
 // ── Android 日志优先级（来自 <android/log.h>） ─────────────────────────
@@ -109,7 +109,12 @@ pub(crate) fn init() {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| {
         log::set_logger(&LOGGER).expect("Logger already set");
-        log::set_max_level(LevelFilter::Debug);
+        // 初值随构建类型：发布构建放行到信息级，与宿主的 `LogLevel.DEFAULT`
+        // 同口径（见 `crate::android::default_log_level_filter`）。宿主随后会用
+        // 持久化的设置值覆盖它，但这段窗口里初值已经在生效。
+        log::set_max_level(crate::android::default_log_level_filter(cfg!(
+            debug_assertions
+        )));
         // 未安装时上游把内部日志全部静默丢弃：VT 解析错误、分配失败、状态机异常
         // 一律无从查证，而 Ghostty 是本项目终端状态的单一来源。装上后这些消息经
         // `log` 门面进同一个 logcat sink，scope 作为 target，与本 crate 日志同源。

@@ -29,14 +29,27 @@ enum class LogLevel(val androidPriority: Int) {
             if (terminal.emulator.BuildConfig.DEBUG) DEBUG else INFO
 
         /**
-         * Release 构建可选的等级：调试级与详细级不在其中。
+         * 发布构建可选的等级：调试级与详细级不在其中。
          *
-         * Release 里 Kotlin 侧的调试级调用点已被 R8 剥离（见 `proguard-rules.pro`），
-         * 选中「调试」不会多出任何调试日志；详细级则根本没有 Kotlin 侧的调用点。
+         * 发布构建里 Kotlin 侧的调试级调用点已被 R8 剥离（见 `proguard-rules.pro`），
+         * 详细级则根本没有 Kotlin 侧的调用点；列出它们只会让用户选中一个不生效的档位。
          */
         val releaseLevels: List<LogLevel> = listOf(OFF, ERROR, WARN, INFO)
 
-        /** 按存储的序号取等级；越界或缺失时回退到 [DEFAULT]。 */
-        fun fromOrdinal(ordinal: Int): LogLevel = entries.getOrElse(ordinal) { DEFAULT }
+        /** 当前构建可选的等级：发布构建只到信息级。 */
+        val availableLevels: List<LogLevel> =
+            if (terminal.emulator.BuildConfig.DEBUG) entries else releaseLevels
+
+        /**
+         * 按存储的序号取等级；越界、缺失或超出当前构建可用集合时回退到 [DEFAULT]。
+         *
+         * [allowed] 默认取当前构建的可用集合。持久化值可能来自调试构建（同一个
+         * 应用 ID 共用同一个 DataStore），而调试级调用点在发布构建里已被 R8 移除，
+         * 等级若仍停在调试级，两侧就对不上：原生侧会照常写出调试级日志。
+         */
+        fun fromOrdinal(ordinal: Int, allowed: List<LogLevel> = availableLevels): LogLevel {
+            val level = entries.getOrElse(ordinal) { DEFAULT }
+            return if (level in allowed) level else DEFAULT
+        }
     }
 }

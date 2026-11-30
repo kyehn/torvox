@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.toImmutableList
-import terminal.emulator.BuildConfig
 import terminal.emulator.R
 import terminal.emulator.runtime.LogLevel
 
@@ -39,7 +38,7 @@ internal fun LogLevelSection(
     backgroundColor: Color,
     sectionTitleColor: Color,
 ) {
-    val levels = if (BuildConfig.DEBUG) LogLevel.entries else LogLevel.releaseLevels
+    val levels = LogLevel.availableLevels
     val selected = LogLevel.fromOrdinal(logLevel)
     var showPicker by remember { mutableStateOf(false) }
     val colors =
