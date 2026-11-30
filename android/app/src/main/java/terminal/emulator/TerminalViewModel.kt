@@ -644,7 +644,6 @@ constructor(
 
     /** 清除的实际执行体；由 [clearAppData] 排进写入队列。 */
     private suspend fun clearAppDataNow() {
-        println("TRACE clear: enter")
         // 先经 DataStore 清空内容：它缓存着已读入的状态，只删文件的话
         // 内存态仍是旧值，下一次写入还会把旧值整份写回。
         // 清空失败按未清除记账：照旧提示「已清除」就是把假话当事实。
@@ -654,17 +653,14 @@ constructor(
                 .isSuccess
         // 进程级 DataStore 单例仍在运行：删后必须重建，
         // 否则下一次设置写入失败。
-        println("TRACE clear: settingsReset=$settingsReset")
         val watchedDirs = listOf("prefs")
         val undeletedWatchedDirs =
             watchedDirs.filterNot { deletedOrAbsent(context.getDir(it, Context.MODE_PRIVATE)) }
         // listFiles() 返回 null 是 I/O 失败而非「目录为空」：按未清除记账。
-        println("TRACE clear: prefsDeleted undeletedWatchedDirs=$undeletedWatchedDirs")
         val cacheEntries = context.cacheDir.listFiles()
         val undeletedCacheEntries =
             cacheEntries?.filterNot { deletedOrAbsent(it) }?.map { it.name }
                 ?: listOf("${context.cacheDir.name}(不可枚举)")
-        println("TRACE clear: cacheEntries=$cacheEntries undeletedCacheEntries=$undeletedCacheEntries")
         val survivors =
             undeletedWatchedDirs + undeletedCacheEntries +
                 if (settingsReset) emptyList() else listOf("settings")
@@ -676,9 +672,7 @@ constructor(
             LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
             return
         }
-        println("TRACE clear: before send survivors=$survivors")
         transientMessages.send(context.getString(R.string.clear_app_data_done))
-        println("TRACE clear: after send")
     }
 
     /**

@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -127,14 +126,7 @@ class ClearAppDataOrderingTest {
         repository.recordBootstrapUrlEdit(EDITED_URL)
         gate.complete(Unit)
 
-        val outcome = withTimeoutOrNull(120_000) { clearReported.await() }
-        val ctx = ApplicationProvider.getApplicationContext<Context>()
-        println("DIAG outcome=" + outcome)
-        println("DIAG cacheDir=" + ctx.cacheDir + " exists=" + ctx.cacheDir.exists())
-        println("DIAG cacheEntries=" + ctx.cacheDir.listFiles()?.map { it.name + ":" + it.isDirectory })
-        println("DIAG prefsDir exists=" + ctx.getDir("prefs", Context.MODE_PRIVATE).exists())
-        println("DIAG filesDir=" + ctx.filesDir.listFiles()?.map { it.name })
-        println("DIAG logs=" + org.robolectric.shadows.ShadowLog.getLogs())
+        withTimeout(10_000) { clearReported.await() }
         collector.cancel()
 
         assertEquals(
