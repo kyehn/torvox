@@ -38,5 +38,5 @@ mtty 的终端核心，作为独立 Gradle 模块 `:term`（包名 `com.spizgane
 ## 与本仓对照
 
 - 本仓同样用 libghostty，但脏帧管理集中在 Rust 侧并向 Kotlin 只送轻量事件；mtty 的“按 version 复用行 display list”思路可用于核对本仓的行级缓存是否真的跳过了未变行。
-- 同步输出冻结、`keyboardFlags` 只暴露可发送子集、paste 清洗与 bracketed 包裹，都是本仓已有或计划中的行为，适合作为边界用例来源。
+- 同步输出冻结、kitty 键盘协议标志、paste 清洗与 bracketed 包裹，都是本仓已有行为，适合作为边界用例来源（kitty 标志经上游 `Encoder::set_options_from_terminal` 从活体终端同步，本仓不另设子集）。
 - 盒绘制表从 Unicode 数据生成而非手写常量，与本仓规范“从规范来源取数据、不硬编码列表”一致。
