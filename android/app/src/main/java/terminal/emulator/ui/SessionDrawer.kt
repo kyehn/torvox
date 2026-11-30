@@ -302,13 +302,12 @@ private class DrawerAction(
  * 标题只来自 OSC 0/2；MUST NOT 用 OSC 7 工作目录或其他信息替代——会话列表不消费
  * 工作目录。
  */
-internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedString =
-    buildAnnotatedString {
-        withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$indexLabel ") }
-        if (title.isNotEmpty()) {
-            withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(title) }
-        }
+internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedString = buildAnnotatedString {
+    withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$indexLabel ") }
+    if (title.isNotEmpty()) {
+        withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(title) }
     }
+}
 
 @Composable
 private fun SessionItem(

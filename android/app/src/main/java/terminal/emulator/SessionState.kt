@@ -3,10 +3,7 @@ package terminal.emulator
 import terminal.emulator.input.ModifierState
 
 /** 会话抽屉条目：序号按列表位置渲染，[title] 为该会话终端标题（OSC 0/2）。 */
-data class SessionInfo(
-    val sessionId: Long,
-    val title: String = "",
-)
+data class SessionInfo(val sessionId: Long, val title: String = "")
 
 /** 非强制会话元数据刷新节流窗口；抽屉打开、关闭会话的强制刷新不受此限。 */
 internal const val SESSION_META_REFRESH_THROTTLE_MS = 2000L

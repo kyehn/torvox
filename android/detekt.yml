@@ -66,13 +66,13 @@ style:
     active: false
   SpacingAfterPackageAndImports:
     active: true
+  StringShouldBeRawString:
+    active: false # 脚本与属性夹具按行书写，转原串还要 trimIndent 与补尾换行。
   ThrowsCount:
     active: false
   TrailingWhitespace:
     active: true
   UnnecessaryBracesAroundTrailingLambda:
-    active: true
-  UnnecessaryLet:
     active: true
   UnusedImport:
     active: true

@@ -16,9 +16,9 @@ detekt {
 }
 
 dependencies {
-  detektPlugins("dev.detekt:detekt-rules-ktlint-wrapper:2.0.0-alpha.6")
-  detektPlugins("dev.detekt:detekt-rules-libraries:2.0.0-alpha.6")
-  detektPlugins("dev.detekt:detekt-rules-ruleauthors:2.0.0-alpha.6")
+  detektPlugins("dev.detekt:detekt-rules-ktlint-wrapper:2.0.0-alpha.7")
+  detektPlugins("dev.detekt:detekt-rules-libraries:2.0.0-alpha.7")
+  detektPlugins("dev.detekt:detekt-rules-ruleauthors:2.0.0-alpha.7")
 }
 
 android {
