@@ -87,6 +87,15 @@ MUST NOT 提供启动目录设置框；`workingDirectory` MUST 默认为家目�
 - **WHEN** Shell 设置为非空文本
 - **THEN** 原样作为启动入口（含参数），不做检查与特殊处理
 
+### Requirement: Shebang 脚本按内核语义解析解释器参数
+
+启动入口指向脚本时 MUST 读取首行 `#!`：解释器是首个空白分隔的路径，解释器之后的整行（去掉首尾空格/制表符）MUST 作为**单个**参数传给解释器，MUST NOT 按空白切成多段。解释器位于 prefix 下且为 PIE 时 MUST 经系统 linker 启动。
+
+#### Scenario: 多词 shebang 参数保持单参数
+
+- **WHEN** 启动入口脚本首行为 `#!/usr/bin/env -S python3 -u`
+- **THEN** `env` 收到单个参数 `-S python3 -u`
+
 ### Requirement: 非正常退出保留现场
 
 shell 崩溃（非主动正常退出）MUST 保留现场不关闭会话，显示 `[Process completed (code 255) - press Enter]`（`exit -1` 示例）；正常退出时关闭会话，且最后一个会话消失时关闭应用（termux 语义）；启动入口失败不得回退，保留输出显示。

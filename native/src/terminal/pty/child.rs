@@ -145,9 +145,12 @@ pub(super) fn is_pie(path: &str) -> bool {
     e_type == ET_DYN
 }
 
-/// 读取脚本的 `#!` 解释器：`(解释器, 可选的单个参数)`，对齐内核 `binfmt_script`
-/// （至多一个可选参数，多余 token 被忽略）。非脚本或文件不可读时返回 `None`。
-/// 在 fork 之前调用；子进程中不发生分配。
+/// 读取脚本的 `#!` 解释器：`(解释器, 可选的单个参数)`。
+///
+/// 与内核 `binfmt_script` 一致：解释器是首个空白分隔的路径，其余整行（去掉首尾
+/// 空格/制表符）作为**单个**参数——`#!/usr/bin/env -S python3 -u` 的参数是
+/// `-S python3 -u`，按空白切成多段会丢掉 `python3 -u`。
+/// 非脚本或文件不可读时返回 `None`。在 fork 之前调用；子进程中不发生分配。
 pub(super) fn read_shebang_interpreter(
     path: &str,
 ) -> Option<(std::ffi::CString, Option<std::ffi::CString>)> {
@@ -158,22 +161,27 @@ pub(super) fn read_shebang_interpreter(
     if read < 2 || header[0] != b'#' || header[1] != b'!' {
         return None;
     }
-    let first_line = std::str::from_utf8(&header[2..read])
-        .ok()?
-        .lines()
-        .next()?
-        .trim();
-    let mut tokens = first_line.split_whitespace();
-    let interpreter = tokens.next().filter(|token| !token.is_empty())?;
-    let argument = tokens.next().map(str::to_string);
-    if interpreter.is_empty() || interpreter.contains('\0') {
+    let text = std::str::from_utf8(&header[2..read]).ok()?;
+    // 内核按 C 字符串语义复制解释器与参数，NUL 同样终止该行。
+    let line_end = text.find(['\n', '\0']);
+    let line = line_end.map_or(text, |index| &text[..index]);
+    let line = line.trim_end_matches([' ', '\t']);
+    let after_marker = line.trim_start_matches([' ', '\t']);
+    let name_end = after_marker.find([' ', '\t']).unwrap_or(after_marker.len());
+    // 缓冲读满且没有换行时，解释器路径可能被截断（内核同样拒绝执行）。
+    if line_end.is_none() && read == header.len() && name_end == after_marker.len() {
         return None;
     }
+    let (interpreter, argument_text) = after_marker.split_at(name_end);
+    if interpreter.is_empty() {
+        return None;
+    }
+    let argument_text = argument_text.trim_start_matches([' ', '\t']);
     let interpreter_cstr = std::ffi::CString::new(interpreter).ok()?;
-    let argument_cstr = argument
-        .filter(|argument| !argument.contains('\0'))
-        .map(std::ffi::CString::new)
-        .transpose()
-        .ok()?;
+    let argument_cstr = if argument_text.is_empty() {
+        None
+    } else {
+        Some(std::ffi::CString::new(argument_text).ok()?)
+    };
     Some((interpreter_cstr, argument_cstr))
 }

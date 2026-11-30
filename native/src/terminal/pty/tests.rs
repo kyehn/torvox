@@ -382,6 +382,46 @@ fn shebang_single_argument_parses() {
 }
 
 #[test]
+fn shebang_multi_token_argument_stays_single_argument() {
+    // 内核把解释器之后的整行作为单个参数：`env -S` 依赖这一点拆出 `python3 -u`。
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terminal-shebang-env.sh");
+    std::fs::write(&path, "#!/usr/bin/env -S python3 -u\n").unwrap();
+    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    assert_eq!(interpreter.to_str().unwrap(), "/usr/bin/env");
+    assert_eq!(argument.unwrap().to_str().unwrap(), "-S python3 -u");
+}
+
+#[test]
+fn shebang_nul_terminates_line() {
+    // 内核按 C 字符串复制参数，NUL 之后的内容被忽略。
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terminal-shebang-nul.sh");
+    std::fs::write(&path, b"#!/bin/sh -eu\0ignored\n").unwrap();
+    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
+    assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
+}
+
+#[test]
+fn shebang_trims_surrounding_blanks() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terminal-shebang-blanks.sh");
+    std::fs::write(&path, "#!  /bin/sh   -eu  \n").unwrap();
+    let (interpreter, argument) = read_shebang_interpreter(path.to_str().unwrap()).unwrap();
+    assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
+    assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
+}
+
+#[test]
+fn shebang_truncated_interpreter_returns_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("terminal-shebang-truncated.sh");
+    std::fs::write(&path, format!("#!{}", "a".repeat(300))).unwrap();
+    assert!(read_shebang_interpreter(path.to_str().unwrap()).is_none());
+}
+
+#[test]
 fn shebang_missing_returns_none() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("terminal-shebang-plain-bin");
