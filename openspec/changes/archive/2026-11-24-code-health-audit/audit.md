@@ -539,6 +539,24 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 功耗偏好（省电时选集显），不决定帧率或渲染路径，另有 `TerminalAppPowerPreferenceTest`
 覆盖该判定。符合 `code-health`「显示节拍禁止使用固定帧率和省电模式分支」。
 
+## Kotlin 脚枪形状扫描
+
+`footgun-scan` 的 32 条形状规则全量扫过 Kotlin 源集（`android/app/src/main` 134 个文件、
+`android/app/src/test` 178 个、`android/app/src/androidTest` 90 个、`android/benchmark` 66 个），
+命中 9 条、全部为 `look` 级（形状提示，非确认缺陷），逐条按对应陷阱文档判定后全部排除，
+无一构成需修复项：
+
+| 处 | 形状 | 陷阱要求 | 判定 |
+| --- | --- | --- | --- |
+| `bridge/NativeBridge.kt:58` | `System.loadLibrary("native")` | 记下实际解析到的库路径 | 已覆盖：装载后从 `/proc/self/maps` 取 `libnative.so` 的真实路径并打进日志（`path=`），崩溃日志能回答装的是哪一份 |
+| `installer/BootstrapInstallService.kt:65` | `runBlocking` | 只在离开主线程或启动期一次性处可容忍 | 离开主线程：`install()` 只由 `onStartCommand` 里的 `Thread { … }`（守护线程）调用，不在主线程路径上 |
+| `runtime/RenderSupervisor.kt:275` | `runBlocking` | 同上 | 离开主线程：位于渲染线程的 `Thread { … }` 体内，渲染循环本就不得占用主线程 |
+| `ui/ModifierBar.kt:897` | `pointerInput(Unit)` | 手势协程须读到最新状态 | 已覆盖：手势读到的可变值全部经 `rememberUpdatedState`（按键几何、系统手势区、点击/重复/次级动作回调）或 `mutableStateOf` 委托（`isPressed`、`pulseJob`）读取；`viewConfiguration` 是 `PointerInputScope` 的属性而非组合期捕获值 |
+| `ui/SettingsAppearanceSection.kt:124` | `valueRange` | 区间须覆盖存量的可能取值 | 已覆盖：滑块值取 `sliderFontSize`，初值与后续变化都由 `SettingsRepository.clampFontSize` 收敛到与 `valueRange` 同源的上下界（`FONT_SIZE_MIN_SP`..`fontSizeMaxSp`），区间随屏宽收紧时由 `LaunchedEffect` 同步收敛 |
+| `ui/SettingsScreen.kt:96` | `pointerInput(Unit)` | 同上 | 无外部可变状态：手势体只做 `detectTapGestures(onTap = {})` 吞掉点击，不读任何捕获值 |
+| `test/…/bridge/NativeBridgeSmokeTest.kt:55` | `System.load(绝对路径)` | 记下实际打开的文件 | 路径即事实：加载的是拼出的绝对路径，`System.load` 失败即抛错，不存在「同名落到系统副本」的可能，无需再记 |
+| `test/…/ui/SettingsSliderRowRobolectricTest.kt:69`、`:116` | `valueRange` | 同上 | 用例自带区间且取值恒在区间内（`8f..24f`/`8f..16f` 对 `12f`），不涉存量越界 |
+
 ## 依赖活跃度
 
 采信口径：累计下载量 ≥ 100 万、近 90 天下载量 ≥ 10 万，且最近发布在 12 个月内；生态基线
