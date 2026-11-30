@@ -1,6 +1,7 @@
 package terminal.emulator
 
 import terminal.emulator.input.ModifierState
+import terminal.emulator.util.formatWorkingDirectory
 
 /** 会话抽屉条目：序号按列表位置渲染，[title] 为该会话终端标题（OSC 0/2）。 */
 data class SessionInfo(
@@ -16,6 +17,42 @@ data class SessionInfo(
 
 /** 非强制会话元数据刷新节流窗口；抽屉打开、关闭会话的强制刷新不受此限。 */
 internal const val SESSION_META_REFRESH_THROTTLE_MS = 2000L
+
+/**
+ * 会话元数据（标题与工作目录）的批量查询结果合并。
+ *
+ * [titles] 与 [directories] 按 [sessionIds] 的顺序一一对应。两种「取不到」必须分开：
+ *
+ * - 整批为 null：这次查询本身失败（会话刚销毁、JNI 报错）。此时 MUST NOT 把上一次
+ *   已知的值抹成空——那会让还能用的名字与路径凭空消失。
+ * - 元素为 null：该会话已不在注册表。同上保留上一次已知的值：该行随后会随会话表
+ *   一并消失，抹空只会让一个正在退场的会话闪一下空标题。
+ *
+ * 目录另有第三种含义：元素为空串表示 shell 尚未上报 OSC 7，同样保留上一次已知的
+ * 目录（原生契约，见 `NativeBridge.getSessionPwds`）。
+ */
+internal fun mergeSessionMetas(
+    previous: List<SessionInfo>,
+    sessionIds: List<Long>,
+    titles: Array<String?>?,
+    directories: Array<String?>?,
+): List<SessionInfo> {
+    val known = previous.associateBy { it.sessionId }
+    return sessionIds.mapIndexed { index, sessionId ->
+        val last = known[sessionId]
+        SessionInfo(
+            sessionId = sessionId,
+            title = when (val queried = titles?.getOrNull(index)) {
+                null -> last?.title.orEmpty()
+                else -> queried
+            },
+            workingDirectory = when (val raw = directories?.getOrNull(index)) {
+                null -> last?.workingDirectory.orEmpty()
+                else -> formatWorkingDirectory(raw).ifEmpty { last?.workingDirectory.orEmpty() }
+            },
+        )
+    }
+}
 
 data class TerminalState(
     val isRunning: Boolean = false,
