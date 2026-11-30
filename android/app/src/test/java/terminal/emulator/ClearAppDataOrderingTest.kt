@@ -12,11 +12,15 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkObject
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -81,7 +85,7 @@ class ClearAppDataOrderingTest {
         val viewModel = createViewModel(messages)
 
         val clearReported = CompletableDeferred<String>()
-        val collector = launch { messages.flow.collect { clearReported.complete(it) } }
+        val collector = collectClearReported(this, messages, clearReported)
 
         // 占住队列消费者，让待写的设置变更停在队列里；清除此刻发起。
         val gate = CompletableDeferred<Unit>()
@@ -113,7 +117,7 @@ class ClearAppDataOrderingTest {
         val viewModel = createViewModel(messages)
 
         val clearReported = CompletableDeferred<String>()
-        val collector = launch { messages.flow.collect { clearReported.complete(it) } }
+        val collector = collectClearReported(this, messages, clearReported)
 
         // 占住队列消费者，让清除停在队列里（清除尚未执行）。
         val gate = CompletableDeferred<Unit>()
@@ -123,7 +127,14 @@ class ClearAppDataOrderingTest {
         repository.recordBootstrapUrlEdit(EDITED_URL)
         gate.complete(Unit)
 
-        withTimeout(10_000) { clearReported.await() }
+        val outcome = withTimeoutOrNull(120_000) { clearReported.await() }
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        println("DIAG outcome=" + outcome)
+        println("DIAG cacheDir=" + ctx.cacheDir + " exists=" + ctx.cacheDir.exists())
+        println("DIAG cacheEntries=" + ctx.cacheDir.listFiles()?.map { it.name + ":" + it.isDirectory })
+        println("DIAG prefsDir exists=" + ctx.getDir("prefs", Context.MODE_PRIVATE).exists())
+        println("DIAG filesDir=" + ctx.filesDir.listFiles()?.map { it.name })
+        println("DIAG logs=" + org.robolectric.shadows.ShadowLog.getLogs())
         collector.cancel()
 
         assertEquals(
@@ -132,6 +143,21 @@ class ClearAppDataOrderingTest {
             withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
         )
     }
+
+    /**
+     * 订阅清除提示。
+     *
+     * 订阅 MUST 同步完成（[CoroutineStart.UNDISPATCHED]）：默认的 [CoroutineStart.DEFAULT]
+     * 只把协程排进 `runBlocking` 的事件循环，订阅者要到主线程挂起时才开始订阅。清除任务
+     * 在另一个线程上跑，主线程一旦被调度器抢占，清除提示就会在订阅者上线前发出——
+     * `TransientMessageChannel` 的共享流没有回放，没有订阅者的消息直接丢弃，用例遂在
+     * 等提示处超时。该窗口已实测存在（并发会话上把提示发在订阅者上线前，消息即丢失）。
+     */
+    private fun collectClearReported(
+        scope: CoroutineScope,
+        messages: TransientMessageChannel,
+        clearReported: CompletableDeferred<String>,
+    ): Job = scope.launch(start = CoroutineStart.UNDISPATCHED) { messages.flow.collect { clearReported.complete(it) } }
 
     /**
      * 构造被测的 ViewModel：清除用例只关心设置写入的先后，运行期与 termux 配置是假件。

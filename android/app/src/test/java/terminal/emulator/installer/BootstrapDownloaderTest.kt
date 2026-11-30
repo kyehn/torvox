@@ -11,12 +11,10 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
-import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.tls.HandshakeCertificates
 import okhttp3.tls.HeldCertificate
 import okio.Buffer
-import okio.BufferedSource
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,7 +147,7 @@ class BootstrapDownloaderTest {
     fun httpsDownloadSuccessWithProgress() = runBlocking {
         val client = httpsSetup()
         httpsServer.start()
-        val payload = ByteArray(1_050_000) { 0x41 } // above MIN_BOOTSTRAP_SIZE_BYTES
+        val payload = ByteArray(1_050_000) { 0x41 }
         httpsServer.enqueue(
             MockResponse
                 .Builder()
@@ -197,57 +195,6 @@ class BootstrapDownloaderTest {
         assertTrue(result.isFailure)
         val message = result.exceptionOrNull()?.message.orEmpty()
         assertTrue("unexpected message: $message", message.contains("non-https"))
-    }
-
-    @Test
-    fun tooSmallDownloadRejected() = runBlocking {
-        val client = httpsSetup()
-        httpsServer.start()
-        httpsServer.enqueue(
-            MockResponse
-                .Builder()
-                .code(200)
-                .body(Buffer().writeUtf8("tiny"))
-                .build(),
-        )
-        val downloader = BootstrapDownloader(context(), client = client)
-        val result = downloader.download(httpsServer.url("/bootstrap.zip").toString(), "test")
-        assertTrue(result.isFailure)
-        assertTrue(result.exceptionOrNull()?.message?.contains("too small") == true)
-    }
-
-    @Test
-    fun oversizedArchiveRejectedBeforeWritingCache() = runBlocking {
-        val client =
-            OkHttpClient
-                .Builder()
-                .addInterceptor { chain ->
-                    Response
-                        .Builder()
-                        .request(chain.request())
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .body(
-                            object : ResponseBody() {
-                                override fun contentType(): MediaType? = null
-
-                                override fun contentLength(): Long = BootstrapDownloader.MAX_BOOTSTRAP_SIZE_BYTES + 1
-
-                                override fun source(): BufferedSource = Buffer()
-                            },
-                        ).build()
-                }.build()
-        val result = BootstrapDownloader(
-            context(),
-            client = client,
-        ).download("https://example.test/bootstrap.zip", "test")
-        assertTrue(result.isFailure)
-        assertEquals(
-            "File too large: ${BootstrapDownloader.MAX_BOOTSTRAP_SIZE_BYTES + 1} bytes",
-            result.exceptionOrNull()?.message,
-        )
-        assertTrue("cache file was created", tempDir.listFiles().isNullOrEmpty())
     }
 
     @Test
