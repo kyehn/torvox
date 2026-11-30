@@ -77,21 +77,8 @@ class ClearAppDataOrderingTest {
 
     @Test
     fun `a write submitted before the clear must not land after it`() = runBlocking {
-        val context = ApplicationProvider.getApplicationContext<Context>()
         val messages = TransientMessageChannel()
-        val runtime = mockk<TerminalRuntime>(relaxed = true)
-        every { runtime.state } returns MutableStateFlow(RuntimeState())
-        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
-        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
-        val viewModel =
-            TerminalViewModel(
-                context = context,
-                settingsRepository = repository,
-                termuxProperties = termuxProperties,
-                settingsWriteQueue = queue,
-                runtime = runtime,
-                transientMessages = messages,
-            )
+        val viewModel = createViewModel(messages)
 
         val clearReported = CompletableDeferred<String>()
         val collector = launch { messages.flow.collect { clearReported.complete(it) } }
@@ -122,21 +109,8 @@ class ClearAppDataOrderingTest {
         // 清除动作之后的引导 URL 编辑 MUST 落盘：清除边界由用户的操作顺序决定，
         // 不是由清除任务的执行时刻决定。边界划晚一步，用户在清除之后编辑的
         // URL 就会随清除一起消失，重启后 URL 变空而用户毫无察觉。
-        val context = ApplicationProvider.getApplicationContext<Context>()
         val messages = TransientMessageChannel()
-        val runtime = mockk<TerminalRuntime>(relaxed = true)
-        every { runtime.state } returns MutableStateFlow(RuntimeState())
-        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
-        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
-        val viewModel =
-            TerminalViewModel(
-                context = context,
-                settingsRepository = repository,
-                termuxProperties = termuxProperties,
-                settingsWriteQueue = queue,
-                runtime = runtime,
-                transientMessages = messages,
-            )
+        val viewModel = createViewModel(messages)
 
         val clearReported = CompletableDeferred<String>()
         val collector = launch { messages.flow.collect { clearReported.complete(it) } }
@@ -156,6 +130,27 @@ class ClearAppDataOrderingTest {
             "清除动作之后的 URL 编辑必须落盘",
             EDITED_URL,
             withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
+        )
+    }
+
+    /**
+     * 构造被测的 ViewModel：清除用例只关心设置写入的先后，运行期与 termux 配置是假件。
+     *
+     * 两条用例共用这一份搭建：夹具抄两份时，字段一改就分叉——漏改的那处会在
+     * relaxed mock 上拿到零值而把断言带偏。
+     */
+    private fun createViewModel(messages: TransientMessageChannel): TerminalViewModel {
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.state } returns MutableStateFlow(RuntimeState())
+        val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
+        every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
+        return TerminalViewModel(
+            context = ApplicationProvider.getApplicationContext<Context>(),
+            settingsRepository = repository,
+            termuxProperties = termuxProperties,
+            settingsWriteQueue = queue,
+            runtime = runtime,
+            transientMessages = messages,
         )
     }
 
