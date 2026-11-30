@@ -90,7 +90,7 @@ pub(super) fn init_session_inner(
     let Some(shell_path) = read_jni_string(env, &shell, "initSession", "shell path") else {
         return 0;
     };
-    // 生效 shell 由 Kotlin 侧按 DESIGN 的顺序解析（login → bash → zsh → fish → sh → 系统 sh）。
+    // 生效 shell 由 Kotlin 侧按 DESIGN 的候选顺序解析（按存在性依次探测，均不存在时用系统 shell）。
     // 空串在此直接报错：`pty.rs` 已经以 `EmptyShell` 拒绝空 shell，此处改写会让那个
     // 错误永不可达，并把配置错误伪装成「能启动」（DESIGN 禁止未声明的回退）。
     if shell_path.is_empty() {
