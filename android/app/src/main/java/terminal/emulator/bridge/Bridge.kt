@@ -729,14 +729,6 @@ class Bridge(private val config: TerminalConfig) {
         onSession("focusEvent", Unit) { NativeBridge.focusEvent(it, focused) }
     }
 
-    // ── 终端查询（委托给 TerminalQueryPort 接缝） ──
-    fun getTitle(): String? = onQuery("getTitle", null) { queryPort.getTitle() }
-
-    /** 工作目录（OSC 7）；空串表示 shell 尚未上报。 */
-    fun getPwd(): String = onQuery("getPwd", "") { queryPort.getPwd() }
-
-    fun getActiveSessionTitle(): String = onQuery("getActiveSessionTitle", "") { queryPort.getActiveSessionTitle() }
-
     // ── 选区 ──
 
     /** 返回 false 表示写入被推迟（会话锁被 PTY 写入持有）：调用方保留旧快照并下一帧重试。 */

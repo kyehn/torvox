@@ -346,13 +346,14 @@ object NativeBridge {
 
     // ── 用户输入回调 ──
 
-    // ── TerminalQueryPort（原生查询导出） ──
+    // ── NativeQueryPort（原生查询导出） ──
 
     /**
      * 会话的终端标题（OSC 0/2）。
      *
      * 会话未知时抛 `IllegalStateException`（会话竞态），不返回 null——调用方要能区分
-     * 「没有标题」与「会话没了」。宿主侧由 `Bridge.getTitle` 统一转成缺省值。
+     * 「没有标题」与「会话没了」。会话列表按批量查询 [getSessionTitles] 取回全部标题，
+     * 本导出供单会话场景与仪器测试使用。
      */
     @JvmStatic external fun getTitle(sessionId: Long): String?
 
@@ -360,7 +361,7 @@ object NativeBridge {
      * 会话的工作目录（OSC 7），shell 尚未上报时为空串；会话未知抛异常。
      *
      * 空串表示「还不知道」，与「在根目录」不同：调用方据此保留上一次已知目录，
-     * 而不是把标题清空。
+     * 而不是把标题清空。会话列表按批量查询 [getSessionPwds] 取回全部目录。
      */
     @JvmStatic external fun getPwd(sessionId: Long): String?
 
