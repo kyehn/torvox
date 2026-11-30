@@ -37,9 +37,9 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         val before = currentThemeNames()
         // 选一个当前未使用的内置主题，保证点下去一定是“切换”而非原地确认。
         val target =
-            listOf("Catppuccin Mocha", "Dracula Plus").firstOrNull {
+            listOf("catppuccin_mocha", "dracula_plus").firstOrNull {
                 it != before.first && it != before.second && it != before.third
-            } ?: "Catppuccin Mocha"
+            } ?: "catppuccin_mocha"
         selectedThemeName = target
         composeRuleHolder.composeRule
             .onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true)

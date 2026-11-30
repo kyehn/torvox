@@ -1,5 +1,6 @@
 package terminal.emulator.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -23,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import terminal.emulator.R
 import terminal.emulator.SessionInfo
 import terminal.emulator.settings.ShellEntry
 import kotlin.math.abs
@@ -42,6 +45,9 @@ private const val SESSION_LIST_MIN_FRACTION = 2f / 5f
  *
  * 同时钉住 `DESIGN.md` 侧边面板节的布局口径：动作按「重置终端 文本搜索 /
  * 显示/隐藏输入法 设置」两行两列排列，「新建会话」位于会话列表底部。
+ *
+ * 标题文案取自字符串资源而非写死：默认语种是英文，`values-zh-rCN` 是中文翻译，
+ * 写死某一语种的文案会让用例跟着资源目录的调整一起失效。
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -103,6 +109,10 @@ class SessionDrawerNarrowTest {
             activeSessionId = 1L,
         )
     }
+
+    /** 会话列表标题的资源文案：与被测组件读的是同一份，不会因语种不同而错位。 */
+    private fun sessionsTitle(): String =
+        ApplicationProvider.getApplicationContext<Context>().getString(R.string.sessions)
 
     /** 节点在根坐标里的纵向范围（上沿、下沿），单位像素。 */
     private fun verticalRange(tag: String): Pair<Float, Float> {
@@ -184,7 +194,7 @@ class SessionDrawerNarrowTest {
             settingsBottom - resetTop <= DRAWER_HEIGHT * ACTION_AREA_MAX_FRACTION,
         )
         val titleBottom =
-            composeRule.onNodeWithText("会话").fetchSemanticsNode().let {
+            composeRule.onNodeWithText(sessionsTitle()).fetchSemanticsNode().let {
                 it.positionInRoot.y + it.size.height
             }
         val addTop = verticalRange("AddSessionButton").first
