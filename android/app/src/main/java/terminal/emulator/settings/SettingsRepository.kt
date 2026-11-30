@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -27,6 +26,7 @@ import terminal.emulator.ui.theme.AppThemeMode
 import terminal.emulator.ui.theme.TerminalThemeMode
 import terminal.emulator.ui.theme.ThemeRepository
 import terminal.emulator.util.TerminalDispatchers
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -551,12 +551,13 @@ constructor(
                     prefs[Keys.BOOTSTRAP_URL] = edit.value
                 }
             }
-        } catch (exception: Exception) {
-            // 落盘失败不得终止写入队列：抛出的异常会直接结束队列的消费者，此后
-            // 用户的所有设置变更都写不下去（每次提交都记一条错误日志），而用户
-            // 只看到「设置没保存」。引导 URL 是一个自由文本字段，失败记下即可，
-            // 用户重新编辑一次就能补上；取消是协作式终止，必须照原样重抛。
-            if (exception is CancellationException) throw exception
+        } catch (exception: IOException) {
+            // 只兜住 IO 失败（磁盘满、目录不可写）：那类失败重试一次就能补上，
+            // 用户重新编辑一次即可，不值得为此杀掉整个写入队列——队列一死，此后
+            // 用户的所有设置变更都写不下去（每次提交只记一条错误日志），而用户
+            // 只看到「设置没保存」。其余异常（编程错误、取消）照原样抛出：取消是
+            // 协作式终止，必须原样重抛；其余按 DESIGN 的「极端情况 → 错误日志并
+            // 崩溃退出」处理，不得在此静默吞掉。
             LogUtil.error(TAG, "bootstrap url edit persist failed", exception)
         }
     }
