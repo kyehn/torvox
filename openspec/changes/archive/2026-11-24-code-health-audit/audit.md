@@ -16,8 +16,8 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 288 | 87769 | 652894 | 3 | 30 | 0.03% |
-| 全量 | 568 | 127750 | 968885 | 27 | 265 | 0.21% |
+| 生产 | 288 | 87790 | 652936 | 3 | 30 | 0.03% |
+| 全量 | 569 | 127896 | 969767 | 28 | 273 | 0.21% |
 
 复算日期：2026-11-30（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
@@ -92,6 +92,14 @@
   暴露的 `pty/tests.rs` 四处夹具（shebang 临时文件、宿主 PATH、shell 输出、读取轮询）按
   「同一夹具在两处以上复制时 MUST 收敛为一处共享实现」收敛为共享实现，收敛后生产口径
   回到 3 处、全量回到 27 处，重复率 0.03% / 0.21%。
+- 2026-11-30：再一次复算。生产 87769 → 87790 行、全量 127750 → 127896 行（生产口径源
+  文件 288 个不变、全量口径 568 → 569 个），规范口径克隆集合仍是那 3 处、重复率 0.03%；
+  全量口径 27 → 28 处，新增的一处是 `ClearAppDataOrderingTest.kt` 与
+  `SettingsReadThreadTest.kt` 的同形 import 段（9 行），与其余 import 样板同类（判定见下），
+  不是新增真重复。该用例一度还抄了一份被测 ViewModel 的搭建（12 行），按「同一夹具在两处
+  以上复制时 MUST 收敛为一处共享实现」收敛为共享夹具 `createViewModelWithSettings`，收敛后
+  该命中消失，全量口径维持 28 处；行数增长来自设置读取改由 IO 线程发起的配套用例与删除
+  工作目录消费链后各用例的整形。
 
 生产口径三处命中的判定：
 
@@ -102,17 +110,17 @@
 3. `res/drawable/launcher_monochrome.xml` 与 `res/drawable/logo_art.xml` 的 `<vector>` 头与
    `<group>` 变换。Android drawable 不支持跨文件引用几何，单色版必须自带路径。
 
-全量口径比生产口径多出的 24 处命中，判定为：
+全量口径比生产口径多出的 25 处命中，判定为：
 
-- 23 处是跨文件的同形包声明与 import 段。其中 22 处在测试文件之间，1 处
+- 24 处是跨文件的同形包声明与 import 段。其中 23 处在测试文件之间，1 处
   （`SettingsDataStoreProvider.kt` 与 `SettingsRepositoryTest.kt`）一端是生产文件的头部、
   另一端是测试文件的同形头部；`HardKeyboardMultipleArrivalTest.kt` 与
   `StickyCtrlInterruptInstrumentedTest.kt`、`RenderPauseSemanticsTest.kt` 与
   `VtCorrectnessInstrumentedTest.kt` 两组的片段尾部各带本用例自己的说明注释，被判为同一
-  类 import 样板。新增的一处是 `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形 import
-  段（9 行）：两文件各自按需 import 同一组 JUnit 与被测类，合并同样只得到只为转发符号的
-  中间层。各文件按需 import 同一组 JUnit、Compose 与测试 API，合并同样只得到
-  只为转发符号的中间层。
+  类 import 样板。新增的两处分别是 `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形
+  import 段（9 行）与 `ClearAppDataOrderingTest.kt` 与 `SettingsReadThreadTest.kt` 的同形
+  import 段（9 行）：各文件各自按需 import 同一组 JUnit 与被测类，合并同样只得到只为转发
+  符号的中间层。
 - 1 处是 `TermuxPropertiesParserTest.kt` 内两段结构相同的测试数据（坏对象只丢一项与相邻
   用例的同形断言段）。两用例断言的键不同，抽公共夹具会掩盖各自的不变量。
 
@@ -366,13 +374,13 @@ if __name__ == "__main__":
 
 | 仓库 | 生产 | 测试 | 合计 |
 | --- | --- | --- | --- |
-| torvox | 43073 | 52780 | 95853 |
+| torvox | 42938 | 52788 | 95726 |
 | termux-app | 26637 | 2471 | 29108 |
 | ghostty-android-terminal | 22381 | 2850 | 25231 |
 | 两个参考项目生产之和 | 49018 | 5321 | 54339 |
 
-判定：生产口径 43073 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
-52780 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
+判定：生产口径 42938 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
+52788 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
 导出相反结论」的条款，该项判定为**不可判定**，并以生产口径数字作为后续复算基线。
 不得以删测试的方式满足规模约束。
 
@@ -400,7 +408,11 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   再一次复算记录生产 43016 → 43073、测试 52703 → 52780，生产文件 236 个不变、测试文件
   375 → 376 个；增长来自引导安装的 staging 清理复用共享删除实现、安装用的引导 URL 只认
   仓库的待写编辑（含其用例）与构建剥离调试级日志的配套改动；其间共享删除实现吸收了安装器
-  原有的遍历代码，生产口径仍低于参考项目之和 49018。
+  原有的遍历代码，生产口径仍低于参考项目之和 49018。再下一次复算记录生产 43073 → 42938、
+  测试 52780 → 52788，生产文件 236 → 235 个、测试文件 376 个不变；回落来自会话标题只取
+  OSC 0/2 后整条工作目录消费链下线（`WorkingDirectory.kt`、`getPwd`/`getSessionPwds` 导出与
+  其查询分发）与字体族纠正性清除的条件删除，增长来自设置读取改由 IO 线程发起的配套用例与
+  `Fonts.xml` 缺失不再回退 `fonts_fallback.xml` 的改编；生产口径仍低于参考项目之和 49018。
 
 参考项目取自 `termux-app`（v0.119.0-beta.3 分支）与 `ghostty-android-terminal` 的浅克隆，
 与 `docs/specification/DESIGN.md` 点名的两个参考项目一致。
@@ -408,9 +420,9 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 ## 静态形状扫描
 
 - semgrep：`semgrep scan --config .semgrep/rules.yml --json --metrics=off
-  --disable-version-check .`，57 条规则扫过 1768 个文件，**0 findings、0 errors**。
+  --disable-version-check .`，57 条规则扫过 1771 个文件，**0 findings、0 errors**。
   扫描文件数随代码树增长（首次基线 1691 → 1693 → 1694 → 1713 → 1717 → 1721 → 1723 → 1740 →
-  1742 → 1753 → 1760 → 1764 → 1768）。
+  1742 → 1753 → 1760 → 1764 → 1768 → 1771）。
   2026-11-27 的一次复算曾报 637 处：全部来自新增的全仓审查留档——逐文件 SHA-256 摘要列与
   处置表的提交号列命中 `no-git-short-hash-in-source-and-docs`。两列已撤除（`STYLE.md` 本就
   禁止文档出现哈希），复扫 0 findings、0 errors。
@@ -429,11 +441,13 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   数字未参与任何判定，仅作留档）。2026-11-29 复算为 score 100、Healthy、0 errors、
   0 warnings、`supportedFiles` 123、`unsupportedFiles` 0；同日更晚一次复算为 score 100、
   Healthy、0 errors、1 warning、`supportedFiles` 124、`unsupportedFiles` 0，该 1 条告警是
-  `complexity/file-too-large`（`render/font/font_db.rs`，1210 行，越过工具 1100 行的提示
+  `complexity/file-too-large`（`render/font/font_db.rs`，1203 行，越过工具 1100 行的提示
   线）。按 `code-health` 的同一口径，行数不构成拆分理由，该告警只作事实留档。2026-11-29
   的再一次复算仍为 score 100、Healthy、0 errors、1 warning、`supportedFiles` 124、
   `unsupportedFiles` 0，告警与上条同一处。2026-11-30 的两次复算同值（aislop CLI 版本由
-  0.23.1 升到 0.24.0，判定口径不变）。
+  0.23.1 升到 0.24.0，判定口径不变）。2026-11-30 更晚一次复算仍为 score 100、Healthy、
+  0 errors、1 warning、`supportedFiles` 124、`unsupportedFiles` 0，告警仍是
+  `render/font/font_db.rs`（1203 行）。
 - clippy pedantic（一次性评估，非门禁；2026-11-27 复算）：`cargo clippy --all-targets --
   -W clippy::pedantic` 给出 605 条告警，分类为数值转换 425 条（`cast_sign_loss` 144、
   `cast_possible_truncation` 118、`cast_precision_loss` 114、`cast_possible_wrap` 49）、
@@ -450,7 +464,7 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   复算时不必逐条重判，只需确认默认 clippy 无新增告警。
 - Rust 生产源码形状：剔除测试专用文件（`*_tests.rs`、`tests.rs`、`test_helpers.rs`、
   `mock_pty.rs` 与 `tests/` 目录）、文件内 `#[cfg(test)]` 项、注释与字符串字面量后，
-  `unwrap()` 0 处、`expect(` 27 处、`panic!` 5 处、`unsafe` 132 处（unsafe block 45、
+  `unwrap()` 0 处、`expect(` 27 处、`panic!` 5 处、`unsafe` 130 处（unsafe block 45、
   unsafe fn 3、unsafe extern 4、unsafe impl 0）、`todo!`/`unimplemented!` 0 处。
   计数口径：`unsafe` 统计代码位置的关键字出现次数，细分按语法形态计数，
   `unsafe extern "C" fn` 同时计入 extern 与 fn 两项。
@@ -474,7 +488,7 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   （`terminal/theme.rs`）、VT 线程卡死与快照超时（`ghostty_terminal/public_api/frames.rs`）、
   GPU 初始化失败（`render/context/gpu.rs`）、gpu-acquire 工作线程创建失败
   （`render/pass/acquire.rs`）。
-- 132 处 `unsafe` 集中在 FFI 与 wgpu 回调边界（`android/ffi/*`、`terminal/pty.rs`、
+- 130 处 `unsafe` 集中在 FFI 与 wgpu 回调边界（`android/ffi/*`、`terminal/pty.rs`、
   `render/*`）。JNI 导出统一经 `jni_export_guard!`（`native/src/android/ffi.rs`）把 panic
   转成 Java `RuntimeException`，semgrep 规则 `jni-export-must-use-panic-guard` 覆盖该约束，
   本次扫描未报缺口。
@@ -514,6 +528,11 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   `todo!`/`unimplemented!` 0、`unsafe` 132（block 45、fn 3、extern 4、impl 0）；相对上表的
   唯一变化是 `expect` 26 → 27，新增一处在 `terminal/ghostty_terminal/internal/rendering.rs`
   （「无变化」判定蕴含去重基线存在，与其余不变量断言同一形态），其余逐项一致。
+- 2026-11-30 复算：同口径重跑 `shape_scan.py` 得 `unwrap` 0、`expect` 27、`panic!` 5、
+  `todo!`/`unimplemented!` 0、`unsafe` 130（block 45、fn 3、extern 4、impl 0）；相对上表的
+  唯一变化是 `unsafe` 132 → 130：会话标题只取 OSC 0/2 后，整条工作目录消费链下线，
+  `android/ffi/render/session_ops.rs` 的两处 `#[unsafe(no_mangle)]` JNI 导出（`getPwd`、
+  `getSessionPwds`）随之删除；block/fn/extern/impl 四项细分不变。
 
 显示节拍核实：`setFrameRate`、`getRefreshRate`、`preferredDisplayModeId` 在生产代码零命中；
 `isPowerSaveMode` 只有 `TerminalApp.kt` 的 `powerPreferenceFor` 一处，用于给 wgpu 适配器选
@@ -684,9 +703,9 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **17**（2026-11-24 起，最近一次 2026-11-30：
+静态形状扫描与依赖事实复算。当前计数为 **18**（2026-11-24 起，最近一次 2026-11-30：
 2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 三次、
-2026-11-30 三次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
+2026-11-30 四次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
 基线逐项对照，出现偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
 
 2026-11-27 的六次复算对照结果：
@@ -754,7 +773,7 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 0 errors，aislop score 100、Healthy、1 warning（同一处 `render/font/font_db.rs`），依赖坐标
 与版本逐项未变。
 
-2026-11-30 的两次复算：
+2026-11-30 的三次复算：
 
 - 在引导 URL 写入并入设置写入队列（含其用例）与构建剥离调试级日志的配套改动之后的新代码
   树上复算：规范口径克隆集合仍是首次基线那 3 处（生产 0.04%），全量口径 27 处；严格口径
@@ -772,6 +791,26 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
   得 0 findings、0 errors，aislop score 100、Healthy、1 warning（同一处
   `render/font/font_db.rs`），依赖坐标与版本逐项未变（`native/Cargo.toml`、
   `native/Cargo.lock` 与 Gradle 版本目录自前次复算以来无差异）。
+- 在 `jscpd` 显式上限消除扫描覆盖缺口之后复算：规范口径克隆一度为生产 6 处、全量 30 处，
+  新增暴露的 3 处生产口径真重复与 `pty/tests.rs` 的 4 处用例夹具已按「同一夹具在两处以上
+  复制时 MUST 收敛为一处共享实现」收敛，收敛后生产 3 处、全量 27 处，重复率 0.03% /
+  0.21%（该次的重复率数字记在「重复率扫描」节）；严格口径 50 处命中；生产 87769 行、
+  全量 127750 行（源文件 288 / 568 个），SLOC 生产 42935、测试 52693、合计 95628
+  （生产文件 235 个、测试文件 375 个）；形状扫描 `unwrap` 0、`expect` 27、`panic!` 5、
+  `unsafe` 130；依赖坐标与版本逐项未变。
+- 在会话标题只取 OSC 0/2 并删除工作目录消费链、字体族纠正性清除的条件删除、设置读取改由
+  IO 线程发起、`Fonts.xml` 缺失不再回退 `fonts_fallback.xml` 与 detekt 升到
+  2.0.0-alpha.7 之后复算：规范口径克隆集合仍是首次基线那 3 处（生产 0.03%），全量口径
+  28 处（新增一处是 `ClearAppDataOrderingTest.kt` 与 `SettingsReadThreadTest.kt` 的同形
+  import 段，与其余 import 样板同类）；严格口径 50 处命中的集合与规模逐项不变；生产
+  87790 行、全量 127896 行（源文件 288 / 569 个），SLOC 生产 42938、测试 52788、
+  合计 95726（生产文件 235 个、测试文件 376 个）；形状扫描相对上表仅 `unsafe` 132 → 130
+  （两处 `#[unsafe(no_mangle)]` JNI 导出随工作目录消费链下线），semgrep 57 条规则扫过
+  1771 个文件得 0 findings、0 errors，aislop score 100、Healthy、1 warning（同一处
+  `render/font/font_db.rs`，1203 行），依赖坐标与版本逐项未变。
+
+  该次复算的 semgrep 首扫曾报 2 处 `no-prohibited-shells`：本轮修正 FFI 侧探测顺序注释时
+  写入了被该规则禁止的 shell 名，已改写为不举名候选顺序的表述，复扫归零。
 
 ## vendor 与硬编码核对
 
