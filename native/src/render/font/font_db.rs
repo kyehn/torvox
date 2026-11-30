@@ -399,6 +399,10 @@ pub(crate) fn current_locale() -> String {
 ///
 /// 一个 `lang` 属性可并列多个标签（如 `zh-Hans,zh-CN`），故按标签整体匹配；
 /// 同一组可能被多个候选标签命中，去重由调用方按需处理。
+///
+/// 标签比较 MUST 去空白并忽略大小写：OEM 的 `fonts.xml` 常见逗号后带空格
+/// （`lang="ja, ZH-Hans"`），BCP 47 本身也不区分大小写。按原样比较会让该
+/// 区域回退族被静默跳过——CJK 直接变豆腐块，且日志里看不出任何异常。
 fn matching_lang_fallbacks<'a>(
     families: &'a FontsXmlFamilies,
     locale: &str,
@@ -409,7 +413,10 @@ fn matching_lang_fallbacks<'a>(
             families
                 .lang_fallbacks
                 .iter()
-                .find(|(lang, _)| lang.split(',').any(|tag| tag == *wanted))
+                .find(|(lang, _)| {
+                    lang.split(',')
+                        .any(|tag| tag.trim().eq_ignore_ascii_case(wanted))
+                })
                 .map(|(_, entries)| entries.as_slice())
         })
 }

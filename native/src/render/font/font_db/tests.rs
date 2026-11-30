@@ -292,6 +292,23 @@ fn locale_family_follows_system_language() {
     );
 }
 
+/// `lang` 并列多个标签时按逗号切分：OEM 的 `fonts.xml` 常见逗号后带空格、
+/// 大小写也不统一，按原样比较会让该区域族被静默跳过。
+#[test]
+fn lang_tags_match_ignoring_spaces_and_case() {
+    const XML: &str = r#"<familyset version="23"><family lang="ja, ZH-hans"><font weight="400">NotoSansCJK-Regular.ttc</font></family></familyset>"#;
+    let families = super::parse_fonts_xml_document(XML).families;
+    assert_eq!(
+        super::locale_fallback_files(&families, "zh-Hans"),
+        vec!["NotoSansCJK-Regular.ttc"],
+        "逗号后带空格、大小写不一致的标签同样必须命中"
+    );
+    assert!(
+        super::locale_fallback_files(&families, "ko").is_empty(),
+        "未声明的区域不得被别的标签命中"
+    );
+}
+
 #[test]
 fn parse_fonts_xml_monospace_and_lang_blocks() {
     let families = super::parse_fonts_xml_document(FONTS_XML_SNIPPET).families;

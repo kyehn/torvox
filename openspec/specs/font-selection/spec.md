@@ -30,6 +30,29 @@ WebView/UI 用字，渲染永不触及，MUST NOT 常驻加载。
 - **WHEN** `files/home/.termux/fonts` 目录存在字体文件且用户未选择字体
 - **THEN** 主字体仍是 fonts.xml 的 monospace 族，应用正常启动不 abort
 
+### Requirement: `lang` 标签按逗号切分、去空白并忽略大小写比较
+
+区域族的匹配 MUST 把 `fonts.xml` 的 `lang` 属性按逗号切成独立标签、逐标签去除首尾
+空白后与当前 locale 的语言标签做 ASCII 不区分大小写比较，MUST NOT 以整串原样比较。
+一个 `lang` 可并列多个标签（`zh-Hans,zh-CN`），OEM 常见逗号后带空格（`ja, ZH-Hans`），
+BCP 47 本身不区分大小写；按原样比较会让该区域族被静默跳过，CJK 退化为豆腐块，
+日志里没有任何异常可循。
+
+#### Scenario: 并列标签与空格
+
+- **WHEN** `lang` 为 `ja, ZH-Hans`，系统 locale 的语言标签为 `zh-Hans`
+- **THEN** 该 `lang` 块 MUST 被选为区域族
+
+#### Scenario: 大小写不同
+
+- **WHEN** `lang` 为 `zh-hans` 而 locale 的语言标签为 `zh-Hans`
+- **THEN** 该 `lang` 块 MUST 被选为区域族
+
+#### Scenario: 标签不匹配时不猜
+
+- **WHEN** `lang` 的全部标签都不同于 locale 的语言标签
+- **THEN** 区域族为空，MUST NOT 取无关的 `lang` 块顶替
+
 ### Requirement: 字体列表仅设置页按需构建
 
 完整字体族索引 MUST 只在显示字体列表时构建并缓存至进程结束：族名存在字体的

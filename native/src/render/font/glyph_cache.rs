@@ -14,6 +14,12 @@ use std::collections::HashMap;
 pub const SHAPE_TEXT_INLINE_CAPACITY: usize =
     crate::terminal::ghostty_terminal::MAX_GRAPHEME_CLUSTERS * 4;
 
+/// 容量必须能放进 `ShapeText::Inline` 的 `len: u8`。
+///
+/// `ShapeText::new` 用 `u8::try_from(..).expect(..)` 记录长度：没有这条编译期断言，
+/// 日后把 `MAX_GRAPHEME_CLUSTERS` 调过 63 就会在整形热路径上每单元 panic 一次。
+const _: () = assert!(SHAPE_TEXT_INLINE_CAPACITY <= u8::MAX as usize);
+
 /// 整形缓存键里的文本。
 ///
 /// 生产路径只整形字素簇（不超过 [`SHAPE_TEXT_INLINE_CAPACITY`] 字节），内联进键
