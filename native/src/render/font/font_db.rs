@@ -14,10 +14,8 @@ pub(crate) const FONT_DIRS: &[&str] = &[
     "/data/fonts/",
 ];
 
-/// 按序尝试的 fonts.xml 位置：部分 ROM 只提供 `fonts_fallback.xml`。宿主非测试构建下
-/// 两者都不存在，`resolve_fonts_xml_document` 自然返回失败，故无需平台分支。
-pub(crate) const FONTS_XML_CANDIDATES: [&str; 2] =
-    ["/system/etc/fonts.xml", "/system/etc/fonts_fallback.xml"];
+/// 系统字体声明文件。DESIGN 要求缺失或不可解析时直接崩溃，不尝试其它文件。
+const FONTS_XML_PATH: &str = "/system/etc/fonts.xml";
 
 /// AOSP 的等宽族别名：`sans-serif-monospace`/`serif-monospace`（连字符），与真机
 /// fonts.xml 一致（见本文件测试里逐条摘录的片段）。
@@ -79,33 +77,20 @@ fn system_fonts_xml_document_or_fatal() -> &'static FontsXmlDocument {
     }
 }
 
-/// 解析系统 `fonts.xml`：取首个可读**且声明了等宽族**的候选文件。
-///
-/// 候选按 [`FONTS_XML_CANDIDATES`] 顺序尝试。首个可读但未声明等宽族的文件被跳过：
-/// 主字体、符号层与区域层 MUST 取自同一份文件，否则两份 fonts.xml 里的同名族会
-/// 竞争同一字符（主字体来自 `fonts_fallback.xml`、区域层来自 `fonts.xml` 时最明显）。
+/// 解析系统 `fonts.xml`。文件缺失、不可解析或未声明等宽族都返回错误，
+/// 由调用方按 DESIGN 崩溃退出，不回退到其它文件。
 fn resolve_fonts_xml_document() -> Result<FontsXmlDocument, String> {
-    let mut last_error = String::new();
-    for xml_path in FONTS_XML_CANDIDATES {
-        let content = match std::fs::read_to_string(xml_path) {
-            Ok(content) => content,
-            Err(error) => {
-                last_error = format!("读取 {xml_path} 失败: {error}");
-                continue;
-            }
-        };
-        let document = parse_fonts_xml_document(&content);
-        if document.families.monospace.is_empty() {
-            last_error = format!("{xml_path} 未声明等宽字体");
-            continue;
-        }
-        log::debug!(
-            "FONT_XML: monospace targets={:?}",
-            document.families.monospace
-        );
-        return Ok(document);
+    let content = std::fs::read_to_string(FONTS_XML_PATH)
+        .map_err(|error| format!("读取 {FONTS_XML_PATH} 失败: {error}"))?;
+    let document = parse_fonts_xml_document(&content);
+    if document.families.monospace.is_empty() {
+        return Err(format!("{FONTS_XML_PATH} 未声明等宽字体"));
     }
-    Err(last_error)
+    log::debug!(
+        "FONT_XML: monospace targets={:?}",
+        document.families.monospace
+    );
+    Ok(document)
 }
 
 #[cfg(target_os = "android")]
