@@ -112,10 +112,6 @@ class BootstrapInstaller(
         val EXEC_PREFIXES = listOf("bin/", "libexec/", "lib/apt/apt-helper", "lib/apt/methods/")
         private const val EXTRACT_PROGRESS_INTERVAL = 10
 
-        // Zip 炸弹防护：限制解压后总负载。真实引导约 150 MB；
-        // 该上限留有余量，同时阻止恶意归档填满数据分区。
-        private const val MAX_EXTRACTED_BYTES = 1L * 1024 * 1024 * 1024
-
         // 官方包 SYMLINKS.txt 旧式绝对路径中的分段：取其后缀拼到当前 prefix。
         // 字面量不含 /data/ 前缀，不触硬编码路径规则（见 rust-arch.yaml）。
         private const val FILES_USR_SEGMENT = "files/usr/"
@@ -255,7 +251,6 @@ class BootstrapInstaller(
     ) {
         var entry = zipInputStream.nextEntry
         var entryIndex = 0
-        var totalExtractedBytes = 0L
         while (entry != null) {
             // 解压是同步 IO，withContext 的调度点够不着这里：不主动检查取消，
             // 用户取消后仍会解压完并换入 prefix。
@@ -295,7 +290,6 @@ class BootstrapInstaller(
                 val targetFile = File(stagingDir, name)
                 targetFile.parentFile?.mkdirs()
                 targetFile.outputStream().use { out ->
-                    var entryBytes = 0L
                     val buffer = ByteArray(COPY_BUFFER_SIZE)
                     while (true) {
                         // 单个大条目的读取循环同样可取消：只在条目边界检查会让
@@ -303,20 +297,6 @@ class BootstrapInstaller(
                         if (shouldAbort()) throw CancellationException("Bootstrap install cancelled")
                         val read = zipInputStream.read(buffer)
                         if (read < 0) break
-                        entryBytes += read
-                        if (entryBytes > MAX_EXTRACTED_BYTES) {
-                            throw IOException(
-                                "Bootstrap entry $name exceeds $MAX_EXTRACTED_BYTES bytes uncompressed",
-                            )
-                        }
-                        totalExtractedBytes += read
-                        // 全归档的 Zip 炸弹防护：高压缩比归档跨多个条目
-                        // 可膨胀到 TB 级。此处在累计总量上施加上限，而不只是逐条目。
-                        if (totalExtractedBytes > MAX_EXTRACTED_BYTES) {
-                            throw IOException(
-                                "Bootstrap archive exceeds $MAX_EXTRACTED_BYTES bytes total uncompressed",
-                            )
-                        }
                         out.write(buffer, 0, read)
                     }
                 }

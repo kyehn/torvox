@@ -11,7 +11,8 @@ bootstrap 经 staging 目录的原子安装行为：解压防护、清单建链�
 
 安装 MUST 先确认 staging 区不存在；已存在时 MUST 拒绝执行，MUST NOT 清空、覆盖或复用。
 现有 prefix 存活到原子换入为止；归档条目 MUST 拒绝绝对路径与 `..` 逃逸及落 staging 根自身；
-安装包体积 MUST NOT 设上下限（DESIGN Bootstrap 节），解压总量设 1 GiB 上限，清单设 1 MiB 上限。
+安装包体积 MUST NOT 设上下限（DESIGN Bootstrap 节），解压总量同样 MUST NOT 设上限；
+清单设 1 MiB 上限以免无界读取 OOM。
 
 #### Scenario: staging 已存在时拒绝
 
