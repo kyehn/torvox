@@ -8,18 +8,28 @@
 ## 重复率扫描
 
 - 工具：`jscpd` 4.0.5（`npx --yes jscpd@4.0.5`）。
-- 参数：`--min-lines 8 --min-tokens 60`（片段少于 8 行或 60 token 不计）。
+- 参数：`--min-lines 8 --min-tokens 60 --max-lines 100000 --max-size 10mb`（片段少于 8 行或
+  60 token 不计；文件超过 100000 行或 10MB 即整file不扫，故上限须显式写高）。
 - 范围：生产口径为 `native/src` 与 `android/app/src/main`；全量口径为 `native/src` 与
   `android/app/src`。
 - 语义：同一语言、同一 token 序列、连续行且长度达标即计为 clone。
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 276 | 70969 | 535524 | 3 | 30 | 0.04% |
-| 全量 | 555 | 108258 | 828899 | 27 | 265 | 0.24% |
+| 生产 | 288 | 87769 | 652894 | 3 | 30 | 0.03% |
+| 全量 | 568 | 127750 | 968885 | 27 | 265 | 0.21% |
 
 复算日期：2026-11-30（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
-始终与首次基线相同；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
+与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
+
+2026-11-30 的复算发现并消除了扫描覆盖缺口：`jscpd` 默认 `--max-lines 1000`、
+`--max-size 100kb`，超限文件被整file静默跳过（不进 `sources` 计数，也不报解析失败）。
+旧参数下生产口径只扫到 276 个源文件，实际有 288 个：被跳过的 12 个生产文件含 3539 行的
+`TerminalRuntime.kt`（另超 100KB 字节上限）、1366 行的 `RenderSupervisor.kt`、
+1202 行的 `font_db.rs` 与 1009 行的 `pty/tests.rs`。该缺口与本规范「扫描器解析失败即跳过
+不得留口子」相悖，故参数补上显式上限并按新参数重建基线；上限取 100000 行 / 10MB，
+远高于当前最大文件（3539 行 / 约 130KB），后续出现超限文件时必须提高上限，而不是让
+扫描器静默跳过。
 
 - 2026-11-27：六次复算。生产行数 68916 → 69140 → 69202 → 69185 → 68748、全量 104924 →
   105230 → 105296 → 105243 → 104516 的波动来自其间代码树的其他提交；68748 那次的回落来自
@@ -74,6 +84,14 @@
   待写编辑（含其用例）与构建剥离调试级日志的配套改动。规范口径的克隆集合仍是首次基线那
   3 处（生产 0.04%）；全量口径维持 27 处，重复率由 0.25% 降到 0.24% 是分母增长所致，不是
   克隆减少。
+- 2026-11-30：再一次复算（显式上限消除扫描覆盖缺口后）。生产 70969 → 87769 行、全量
+  108258 → 127750 行（源文件 276 → 288、555 → 568），增长来自此前被默认上限静默跳过的
+  12 个生产文件与 1 个测试文件被真正扫入（其间代码树的净变动为数十行），不是重复实现
+  增多。新参数下克隆一度为生产 6 处、全量 30 处：新暴露的 3 处生产口径命中
+  （`frame.rs` 两处会话注册与单格帧构造、`grid_text.rs` 一处滚轮上报夹具）与严格口径
+  暴露的 `pty/tests.rs` 四处夹具（shebang 临时文件、宿主 PATH、shell 输出、读取轮询）按
+  「同一夹具在两处以上复制时 MUST 收敛为一处共享实现」收敛为共享实现，收敛后生产口径
+  回到 3 处、全量回到 27 处，重复率 0.03% / 0.21%。
 
 生产口径三处命中的判定：
 
@@ -98,9 +116,11 @@
 - 1 处是 `TermuxPropertiesParserTest.kt` 内两段结构相同的测试数据（坏对象只丢一项与相邻
   用例的同形断言段）。两用例断言的键不同，抽公共夹具会掩盖各自的不变量。
 
-结论：生产口径无真重复，未做代码改动。生产口径三处命中的文件对与首次基线完全相同，
-重复率由 0.05% 降到 0.04% 是分母增长所致，不是新增或消除克隆。全量口径新增的一处为
-import 段命中，同样不构成真重复。
+结论：首次基线时生产口径无真重复，未做代码改动。生产口径三处命中的文件对与首次基线完全
+相同，重复率由 0.05% 降到 0.04% 是分母增长所致，不是新增或消除克隆。全量口径新增的一处为
+import 段命中，同样不构成真重复。显式上限后的复算暴露出的 3 处生产口径真重复已按上述
+要求收敛（见下方「本次按该口径判定为真重复并已收敛的命中」），当前生产口径仍是这 3 处
+判定为天然相似的命中。
 
 复算期间曾出现第 4 处生产口径克隆：`native/src/terminal/pty/tests.rs` 内
 `chdir_changes_working_directory` 与 `missing_working_directory_falls_back_to_root`
@@ -114,10 +134,11 @@ import 段命中，同样不构成真重复。
 规范口径只报 8 行 / 60 token 以上的片段，短片段里的真重复会漏过。故另用一组更严的
 参数复扫一遍，专门找规范口径看不到的短重复；两组参数不同，结果不直接比较。
 
-- 工具与参数：`jscpd` 4.0.5，`--min-lines 5 --min-tokens 40`，范围为 `native/src` 与
-  `android/app/src/main`，并排除测试专用文件（`tests/` 目录、`*_tests.rs`、`*Test.kt`）。
-- 结果：53 处命中，其中 36 处触及生产文件（35 处两侧均为生产代码、1 处一侧生产一侧测试），
-  17 处两侧均为测试代码（测试夹具、断言样板与仅测试使用的计数器）。
+- 工具与参数：`jscpd` 4.0.5，`--min-lines 5 --min-tokens 40 --max-lines 100000 --max-size 10mb`，
+  范围为 `native/src` 与 `android/app/src/main`，并排除测试专用文件（`tests/` 目录、
+  `*_tests.rs`、`*Test.kt`）。
+- 结果：50 处命中，其中 42 处触及生产文件（41 处两侧均为生产代码、1 处一侧生产一侧测试），
+  8 处两侧均为测试代码（测试夹具、断言样板与仅测试使用的计数器）。
   相对 2026-11-28 的同参数复扫，新增的一处是 `android/ffi/render/kitty_cache/tests.rs` 内
   两个用例各自的缓存构造段（6 行），其余命中集合不变，即上述逐类判定沿用不变。
   2026-11-29 的又一次复扫相对同日上一次：原先 `DocumentMutations.kt` 与
@@ -125,9 +146,12 @@ import 段命中，同样不构成真重复。
   的 import 段与这两个文件各命中一处（同一段 import 现在出现在三个文件里）。三处都属
   第 1 类的 import 段样板，判定不变。
   2026-11-30 的两次复扫命中集合与集合规模（53 处）逐项不变，`util/FileDeletion.kt` 与两个
-  文档提供者文件的 import 段命中仍在，第 1 类判定沿用不变。
+  文档提供者文件的 import 段命中仍在，第 1 类判定沿用不变。显式上限后的再一次复扫为
+  50 处：新增可见的命中来自此前被跳过的 `frame.rs` 与 `pty/tests.rs`，其中 4 处真重复已
+  收敛为共享夹具；收敛后残留 1 处是 `pty/tests.rs` 内两个 shebang 用例对同一共享夹具的
+  同形调用（输入与不变式不同：NUL 截断 vs 空白裁剪），判为天然相似。
 
-触及生产文件的 36 处逐类判定：
+触及生产文件的 42 处逐类判定：
 
 1. Kotlin 的包声明与 import 段（14 处）：各文件按需 import 同一组 Compose 与项目符号，
    合并只能靠通配导入或门面对象，换来的是可读性与静态检查退化，违 `STYLE.md` 的一次性
@@ -160,7 +184,7 @@ import 段命中，同样不构成真重复。
    相同。形参各自对应构建单元实例所需的不同状态，打包成上下文结构体要改的是调用链而不是
    重复本身。判为转发形状。
 
-两侧均为测试代码的 17 处落在测试夹具与断言样板（`android/ffi/render/kitty_cache/tests.rs`、
+两侧均为测试代码的 8 处落在测试夹具与断言样板（`android/ffi/render/kitty_cache/tests.rs`、
 `internal/input_filter/tests.rs`、`native/src/terminal/pty/tests.rs`、
 `render/font/font_db/tests.rs`、`render/context/tests.rs`、`render/pass/tests.rs`、
 `native/src/terminal/test_helpers.rs`）
@@ -168,7 +192,9 @@ import 段命中，同样不构成真重复。
 （`CacheStats::take` 与 `BatchStats::take`）、`notification_queue.rs` 与
 `render/font/shaping.rs` 的 `#[cfg(test)]` 用例、`terminal/output_processor.rs` 的四个
 OSC 透传用例。各自的断言对象不同（缓存计划、复用行数与批条数、通知队列去重、整形键构造、
-OSC 52 与 OSC 7/8 透传），抽公共夹具会掩盖各自的不变量。判为天然相似。
+OSC 52 与 OSC 7/8 透传），抽公共夹具会掩盖各自的不变量。判为天然相似。其中
+`pty/tests.rs` 内两个 shebang 用例对 `read_shebang_script` 的同形调用（7 行）同属此类：
+夹具已收敛为一份，残留的是调用形状，且两用例断言的不变式不同（NUL 截断 vs 空白裁剪）。
 
 本次按该口径判定为真重复并已收敛的命中（收敛后复扫不再命中）：
 
@@ -186,6 +212,14 @@ OSC 52 与 OSC 7/8 透传），抽公共夹具会掩盖各自的不变量。判�
   `session_render_wake`。
 - 图集存储清空（`render/font/atlas.rs` 与 `render/font/pipeline.rs`）：收敛为
   `reset_atlas_storage`。
+- 帧用例的会话登记与单格帧构造（`android/ffi/render/frame.rs`）：收敛为既有夹具
+  `registry::register_mock_session`/`occupy_session_lock`/`remove_session` 与本模块的
+  `single_cell_frame`，调用点的判据与超时不变。
+- 滚轮上报夹具（`terminal/ghostty_terminal/tests/grid_text.rs`）：收敛为
+  `mouse_tracking_terminal_with_single_notch`。
+- PTY 用例夹具（`terminal/pty/tests.rs`）：shebang 临时文件、宿主 PATH、shell 输出与读取
+  轮询分别收敛为 `read_shebang_script`、`env_with_host_path`、`spawn_shell_and_write` 与
+  `read_available`，各调用点的就绪判据与超时不变。
 
 每项收敛都保持调用点原有的判据与断言强度，并配了回归钉。
 
@@ -594,9 +628,9 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 | `androidx.benchmark:benchmark-macro-junit4` | google | 1.6.0-alpha02 | 2026-11-18 | 通过 |
 | `com.slack.lint.compose:compose-lint-checks` | central | 1.6.1 | 2026-10-07 | 通过 |
 | `com.slack.lint:slack-lint-checks` | central | 0.11.1 | 2025-10-10 | 超期，见下 |
-| `dev.detekt:detekt-rules-ktlint-wrapper` | central | 2.0.0-alpha.6 | 2026-08-04 | 通过 |
-| `dev.detekt:detekt-rules-libraries` | central | 2.0.0-alpha.6 | 2026-08-04 | 通过 |
-| `dev.detekt:detekt-rules-ruleauthors` | central | 2.0.0-alpha.6 | 2026-08-04 | 通过 |
+| `dev.detekt:detekt-rules-ktlint-wrapper` | central | 2.0.0-alpha.7 | 2026-11-29 | 通过 |
+| `dev.detekt:detekt-rules-libraries` | central | 2.0.0-alpha.7 | 2026-11-29 | 通过 |
+| `dev.detekt:detekt-rules-ruleauthors` | central | 2.0.0-alpha.7 | 2026-11-29 | 通过 |
 | `io.github.detekt.sarif4k:sarif4k` | central | 0.8.0 | 2026-08-25 | 通过 |
 | `io.github.oshai:kotlin-logging` | central | 8.0.7 | 2026-11-10 | 通过 |
 
@@ -607,7 +641,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 - `app.cash.turbine:turbine` 1.2.1（2025-06-11）：上游无更新的稳定版可换，承担 Flow 断言
   的测试侧能力，退出即失去该断言手段。
 - `com.slack.lint:slack-lint-checks` 0.11.1（2025-10-10）：detekt 的 lint 规则插件基线，
-  版本随 detekt 2.0.0-alpha.6 生态联动。
+  版本随 detekt 2.0.0-alpha.7 生态联动。
 - `androidx.core:core-splashscreen` 1.2.0（2025-11-05）、`androidx.compose.material:
   material-icons-extended` 1.7.8（2025-02-12）、`androidx.profileinstaller:profileinstaller`
   1.4.1（2024-10-02）：AndroidX 与 Compose 构件，按上游发布节奏，版本由 compose-bom 与
@@ -625,6 +659,8 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 `resolutionStrategy` 钉在 1.3.0），`com.ms-square:debugoverlay` 已不再声明；
 `io.github.oshai:kotlin-logging` 仍在坐标集合内，但只作为 ktlint 配置的 lint 工具依赖，
 不再是运行时依赖。其余坐标的版本号与发布日期逐项未变，超期项由七处减为六处。
+2026-11-30 再读同一批坐标：三个 detekt 规则插件坐标由 2.0.0-alpha.6 升到 2.0.0-alpha.7
+（发布日 2026-11-29），其余坐标的版本号与发布日期逐项未变。
 
 ## 禁改区待维护者裁定项台账
 
@@ -634,7 +670,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 
 | 项 | 规范依据 | 落地方案（未实施） | 当次实测基线 |
 | --- | --- | --- | --- |
-| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60` 两步 | aislop：score 100、Healthy、0 errors、1 warning、supportedFiles 124；jscpd：生产口径 3 处克隆 / 30 行 / 0.04% |
+| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60 --max-lines 100000 --max-size 10mb` 两步 | aislop：score 100、Healthy、0 errors、1 warning、supportedFiles 124；jscpd：生产口径 3 处克隆 / 30 行 / 0.03%（显式上限口径；缺上限时只扫到 276 个源文件，静默跳过 12 个生产文件） |
 | rapidocr OCR 自动化 | `docs/specification/TESTING.md` 环境节 | `scripts/` 增 OCR 判定脚本并在 CI 模拟器步骤调用 | 未实跑（本次无截图产物） |
 | CI 产物哈希比对 | `vercel-labs-wterm` 研究结论 | CI 增产物 sha256 记录步骤 | CI 现无产物哈希步骤 |
 | Android 15+ 16KB 页 `.so` 对齐 | `GlobalTechInfo-RedTerm` 研究结论 | `android/app/build.gradle.kts` 按 AGP 16KB 对齐指南调整打包 | `android/app/build.gradle.kts` 现无 16KB 对齐配置 |
@@ -648,9 +684,9 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **16**（2026-11-24 起，最近一次 2026-11-30：
+静态形状扫描与依赖事实复算。当前计数为 **17**（2026-11-24 起，最近一次 2026-11-30：
 2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 三次、
-2026-11-30 二次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
+2026-11-30 三次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
 基线逐项对照，出现偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
 
 2026-11-27 的六次复算对照结果：
@@ -754,12 +790,13 @@ git -C /tmp/audit-head remote add origin https://github.com/kyehn/torvox
 git -C /tmp/audit-head add -A
 git -C /tmp/audit-head -c user.email=audit@local -c user.name=audit commit -qm snapshot
 cd /tmp/audit-head
-npx --yes jscpd@4.0.5 --min-lines 8 --min-tokens 60 --reporters json \
-    --output /tmp/jscpd-prod native/src android/app/src/main
-npx --yes jscpd@4.0.5 --min-lines 8 --min-tokens 60 --reporters json \
-    --output /tmp/jscpd-all native/src android/app/src
-npx --yes jscpd@4.0.5 --min-lines 5 --min-tokens 40 --reporters json \
-    --output /tmp/jscpd-strict --ignore "**/tests/**,**/*_tests.rs,**/test/**,**/*Tests.kt,**/*Test.kt" \
+npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 8 --min-tokens 60 \
+    --reporters json --output /tmp/jscpd-prod native/src android/app/src/main
+npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 8 --min-tokens 60 \
+    --reporters json --output /tmp/jscpd-all native/src android/app/src
+npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 5 --min-tokens 40 \
+    --reporters json --output /tmp/jscpd-strict \
+    --ignore "**/tests/**,**/*_tests.rs,**/test/**,**/*Tests.kt,**/*Test.kt" \
     native/src android/app/src/main
 npx --yes aislop@latest scan --json native/src
 semgrep scan --config .semgrep/rules.yml --json --metrics=off --disable-version-check .

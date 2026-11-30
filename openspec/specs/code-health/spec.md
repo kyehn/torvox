@@ -357,9 +357,23 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
   `cargo ndk` 交叉构建照常可用。
 - Gradle/Android：逐项核对后无版本可改——Gradle wrapper 9.9.3 已是当前发布版，Kotlin
   2.4.21、KSP 2.3.14、Robolectric 4.18.1 等稳定版均为最新稳定；AGP 9.6.0-alpha07、
-  lifecycle 2.12.0-alpha06、activity 1.14.0-alpha03、detekt 2.0.0-alpha.6、
+  lifecycle 2.12.0-alpha06、activity 1.14.0-alpha03、
   LeakCanary 3.0-alpha-9 及 `androidx.test`、Espresso、Benchmark 各线属「已用不稳定版本且
   无更高稳定版本」，保持该线最新不稳定版本。
+
+**2026-11-30 依赖版本复查**：
+
+- 绑定层：`libghostty-vt` 所钉提交与上游 master 提交数差仍为 0，上游最新提交日期仍为
+  2026-11-24，故绑定层无需变更，本仓消费的 API 面亦无变化。
+- crates.io：直接依赖声明逐项核对后均为各自口径下的最新版本，`cargo update` 无可更新项；
+  `fontdb` 仍受 `cosmic-text` 的 `^0.23` 要求约束（见依赖活跃度表）。
+- Nix：`flake.lock` 随 `nix flake update` 刷到当日最新的 `nixpkgs` 与 `fenix`；`zig` 仍为
+  0.17.1、`rustc` 仍为 1.100.1，开发环境与 `cargo ndk` 交叉构建照常可用。
+- Gradle/Android：detekt 由 2.0.0-alpha.6 升到 2.0.0-alpha.7（该线最新不稳定版本），
+  其余坐标逐项核对后无可改项——Gradle wrapper 9.9.3 已是当前发布版，Kotlin 2.4.21、
+  KSP 2.3.14、Robolectric 4.18.1 等稳定版均为最新稳定。detekt 升级带来的规则变化
+  （`style>UnnecessaryLet` 移除、`style>StringShouldBeRawString` 默认启用）按
+  `docs/specification/STYLE.md` 以最小范围禁用或改写代码处理。
 
 #### Scenario: 上游改的是语义而非签名
 

@@ -392,7 +392,7 @@ fn setup_test_gpu_context(device: wgpu::Device, queue: wgpu::Queue) -> Renderer 
 }
 
 /// Test helper: groups `SearchHighlight`s by row, just like
-/// `build_row_instances_into` does inline.
+/// `append_row_instances` does inline.
 fn group_highlights_by_row(
     highlights: &[SearchHighlight],
 ) -> HashMap<i32, Vec<&SearchHighlight>, foldhash::fast::RandomState> {

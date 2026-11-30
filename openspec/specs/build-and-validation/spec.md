@@ -243,9 +243,9 @@ MUST 在构建脚本中写明触发原因。
 - **WHEN** 以 Gradle 9.9.3 + AGP 9.6.0-alpha07 执行 `:app:compileDebugKotlin --warning-mode all`
 - **THEN** 弃用警告 MUST 只有一条，即 Gradle 对 `Configuration.setVisible(boolean)` 的弃用
       （Gradle 11 移除）
-- **AND** 调用方 MUST 登记为构建期插件：`dev.detekt` 2.0.0-alpha.6
-      （`DetektBasePlugin`）与 Kotlin Gradle Plugin 2.4.21（`ConfigurationsKt`）
-      各调用一次
+- **AND** 调用方 MUST 登记为构建期插件：`dev.detekt` 2.0.0-alpha.7
+      （`GradleCompatKt.setVisibleCompat`，由 `DetektBasePlugin` 与 `DetektPlugin` 触发）
+      与 Kotlin Gradle Plugin 2.4.21（`ConfigurationsKt`）各调用一次
 - **AND** 仓内 Gradle 脚本对 `setVisible` / `visible =` 的引用 MUST 为 0 处，AGP 的
       `gradle`、`builder`、`gradle-api` 三个 jar 对该方法的引用亦 MUST 为 0 处
 

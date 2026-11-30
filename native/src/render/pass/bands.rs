@@ -27,7 +27,7 @@ pub(super) fn partial_frame_bands(
     // 掩码必须与行数对齐：`compute_dirty_bands` 产出的行号会直达
     // `cache.band_slice` → `row_ends[row]`，而 `row_ends` 的长度只由
     // `is_compatible(rows, cols)` 保证与 `rows` 相等，**不**由掩码长度保证。
-    // 与 `build_row_instances_into` 的判定同口径（cell_builder 里那处
+    // 与 `append_row_instances` 的判定同口径（cell_builder 里那处
     // `dirty_rows.is_some_and(|dirty_flags| dirty_flags.len() >= rows as usize)`）：超长只取前
     // `rows` 项（越界的位本就无所谓），过短则放弃分帧、整屏重画。
     // 少了这一步，一旦有调用方传入更长的掩码，release 构建就会在
