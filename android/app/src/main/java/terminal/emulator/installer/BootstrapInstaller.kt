@@ -7,6 +7,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.TerminalDispatchers
+import terminal.emulator.util.deleteTreeBestEffort
 import terminal.emulator.util.readAtMost
 import terminal.emulator.util.truncateTextKeepingHead
 import java.io.File
@@ -87,9 +88,9 @@ class BootstrapInstaller(
      * 清空 staging 区的实现，返回是否全部删净。
      *
      * 只用于**本次安装失败**后的清理（删掉自己刚建的 staging 区），不用于安装前的
-     * 预处理：staging 已存在时安装直接被拒绝。默认递归删除；测试注入「删不掉」以
-     * 覆盖失败路径——靠权限位构造该前提在 root 或特殊挂载下不成立，用例只能被
-     * 静默跳过，等于没测。
+     * 预处理：staging 已存在时安装直接被拒绝。默认走共享删除实现（不跟随符号链接、
+     * 不递归栈）；测试注入「删不掉」以覆盖失败路径——靠权限位构造该前提在 root 或
+     * 特殊挂载下不成立，用例只能被静默跳过，等于没测。
      */
     private val clearStaging: (File) -> Boolean = ::deleteTree,
 ) {
@@ -489,32 +490,19 @@ class BootstrapInstaller(
  *
  * 返回值必须被调用方检查：清不净的 staging 区会被下一次解压直接写进去，
  * 最终 `atomicRename` 把「旧引导残留 + 新引导条目」这份混血树当成 prefix 发布，
- * 而安装一路报成功。`listFiles()` 返回 null 不是「空目录」而是「列举不出来」
- * （权限/IO 失败）——那意味着一整棵子树根本没被遍历到。
+ * 而安装一路报成功。
  *
- * 用 `NOFOLLOW_LINKS` 判存在性：断链符号链接的 `exists()` 恒为 false，
- * 用它会让残链永远留在树里。
+ * 删除本身走共享实现（`util/FileDeletion.kt`）：不跟随符号链接、不递归栈，
+ * 且把「探测失败」与「不存在」分开——后者才是删净，前者按未删记账。
  */
 private fun deleteTree(file: File): Boolean {
-    if (!Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)) return true
-    var clean = true
-    // 删除时绝不跟随符号链接：指向目录的符号链接会解析为 isDirectory=true，
-    // 于是列举并递归会删除*目标*的内容（数据丢失），
-    // 而自指链接会无限递归（StackOverflowError）。
-    // 符号链接只是一个 inode——删它本身，而非其指向。
-    if (!Files.isSymbolicLink(file.toPath()) && file.isDirectory) {
-        val children = file.listFiles()
-        if (children == null) {
-            LogUtil.warn("BootstrapInstaller", "Cannot list ${file.name}; subtree left in place")
-            clean = false
-        } else {
-            children.forEach { if (!deleteTree(it)) clean = false }
-        }
-    }
-    if (!file.delete()) {
+    val failures = deleteTreeBestEffort(file)
+    failures.forEach { failure ->
         // 只记名与父目录名：条目名来自用户提供的 ZIP，带全路径会泄露到 logcat。
-        LogUtil.warn("BootstrapInstaller", "Failed to delete ${file.name} under ${file.parentFile?.name}")
-        clean = false
+        LogUtil.warn(
+            "BootstrapInstaller",
+            "Failed to ${failure.reason.token} '${failure.entry.name}' under ${failure.entry.parentFile?.name}",
+        )
     }
-    return clean
+    return failures.isEmpty()
 }

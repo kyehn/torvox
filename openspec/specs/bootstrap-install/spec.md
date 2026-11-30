@@ -38,6 +38,26 @@ bootstrap 经 staging 目录的原子安装行为：解压防护、清单建链�
 - **WHEN** 下载响应的声明长度超过 1 GiB，或长度未知而实际落盘超过 1 GiB
 - **THEN** MUST 停止写入并删除暂存文件，返回失败，不得进入解压
 
+### Requirement: staging 清理的删除语义
+
+安装失败后丢弃 staging 区时，删除 MUST NOT 跟随符号链接：链接只删 inode 自身，
+MUST NOT 删掉链接目标里的内容。遍历 MUST NOT 靠递归——自指链接会让递归打到
+StackOverflowError，而 Error 绕过 catch，整进程崩溃。
+
+删除 MUST 把「探测失败」与「不存在」分开：探测失败的条目 MUST 按未清干净记账
+（输出错误日志），MUST NOT 计入「已清干净」。清不净 MUST 被调用方检查：清不净的
+staging 区会被下一次安装直接拒绝，故 MUST 输出错误日志说明这一点。
+
+#### Scenario: staging 里的符号链接不牵连目标
+
+- **WHEN** staging 区里有指向别处目录的符号链接，安装失败后清理 staging
+- **THEN** 链接本身被删除，链接目标里的内容 MUST 保持原样
+
+#### Scenario: 探测失败按未清干净记账
+
+- **WHEN** 清理 staging 时某个条目的属性探测失败
+- **THEN** 该条目 MUST 按未清干净记账并输出错误日志，MUST NOT 被当成「已经不在」
+
 ### Requirement: 清单建链
 
 `SYMLINKS.txt` 缺失 MUST 失败；符号链接路径与目标 MUST 同受逃逸校验，绝对目标只允许落在规范 prefix 内；`EXECUTABLES.txt` 可执行项 MUST 赋予执行位。

@@ -9,7 +9,29 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.attribute.BasicFileAttributes
 
 /**
- * 删除一棵目录树：不跟随符号链接、不递归栈。
+ * 删除失败的原因。
+ */
+internal enum class DeletionFailureReason(val token: String) {
+    /** 探测条目属性失败：无从判断它是什么、是否还在。 */
+    PROBE("probe"),
+
+    /** 列举目录内容失败：目录里还有什么无从得知。 */
+    LIST("list"),
+
+    /** 删除条目本身失败。 */
+    DELETE("delete"),
+}
+
+/**
+ * 一次删除失败。
+ *
+ * [detail] 含完整路径：把它写进日志或异常消息之前，自行决定是否外泄——引导安装器的
+ * 条目名来自用户提供的归档，带全路径会泄露到 logcat。
+ */
+internal data class DeletionFailure(val entry: File, val reason: DeletionFailureReason, val detail: String)
+
+/**
+ * 删除一棵目录树：不跟随符号链接、不递归栈；失败逐条记账并继续删其余条目。
  *
  * `File.deleteRecursively()` 两样都做不到：它判目录用的是 `File.isDirectory()`——
  * 跟随符号链接，于是指向目录的链接会让遍历走进**链接目标**并删掉目标里的内容
@@ -18,30 +40,77 @@ import java.nio.file.attribute.BasicFileAttributes
  *
  * 本实现是显式栈的先序遍历：链接只删 inode 自身，目录自底向上删，深度再大也不爆栈。
  *
- * 删不掉时抛 [FileNotFoundException]：删除的后置条件是「不再存在」，未满足即失败。
- * 条目本就不存在视为成功——后置条件已满足，没有失败可言。
+ * 尽力而为：一处删不掉不应让整棵树留在原地，故失败只记账并继续删其余条目。
+ * 返回失败列表：空列表即「全部删净」。条目本就不存在视为成功——删除的后置条件
+ * 是「不再存在」，已满足就没有失败可言。
  */
-internal fun deleteTreeWithoutFollowingSymlinks(root: File) {
+internal fun deleteTreeBestEffort(root: File): List<DeletionFailure> {
+    val failures = mutableListOf<DeletionFailure>()
     val directories = ArrayList<File>()
     val pending = ArrayDeque<File>()
     pending.addLast(root)
     while (pending.isNotEmpty()) {
         val current = pending.removeLast()
-        // 不存在即视为已删：删除的后置条件已满足。
-        val attributes = probeEntry(current) ?: continue
+        val attributes =
+            try {
+                probeEntry(current)
+            } catch (failure: FileNotFoundException) {
+                // 探测失败不是「不在」：条目还在，只是判不出它是什么——按未删记账。
+                failures +=
+                    DeletionFailure(
+                        current,
+                        DeletionFailureReason.PROBE,
+                        failure.message ?: "Failed to probe '${current.path}'",
+                    )
+                continue
+            } ?: continue
         if (attributes.isSymbolicLink || !attributes.isDirectory) {
-            deleteEntryOrFail(current, "Failed to delete")
+            deleteEntry(current, "Failed to delete", failures)
             continue
         }
         directories.add(current)
         // 列举失败不是「目录为空」：内容还在，目录删不掉，如实报错。
         val children = current.listFiles()
-            ?: throw FileNotFoundException("Failed to list '${current.path}'")
+        if (children == null) {
+            failures +=
+                DeletionFailure(
+                    current,
+                    DeletionFailureReason.LIST,
+                    "Failed to list '${current.path}'",
+                )
+            continue
+        }
         children.forEach { pending.addLast(it) }
     }
     // 逆序删目录：子目录必定在父目录之后被访问，逆序即保证子先于父。
     for (index in directories.indices.reversed()) {
-        deleteEntryOrFail(directories[index], "Failed to delete directory")
+        deleteEntry(directories[index], "Failed to delete directory", failures)
+    }
+    return failures
+}
+
+/**
+ * 删除一棵目录树；删不掉时抛 [FileNotFoundException]。
+ *
+ * 严格模式：任何一处删不掉都算失败，抛出的异常带第一条失败的原因与诊断。
+ * 条目本就不存在视为成功——删除的后置条件是「不再存在」，未满足即失败。
+ */
+internal fun deleteTreeWithoutFollowingSymlinks(root: File) {
+    val failure = deleteTreeBestEffort(root).firstOrNull() ?: return
+    throw FileNotFoundException(failure.detail)
+}
+
+/** 删除单个条目；失败（删不掉且仍在）时把原因记进 [failures]。 */
+private fun deleteEntry(entry: File, message: String, failures: MutableList<DeletionFailure>) {
+    try {
+        deleteEntryOrFail(entry, message)
+    } catch (failure: FileNotFoundException) {
+        failures +=
+            DeletionFailure(
+                entry,
+                DeletionFailureReason.DELETE,
+                failure.message ?: "$message '${entry.path}'",
+            )
     }
 }
 

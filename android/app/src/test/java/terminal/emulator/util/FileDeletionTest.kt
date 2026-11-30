@@ -1,5 +1,6 @@
 package terminal.emulator.util
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -52,6 +53,44 @@ class FileDeletionTest {
         val missing = File(tempRoot(), "missing")
 
         deleteTreeWithoutFollowingSymlinks(missing)
+    }
+
+    @Test
+    fun `best effort deletion removes the tree and reports nothing`() {
+        val root = tempRoot()
+        val nested = File(root, "nested").apply { mkdirs() }
+        File(nested, "file.txt").writeText("x")
+
+        val failures = deleteTreeBestEffort(root)
+
+        assertTrue("删干净的树不该有失败记录", failures.isEmpty())
+        assertFalse("目录没被删掉", root.exists())
+    }
+
+    @Test
+    fun `best effort deletion does not follow symlinks`() {
+        val target = File(tempRoot(), "target").apply { mkdirs() }
+        val keep = File(target, "keep.txt").apply { writeText("keep") }
+        val link = File(tempRoot(), "link")
+        Files.createSymbolicLink(link.toPath(), target.toPath())
+
+        val failures = deleteTreeBestEffort(link)
+
+        assertTrue("删链接不该有失败记录", failures.isEmpty())
+        assertFalse("符号链接本身没被删掉", Files.exists(link.toPath()))
+        assertTrue("链接目标里的内容被删掉了", keep.exists())
+    }
+
+    @Test
+    fun `best effort deletion reports a probe failure instead of claiming success`() {
+        val regularFile = File(tempRoot(), "file").apply { writeText("x") }
+        // 父不是目录：探测报 ENOTDIR，而不是「不存在」——两者不可混同。
+        val child = File(regularFile, "child")
+
+        val failures = deleteTreeBestEffort(child)
+
+        assertEquals("探测失败没有被记账", 1, failures.size)
+        assertEquals(DeletionFailureReason.PROBE, failures.first().reason)
     }
 
     @Test
