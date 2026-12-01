@@ -179,7 +179,8 @@ constructor(@ApplicationContext private val context: Context) {
      * 主路径摆着一个符号链接却悄悄去读别的文件，正是「读到的不是你写的」。
      *
      * 探测失败（路径非法、IO 错误、无权限）记入 [errors] 并按「主路径不可用」
-     * 处理：无法确认主路径是否存在时回退次路径，读到的可能不是用户写的那份。
+     * 处理：无法确认主路径是否存在时同样不回退次路径——回退后读到的可能不是用户
+     * 写的那份；规范要求这种情形用内置默认值。
      */
     private fun locate(home: File, name: String, errors: MutableList<String>): File? {
         val primary = File(File(home, ".termux"), name)
