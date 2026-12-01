@@ -3,9 +3,11 @@
 # `General protection exception (no address available)`）。这是上游缺陷，
 # 同一提交在不同 attempt 上冷缓存可复现、热缓存不复现。
 #
-# 只在子进程被崩溃信号杀死时重试：编译错误、参数错误、正常失败一律原样上抛，
-# 不掩盖真实问题；HUP/INT/TERM 是调用方取消，也不重试。每次重试把信号打到
-# stderr，连续 attempts 次仍崩溃则带着最后一次的状态退出。
+# 只在子进程被崩溃信号（SIGILL、SIGTRAP、SIGABRT、SIGBUS、SIGFPE、SIGSEGV）
+# 杀死时重试：编译错误、参数错误、正常失败一律原样上抛，不掩盖真实问题；
+# HUP/INT/TERM 是调用方取消，KILL 是 OOM 杀手，两者与其余信号都原样上抛——
+# 重试它们只会把一次外部终止拖成多次构建，且掩盖真实终止原因。每次重试把
+# 信号打到 stderr，连续 attempts 次仍崩溃则带着最后一次的状态退出。
 attempts=3
 n=0
 while :; do
@@ -20,8 +22,10 @@ while :; do
         exit "$status"
     fi
     signal=$((status - 128))
+    # 只有崩溃信号进入重试；其余（取消类、KILL、其它信号）立即原样上抛。
     case "$signal" in
-        1 | 2 | 15) exit "$status" ;;
+        4 | 5 | 6 | 7 | 8 | 11) ;;
+        *) exit "$status" ;;
     esac
     if [ "$n" -ge "$attempts" ]; then
         echo "zig-build: zig 被信号 $signal 终止，已尝试 $n 次，放弃" >&2
