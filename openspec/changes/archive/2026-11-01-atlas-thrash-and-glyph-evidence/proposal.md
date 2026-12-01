@@ -10,7 +10,7 @@
   画面上同一个字符会画出两种字形（stale UV 的典型症状），而现场没有任何线索：
   既不告警，也不留日志，只能等用户上报。
 - `incremental_frame_with_midframe_eviction_has_current_uvs` 用 128×128 的图集跑
-  192 个单元（去重 108 个字形）。实测该尺寸装不下这个工作集（第三轮查询仍推进代际），
+  192 个单元（去重 108 个字形）。实测该尺寸装不下这个工作集（查询仍推进代际），
   用例在数学上不可能通过：它不是在验实现，而是在验图集够不够大。
 - `styled_screenful_of_codepoints_stays_cached` 经 `glyph_information_styled` 取证
   `(面, 码位)` 缓存的容量。主字体覆盖汉字时（开发 shell 的 Maple Mono NF CN 正是如此）

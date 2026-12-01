@@ -116,7 +116,7 @@
 - `Keys.kt` 的编码在仓库测试中按 core 模式生成字节；已知差异是 libghostty 只保留 OSC 8 的 URI，两个 URI 相同但 `id=` 不同的链接会共享 link id。
 - 结论：mtty-term 的 `nReadRows` 拉取模型和本地 `output_processor.rs` 最接近，但其“resize 冻结帧”和生成式 box 表是本地缺的边际改进。
 
-## 第二轮：plyra-terminal 分块读到文件末尾
+## 续读：plyra-terminal 分块读到文件末尾
 
 对 plyra-terminal 的分块 1–41 按 `offset=201` 读到文件末尾，核对了首轮只见开头的关键实现。
 
@@ -129,7 +129,7 @@
 - `vendor/vt100/src/{cell,grid,row,screen,parser,term}.rs`：单元格用 22 字节内联 UTF-8 与位标志表示宽字符；OSC 8 目标用 `Arc` 共享并限制 4096 字节、总预算 1 MiB；`write_contents_formatted`/`diff` 处理游标越界、宽字符尾格和换行锚点。
 - `vendor/wgpu-hal` 的本地补丁集中在 DX12 合成视觉的预乘 alpha 支持，Vulkan/Metal/GLES 后端源码保持上游不变。
 
-## 第二轮：逐分块读到 EOF 的补充精读
+## 续读：逐分块读到 EOF 的补充精读
 
 本轮对已打开的分块按 `offset=201` 继续读到文件末尾，重点核对首轮只看到开头的文件后半部分。
 

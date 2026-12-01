@@ -2,7 +2,7 @@
 
 ## Why
 
-第二轮审计把三份设备 logcat 的 753 条 W/E/F 逐类归了因，结论是「应用自身条目已全部有根因与
+前次审计把三份设备 logcat 的 753 条 W/E/F 逐类归了因，结论是「应用自身条目已全部有根因与
 落地位置」。本轮复核发现两处归因把**上游与驱动的能力缺失**写成了应用侧的选择：
 
 - `W/wgpu_core::instance: Missing downlevel flags: DownlevelFlags(SURFACE_VIEW_FORMATS)`
@@ -18,7 +18,7 @@
 同时，CI 的 `build` 工作流在模拟器用例 `ThemeFollowSystemInstrumentedTest` 上失败
 （断言「日间主题底色没有出现在终端 Surface 上」）。根因已修（启动期换窗不再丢弃新 Surface、
 用例逐轮重取视图），但该工作流在远端已被手动禁用，无法直接复跑；本轮在本地模拟器上以
-同一组仪器化用例复跑，并把这次复跑顺带产出的完整 logcat 作为第三轮的计数基线。
+同一组仪器化用例复跑，并把这次复跑顺带产出的完整 logcat 作为本次的计数基线。
 
 基线暴露出两处**应用自身**仍在正常路径上记 warn：
 

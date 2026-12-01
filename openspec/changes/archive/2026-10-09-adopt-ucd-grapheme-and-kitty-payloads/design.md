@@ -7,15 +7,15 @@ rev 且无本地补丁。这三条同时决定了本轮所有取舍：引擎的�
 `docs/specification/TESTING.md` 要求：只测试本项目功能、无不稳定测试、不检查环境
 （缺失即自然失败而非跳过）、每个测试断言具体行为、新测试进入既有体系。
 
-第一轮（`adopt-upstream-vt-test-assets`）已采纳 ghostty 种子语料与 alacritty 录音。本轮
-在其之上补齐余下维度，并修正第一轮调研结论中的事实错误。
+既有变更（`adopt-upstream-vt-test-assets`）已采纳 ghostty 种子语料与 alacritty 录音。本变更
+在其之上补齐余下维度，并修正那份调研结论中的事实错误。
 
 ## 调研复核
 
-对 10 个上游仓库重新克隆核实，修正如下事实错误（第一轮结论写错，已在归档 `design.md`
+对 10 个上游仓库重新克隆核实，修正如下事实错误（既有结论写错，已在归档 `design.md`
 就地订正）：
 
-| 项目 | 第一轮记载 | 实测 |
+| 项目 | 既有记载 | 实测 |
 | --- | --- | --- |
 | xterm | 「`test/` 三个 C 自检驱动」 | **根本没有 `test/` 目录**；自检是 `charclass.c` `ptydata.c` `wcwidth.c` 内的 `-DTEST_DRIVER` 块，且恒 `return 0`/`EXIT_SUCCESS`，永不失败 |
 | kitty | 577 个用例 | 596 个 `def test_` 方法 |
@@ -23,9 +23,9 @@ rev 且无本地补丁。这三条同时决定了本轮所有取舍：引擎的�
 | contour | 未调研 | 3 471 个 `TEST_CASE`；143 份 golden dump **只有期望屏没有输入字节**，不可重放 |
 | foot | 「仅 `tests/test-config.c`」 | 正确，且补充：161 个内联用例、56 045 字节、零文件读取 |
 
-第一轮「esctest2 因 FFI 缺 `xt_checksum_report` 而否决」的推理经复核成立：pinned
+既有「esctest2 因 FFI 缺 `xt_checksum_report` 而否决」的推理经复核成立：pinned
 `libghostty-rs`（`8953a74`）的 `TerminalOption` 枚举逐项枚举核实后上限为 `34 = MODE`，
-无 `44`/`45`。但第一轮把「缺该能力」当作唯一理由，实际还有三条更硬的：零数据文件、
+无 `44`/`45`。但既有结论把「缺该能力」当作唯一理由，实际还有三条更硬的：零数据文件、
 GPL-2.0、需外部终端进程与 X11。已在归档 `design.md` 补全。
 
 另外核实：esctest2 **不是** curses 程序（`grep -rn 'curses' esctest/` 仅命中注释与
@@ -77,7 +77,7 @@ Ghostty 已有功能」直接冲突，且每次升 ghostty rev 都要 rebase。�
 抖动自检：往集合里加一个假码位 → 报「已登记但引擎给出 0 列」；从集合删掉一个真码位 →
 报「未登记的偏离 1 / 180694」。两个方向都确认会失败。
 
-同时订正第一轮 `design.md` 的两处数字：「180 915 个码位」实为 180 374（多计未分配码位），
+同时订正既有 `design.md` 的两处数字：「180 915 个码位」实为 180 374（多计未分配码位），
 「实测仅 3 个偏离」实为零偏离。
 
 ### Kitty 传输命令的 `s`/`v` 是像素宽高

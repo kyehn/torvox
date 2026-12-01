@@ -25,31 +25,31 @@
 ## 三、在途变更收尾
 
 - [x] `2026-10-15-research-ledger-closure` 第三节后的禁改区四项：确认已登记，勾选
-- [x] 三轮完整审阅第一轮（审计：逐份事实核对 5 处出处错 + 2 处存疑、对抗式 9 份
+- [x] 完整审阅的初次审阅（审计：逐份事实核对 5 处出处错 + 2 处存疑、对抗式 9 份
       丢结论、`ecosystem.md` 12 条缺口，均已在索引行与台账内修复）
-- [x] 第二轮对抗式审阅：出处归属 3 处更正（`curl | sh` 归 Ply、整包校验为 BLAKE3 与
+- [x] 随后的对抗式审阅：出处归属 3 处更正（`curl | sh` 归 Ply、整包校验为 BLAKE3 与
       sha256 双实现、`ReleaseStringUTFChars` 为 AW/AnsolePlus/kotlin-app 三仓）；terminator
       三项出处改归 on3-terminal 两例共识与 `AndroidThin` 复查台账；`ecosystem.md` 逐句落点
       审计（107 行全文）后发现并补齐 8 处无落点断言：AnsolePlus 孤立高代理项越界未修、
       玩具组空 `catch` 与 su/Shizuku 提权、puppy 构建产物入库、on3 宽表缺 `isLowSurrogate`、
       kosh/ReTerminal 文档提供器形态、charon「全文本框镜像」不采纳、kotlin-app 测试套件
       非正例、ghostel FFI 细节
-- [x] 第三轮完整审阅（终态，17 行索引抽查 + `ecosystem.md` 107 行逐句复核 + 上游事实
+- [x] 再次完整审阅（终态，17 行索引抽查 + `ecosystem.md` 107 行逐句复核 + 上游事实
       4 项核验）：补修 5 处——主规范台账 `shafinthedev/ReTerminal` owner 更正为
       `RohitKushvaha01/ReTerminal`、ledger-closure proposal 份数口径改 105（31 + 74）、
       Ply 行号收窄为 `src/main.rs:102`、单列 fuzz 语料路径 `test/fuzz-libghostty`、
       「性能门禁行」锚点名对齐为「设备性能自动化门禁行」
-- [x] 第四轮审阅（能力裁定补齐行 37 行逐行审计 + owner 抽查 41 个）：补修 3 处——
+- [x] 能力裁定补齐后的审阅（补齐行 37 行逐行审计 + owner 抽查 41 个）：补修 3 处——
       设备性能门禁判定与现状不符（宏基准已存在并接入 CI，缺的是阈值判定）、
       `STYLE.md` 已声明界面仅简体中文（非「未声明」）、主规范 `jackpal/androidterm`
       → `jackpal/Android-Terminal-Emulator`（旧名 API 404）
-- [x] 第五轮审阅（归档可行性仿真 + 自洽性）：补修 10 处——两份 tasks 的勾选状态（ledger
-      第二／三次审阅）与验证记录（含 `-- -D warnings` 写法、`androidTest` 源集口径）、
+- [x] 归档可行性仿真后的审阅（仿真 + 自洽性）：补修 10 处——两份 tasks 的勾选状态（ledger
+      的前两次审阅）与验证记录（含 `-- -D warnings` 写法、`androidTest` 源集口径）、
       子代理分组计数笔误、`context.rs` 历史行号改现况、`level-poll` 自造术语改
       `new_output`（`AtomicBool`）、ledger proposal 的 Requirement 名与 `ecosystem.md`
       退役后表述、retirement proposal 的「主 spec 已有」与「在途新增表」归属、
       两份 spec delta 内 `docs/research` 的「已退役」口径
-- [x] 第六轮审阅（本仓事实断言核验 10 项）：全部成立（行号、常量、仓库名、CI 接线），
+- [x] 本仓事实断言核验（10 项）：全部成立（行号、常量、仓库名、CI 接线），
       未发现需改的规范缺陷
 - [x] `openspec validate --all`（33 通过 / 0 失败）与 markdownlint（`openspec/**/*.md`
       277 文件 0 issues）通过；`--strict` 的 9 项告警全为「>500 字符长 Requirement」，

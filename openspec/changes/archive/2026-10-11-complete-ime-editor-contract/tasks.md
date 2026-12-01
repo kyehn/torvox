@@ -2,7 +2,7 @@
 
 ## 核验结论
 
-### 0.1 初始现状（第二轮登记）
+### 0.1 初始现状
 
 `InputConnection` 的覆写只在 `TerminalSurface.kt` 的 `inner class ImeConnection`，
 共 5 项：`setComposingText`、`finishComposingText`、`commitText`、`sendKeyEvent`、
