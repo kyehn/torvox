@@ -18,10 +18,10 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 288 | 87839 | 653171 | 3 | 30 | 0.03% |
-| 全量 | 569 | 127965 | 970034 | 28 | 273 | 0.21% |
+| 生产 | 289 | 87878 | 653445 | 3 | 30 | 0.03% |
+| 全量 | 570 | 128005 | 970308 | 28 | 273 | 0.21% |
 
-复算日期：2026-11-30（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
+复算日期：2026-12-01（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
 
 2026-11-30 的复算发现并消除了扫描覆盖缺口：`jscpd` 默认 `--max-lines 1000`、
@@ -382,13 +382,13 @@ if __name__ == "__main__":
 
 | 仓库 | 生产 | 测试 | 合计 |
 | --- | --- | --- | --- |
-| torvox | 42933 | 52851 | 95784 |
+| torvox | 42953 | 52856 | 95809 |
 | termux-app | 26637 | 2471 | 29108 |
 | ghostty-android-terminal | 22381 | 2850 | 25231 |
 | 两个参考项目生产之和 | 49018 | 5321 | 54339 |
 
-判定：生产口径 42933 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
-52851 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
+判定：生产口径 42953 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
+52856 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
 导出相反结论」的条款，该项判定为**不可判定**，并以生产口径数字作为后续复算基线。
 不得以删测试的方式满足规模约束。
 
@@ -426,6 +426,10 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   表达式合并方向相反，净减 5 行），测试口径的 +63 行来自同一改名的 Kotlin 侧（仪器化与
   单测源集里像素采样循环、触摸派发与 import 旁的多行签名拆行）。生产口径仍低于参考项目
   之和 49018。
+  2026-12-01 的再一次复算记录生产 42933 → 42953、测试 52851 → 52856，生产文件 235 → 236 个、
+  测试文件 376 个不变；增长来自 `fonts.xml` 解析层抽成独立模块
+  （`render/font/font_db/fonts_xml.rs`）、`libghostty-vt` 上游 rev 跟进的生命周期标注调整，
+  以及本轮 8 处规范引用订正的注释改写；生产口径仍低于参考项目之和 49018。
 
 参考项目取自 `termux-app`（v0.119.0-beta.3 分支）与 `ghostty-android-terminal` 的浅克隆，
 与 `docs/specification/DESIGN.md` 点名的两个参考项目一致。
@@ -463,6 +467,10 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   `render/font/font_db.rs`（1202 行）。2026-12-01 的复算仍为 score 100、Healthy、0 errors、
   1 warning、`supportedFiles` 124、`unsupportedFiles` 0，告警仍是同一处
   `complexity/file-too-large`。
+  2026-12-01 更晚一次复算（`fonts.xml` 解析层抽成 `render/font/font_db/fonts_xml.rs` 之后）
+  为 score 100、Healthy、`errors` 0、**`warnings` 0**、`coverage.supportedFiles` 125、
+  `unsupportedFiles` 0：`font_db.rs` 因解析层拆分降到 1100 行提示线以下，先前唯一那条
+  `complexity/file-too-large` 告警随之消失。
 - clippy pedantic（一次性评估，非门禁；2026-11-27 复算）：`cargo clippy --all-targets --
   -W clippy::pedantic` 给出 605 条告警，分类为数值转换 425 条（`cast_sign_loss` 144、
   `cast_possible_truncation` 118、`cast_precision_loss` 114、`cast_possible_wrap` 49）、
@@ -609,6 +617,40 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 （1045 passed）、`cargo doc --no-deps`（`RUSTDOCFLAGS=-D warnings`）、semgrep（1771 个文件、
 0 findings / 0 errors）、`:app:detekt`、`:app:spotlessCheck`、`lintDebug`、
 `:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin` 全部通过。
+
+## 规范引用一致性核查（2026-12-01）
+
+代码、测试与构建脚本里存在大量「按规范执行」的注释。这类注释一旦引用的条款在
+`docs/specification/` 里不存在或归属错位，就会把一条并不存在的约束固化进代码，让后续维护者
+按假约束改动。2026-12-01 按声明位扫描全仓对规范条款的引用：对每个提到 `DESIGN`/`BUILD.md`/
+`STYLE.md`/`TESTING.md`/`CONFIG.md`/`PROHIBITED` 的代码行，抽出其中的引号片段，规范化（去
+反引号与加粗、空白）后在六篇规范全文里做子串匹配，命不中的逐条人工核对。
+
+本轮改掉的失实引用：
+
+| 位置 | 原引用 | 实情 | 处理 |
+| --- | --- | --- | --- |
+| `android/app/proguard-rules.pro` | 「DESIGN 日志节『Release 版本构建时应该剥离 DEBUG 和 TRACE 日志代码』」 | `DESIGN.md` 无此条款；「Release 构建必须剥离调试级日志代码」出自 `openspec/specs/logcat-hygiene/spec.md` 的同名 Requirement | 改引该 Requirement，并补上「发布构建有门禁断言剥离真的发生」的锚点 |
+| `android/app/src/main/java/terminal/emulator/settings/TermuxProperties.kt` | 「默认列数仍守 DESIGN.md 修饰键栏节的『默认 2 行 7 列』」 | `DESIGN.md` 修饰键栏节只写「布局与 Termux 保持一致」，没有行列数 | 改述为「默认列数取 termux 上游的两行各七键（DESIGN 修饰键栏节要求布局与 Termux 一致）」 |
+| `android/app/src/test/java/terminal/emulator/ui/ModifierBarLayoutTest.kt` | 「DESIGN.md 修饰键栏节的默认布局是 2 行 7 列」 | 同上 | 改述为「默认布局取 termux 上游的两行各七键」 |
+| `android/app/src/main/java/terminal/emulator/ui/SettingsLogLevelSection.kt` | 「DESIGN 日志节：『Release 和 Debug 的列表应该不同』」 | 该要求出自 `openspec/specs/logcat-hygiene/spec.md`（Debug 与 Release 的可选等级列表 MUST 不同） | 改引该规范条款 |
+| `native/src/render/font/font_db.rs` | 「DESIGN 字体节要求『遵循 Android 系统 fonts.xml』」 | `DESIGN.md` 的原话是「默认使用 `/system/etc/fonts.xml` 的 monospace 字体」 | 改用规范原话 |
+| `android/app/src/androidTest/java/terminal/emulator/FontFileOverrideInstrumentedTest.kt` | 「TESTING.md『复制字体文件到 font.ttf 后字体被正确设置，检查字形』」 | `TESTING.md` 原句点名 `MapleMonoNormal-NF-CN-Medium.ttf` 与 `.termux/font.ttf` 路径 | 补全引文，并说明本用例复制的是模拟器镜像内的系统字体文件 |
+| `android/app/src/androidTest/java/terminal/emulator/DocumentsProviderInstrumentedTest.kt` | 「（DESIGN 终端页文本选择节）」 | 文档提供者的可读可写要求在 `DESIGN.md` 的「软件」节 | 改指「软件」节 |
+| `native/src/android/mod.rs` | 「构建规范『发布构建的日志等级 INFO』」 | `BUILD.md` 原句是「release 构建的日志等级 `INFO`/`Info`」 | 改用规范原话 |
+
+同一轮里逐项复核并确认**一致**、无需改动的断言：`CONFIG.md` 声明的 20 个
+`termux.properties` 键与解析器实现的 20 个键逐个对上（`shortcut.create-session` /
+`shortcut.next-session` / `shortcut.previous-session` 由 `SessionShortcut` 枚举实现，
+`shortcut.rename-session` 按 `prohibited-features` 规约跳过并明确报告）；`DESIGN.md` 的
+Shell 环境变量白名单（14 个透传项）与取值逐项对上 `native/src/terminal/pty/env.rs`；
+默认修饰键布局与上游 `DEFAULT_IVALUE_EXTRA_KEYS` 同为两行各七键且键序一致；13 个终端主题名
+与规范点名一致；`BUILD.md` 的 SDK 版本、ABI 集合、Java 版本、签名、`versionCode`/`versionName`
+与 `android/app/build.gradle.kts` 一致；Rust `edition = 2024` 与 `rust-version = 1.100` 与
+`native/Cargo.toml` 一致；`STYLE.md` 要求的「不得定义任何 crate features」「仓库不保存许可证
+文件」「只支持英文与简体中文」「代码里不得出现 git 短哈希」在仓内均成立；`PROHIBITED.md`
+列出的 22 类禁止实现逐项在代码里查不到（`contentDescription` 只用于 Compose 语义与 UI 测试，
+`SettingsScreen` 还主动清掉语义树使 TalkBack 读不到终端内容，与「无障碍朗读」禁令同向）。
 
 ## 依赖活跃度
 
@@ -760,7 +802,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 
 | 项 | 规范依据 | 落地方案（未实施） | 当次实测基线 |
 | --- | --- | --- | --- |
-| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60 --max-lines 100000 --max-size 10mb` 两步 | aislop：score 100、Healthy、0 errors、1 warning、supportedFiles 124；jscpd：生产口径 3 处克隆 / 30 行 / 0.03%（显式上限口径；缺上限时只扫到 276 个源文件，静默跳过 12 个生产文件） |
+| aislop 与 jscpd 代码检查门禁 | `docs/specification/TESTING.md` 环境节 | `scripts/check.nu` 与 CI 增 `npx aislop@latest scan` 与 `npx jscpd@latest --min-lines 8 --min-tokens 60 --max-lines 100000 --max-size 10mb` 两步 | aislop：score 100、Healthy、0 errors、0 warnings、supportedFiles 125；jscpd：生产口径 3 处克隆 / 30 行 / 0.03%（显式上限口径；缺上限时只扫到 276 个源文件，静默跳过 12 个生产文件） |
 | rapidocr OCR 自动化 | `docs/specification/TESTING.md` 环境节 | `scripts/` 增 OCR 判定脚本并在 CI 模拟器步骤调用 | 未实跑（本次无截图产物） |
 | CI 产物哈希比对 | `vercel-labs-wterm` 研究结论 | CI 增产物 sha256 记录步骤 | CI 现无产物哈希步骤 |
 | Android 15+ 16KB 页 `.so` 对齐 | `GlobalTechInfo-RedTerm` 研究结论 | `android/app/build.gradle.kts` 按 AGP 16KB 对齐指南调整打包 | `android/app/build.gradle.kts` 现无 16KB 对齐配置 |
@@ -772,13 +814,35 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复率 MUST NOT 高于
 当次基线，新增克隆 MUST 逐处给出不修的具体理由。
 
+2026-12-01 新增的三项属规范自身的事实性缺口，一并落在 `docs/specification/` 禁改区，只登记
+事实与验收判据，未经维护者明确同意不实施：
+
+| 项 | 规范依据 | 落地方案（未实施） | 当次实测基线 |
+| --- | --- | --- | --- |
+| `docs/specification/DESIGN.md`「软件」节末条被截断 | `STYLE.md` 文档节「表述代码位置不使用易变动的行数」；`AGENTS.md` 禁改区 | 补全该条末尾的省略内容（现状以「等目…」结束，读者无法得知除 `usr/tmp` 外还禁止自动清理哪些路径） | 末句原文止于「不自动清理 `/data/data/com.termux/files/usr/tmp` 等目…」，省略号前为残缺的「目录」；`docs/specification/` 属禁改区，未改 |
+| `docs/specification/STYLE.md`「Android」节点名的 lint issue id 不存在 | `STYLE.md`「Android」节 | 把 `MIN_SDK_VERSION_GREATER_THAN_TARGET_SDK` 改为 AGP 实际提供的 issue id，或删去该名字只保留「关闭目标 SDK 过期检查」的意图 | AGP 9.9 的 `lint-checks` 32.6.0-alpha07 只提供 `ExpiredTargetSdkVersion` 与 `MinSdkTooLow`（后者指库的 minSdk 高于应用，与目标 SDK 无关）；全量 lint 报告只剩 `PluralsCandidate` 一条，`android/app/lint.xml` 已 ignore `ExpiredTargetSdkVersion`，意图已达成；`docs/specification/` 属禁改区，未改 |
+| `docs/specification/STYLE.md`「通用」节禁止轮次表述的适用范围 | `STYLE.md`「通用」节「不在代码、注释、提交消息或文档中使用 Round-xxx/第x轮 等表述」 | 明确该条只禁带序号的轮次计数（`Round-N` / `第 N 轮`），相对表述（`本轮` / `该轮` / `轮次`）不在其列；否则需改写约 370 处归档与留档表述 | 已按「只禁带序号计数」执行：带序号的 38 处全部改写为内容化表述（`前次审计`、`既有变更`、日期标题等）；相对表述 `本轮` 303 处、`该轮` 17 处、`轮次` 50 处未改；目录名里的 `third-pass` / `round2` 属路径标识而非文档措辞，未改 |
+
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **19**（2026-11-24 起，最近一次 2026-12-01：
+静态形状扫描与依赖事实复算。当前计数为 **20**（2026-11-24 起，最近一次 2026-12-01：
 2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 三次、
-2026-11-30 四次、2026-12-01 一次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
+2026-11-30 四次、2026-12-01 两次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
 基线逐项对照，出现偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
+
+2026-12-01 的第二次复算（规范引用订正与归档清理之后）对照结果：
+
+- 重复率：生产 3 处 / 全量 28 处 / 严格口径 50 处，克隆集合逐字未变；行数与 token 随代码树
+  变化（生产 87840 → 87878 行、全量 127965 → 128005 行），来源已写明。
+- 代码规模：生产 SLOC 42933 → 42953、测试 52851 → 52856，生产文件 235 → 236 个，生产口径
+  仍低于两个参考项目之和 49018。
+- 静态形状：`unwrap` 0、`expect` 27、`panic!` 5、`todo` 0、`unimplemented` 0、`unsafe` 130，
+  与基线逐项一致；semgrep 57 条规则扫过 1771 个文件，0 findings、0 errors。
+- aislop：score 100、Healthy、0 errors、**0 warnings**、`supportedFiles` 125（`font_db.rs`
+  因解析层拆分降到行数提示线以下，先前唯一那条 `complexity/file-too-large` 告警消失）。
+- JNI 导出面：Kotlin `external fun` 76 ↔ Rust `Java_terminal_emulator_bridge_NativeBridge_*`
+  导出 76，零孤儿、零重复定义。
 
 2026-11-27 的六次复算对照结果：
 
@@ -898,6 +962,14 @@ KDoc 续行所致（行数按文件行计，SLOC 不计注释，故 SLOC 仍为 
 克隆集合与规模（生产 3 处 / 全量 28 处 / 严格口径 50 处）逐项不变；形状扫描逐项一致
 （`unwrap` 0、`expect` 27、`panic!` 5、`unsafe` 130），semgrep 0 findings、0 errors，JNI 导出面
 76 对 76 且无孤儿、无重复定义。
+
+- 2026-12-01：规范引用订正与归档清理后的复算。生产 87840 → 87878 行、全量 127965 → 128005 行
+（生产口径源文件 288 → 289 个、全量 569 → 570 个）；增长来自 `fonts.xml` 解析层抽成
+`render/font/font_db/fonts_xml.rs`（新增一个生产文件）、`libghostty-vt` 上游 rev 跟进带来的
+生命周期标注调整，以及本轮 8 处规范引用订正的注释改写。克隆集合逐项不变（生产仍是
+`SettingsBootstrapSection`/`SettingsShellSection` 11 行、`SettingsAppearanceSection`/
+`SettingsLogLevelSection` 9 行、`launcher_monochrome.xml`/`logo_art.xml` 13 行三处），tokens
+653171 → 653445 随行数同向变化，严格口径仍是 50 处 / 330 行 / 0.48%。
 
 2026-12-01 拆分 `render/font/font_db.rs` 后的复算（拆出 `font_db/fonts_xml.rs`，纯移动）：
 生产口径源文件 288 → 289、87840 → 87850 行、tokens 653171 → 653249，克隆仍是 3 处 /
