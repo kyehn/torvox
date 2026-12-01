@@ -21,7 +21,7 @@ impl super::GhosttyTerminal {
     /// 逐字段覆写。漏写任一字段都会让本次事件沿用上一次的取值。
     pub(crate) fn encode_mouse_event_into(
         encoders: &mut Encoders<'_>,
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         out: &mut Vec<u8>,
         position: (f32, f32),
         action: mouse::Action,

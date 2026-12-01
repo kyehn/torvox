@@ -35,7 +35,7 @@ impl super::GhosttyTerminal {
     /// 跳过干净快照（网格级）由 `snapshot_needs_rebuild` 在上层完成，与行级判定
     /// 是同一决策的两层：网格未变时本函数根本不执行。
     pub(crate) fn build_cell_data<'alloc>(
-        terminal: &Terminal<'alloc, '_>,
+        terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
         mirrors: &ScreenMirrors<'_>,
@@ -526,7 +526,7 @@ impl super::GhosttyTerminal {
     }
 
     pub(crate) fn build_snapshot(
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
     ) -> GridSnapshot {
@@ -700,7 +700,7 @@ impl super::GhosttyTerminal {
     pub(crate) fn apply_style_to_snapshot(
         data: &mut CellSnapshot,
         style: &libghostty_vt::style::Style,
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
     ) {
@@ -727,7 +727,7 @@ impl super::GhosttyTerminal {
     /// 一旦分歧，测试就会对着与 GPU 不同的颜色下断言。不设兜底——主题由构造参数给定，
     /// 不存在"查不到"。
     pub(crate) fn build_dumped_grid(
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
     ) -> DumpedGrid {
@@ -850,7 +850,7 @@ impl super::GhosttyTerminal {
     /// 标准 config/状态接线。
     pub(crate) fn refresh_cell_data<'alloc>(
         config: &RunConfig,
-        terminal: &libghostty_vt::terminal::Terminal<'alloc, '_>,
+        terminal: &libghostty_vt::terminal::Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
         last_push: &mut Option<super::FramePushState>,
@@ -876,7 +876,7 @@ impl super::GhosttyTerminal {
         cell_data_mailbox: &FrameMailbox,
         frame_wake: Option<&crate::terminal::session::OutputWake>,
         mirrors: &ScreenMirrors<'_>,
-        terminal: &Terminal<'alloc, '_>,
+        terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
         last_push: &mut Option<super::FramePushState>,

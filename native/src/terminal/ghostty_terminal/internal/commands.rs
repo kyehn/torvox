@@ -17,7 +17,7 @@ impl super::GhosttyTerminal {
     pub(super) fn apply_command<'term>(
         command: Command,
         config: &RunConfig,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -86,7 +86,7 @@ impl super::GhosttyTerminal {
     /// 处理终端输出。
     fn apply_write<'term>(
         data: &[u8],
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -135,7 +135,7 @@ impl super::GhosttyTerminal {
         name: &str,
         palette: &crate::terminal::theme::Palette,
         config: &RunConfig,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -170,7 +170,7 @@ impl super::GhosttyTerminal {
     /// 直到下一次输出。
     fn apply_cursor_style(
         style: CursorStyle,
-        terminal: &mut Terminal<'_, '_>,
+        terminal: &mut Terminal<'_>,
         state: &mut CommandState,
         batch: &mut BatchState,
     ) {
@@ -196,7 +196,7 @@ impl super::GhosttyTerminal {
     /// 上游只在查询（`CSI ? 996 n`）时作答，不会因默认色改变而主动上报；而
     /// shell/编辑器跟随系统明暗靠的正是 2031 模式下的这条**主动**通知。门控在
     /// 模式位上：程序没声明关心明暗时不得往它的输入流里塞未经请求的字节。
-    fn report_color_scheme_on_change(terminal: &Terminal<'_, '_>, config: &RunConfig, dark: bool) {
+    fn report_color_scheme_on_change(terminal: &Terminal<'_>, config: &RunConfig, dark: bool) {
         use libghostty_vt::mode::Mode;
         use libghostty_vt::report::ColorScheme;
         match terminal.mode(Mode::COLOR_SCHEME_REPORT) {
@@ -232,7 +232,7 @@ impl super::GhosttyTerminal {
         rows: u32,
         cols: u32,
         config: &RunConfig,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -278,7 +278,7 @@ impl super::GhosttyTerminal {
         cell_width: u32,
         cell_height: u32,
         config: &RunConfig,
-        terminal: &mut Terminal<'_, '_>,
+        terminal: &mut Terminal<'_>,
     ) -> CommandOutcome {
         let (Ok(cols), Ok(rows)) = (terminal.cols(), terminal.rows()) else {
             return CommandOutcome::EndBatch;
@@ -299,7 +299,7 @@ impl super::GhosttyTerminal {
     fn apply_scroll_viewport<'term>(
         target: ViewportTarget,
         request_id: u64,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -346,7 +346,7 @@ impl super::GhosttyTerminal {
 
     /// RIS 全重置：恢复初始状态并清空回滚；全部帧缓存失效。
     fn apply_reset<'term>(
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -367,7 +367,7 @@ impl super::GhosttyTerminal {
     /// 终端持有化：选区经 `set_selection` 安装为终端状态（上游转为跟踪引用，
     /// 随滚动/输出/重排跟随文本）。选区变化改变每行反白，需重推帧。
     fn apply_set_selection<'term>(
-        terminal: &Terminal<'term, '_>,
+        terminal: &Terminal<'_>,
         start: (u32, u32),
         end: (u32, u32),
         extractors: &mut RenderExtractors<'term>,
@@ -384,7 +384,7 @@ impl super::GhosttyTerminal {
 
     /// 清除线性活动选区。
     fn apply_clear_selection<'term>(
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
         batch: &mut BatchState,
@@ -404,7 +404,7 @@ impl super::GhosttyTerminal {
     /// 网格未变则克隆上次建好的缓存，省下逐格 ghostty FFI 重建。
     fn apply_snapshot(
         tx: flume::Sender<Arc<GridSnapshot>>,
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         state: &mut CommandState,
     ) {
         let needs_rebuild =

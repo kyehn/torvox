@@ -12,7 +12,7 @@ impl super::GhosttyTerminal {
     /// true，由 run 循环按 `Command::SetSelection` 同款规则失效行缓存并重推帧。
     pub(super) fn process_query<'term>(
         query: Query,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         state: &mut CommandState,
         extractors: &mut RenderExtractors<'term>,
         query_context: &mut QueryContext<'term>,
@@ -374,7 +374,7 @@ impl super::GhosttyTerminal {
     pub(super) fn drain_queries<'term>(
         query_receiver: &flume::Receiver<Query>,
         first: Option<Query>,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         state: &mut CommandState,
         extractors: &mut RenderExtractors<'term>,
         query_context: &mut QueryContext<'term>,
@@ -401,7 +401,7 @@ impl super::GhosttyTerminal {
     ///
     /// 与 [`Self::read_line_text_impl`] 的区别是空单元不占位。全量文本面向
     /// 「这一行写了什么」，语义与 [`Self::build_dumped_grid`] 的消费侧一致。
-    pub(crate) fn read_all_text_row_impl(terminal: &Terminal<'_, '_>, row: u32) -> String {
+    pub(crate) fn read_all_text_row_impl(terminal: &Terminal<'_>, row: u32) -> String {
         let cols = grid_cols(terminal);
         let mut text = String::new();
         for col in 0..cols {
@@ -419,7 +419,7 @@ impl super::GhosttyTerminal {
     /// 字符下标即列号，故供需要按列寻址的消费方使用（选区拖动经 JNI 的
     /// `scrollbackLine` 取行文本后按列换算）。搜索高亮不用此读口：它按列填充会把宽字符拆成「字 + 空格」，
     /// CJK 多字命中因而无法定位到整字，见 [`Self::selection_endpoint_columns`]。
-    pub(crate) fn read_line_text_impl(terminal: &Terminal<'_, '_>, row: u32) -> Option<String> {
+    pub(crate) fn read_line_text_impl(terminal: &Terminal<'_>, row: u32) -> Option<String> {
         let cols = grid_cols(terminal);
         let mut text = String::new();
         for col in 0..cols {

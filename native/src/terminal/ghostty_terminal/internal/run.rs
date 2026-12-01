@@ -8,6 +8,116 @@ use super::{
     try_send,
 };
 
+// ── 上游 VT 回调宿主 ─────────────────────────────────────────
+
+/// 所有上游回调的宿主：持有各回调共享的接收端，与终端同生命周期。
+///
+/// 回调都在 VT 写入路径上同步执行：不得阻塞、不得 panic。
+struct EffectHandlers {
+    response_buffer: Arc<parking_lot::Mutex<Vec<Vec<u8>>>>,
+    clipboard_tx: flume::Sender<(String, String)>,
+    notification_queue: Arc<NotificationQueue>,
+    bell_flag: Arc<std::sync::atomic::AtomicBool>,
+    cell_size_px: Arc<(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32)>,
+    truncation_log: crate::slow_log::CountedLogThrottle,
+    drop_log: crate::slow_log::CountedLogThrottle,
+}
+
+impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
+    /// 终端应答（DECRPM、DSR、DA 等）回写 PTY：只入队，由调用方在 flush 后收割。
+    fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
+        self.response_buffer.lock().push(data.to_vec());
+    }
+}
+
+impl libghostty_vt::effect::OnBell for EffectHandlers {
+    /// 响铃只置无锁标志，收割方每帧取走复位；原子量恰好满足无阻塞要求。
+    fn on_bell(&mut self, _terminal: &Terminal<'_>) {
+        self.bell_flag.store(true, Ordering::Release);
+    }
+}
+
+impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
+    fn on_clipboard_write<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        write: libghostty_vt::effect::ClipboardWrite<'t>,
+    ) -> libghostty_vt::effect::Replied {
+        // 选择器字母沿用 xterm 约定（Kotlin 侧原样透传）：c=剪贴板、p=主选区、s=次选区。
+        let selection = match write.location() {
+            libghostty_vt::effect::ClipboardLocation::Standard => "c",
+            libghostty_vt::effect::ClipboardLocation::Primary => "p",
+            libghostty_vt::effect::ClipboardLocation::Selection => "s",
+        }
+        .to_string();
+        let mut fallback: Option<&[u8]> = None;
+        let mut chosen: Option<&[u8]> = None;
+        for content in write.contents() {
+            if fallback.is_none() {
+                fallback = Some(content.data);
+            }
+            if content.mime.starts_with(b"text/") {
+                chosen = Some(content.data);
+                break;
+            }
+        }
+        let payload = chosen.or(fallback).unwrap_or(&[]);
+        // OSC 52 的负载由被测程序任意大，而下游是 `String` 事件、事件队列与
+        // Kotlin 侧剪贴板：一份几十 MB 的负载会一路复制到 UI 线程并撑爆内存。
+        // 上限取「远超任何真实剪贴板内容、又不至于拖垮进程」的量级，并在
+        // 截断时显式记录——静默截断只会让用户拿到半个剪贴板却不知为何。
+        let (payload, truncated) = truncate_clipboard_payload(payload);
+        let text = String::from_utf8_lossy(payload).into_owned();
+        if truncated {
+            warn_payload_truncated(&self.truncation_log);
+        }
+        // 通道满（`bounded(16)`）且消费侧（渲染暂停时停调）跟不上时丢弃——
+        // 阻塞 VT 线程更糟。丢则记日志并回 `Busy`，不静默。
+        if self.clipboard_tx.try_send((selection, text)).is_err() {
+            warn_clipboard_dropped(&self.drop_log);
+            write
+                .reply(Err(libghostty_vt::effect::ClipboardWriteError::Busy))
+                .finish()
+        } else {
+            write.reply(Ok(())).finish()
+        }
+    }
+}
+
+impl libghostty_vt::effect::OnDesktopNotification for EffectHandlers {
+    /// OSC 9 / OSC 777 负载是程序给出的原始字节（上游文档写明不保证 UTF-8），
+    /// 按替换字符口径解码：保留可读内容，又不让一条通知带崩进程。
+    /// 队列满时丢最旧的一条并限频告警，绝不阻塞 VT 线程。
+    fn on_desktop_notification<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        notification: libghostty_vt::effect::DesktopNotification<'t>,
+    ) {
+        let title = String::from_utf8_lossy(notification.title()).into_owned();
+        let body = String::from_utf8_lossy(notification.body()).into_owned();
+        self.notification_queue.push((title, body));
+    }
+}
+
+impl libghostty_vt::effect::OnSize for EffectHandlers {
+    /// XTWINOPS 尺寸查询（CSI 14/16/18t）：行列取终端实时值，单元格像素取本层
+    /// 回填的共享几何（Resize 填默认，SetCellPixelSize 填真实字形度量）。
+    fn on_size(
+        &mut self,
+        terminal: &Terminal<'_>,
+    ) -> Option<libghostty_vt::report::SizeReportSize> {
+        let (Ok(rows), Ok(cols)) = (terminal.rows(), terminal.cols()) else {
+            return None;
+        };
+        Some(libghostty_vt::report::SizeReportSize {
+            rows,
+            columns: cols,
+            cell_width: self.cell_size_px.0.load(Ordering::Acquire),
+            cell_height: self.cell_size_px.1.load(Ordering::Acquire),
+        })
+    }
+}
+
 // ── VT 线程主循环 ────────────────────────────────────────────
 
 impl super::GhosttyTerminal {
@@ -188,7 +298,7 @@ impl super::GhosttyTerminal {
     fn finish_command_batch<'term>(
         config: &RunConfig,
         taken_query: Option<Query>,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         query_context: &mut QueryContext<'term>,
         state: &mut CommandState,
@@ -218,7 +328,7 @@ impl super::GhosttyTerminal {
     fn respond_queries_and_publish<'term>(
         config: &RunConfig,
         taken_query: Option<Query>,
-        terminal: &mut Terminal<'term, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         query_context: &mut QueryContext<'term>,
         state: &mut CommandState,
@@ -252,7 +362,7 @@ impl super::GhosttyTerminal {
     /// 旧帧。抽取成本由「每批至多构建一帧」约束，而不是由丢弃最新帧约束。
     fn publish_cell_data<'alloc>(
         config: &RunConfig,
-        terminal: &mut Terminal<'alloc, '_>,
+        terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'alloc>,
         state: &mut CommandState,
     ) {
@@ -270,93 +380,43 @@ impl super::GhosttyTerminal {
         state.cell_data_dirty = false;
     }
 
-    /// 注册 OSC 52 剪贴板写回回调。
+    /// 安装上游 VT 回调宿主。
     ///
-    /// 上游要求回调返回前必须 `reply`，否则视为拒绝写入并暂停 VT 流。
-    /// OSC 52 无应答时取值被丢弃，但调用本身不可省略。
-    pub(crate) fn register_clipboard_write_callback(
-        terminal: &mut Terminal<'_, '_>,
-        clipboard_tx: flume::Sender<(String, String)>,
-    ) {
-        // 两类诊断各持一把带计数的闸门：它们是不同的事（负载被截断、写入被丢弃），
-        // 共用一把会让先到的诊断吞掉后到的次数。两者都在可被程序洪泛的路径上，
-        // 逐条告警会把 logcat 刷满，而窗口内发生了多少次正是排障要的形状。
-        let truncation_log = crate::slow_log::CountedLogThrottle::new();
-        let drop_log = crate::slow_log::CountedLogThrottle::new();
-        let result = terminal.on_clipboard_write(move |_terminal, write| {
-            // 选择器字母沿用 xterm 约定（Kotlin 侧原样透传）：c=剪贴板、p=主选区、s=次选区。
-            let selection = match write.location() {
-                libghostty_vt::effect::ClipboardLocation::Standard => "c",
-                libghostty_vt::effect::ClipboardLocation::Primary => "p",
-                libghostty_vt::effect::ClipboardLocation::Selection => "s",
-            }
-            .to_string();
-            let mut fallback: Option<&[u8]> = None;
-            let mut chosen: Option<&[u8]> = None;
-            for content in write.contents() {
-                if fallback.is_none() {
-                    fallback = Some(content.data);
-                }
-                if content.mime.starts_with(b"text/") {
-                    chosen = Some(content.data);
-                    break;
-                }
-            }
-            let payload = chosen.or(fallback).unwrap_or(&[]);
-            // OSC 52 的负载由被测程序任意大，而下游是 `String` 事件、事件队列与
-            // Kotlin 侧剪贴板：一份几十 MB 的负载会一路复制到 UI 线程并撑爆内存。
-            // 上限取「远超任何真实剪贴板内容、又不至于拖垮进程」的量级，并在
-            // 截断时显式记录——静默截断只会让用户拿到半个剪贴板却不知为何。
-            let (payload, truncated) = truncate_clipboard_payload(payload);
-            let text = String::from_utf8_lossy(payload).into_owned();
-            if truncated {
-                warn_payload_truncated(&truncation_log);
-            }
-            // 通道满（`bounded(16)`）且消费侧（渲染暂停时停调）跟不上时丢弃——
-            // 阻塞 VT 线程更糟。丢则记日志并回 `Busy`，不静默。
-            if clipboard_tx.try_send((selection, text)).is_err() {
-                warn_clipboard_dropped(&drop_log);
-                write
-                    .reply(Err(libghostty_vt::effect::ClipboardWriteError::Busy))
-                    .finish();
-            } else {
-                write.reply(Ok(())).finish();
-            }
-        });
-        if let Err(error) = result {
-            log::error!(
-                "ghostty_terminal: on_clipboard_write callback registration failed: {error}"
-            );
-        }
-    }
-
-    /// 注册 OSC 9 / OSC 777 桌面通知回调。
-    ///
-    /// 上游把两类序列归到同一条 `show_desktop_notification` 命令；负载是程序给出的
-    /// 原始字节（上游文档写明不保证 UTF-8），故按替换字符口径解码——保留可读内容，
-    /// 又不让一条通知带崩进程。回调在 VT 写入路径上同步执行：队列满时丢最旧的一条
-    /// 并限频告警，绝不阻塞 VT 线程。
-    pub(crate) fn register_desktop_notification_callback(
-        terminal: &mut Terminal<'_, '_>,
-        notification_queue: Arc<NotificationQueue>,
-    ) {
-        let result = terminal.on_desktop_notification(move |_terminal, notification| {
-            let title = String::from_utf8_lossy(notification.title()).into_owned();
-            let body = String::from_utf8_lossy(notification.body()).into_owned();
-            notification_queue.push((title, body));
-        });
-        if let Err(error) = result {
-            log::error!(
-                "ghostty_terminal: on_desktop_notification callback registration failed: {error}"
-            );
-        }
+    /// libghostty-vt 0.2.1 起回调改为「注册一个宿主类型 + 逐项登记 trait」，
+    /// 宿主与终端同生命周期。所有回调都在 VT 写入路径上同步执行，不得阻塞、
+    /// 不得 panic（上游 trampoline 不在 unwind 边界内，panic 会带走整个进程）。
+    fn install_effects(
+        terminal: &mut Terminal<'_>,
+        config: &RunConfig,
+    ) -> Result<(), libghostty_vt::Error> {
+        let effects = terminal.register_effects(EffectHandlers {
+            response_buffer: Arc::clone(&config.response_buffer),
+            clipboard_tx: config.clipboard_tx.clone(),
+            notification_queue: Arc::clone(&config.notification_queue),
+            bell_flag: Arc::clone(&config.bell_flag),
+            cell_size_px: Arc::clone(&config.cell_size_px),
+            // 两类诊断各持一把带计数的闸门：它们是不同的事（负载被截断、写入被丢弃），
+            // 共用一把会让先到的诊断吞掉后到的次数。两者都在可被程序洪泛的路径上，
+            // 逐条告警会把 logcat 刷满，而窗口内发生了多少次正是排障要的形状。
+            truncation_log: crate::slow_log::CountedLogThrottle::new(),
+            drop_log: crate::slow_log::CountedLogThrottle::new(),
+        })?;
+        // 链式登记：任一项失败即整体失败，宿主本身仍留在终端里，
+        // 已登记的回调照常工作（与逐项注册时代语义一致）。
+        effects
+            .with_on_pty_write()?
+            .with_on_bell()?
+            .with_on_clipboard_write()?
+            .with_on_desktop_notification()?
+            .with_on_size()?;
+        Ok(())
     }
 
     /// 创建上游终端实例并注册应答回调：回滚上限、Kitty 介质、PTY 回写、
     /// OSC 52 写回、OSC 9/777 通知与 XTWINOPS 尺寸。
     ///
     /// 返回 `None` 表示终端实例创建失败，调用方据此退出 VT 线程。
-    pub(crate) fn configure_terminal(config: &RunConfig) -> Option<Terminal<'_, '_>> {
+    pub(crate) fn configure_terminal(config: &RunConfig) -> Option<Terminal<'_>> {
         let Ok(mut terminal) = Terminal::new(config.cols, config.rows) else {
             log::error!("ghostty_terminal: Terminal::new failed — thread exiting");
             return None;
@@ -393,53 +453,9 @@ impl super::GhosttyTerminal {
         {
             log::error!("ghostty_terminal: set_kitty_image_temp_file_dir failed: {error}");
         }
-        // 注册终端应答的 PTY 回写回调
-        // （DECRPM 模式报告、DSR、DA 等）
-        if let Err(error) = terminal.on_pty_write({
-            let response_buffer = Arc::clone(&config.response_buffer);
-            move |_terminal, data| {
-                response_buffer.lock().push(data.to_vec());
-            }
-        }) {
-            log::error!("ghostty_terminal: on_pty_write callback registration failed: {error}");
-        }
-        // OSC 52 剪贴板写入改走上游回调：序列直达 Ghostty，事件经通道推送、
-        // 由调用方在 flush 后收割。本仓不再自建 OSC 解析器；try_send 永不阻塞
-        // VT 线程；OSC 52 读取请求（`?`）上游明确忽略，仍由 OutputProcessor
-        // 的最小扫描器拦截（FR-036）。
-        Self::register_clipboard_write_callback(&mut terminal, config.clipboard_tx.clone());
-        // OSC 9 / OSC 777 桌面通知（前台应用内提示、后台系统通知）：走上游
-        // on_desktop_notification 回调，本仓不另建 OSC 解析器。
-        Self::register_desktop_notification_callback(
-            &mut terminal,
-            Arc::clone(&config.notification_queue),
-        );
-        // 终端响铃（BEL，0x07）走上游 on_bell 回调：只置无锁标志，收割方每帧
-        // 取走复位。回调在 VT 写入路径上同步执行，不得阻塞——原子量恰好满足。
-        if let Err(error) = terminal.on_bell({
-            let bell_flag = Arc::clone(&config.bell_flag);
-            move |_terminal| bell_flag.store(true, std::sync::atomic::Ordering::Release)
-        }) {
-            log::error!("ghostty_terminal: on_bell callback registration failed: {error}");
-        }
-        // XTWINOPS 尺寸查询（CSI 14/16/18t）走上游 on_size 回调：行列取终端
-        // 实时值，单元格像素取本层回填的共享几何（Resize 填默认，
-        // SetCellPixelSize 填真实字形度量）。无锁读取，永不阻塞 VT 线程。
-        if let Err(error) = terminal.on_size({
-            let cell_size_px = Arc::clone(&config.cell_size_px);
-            move |terminal| {
-                let (Ok(rows), Ok(cols)) = (terminal.rows(), terminal.cols()) else {
-                    return None;
-                };
-                Some(libghostty_vt::report::SizeReportSize {
-                    rows,
-                    columns: cols,
-                    cell_width: cell_size_px.0.load(Ordering::Acquire),
-                    cell_height: cell_size_px.1.load(Ordering::Acquire),
-                })
-            }
-        }) {
-            log::error!("ghostty_terminal: on_size callback registration failed: {error}");
+        // 应答回写、剪贴板、通知、响铃与 XTWINOPS 尺寸全部走同一个回调宿主。
+        if let Err(error) = Self::install_effects(&mut terminal, config) {
+            log::error!("ghostty_terminal: effect handler registration failed: {error}");
         }
         Some(terminal)
     }
@@ -449,7 +465,7 @@ impl super::GhosttyTerminal {
     /// OSC 4 调色板覆盖由上游处理），故内嵌方必须直接推送主题色；
     /// 否则终端会保留内置的 xterm 调色板。
     pub(crate) fn apply_theme(
-        terminal: &mut libghostty_vt::terminal::Terminal<'_, '_>,
+        terminal: &mut libghostty_vt::terminal::Terminal<'_>,
         palette: &crate::terminal::theme::Palette,
     ) {
         if terminal
@@ -491,7 +507,7 @@ impl super::GhosttyTerminal {
     /// 覆盖）；未设置或读不到时回退到 `default`。取代了历史上的静态
     /// 16 色表 + xterm 公式，后者会静默忽略 OSC 4 改色。
     pub(crate) fn resolve_style_color(
-        terminal: &Terminal<'_, '_>,
+        terminal: &Terminal<'_>,
         color: libghostty_vt::style::StyleColor,
         default: [f32; 4],
     ) -> [f32; 4] {

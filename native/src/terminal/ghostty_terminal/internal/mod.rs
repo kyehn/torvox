@@ -244,12 +244,12 @@ impl QueryContext<'_> {
 
 /// 终端网格列数：ghostty 断开时回退 `DISCONNECTED_COLS`。调用方一律经此取值，
 /// 不重复写回退链。
-fn grid_cols(terminal: &Terminal<'_, '_>) -> u32 {
+fn grid_cols(terminal: &Terminal<'_>) -> u32 {
     terminal.cols().map_or(DISCONNECTED_COLS, u32::from)
 }
 
 /// 终端网格行数：ghostty 断开时回退 `DISCONNECTED_ROWS`（与 `grid_cols` 对称）。
-fn grid_rows(terminal: &Terminal<'_, '_>) -> u32 {
+fn grid_rows(terminal: &Terminal<'_>) -> u32 {
     terminal.rows().map_or(DISCONNECTED_ROWS, u32::from)
 }
 
@@ -260,7 +260,7 @@ fn grid_rows(terminal: &Terminal<'_, '_>) -> u32 {
 /// 上游返回 `usize`，本仓的行号口径是 `u32`。超出 `u32::MAX` 的回滚量在物理上
 /// 不可达（每行至少占一份单元内存），但窄化转换会静默回绕，故显式判定并按
 /// `u32::MAX` 截断——下游只做加法与比较，截断后仍是上界，不会回绕成小数。
-fn scrollback_len(terminal: &Terminal<'_, '_>) -> u32 {
+fn scrollback_len(terminal: &Terminal<'_>) -> u32 {
     let rows = terminal.scrollback_rows().unwrap_or_else(|error| {
         log::warn!("ghostty_terminal: scrollback_rows query failed: {error}");
         0
@@ -275,7 +275,7 @@ fn scrollback_len(terminal: &Terminal<'_, '_>) -> u32 {
 /// 活动区底边推远，视口行号不动。
 ///
 /// 上游把视口偏移缓存起来，读取是摊还 O(1)。
-fn viewport_row(terminal: &Terminal<'_, '_>) -> u32 {
+fn viewport_row(terminal: &Terminal<'_>) -> u32 {
     terminal.scrollbar().map_or_else(
         |error| {
             log::warn!("ghostty_terminal: scrollbar query failed: {error}");
@@ -289,7 +289,7 @@ fn viewport_row(terminal: &Terminal<'_, '_>) -> u32 {
 }
 
 /// 单格码点直读：调用方保证列在界内，不逐格查网格宽度。
-fn cell_codepoint(terminal: &Terminal<'_, '_>, row: u32, col: u32) -> u32 {
+fn cell_codepoint(terminal: &Terminal<'_>, row: u32, col: u32) -> u32 {
     terminal
         .grid_ref(Point::Screen(PointCoordinate {
             x: col as u16,
@@ -669,7 +669,7 @@ fn cursor_in_viewport(snapshot: &Snapshot<'_, '_>) -> (u32, u32, bool, bool) {
 /// 上游建议宿主超时解锁，这里取 1 秒：超时后复位模式并立即发布当前帧（日志留痕）。
 /// 返回 `true` 表示仍处于保持中、本帧应跳过发布。
 fn synchronized_output_hold(
-    terminal: &mut Terminal<'_, '_>,
+    terminal: &mut Terminal<'_>,
     held_since: &mut Option<std::time::Instant>,
 ) -> bool {
     let active = match terminal.mode(Mode::SYNC_OUTPUT) {

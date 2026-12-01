@@ -34,7 +34,7 @@ fn delete_image_command(image_id: u32) -> Vec<u8> {
 ///   提前撤下可见放置，图像便不进回滚区，也无从复活。
 /// - ED3（清回滚区）：撤下锚在回滚区的放置。上游清回滚区时把放置的锚点搬到
 ///   被删页的左上角而不标记其失效，锚在回滚区的放置于是回到屏幕左上角。
-pub(crate) fn clear_delete_commands(terminal: &Terminal<'_, '_>, kind: ClearKind) -> Vec<u8> {
+pub(crate) fn clear_delete_commands(terminal: &Terminal<'_>, kind: ClearKind) -> Vec<u8> {
     match kind {
         ClearKind::Display => DELETE_VISIBLE_PLACEMENTS.to_vec(),
         ClearKind::Scrollback => scrollback_delete_commands(terminal),
@@ -46,7 +46,7 @@ pub(crate) fn clear_delete_commands(terminal: &Terminal<'_, '_>, kind: ClearKind
 /// 删除命令插在清屏序列之前：撤下必须发生在清屏之前，否则清屏会先把旧行
 /// （连同图像放置）滚进回滚区，那时的放置已不在屏幕上，清屏便撤不下它们。
 pub(crate) fn with_clear_deletes<'a>(
-    terminal: &Terminal<'_, '_>,
+    terminal: &Terminal<'_>,
     payload: Cow<'a, [u8]>,
     clears: &[Clear],
 ) -> Cow<'a, [u8]> {
@@ -72,7 +72,7 @@ pub(crate) fn with_clear_deletes<'a>(
 ///
 /// 视口不在活动区时（用户正在回看历史）无法区分「活动区」与「回滚区」，
 /// 此时一律撤下：宁可少留图像，也不让清屏后的图像复活到屏幕左上角。
-fn scrollback_delete_commands(terminal: &Terminal<'_, '_>) -> Vec<u8> {
+fn scrollback_delete_commands(terminal: &Terminal<'_>) -> Vec<u8> {
     let mut iterator = match PlacementIterator::new() {
         Ok(iterator) => iterator,
         Err(error) => {
@@ -263,7 +263,7 @@ impl super::GhosttyTerminal {
     /// 像素按图像 id 从 kitty 存储取；上游把一幅图按行切成多个放置块
     /// （Unicode 占位符逐行一块），同一图像的各块共享一份解码结果。
     pub(crate) fn collect_kitty_placements<'alloc>(
-        terminal: &Terminal<'alloc, '_>,
+        terminal: &Terminal<'_>,
         cache: &mut KittyPlacementCache,
         render_state: &mut RenderState<'alloc>,
         image_iter: &mut ImageIterator<'alloc>,

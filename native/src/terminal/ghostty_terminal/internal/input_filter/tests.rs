@@ -694,6 +694,17 @@ fn single_character_control_value_is_read_as_its_ascii_code() {
     );
 }
 
+/// 上游应答收集器：`vt_write` 的回写回调把字节追加进来。
+struct ResponseSink(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
+
+impl libghostty_vt::effect::OnPtyWrite for ResponseSink {
+    fn on_pty_write<'t>(&mut self, _terminal: &'t libghostty_vt::Terminal<'_>, data: &'t [u8]) {
+        if let Ok(mut guard) = self.0.lock() {
+            guard.push(data.to_vec());
+        }
+    }
+}
+
 /// 直接用上游终端跑一串 Kitty APC，收走上游给客户端的应答字节。
 ///
 /// 必须绕开本仓的 `GhosttyTerminal`：它内部就跑着本层的输入过滤，拿它的应答
@@ -710,13 +721,10 @@ fn upstream_responses(sequence: &[u8]) -> Vec<Vec<u8>> {
         .set_kitty_image_from_shared_mem_allowed(true)
         .expect("共享内存介质");
     let responses = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
-    let sink = std::sync::Arc::clone(&responses);
     terminal
-        .on_pty_write(move |_terminal, data| {
-            if let Ok(mut guard) = sink.lock() {
-                guard.push(data.to_vec());
-            }
-        })
+        .register_effects(ResponseSink(std::sync::Arc::clone(&responses)))
+        .expect("回调宿主")
+        .with_on_pty_write()
         .expect("回写回调");
     terminal.vt_write(sequence);
     let guard = responses.lock().expect("应答缓冲");
