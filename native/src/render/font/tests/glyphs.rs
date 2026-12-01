@@ -24,16 +24,6 @@ fn font_pipeline_creation() {
     );
 }
 
-#[test]
-fn font_pipeline_has_system_fonts() {
-    let pipeline = FontPipeline::new(1024, 1024, 14.0);
-    let fonts = pipeline.list_monospace_fonts();
-    assert!(
-        !fonts.is_empty(),
-        "Should have at least one system monospace font"
-    );
-}
-
 /// 一屏之内的不同码位必须都留在样式面字形号缓存里。
 ///
 /// 取证对象直接是那块缓存本身，而不是 `glyph_information_styled`。
@@ -379,30 +369,6 @@ fn font_matching_stripped_spaces() {
 }
 
 #[test]
-fn glyph_hao_cjk_cross_verify() {
-    let mut pipeline = FontPipeline::new(512, 512, 14.0);
-    let info = pipeline
-        .glyph_information('好')
-        .expect("pipeline should have CJK glyph info (via fallback)");
-    assert!(
-        info.width > 0 || info.height > 0,
-        "CJK '好' should produce non-zero glyph info: got {}x{}",
-        info.width,
-        info.height
-    );
-}
-
-#[test]
-fn glyph_information_ascii() {
-    let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
-    let info = pipeline.glyph_information('A');
-    assert!(info.is_some());
-    let info = info.unwrap();
-    assert!(info.width > 0);
-    assert!(info.height > 0);
-}
-
-#[test]
 fn glyph_information_caching() {
     let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
     let before = pipeline.cache_length();
@@ -522,16 +488,6 @@ fn glyph_cache_eviction_reclaims_the_atlas_allocation() {
 }
 
 #[test]
-fn glyph_information_has_atlas_coords() {
-    let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
-    let info = pipeline.glyph_information('X').unwrap();
-    assert!(info.atlas_x >= 0);
-    assert!(info.atlas_y >= 0);
-    assert!(info.width > 0);
-    assert!(info.height > 0);
-}
-
-#[test]
 fn atlas_bitmap_not_empty_after_rasterize() {
     let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
     pipeline.glyph_information('A');
@@ -565,39 +521,42 @@ fn setting_font_family_changes_metrics() {
     assert!(cell_width > 0.0 && cell_height > 0.0, "单元格尺寸必须为正");
 }
 
+/// 句点必须比大写字母更窄更矮。
+///
+/// 判据用同一字体里的两个拉丁字形互比，而不是绝对阈值：绝对像素值随字号与
+/// 字体而变，跨环境必然漂；「句点是基线附近的小记号」则是字体的稳定事实。
+/// 只断言「非零」证明不了任何事——这里钉的是**形状关系**：句点若被当成全角
+/// 字形渲染（回退链误命中 CJK 面），宽高会追平大写字母。
 #[test]
 fn bearing_values_for_dot() {
     let mut pipeline = FontPipeline::new(512, 512, 14.0);
-    let info = pipeline
+    let dot = pipeline
         .glyph_information('.')
         .expect("'.' should glyph_information");
+    let capital = pipeline
+        .glyph_information('M')
+        .expect("'M' should glyph_information");
     assert!(
-        info.placement.left >= 0,
+        dot.placement.left >= 0,
         "dot bearing_x={} should be >= 0",
-        info.placement.left
+        dot.placement.left
     );
     assert!(
-        info.placement.top > 0,
+        dot.placement.top > 0,
         "dot bearing_y={} should be > 0",
-        info.placement.top
-    );
-}
-
-#[test]
-fn bearing_values_for_a() {
-    let mut pipeline = FontPipeline::new(512, 512, 14.0);
-    let info = pipeline
-        .glyph_information('A')
-        .expect("'A' should have glyph_information");
-    assert!(
-        info.placement.width > 0,
-        "A glyph_width={} should be > 0",
-        info.placement.width
+        dot.placement.top
     );
     assert!(
-        info.placement.height > 0,
-        "A glyph_height={} should be > 0",
-        info.placement.height
+        dot.placement.width < capital.placement.width,
+        "句点宽 {} 必须窄于大写 M 的宽 {}",
+        dot.placement.width,
+        capital.placement.width
+    );
+    assert!(
+        dot.placement.height < capital.placement.height,
+        "句点高 {} 必须矮于大写 M 的高 {}",
+        dot.placement.height,
+        capital.placement.height
     );
 }
 
@@ -636,8 +595,14 @@ fn bearing_a_fits_inside_cell() {
     bearing_fits_inside_cell('a', "a");
 }
 
+/// 抽样 ASCII 字形必须在图集里真的有墨。
+///
+/// 判据不是「位图宽高非零」而是**覆盖度非零**：位图有尺寸却全透明时，
+/// 屏幕上是一个空格子——那正是「解析成功但光栅化失败」的症状，非零断言
+/// 会放它过关。抽样覆盖降部（g、p）、降括号（)）与大写宽字（W、M）三类，
+/// 它们最容易在基线算错时被裁掉半张。
 #[test]
-fn bearing_values_non_zero_for_rendered_glyphs() {
+fn sampled_ascii_glyphs_have_ink_in_the_atlas() {
     let mut pipeline = FontPipeline::new(512, 512, 14.0);
     pipeline.rasterize_ascii();
     let glyphs = ['0', 'x', 'g', 'p', 'W', 'M', 'f', '(', ')'];
@@ -648,14 +613,12 @@ fn bearing_values_non_zero_for_rendered_glyphs() {
             .glyph_information(ch)
             .expect("宿主字体库须能解析该 ASCII 字形");
         assert!(
-            info.placement.width > 0,
-            "'{ch}' width={} should be > 0",
-            info.placement.width
-        );
-        assert!(
-            info.placement.height > 0,
-            "'{ch}' height={} should be > 0",
-            info.placement.height
+            atlas_region_has_ink(&pipeline, &info),
+            "'{ch}' 在图集里必须真的有墨（位图 {}×{}，坐标 {},{}）",
+            info.width,
+            info.height,
+            info.atlas_x,
+            info.atlas_y
         );
     }
 }
@@ -690,25 +653,10 @@ fn cjk_glyph_zhong() {
         "CJK '中' height should be non-zero, got {}",
         info.height
     );
-    let atlas = pipeline.atlas_bitmap();
-    let atlas_width = 512usize;
-    let atlas_left = info.atlas_x as usize;
-    let atlas_top = info.atlas_y as usize;
-    let mut has_ink = false;
-    for pixel_row in 0..info.height as usize {
-        for pixel_column in 0..info.width as usize {
-            let byte_offset =
-                ((atlas_top + pixel_row) * atlas_width + atlas_left + pixel_column) * 4;
-            if byte_offset < atlas.len() && atlas[byte_offset] > 0 {
-                has_ink = true;
-                break;
-            }
-        }
-        if has_ink {
-            break;
-        }
-    }
-    assert!(has_ink, "CJK '中' should have non-zero coverage in atlas");
+    assert!(
+        atlas_region_has_ink(&pipeline, &info),
+        "CJK '中' should have non-zero coverage in atlas"
+    );
 }
 
 #[test]
@@ -932,13 +880,6 @@ fn termux_formula_glyph_bearing_y_matches() {
     );
 }
 
-#[test]
-fn descent_pixels_is_positive() {
-    let pipeline = FontPipeline::new(1024, 1024, 14.0);
-    let descent = pipeline.descent_pixels();
-    assert!(descent > 0.0, "descent should be positive, got {descent}");
-}
-
 /// 回归钉：读度量不得逐次开面。
 ///
 /// `fontdb::with_face_data` 每次调用都要重新解析字体表（实测单次约 6.6µs）。
@@ -1047,16 +988,6 @@ fn all_glyphs_within_atlas_bounds() {
 }
 
 #[test]
-fn system_monospace_name_returns_nonempty() {
-    let pipeline = FontPipeline::new(1024, 1024, 14.0);
-    let name = pipeline.system_monospace_name();
-    assert!(
-        !name.is_empty(),
-        "system_monospace_name should return a non-empty string"
-    );
-}
-
-#[test]
 fn set_font_family_empty_resets_to_default() {
     let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
     let default_name = pipeline.default_font_name();
@@ -1131,9 +1062,24 @@ fn cell_metrics_reasonable_ratios() {
     );
 }
 
+/// 默认族名必须就是当前真正在用的那个族，且必须是设备上真实存在的等宽族。
+///
+/// 这两个名字都会显示给用户：设置页的字体选择器用它标出当前项，启动时的
+/// 字体下拉也用它做默认项。报一个库里没有的族名，用户按名去找会找不到；
+/// 报另一个已装但没在用的族名，用户看到「当前字体」与实际渲染对不上。
 #[test]
-fn find_monospace_font_prefers_roboto_mono() {
+fn default_font_name_reports_the_family_in_use() {
     let pipeline = FontPipeline::new(1024, 1024, 14.0);
     let name = pipeline.default_font_name();
-    assert!(!name.is_empty(), "should find a monospace font, got empty");
+    let selected = pipeline
+        .current_font_family_name()
+        .expect("建管线时已解析系统等宽面，当前族名必须可得");
+    assert_eq!(
+        name, selected,
+        "默认族名必须是当前选中的族，而不是另一个已装族"
+    );
+    assert!(
+        pipeline.list_monospace_fonts().contains(&name),
+        "默认族名 '{name}' 必须是设备上真实存在的等宽族"
+    );
 }

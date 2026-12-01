@@ -17,6 +17,33 @@ fn bearing_fits_inside_cell(glyph: char, label: &str) {
     assert!(cell_height > 0.0, "{label} cell has zero height");
 }
 
+/// 字形矩形在图集里的覆盖度（每像素取第 0 字节，即 alpha 通道）。
+///
+/// 取的是字形**自己**的图集矩形：坐标错位时该矩形落在别的字形或空白上，
+/// 「有墨」判定随之变红——这正是字形位图与 UV 对不上的症状。
+fn atlas_region_coverage(pipeline: &FontPipeline, info: &GlyphInfo) -> Vec<u8> {
+    let atlas = pipeline.atlas_bitmap();
+    let atlas_width = pipeline.atlas_width as usize;
+    let left = info.atlas_x.max(0) as usize;
+    let top = info.atlas_y.max(0) as usize;
+    (0..info.height.max(0) as usize)
+        .flat_map(|pixel_row| {
+            (0..info.width.max(0) as usize).map(move |pixel_column| {
+                let byte_offset =
+                    ((top + pixel_row) * atlas_width + left + pixel_column) * ATLAS_BYTES_PER_PIXEL;
+                atlas.get(byte_offset).copied().unwrap_or(0)
+            })
+        })
+        .collect()
+}
+
+/// 字形矩形在图集里是否有墨（覆盖度非零）。
+fn atlas_region_has_ink(pipeline: &FontPipeline, info: &GlyphInfo) -> bool {
+    atlas_region_coverage(pipeline, info)
+        .iter()
+        .any(|&coverage| coverage > 0)
+}
+
 /// 字体库里是否有能解析「中」的面。
 ///
 /// 判据是字形覆盖而非族名含 "cjk"：用例要的前提是「能解析汉字」，族名启发式

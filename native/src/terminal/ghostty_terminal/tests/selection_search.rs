@@ -535,32 +535,38 @@ fn row_extraction_handles_wide_char_row_growth() {
 /// 可用，必走全量；同一终端随后每次只改一行，未变行走复制。两者的唯一差异
 /// 就是行缓存是否可用。
 ///
-/// 只断言功能性事实（增量组确实命中复制路径），性能数字只打印不做阈值断言——
-/// 并行执行下墙钟噪声大到足以让任何阈值失真，而 `TESTING.md` 要求测试可复现
-/// 且无不稳定项。测量值按本机实测记录在变更文档里。
+/// 基准取**行复用计数**而不是墙钟：并行执行下墙钟噪声大到足以让任何阈值失真，
+/// 而 `TESTING.md` 要求测试可复现且无不稳定项。行复用计数则是确定量——冷启动
+/// 必抽满 24 行，稳态每帧必复用未变的 23 行，增量路径一旦退化成全量抽取，
+/// 计数立刻掉到 0 并把用例打红。墙钟数字只打印，按本机实测记录在变更文档里。
 #[test]
 fn bench_row_extraction_full_versus_incremental() {
     const FRAMES: u32 = 60;
+    const ROWS: u64 = 24;
+    const UNCHANGED_ROWS: u64 = ROWS - 1;
 
     let mut terminal_under_test = terminal();
     for row in 0..23 {
-        terminal_under_test.vt_write(format!("\x1b[{row};1Hseed row {row}").as_bytes());
+        terminal_under_test.vt_write(format!("\x1b[{};1Hseed row {row}", row + 1).as_bytes());
     }
     // 冷启动：建立缓存的那一帧必为全量。
     let full_start = Instant::now();
     terminal_under_test.flush();
     black_box(next_cell_frame(&terminal_under_test));
     let full_millis = full_start.elapsed().as_secs_f64() * 1000.0;
-    let (_, full_extracted) = terminal_under_test.take_cache_stats();
+    let (full_reused, full_extracted) = terminal_under_test.take_cache_stats();
 
     // 稳态：每帧只改一行，其余行走复制。写入逐帧不同，故不会被内容去重吞掉。
     let incremental_start = Instant::now();
     let mut reused_total = 0u64;
+    let mut extracted_total = 0u64;
     for frame in 0..FRAMES {
         terminal_under_test.vt_write(format!("\x1b[23;1H{frame:02}").as_bytes());
         terminal_under_test.flush();
         black_box(next_cell_frame(&terminal_under_test));
-        reused_total += terminal_under_test.take_cache_stats().0;
+        let (reused, extracted) = terminal_under_test.take_cache_stats();
+        reused_total += reused;
+        extracted_total += extracted;
     }
     let incremental_millis = incremental_start.elapsed().as_secs_f64() * 1000.0 / f64::from(FRAMES);
 
@@ -568,13 +574,23 @@ fn bench_row_extraction_full_versus_incremental() {
         "首帧全量 {full_millis:.3}ms（逐格 {full_extracted} 行），稳态增量 {incremental_millis:.3}ms/帧（{FRAMES} 帧共复用 {reused_total} 行）"
     );
 
-    assert!(
-        full_extracted > 0,
-        "冷启动首帧 MUST 逐格抽取全部行（此时无缓存可复用）"
+    assert_eq!(
+        full_extracted, ROWS,
+        "冷启动首帧 MUST 逐格抽取全部 {ROWS} 行（此时无缓存可复用）"
     );
-    assert!(
-        reused_total > 0,
-        "稳态每帧 MUST 命中行复制路径，否则测的是全量而非增量"
+    assert_eq!(
+        full_reused, 0,
+        "冷启动首帧没有任何行可复用，复用计数必须是 0"
+    );
+    assert_eq!(
+        reused_total,
+        u64::from(FRAMES) * UNCHANGED_ROWS,
+        "稳态每帧 MUST 复用未变的 {UNCHANGED_ROWS} 行（共 {FRAMES} 帧），否则增量路径已退化为全量抽取"
+    );
+    assert_eq!(
+        extracted_total,
+        u64::from(FRAMES),
+        "稳态每帧 MUST 只逐格抽取改动的那 1 行（共 {FRAMES} 帧）"
     );
 }
 

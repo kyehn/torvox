@@ -262,11 +262,41 @@ mod tests {
         );
     }
 
+    /// 中英混排必须逐字成字形，且笔位按文本顺序前进。
+    ///
+    /// 判据不是「没 panic」也不是「有字形」——那两样都放得过宽：整形器把三个
+    /// 字符塞进一个字形、或把中文字形排到拉丁字形之前，屏幕上都是乱码。这里
+    /// 钉的是**逐字对应**与**笔位单调**：字形个数等于字符数，笔位严格递增，
+    /// 且中文字形的推进量不得窄于拉丁字形（终端里 CJK 占两格）。
     #[test]
-    fn cjk_mixed_text_shapes_without_panic() {
+    fn cjk_mixed_text_shapes_one_glyph_per_character() {
         let mut pipeline = small_pipeline();
         let glyphs = pipeline.shape_run("A中B");
-        assert!(!glyphs.is_empty(), "mixed text must produce glyphs");
+        assert_eq!(
+            glyphs.len(),
+            3,
+            "「A中B」必须整形成三个字形，实际 {} 个",
+            glyphs.len()
+        );
+        assert!(
+            glyphs[0].pen_x.abs() < 0.001,
+            "首个字形的笔位必须从 0 起，实际 {}",
+            glyphs[0].pen_x
+        );
+        for pair in glyphs.windows(2) {
+            assert!(
+                pair[1].pen_x >= pair[0].pen_x + pair[0].advance_width,
+                "后一个字形必须落在前一字形推进之后：pen_x={}，前一推进={}",
+                pair[1].pen_x,
+                pair[0].advance_width
+            );
+        }
+        assert!(
+            glyphs[1].advance_width > glyphs[0].advance_width,
+            "中文字形推进量 {} 必须宽于拉丁字形的 {}",
+            glyphs[1].advance_width,
+            glyphs[0].advance_width
+        );
     }
 
     #[test]

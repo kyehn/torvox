@@ -1774,11 +1774,26 @@ class DocumentsProviderTest {
      */
     @Test
     fun shutdown_releases_watchers_and_query_still_works() {
+        val probe = java.io.File(rootDir(), "shutdown-probe.txt").apply { writeText("probe") }
         val children = { requireNotNull(ensureProvider().queryChildDocuments("terminal_home", null, null as String?)) }
+        val listedNames = { cursor: android.database.Cursor ->
+            val names = mutableListOf<String>()
+            cursor.use {
+                val nameIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                while (it.moveToNext()) names.add(it.getString(nameIndex))
+            }
+            names
+        }
 
-        children().use { assertNotNull("停止前应能列举家目录", it) }
+        assertTrue(
+            "停止前必须能列举家目录并看到探针文件",
+            listedNames(children()).contains(probe.name),
+        )
         ensureProvider().shutdown()
-        children().use { assertNotNull("停止后再次查询应重新登记并返回游标", it) }
+        assertTrue(
+            "停止后再次查询应重新登记并仍能列出探针文件",
+            listedNames(children()).contains(probe.name),
+        )
     }
 
     /**

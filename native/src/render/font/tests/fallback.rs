@@ -277,13 +277,34 @@ fn cached_notdef_does_not_shortcut_the_fallback_chain() {
     );
 }
 
+/// 没有任何字形的码位必须落到同一个 .notdef 方框。
+///
+/// 判据不是「没 panic」也不是「解析出了字形」：回退链若误命中某个含 PUA 的
+/// 宿主字体，用户看到的是来历不明的图形；若把 .notdef 画成空白，则是一个
+/// 看不见的空格。真正的契约是「所有无字形码位渲染出**同一个** .notdef 方框」，
+/// 故这里比对两个不同码位的位图内容。
+///
+/// 取 U+FFFE / U+FFFF 这两个 Unicode 永久保留的非字符码位，而不是私有区：
+/// 非字符按定义永不分配，任何字体都不得为它们提供字形；私有区在装了
+/// Nerd Font 的宿主上是有字形的，用它做断言会把「宿主装了字体」误报成回归。
 #[test]
-fn private_use_glyph_renders_notdef_without_panic() {
-    // U+E0A0（powerline 分隔符 PUA）在宿主任何字体中都不存在：回退链必须
-    // 止于 .notdef 而不 panic（spec d7 场景 3）。
+fn unmapped_code_points_render_the_same_notdef_box() {
     let mut pipeline = FontPipeline::new(512, 512, 14.0);
-    let info = pipeline.glyph_information('\u{e0a0}');
-    assert!(info.is_some(), ".notdef fallback must return a glyph");
+    let first = pipeline
+        .glyph_information('\u{fffe}')
+        .expect(".notdef 回退必须给出一个字形");
+    let second = pipeline
+        .glyph_information('\u{ffff}')
+        .expect(".notdef 回退必须给出一个字形");
+    assert!(
+        atlas_region_has_ink(&pipeline, &first),
+        ".notdef 方框必须有墨（空白方框在终端上就是一个看不见的空格）"
+    );
+    assert_eq!(
+        atlas_region_coverage(&pipeline, &first),
+        atlas_region_coverage(&pipeline, &second),
+        "两个都不存在的码位必须渲染出同一个 .notdef 方框"
+    );
 }
 
 #[test]
