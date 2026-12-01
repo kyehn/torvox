@@ -199,9 +199,9 @@ class PreviewScreenshotTest : ComposeTerminalLogcatTest() {
     private fun countUniqueColors(bitmap: Bitmap): Int {
         val seen = HashSet<Int>()
         // 步长 4：真实界面在 1080x2400 上有数万个采样点，纯色屏仍是 1 种。
-        for (y in 0 until bitmap.height step 4) {
-            for (x in 0 until bitmap.width step 4) {
-                seen.add(bitmap.getPixel(x, y))
+        for (pixelY in 0 until bitmap.height step 4) {
+            for (pixelX in 0 until bitmap.width step 4) {
+                seen.add(bitmap.getPixel(pixelX, pixelY))
                 if (seen.size >= MIN_UNIQUE_COLORS) return seen.size
             }
         }

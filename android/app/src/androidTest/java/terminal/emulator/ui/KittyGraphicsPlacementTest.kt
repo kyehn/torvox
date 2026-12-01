@@ -439,12 +439,12 @@ class KittyGraphicsPlacementTest : ComposeTerminalLogcatTest() {
             )
             // SGR 是持久的：设一次前景/下划线色，后续每次只做光标定位。
             append("\u001B[38;2;0;0;${imageId}m\u001B[58;2;0;0;1m")
-            for (r in 0 until rows) {
-                append("\u001B[${row + r};${col}H")
-                for (c in 0 until cols) {
+            for (rowOffset in 0 until rows) {
+                append("\u001B[${row + rowOffset};${col}H")
+                for (colOffset in 0 until cols) {
                     append(placeholder)
-                    append(Character.toChars(diacritics[r]))
-                    append(Character.toChars(diacritics[c]))
+                    append(Character.toChars(diacritics[rowOffset]))
+                    append(Character.toChars(diacritics[colOffset]))
                 }
             }
         }

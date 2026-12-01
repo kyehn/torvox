@@ -19,9 +19,9 @@ import java.util.concurrent.TimeUnit
 class SurfaceInputRobolectricTest {
     private fun surface() = TerminalSurface(ApplicationProvider.getApplicationContext<Context>())
 
-    private fun dispatch(surface: TerminalSurface, action: Int, x: Float, y: Float) {
+    private fun dispatch(surface: TerminalSurface, action: Int, touchX: Float, touchY: Float) {
         val now = SystemClock.uptimeMillis()
-        val event = MotionEvent.obtain(now, now, action, x, y, 0)
+        val event = MotionEvent.obtain(now, now, action, touchX, touchY, 0)
         surface.onTouchEvent(event)
         event.recycle()
     }

@@ -107,18 +107,18 @@ class BootstrapCompatibilityTest : TerminalLogcatTest() {
         return ShellResult(text.trim(), code)
     }
 
-    private fun pkgTermux(args: String): String = runAs("pkg $args 2>&1")
+    private fun pkgTermux(packageName: String): String = runAs("pkg $packageName 2>&1")
 
     /**
      * 装包前先确保索引就绪：空索引下 `apt install` 会立刻报 `Unable to locate
      * package`，那正是这两条用例在 CI 上的失败形态。索引只取一次，第二次起
      * 直接复用。
      */
-    private fun aptInstall(args: String): ShellResult {
+    private fun aptInstall(packageName: String): ShellResult {
         aptIndex()
         return runExit(
             "DEBIAN_FRONTEND=noninteractive apt install -y --allow-unauthenticated " +
-                "$APT_NET $args 2>&1",
+                "$APT_NET $packageName 2>&1",
         )
     }
 
@@ -140,8 +140,11 @@ class BootstrapCompatibilityTest : TerminalLogcatTest() {
 
     @Test
     fun bootstrap_dirsExist() {
-        for (d in listOf("bin", "etc", "lib", "tmp")) {
-            Assert.assertTrue("$d in PREFIX missing", File("${prefixPath()}/$d").isDirectory)
+        for (directory in listOf("bin", "etc", "lib", "tmp")) {
+            Assert.assertTrue(
+                "$directory in PREFIX missing",
+                File("${prefixPath()}/$directory").isDirectory,
+            )
         }
         Assert.assertTrue("home missing", File(homePath()).isDirectory)
     }

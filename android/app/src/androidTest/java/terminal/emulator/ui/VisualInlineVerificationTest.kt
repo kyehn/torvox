@@ -46,8 +46,8 @@ class VisualInlineVerificationTest : ComposeTerminalLogcatTest() {
         private fun findTerminalSurfaceView(root: View): View? {
             if (root is terminal.emulator.ui.TerminalSurface) return root
             if (root is ViewGroup) {
-                for (i in 0 until root.childCount) {
-                    (findTerminalSurfaceView(root.getChildAt(i)))?.let { return it }
+                for (index in 0 until root.childCount) {
+                    (findTerminalSurfaceView(root.getChildAt(index)))?.let { return it }
                 }
             }
             return null
@@ -216,13 +216,13 @@ class VisualInlineVerificationTest : ComposeTerminalLogcatTest() {
     // （回显内容已光栅化完成）。
     private fun waitForRenderStable(logTag: String, timeoutMs: Long = 12_000): Bitmap {
         // 截屏可能瞬时失败（surface 换建 / 渲染器繁忙）；先重试再放弃。
-        var prev: Bitmap? = null
+        var previousShot: Bitmap? = null
         repeat(3) {
-            prev = captureScreenshot()
-            if (prev != null) return@repeat
+            previousShot = captureScreenshot()
+            if (previousShot != null) return@repeat
             Thread.sleep(500)
         }
-        var current = requireNotNull(prev) { "no screenshot available (renderer busy?)" }
+        var current = requireNotNull(previousShot) { "no screenshot available (renderer busy?)" }
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
         while (SystemClock.elapsedRealtime() < deadline) {
             Thread.sleep(700)
@@ -271,10 +271,10 @@ class VisualInlineVerificationTest : ComposeTerminalLogcatTest() {
             lastShot = shot
             handles = findSelectionHandleMarks(baseline, shot, cellWidth, cellHeight)
             Log.i(logTag, "Poll: ${handles.size} handle marks")
-            handles.forEachIndexed { i, handle ->
+            handles.forEachIndexed { index, handle ->
                 Log.i(
                     logTag,
-                    "  Candidate $i: (${handle.centerX},${handle.centerY}) ${handle.widthPx}x${handle.heightPx} ink=${handle.inkPixels}",
+                    "  Candidate $index: (${handle.centerX},${handle.centerY}) ${handle.widthPx}x${handle.heightPx} ink=${handle.inkPixels}",
                 )
             }
             if (handles.size >= 2) break

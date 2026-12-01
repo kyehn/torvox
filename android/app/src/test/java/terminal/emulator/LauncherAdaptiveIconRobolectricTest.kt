@@ -108,10 +108,10 @@ class LauncherAdaptiveIconRobolectricTest {
         val centerX = (size - 1) / 2f
         val centerY = (size - 1) / 2f
         var maxRadius = 0f
-        for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                if ((bitmap.getPixel(x, y) ushr 24) < SOLID_ALPHA_FLOOR) continue
-                val distance = hypot(x + 0.5f - centerX, y + 0.5f - centerY)
+        for (pixelY in 0 until bitmap.height) {
+            for (pixelX in 0 until bitmap.width) {
+                if ((bitmap.getPixel(pixelX, pixelY) ushr 24) < SOLID_ALPHA_FLOOR) continue
+                val distance = hypot(pixelX + 0.5f - centerX, pixelY + 0.5f - centerY)
                 if (distance > maxRadius) maxRadius = distance
             }
         }
@@ -123,9 +123,9 @@ class LauncherAdaptiveIconRobolectricTest {
         drawable.setBounds(0, 0, size, size)
         drawable.draw(Canvas(bitmap))
         var count = 0
-        for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                val pixel = bitmap.getPixel(x, y)
+        for (pixelY in 0 until bitmap.height) {
+            for (pixelX in 0 until bitmap.width) {
+                val pixel = bitmap.getPixel(pixelX, pixelY)
                 if ((pixel ushr 24) < ALPHA_FLOOR) continue
                 if (
                     abs(Color.red(pixel) - Color.red(STAR_FILL)) <= COLOR_FUZZ &&

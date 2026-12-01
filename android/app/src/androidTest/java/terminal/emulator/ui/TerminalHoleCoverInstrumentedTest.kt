@@ -141,14 +141,14 @@ class TerminalHoleCoverInstrumentedTest : ComposeTerminalLogcatTest() {
         var sampled = 0
         var markerPixels = 0
         val counts = HashMap<Int, Int>()
-        var y = region.top
-        while (y < region.bottom) {
-            var x = region.left
-            while (x < region.right) {
-                val screen = bitmap.getPixel(x, y)
+        var pixelY = region.top
+        while (pixelY < region.bottom) {
+            var pixelX = region.left
+            while (pixelX < region.right) {
+                val screen = bitmap.getPixel(pixelX, pixelY)
                 counts[screen] = (counts[screen] ?: 0) + 1
                 if (isMarkerRed(screen)) markerPixels++
-                val offset = ((y - region.top) * cover.width + (x - region.left)) * 4
+                val offset = ((pixelY - region.top) * cover.width + (pixelX - region.left)) * 4
                 val deltaR = kotlin.math.abs((screen shr 16 and 0xFF) - (cover.pixels[offset].toInt() and 0xFF))
                 val deltaG = kotlin.math.abs((screen shr 8 and 0xFF) - (cover.pixels[offset + 1].toInt() and 0xFF))
                 val deltaB = kotlin.math.abs((screen and 0xFF) - (cover.pixels[offset + 2].toInt() and 0xFF))
@@ -159,9 +159,9 @@ class TerminalHoleCoverInstrumentedTest : ComposeTerminalLogcatTest() {
                     matched += 1
                 }
                 sampled += 1
-                x += SAMPLE_STEP_PX
+                pixelX += SAMPLE_STEP_PX
             }
-            y += SAMPLE_STEP_PX
+            pixelY += SAMPLE_STEP_PX
         }
         if (sampled == 0) return@runCatchingCancellable null
         val dominant = counts.entries.sortedByDescending { it.value }.first()
@@ -182,18 +182,18 @@ class TerminalHoleCoverInstrumentedTest : ComposeTerminalLogcatTest() {
 
     /** 遮罩帧里有没有标记红（RGBA 像素序）。 */
     private fun coverHasMarker(cover: Bridge.CoverFrame): Boolean {
-        var y = 0
-        while (y < cover.height / 2) {
-            var x = 0
-            while (x < cover.width) {
-                val offset = (y * cover.width + x) * 4
+        var pixelY = 0
+        while (pixelY < cover.height / 2) {
+            var pixelX = 0
+            while (pixelX < cover.width) {
+                val offset = (pixelY * cover.width + pixelX) * 4
                 val red = cover.pixels[offset].toInt() and 0xFF
                 val green = cover.pixels[offset + 1].toInt() and 0xFF
                 val blue = cover.pixels[offset + 2].toInt() and 0xFF
                 if (red >= MARKER_RED_MIN && green <= MARKER_OTHER_MAX && blue <= MARKER_OTHER_MAX) return true
-                x += SAMPLE_STEP_PX
+                pixelX += SAMPLE_STEP_PX
             }
-            y += SAMPLE_STEP_PX
+            pixelY += SAMPLE_STEP_PX
         }
         return false
     }
@@ -225,14 +225,14 @@ class TerminalHoleCoverInstrumentedTest : ComposeTerminalLogcatTest() {
         val location = IntArray(2)
         surface.getLocationOnScreen(location)
         val bottom = (location[1] + surface.height / 2).coerceAtMost(shot.height)
-        var y = location[1]
-        while (y < bottom) {
-            var x = location[0]
-            while (x < (location[0] + surface.width).coerceAtMost(shot.width)) {
-                if (isMarkerRed(shot.getPixel(x, y))) return@runCatchingCancellable true
-                x += SAMPLE_STEP_PX
+        var pixelY = location[1]
+        while (pixelY < bottom) {
+            var pixelX = location[0]
+            while (pixelX < (location[0] + surface.width).coerceAtMost(shot.width)) {
+                if (isMarkerRed(shot.getPixel(pixelX, pixelY))) return@runCatchingCancellable true
+                pixelX += SAMPLE_STEP_PX
             }
-            y += SAMPLE_STEP_PX
+            pixelY += SAMPLE_STEP_PX
         }
         false
     }.getOrDefault(false)

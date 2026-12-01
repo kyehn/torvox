@@ -190,15 +190,15 @@ class TerminalHoleTransitionFillInstrumentedTest : ComposeTerminalLogcatTest() {
         if (right <= left || bottom <= top) return
         var opaque = 0
         var total = 0
-        var y = top
-        while (y < bottom) {
-            var x = left
-            while (x < right) {
-                if (Color.alpha(bitmap.getPixel(x, y)) >= 200) opaque++
+        var pixelY = top
+        while (pixelY < bottom) {
+            var pixelX = left
+            while (pixelX < right) {
+                if (Color.alpha(bitmap.getPixel(pixelX, pixelY)) >= 200) opaque++
                 total++
-                x += SAMPLE_STEP_PX
+                pixelX += SAMPLE_STEP_PX
             }
-            y += SAMPLE_STEP_PX
+            pixelY += SAMPLE_STEP_PX
         }
         if (total == 0) return
         samples.add(

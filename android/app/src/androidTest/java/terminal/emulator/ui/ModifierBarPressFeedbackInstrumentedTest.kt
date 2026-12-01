@@ -104,12 +104,12 @@ class ModifierBarPressFeedbackInstrumentedTest : ComposeTerminalLogcatTest() {
     }
 
     /** 经 View 派发一次触摸：坐标取组合根坐标（组合根即内容视图的原点）。 */
-    private fun dispatchMotion(downTime: Long, action: Int, x: Float, y: Float) {
+    private fun dispatchMotion(downTime: Long, action: Int, touchX: Float, touchY: Float) {
         val content = composeTestRule.activity.findViewById<View>(android.R.id.content)
         val eventTime = SystemClock.uptimeMillis()
         content.post {
             content.dispatchTouchEvent(
-                MotionEvent.obtain(downTime, eventTime, action, x, y, 0),
+                MotionEvent.obtain(downTime, eventTime, action, touchX, touchY, 0),
             )
         }
         Thread.sleep(DISPATCH_SETTLE_MS)
@@ -121,9 +121,9 @@ class ModifierBarPressFeedbackInstrumentedTest : ComposeTerminalLogcatTest() {
         val height = (bottom - top).coerceAtLeast(0)
         val pixels = IntArray(width * height)
         var index = 0
-        for (y in top until bottom) {
-            for (x in left until right) {
-                pixels[index++] = bitmap.getPixel(x, y)
+        for (pixelY in top until bottom) {
+            for (pixelX in left until right) {
+                pixels[index++] = bitmap.getPixel(pixelX, pixelY)
             }
         }
         return pixels

@@ -59,8 +59,8 @@ class ScrollBehaviorQuantifiedTest : ComposeTerminalLogcatTest() {
     }
 
     private fun findSurfaceInViewTree(group: android.view.ViewGroup): TerminalSurface? {
-        for (i in 0 until group.childCount) {
-            val child = group.getChildAt(i)
+        for (index in 0 until group.childCount) {
+            val child = group.getChildAt(index)
             if (child is TerminalSurface) return child
             if (child is android.view.ViewGroup) {
                 findSurfaceInViewTree(child)?.let {
@@ -96,18 +96,22 @@ class ScrollBehaviorQuantifiedTest : ComposeTerminalLogcatTest() {
         val centerX = device.displayWidth / 2
         val downTime = android.os.SystemClock.uptimeMillis()
 
-        fun postToView(action: Int, x: Float, startY: Float) {
+        fun postToView(action: Int, touchX: Float, startY: Float) {
             val eventTime = android.os.SystemClock.uptimeMillis()
             view.post {
                 view.dispatchTouchEvent(
-                    android.view.MotionEvent.obtain(downTime, eventTime, action, x, startY, 0),
+                    android.view.MotionEvent.obtain(downTime, eventTime, action, touchX, startY, 0),
                 )
             }
         }
         postToView(android.view.MotionEvent.ACTION_DOWN, centerX.toFloat(), 500f)
-        for (i in 1..14) {
+        for (step in 1..14) {
             Thread.sleep(30)
-            postToView(android.view.MotionEvent.ACTION_MOVE, centerX.toFloat(), (500 + i * 50).toFloat())
+            postToView(
+                android.view.MotionEvent.ACTION_MOVE,
+                centerX.toFloat(),
+                (500 + step * 50).toFloat(),
+            )
         }
         Thread.sleep(300)
         postToView(android.view.MotionEvent.ACTION_UP, centerX.toFloat(), 1200f)
@@ -165,11 +169,11 @@ class ScrollBehaviorQuantifiedTest : ComposeTerminalLogcatTest() {
             // gesture through the view's own touch pipeline (house pattern).
             val downTimeMillis = SystemClock.uptimeMillis()
 
-            fun post(action: Int, x: Float, startY: Float) {
+            fun post(action: Int, touchX: Float, startY: Float) {
                 val eventTimeMillis = SystemClock.uptimeMillis()
                 view.post {
                     view.dispatchTouchEvent(
-                        android.view.MotionEvent.obtain(downTimeMillis, eventTimeMillis, action, x, startY, 0),
+                        android.view.MotionEvent.obtain(downTimeMillis, eventTimeMillis, action, touchX, startY, 0),
                     )
                 }
             }
@@ -177,14 +181,14 @@ class ScrollBehaviorQuantifiedTest : ComposeTerminalLogcatTest() {
             var previous = view.getScrollOffset()
             var sawGestureMovement = false
             val sampleCount = 14
-            for (i in 0 until sampleCount) {
+            for (step in 0 until sampleCount) {
                 Thread.sleep(30)
                 // Drag downward slowly (into older content):手指下移 distanceY 为负,
                 // 取反累加后偏移增加(older),与 termux doScroll 一致。
                 post(
                     android.view.MotionEvent.ACTION_MOVE,
                     centerX.toFloat(),
-                    (900 + (i + 1) * 25).toFloat(),
+                    (900 + (step + 1) * 25).toFloat(),
                 )
                 val current = view.getScrollOffset()
                 maxOffsetSeen = maxOf(maxOffsetSeen, current)

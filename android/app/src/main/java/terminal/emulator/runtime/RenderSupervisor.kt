@@ -311,8 +311,8 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                         Thread.currentThread().interrupt()
                         entry.markRenderThreadExited()
                         LogUtil.debug("Runtime", "render thread interrupted for session ${entry.sessionId}")
-                    } catch (t: Throwable) {
-                        if (isRenderThreadInterruption(t)) {
+                    } catch (failure: Throwable) {
+                        if (isRenderThreadInterruption(failure)) {
                             Thread.currentThread().interrupt()
                             LogUtil.debug(
                                 "Runtime",
@@ -322,7 +322,7 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                             LogUtil.error(
                                 "Runtime",
                                 "session ${entry.sessionId} render thread terminated unexpectedly",
-                                t,
+                                failure,
                             )
                         }
                         entry.markRenderThreadExited()

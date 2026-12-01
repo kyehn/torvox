@@ -162,9 +162,9 @@ class KittyGraphicsOverlayTest : ComposeTerminalLogcatTest() {
     /** 截图里的颜色数（粗略判空屏）。 */
     private fun distinctColors(bitmap: Bitmap): Int {
         val seen = HashSet<Int>()
-        for (y in 0 until bitmap.height step 7) {
-            for (x in 0 until bitmap.width step 7) {
-                seen.add(bitmap.getPixel(x, y))
+        for (pixelY in 0 until bitmap.height step 7) {
+            for (pixelX in 0 until bitmap.width step 7) {
+                seen.add(bitmap.getPixel(pixelX, pixelY))
             }
         }
         return seen.size

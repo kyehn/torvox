@@ -196,18 +196,18 @@ class SplashIconRobolectricTest {
             var minY = Int.MAX_VALUE
             var maxX = -1
             var maxY = -1
-            for (y in 0 until artBitmap.height) {
-                for (x in 0 until artBitmap.width) {
-                    val pixel = artBitmap.getPixel(x, y)
+            for (pixelY in 0 until artBitmap.height) {
+                for (pixelX in 0 until artBitmap.width) {
+                    val pixel = artBitmap.getPixel(pixelX, pixelY)
                     if ((pixel ushr 24) >= ALPHA_FLOOR &&
                         abs(Color.red(pixel) - Color.red(fillColor)) <= DOT_COLOR_FUZZ &&
                         abs(Color.green(pixel) - Color.green(fillColor)) <= DOT_COLOR_FUZZ &&
                         abs(Color.blue(pixel) - Color.blue(fillColor)) <= DOT_COLOR_FUZZ
                     ) {
-                        if (x < minX) minX = x
-                        if (x > maxX) maxX = x
-                        if (y < minY) minY = y
-                        if (y > maxY) maxY = y
+                        if (pixelX < minX) minX = pixelX
+                        if (pixelX > maxX) maxX = pixelX
+                        if (pixelY < minY) minY = pixelY
+                        if (pixelY > maxY) maxY = pixelY
                     }
                 }
             }
@@ -244,12 +244,12 @@ class SplashIconRobolectricTest {
         val centerY = (bitmap.height - 1) / 2f
         val minXPx = minXUnits / VIEWPORT_UNITS * bitmap.width
         var maxRadius = 0f
-        for (y in 0 until bitmap.height) {
-            for (x in 0 until bitmap.width) {
-                if (x + 0.5f < minXPx) continue
-                val argb = bitmap.getPixel(x, y)
+        for (pixelY in 0 until bitmap.height) {
+            for (pixelX in 0 until bitmap.width) {
+                if (pixelX + 0.5f < minXPx) continue
+                val argb = bitmap.getPixel(pixelX, pixelY)
                 if ((argb ushr 24) < alphaFloor) continue
-                val distance = hypot(x + 0.5f - centerX, y + 0.5f - centerY)
+                val distance = hypot(pixelX + 0.5f - centerX, pixelY + 0.5f - centerY)
                 if (distance > maxRadius) maxRadius = distance
             }
         }

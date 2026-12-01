@@ -802,8 +802,8 @@ fun findTerminalSurface(activity: Activity): View {
     return content.findViewWithTag<View>("TerminalSurfaceView")
         ?: run {
             fun traverse(group: ViewGroup): View? {
-                for (i in 0 until group.childCount) {
-                    val child = group.getChildAt(i)
+                for (index in 0 until group.childCount) {
+                    val child = group.getChildAt(index)
                     if (child is android.view.TextureView) return child
                     if (child is ViewGroup) {
                         val result = traverse(child)

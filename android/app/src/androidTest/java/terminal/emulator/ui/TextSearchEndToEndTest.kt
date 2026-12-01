@@ -77,13 +77,13 @@ class TextSearchEndToEndTest : ComposeTerminalLogcatTest() {
         awaitShellPrompt(bridge)
         // Generate enough content to fill >3 terminal pages
         val linesToFill = 200
-        for (i in 1..linesToFill) {
+        for (line in 1..linesToFill) {
             val content =
                 when {
-                    i % 10 == 0 -> "LINE_${i}_MARKER_$marker"
-                    i % 7 == 0 -> marker
-                    i % 5 == 0 -> "CONTENT_LINE_$i"
-                    else -> "data_line_$i"
+                    line % 10 == 0 -> "LINE_${line}_MARKER_$marker"
+                    line % 7 == 0 -> marker
+                    line % 5 == 0 -> "CONTENT_LINE_$line"
+                    else -> "data_line_$line"
                 }
             bridge.writeToPty("echo '$content'\n".toByteArray())
         }
@@ -359,8 +359,8 @@ class TextSearchEndToEndTest : ComposeTerminalLogcatTest() {
         val bridge = composeTestRule.awaitBridge()
 
         // Generate content on multiple lines
-        for (i in 1..30) {
-            bridge.writeToPty("echo '${multiLineMarker}_$i'\n".toByteArray())
+        for (line in 1..30) {
+            bridge.writeToPty("echo '${multiLineMarker}_$line'\n".toByteArray())
         }
         // 落格门控替代裸睡：回显滞后时搜到的行数会偏少。
         awaitTerminalContains(bridge, multiLineMarker)

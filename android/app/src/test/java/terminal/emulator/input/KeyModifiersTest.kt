@@ -91,7 +91,16 @@ class DeadKeyStatePlatformTest {
 @RunWith(RobolectricTestRunner::class)
 class KeyModifiersFromKeyEventTest {
     private fun maskOf(vararg modifiers: Int) = KeyModifiers.fromKeyEvent(
-        KeyEvent(0, 0, KeyEvent.ACTION_DOWN, 0, 0, modifiers.fold(0) { acc, m -> acc or m }, 0, 0),
+        KeyEvent(
+            0,
+            0,
+            KeyEvent.ACTION_DOWN,
+            0,
+            0,
+            modifiers.fold(0) { accumulated, modifier -> accumulated or modifier },
+            0,
+            0,
+        ),
         ModifierState.Off,
         ModifierState.Off,
     )

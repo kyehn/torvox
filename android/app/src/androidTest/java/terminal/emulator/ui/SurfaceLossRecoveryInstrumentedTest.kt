@@ -532,19 +532,23 @@ class SurfaceLossRecoveryInstrumentedTest : ComposeTerminalLogcatTest() {
         val bottom = (top + surface.height / 2).coerceIn(top + 1, bitmap.height)
         var mismatched = 0
         var total = 0
-        var y = top
-        while (y < bottom) {
-            var x = left
-            while (x < right) {
+        var pixelY = top
+        while (pixelY < bottom) {
+            var pixelX = left
+            while (pixelX < right) {
                 total++
-                val actual = bitmap.getPixel(x, y)
-                val expected = expectedHolePixel(x - location[0], y - location[1], cover)
+                val actual = bitmap.getPixel(pixelX, pixelY)
+                val expected = expectedHolePixel(
+                    pixelX - location[0],
+                    pixelY - location[1],
+                    cover,
+                )
                 if (expected == null || colorDistance(actual, expected) > COVER_PIXEL_TOLERANCE) {
                     mismatched++
                 }
-                x += INK_SAMPLE_STEP_PX
+                pixelX += INK_SAMPLE_STEP_PX
             }
-            y += INK_SAMPLE_STEP_PX
+            pixelY += INK_SAMPLE_STEP_PX
         }
         return if (total == 0) 100 else mismatched * 100 / total
     }
