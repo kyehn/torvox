@@ -352,10 +352,20 @@ MUST 确认窗口仍附着在视图树上，`isShowing` 不足以判定存活—
 
 打开链接 MUST 仅检查格式：选中文本非 URL 形态时 MUST 回退使用选区起点的 OSC 8 超链接 URI，经系统意图跳转且 MUST NOT 检查可达性。
 
+URI 的协议 MUST 限于 `http` 与 `https`：OSC 8 的 URI 由远端程序给出，属不可信输入，
+放行 `file:` 一类协议会让一次点击把本机文件交给任意处理器。协议不在白名单内（或 URI
+没有协议段）时 MUST 拒绝并记日志，MUST NOT 静默返回——菜单条目既已显示，点击就必须
+留下可查的痕迹。日志 MUST NOT 带 URI 本身（它可能含凭据与令牌）。
+
 #### Scenario: OSC 8 非 URL 文本打开
 
 - **WHEN** 选中文本非 URL 形态但起点存在 OSC 8 超链接且点击打开链接
 - **THEN** 经系统意图打开该超链接 URI
+
+#### Scenario: 协议不在白名单内
+
+- **WHEN** 选区起点的 OSC 8 超链接 URI 协议为 `file:`（或没有协议段）且点击打开链接
+- **THEN** 拒绝打开并记入日志，日志只带协议名，MUST NOT 带 URI 本身
 
 ### Requirement: 复制语义
 

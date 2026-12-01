@@ -292,6 +292,29 @@ internal fun shouldSuppressTapAfterDragEnd(
  */
 internal fun resolveOpenLinkUri(hyperlinkUri: String?): String? = hyperlinkUri?.trim()?.takeIf { it.isNotEmpty() }
 
+/**
+ * 打开链接的协议白名单：只放行 http 与 https。
+ *
+ * OSC 8 的 URI 由远端程序给出，属不可信输入；放行 `file:`／`content:` 一类协议
+ * 会让一次点击把本机文件交给任意处理器（见 `code-health` 的协议白名单行）。
+ */
+internal val OPEN_LINK_ALLOWED_SCHEMES = setOf("http", "https")
+
+/**
+ * 取 URI 的协议段（小写）；无协议或协议段不合法时返回 null。
+ *
+ * 走原串而非 `android.net.Uri.parse` 的解析结果有两个理由：解析是宽松的
+ * （不抛异常、也不校验协议段），且它是 Android 平台 API，在 JVM 单元测试里不可用。
+ */
+internal fun uriSchemeOf(uri: String): String? {
+    val separator = uri.indexOf(':')
+    if (separator <= 0) return null
+    val scheme = uri.substring(0, separator)
+    // RFC 3986：协议由字母开头，其后为字母、数字与 `+`／`-`／`.`。
+    if (!scheme[0].isLetter() || !scheme.all { it.isLetterOrDigit() || it in "+-." }) return null
+    return scheme.lowercase()
+}
+
 /** 滚动行高下限：避免除零，保持手势可用。 */
 internal const val MIN_CELL_HEIGHT_PX = 1f
 

@@ -13,7 +13,6 @@ import androidx.core.net.toUri
 import terminal.emulator.R
 import terminal.emulator.SelectionState
 import terminal.emulator.runtime.LogUtil
-import java.util.Locale
 
 private const val MENU_BAR_CORNER_RADIUS_DP = 8
 private const val MENU_ELEVATION_DP = 6
@@ -257,16 +256,24 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         ?.let { surface.viewModel?.runtime?.bridge()?.hyperlinkAt(it.row, it.col) }
         ?.let { resolveOpenLinkUri(it) }
 
-    /** 菜单“打开链接”动作：http(s) 白名单后交系统打开；无目标静默返回。 */
+    /**
+     * 菜单“打开链接”动作：http(s) 白名单后交系统打开。
+     *
+     * 协议不在白名单内时 MUST 记日志而不是静默返回：条目既已显示，点击就必须留下
+     * 可查的痕迹（远端给出 `file:` 一类协议时，用户看到的正是“点了没反应”）。
+     * URI 本身不入日志（它由远端程序给出，可能含凭据与令牌）。
+     */
     internal fun openSelectionAsLink(hyperlinkUri: String) {
         val target = resolveOpenLinkUri(hyperlinkUri) ?: return
-        val uri = try {
-            target.toUri()
-        } catch (_: IllegalArgumentException) {
+        val scheme = uriSchemeOf(target)
+        if (scheme == null || scheme !in OPEN_LINK_ALLOWED_SCHEMES) {
+            LogUtil.warn(
+                TerminalSurface.TAG,
+                "openSelectionAsLink: 协议不在白名单内，已拒绝（scheme=${scheme ?: "无"}）",
+            )
             return
         }
-        val scheme = uri.scheme?.lowercase(Locale.ROOT)
-        if (scheme != "http" && scheme != "https") return
+        val uri = target.toUri()
         try {
             val intent =
                 Intent(Intent.ACTION_VIEW, uri)
