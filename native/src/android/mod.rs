@@ -190,7 +190,8 @@ mod tests {
     /// 原生侧的等级初值 MUST 与宿主的构建类型一致。
     ///
     /// 判别力：初值若写死调试级，发布构建在「库装载 → 设置流到达」这段窗口里
-    /// 会把调试级日志写进 logcat，与构建规范「发布构建的日志等级 INFO」相悖。
+    /// 会把调试级日志写进 logcat，与构建规范「release 构建的日志等级 `INFO`/`Info`」
+    /// 相悖。
     #[test]
     fn default_level_filter_follows_build_type() {
         assert_eq!(default_log_level_filter(true), log::LevelFilter::Debug);

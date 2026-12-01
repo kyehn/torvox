@@ -17,7 +17,8 @@ import java.io.File
 
 /**
  * DESIGN 字体选择节：`~/.termux/font.ttf` 存在即设为主字体（ttc/otf 同理），
- * 覆盖 TESTING.md「复制字体文件到 font.ttf 后字体被正确设置，检查字形」。
+ * 覆盖 TESTING.md「复制 `MapleMonoNormal-NF-CN-Medium.ttf` 到 `.termux/font.ttf`
+ * 后，字体被正确设置，检查字形」这条契约。
  *
  * 源字体取模拟器镜像内的系统字体文件（运行期复制，不 vendor 进仓）。字形像素
  * 判定需宿主 OCR（`TESTING.md` 环境节的 rapidocr），该自动化尚未实现、登记于

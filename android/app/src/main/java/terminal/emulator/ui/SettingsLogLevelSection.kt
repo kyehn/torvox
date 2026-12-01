@@ -22,9 +22,10 @@ import terminal.emulator.runtime.LogLevel
 /**
  * 日志等级分区。
  *
- * 等级列表按构建类型区分（DESIGN 日志节：「Release 和 Debug 的列表应该不同」）：
- * Release 构建里 Kotlin 侧的调试级调用点已被 R8 剥离（见 `proguard-rules.pro`），
- * 选中「调试」不会有任何调试日志出现——列出它只会让用户选中一个**不生效**的档位。
+ * 等级列表按构建类型区分（`logcat-hygiene` 规范「Debug 与 Release 的可选等级列表
+ * MUST 不同」）：Release 构建里 Kotlin 侧的调试级调用点已被 R8 剥离（见
+ * `proguard-rules.pro`），选中「调试」不会有任何调试日志出现——列出它只会让用户
+ * 选中一个**不生效**的档位。
  *
  * 外观与字体选择一致（卡片块 + 「更改」+ 选择对话框）：两者都是「一项多值」的
  * 设置，外观不同会让人以为它们不是同一类控件。

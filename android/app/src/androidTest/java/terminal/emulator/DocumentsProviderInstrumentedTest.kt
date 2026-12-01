@@ -115,7 +115,7 @@ class DocumentsProviderInstrumentedTest : TerminalLogcatTest() {
      * 跨进程写回：经 `ContentResolver` 打开文档 URI 写入，验证内容真正落盘。
      *
      * Robolectric 单测直调 provider 对象，绕过 `ContentProvider.Transport` 与清单属性，
-     * 覆盖不到「其他应用能编辑并回写」这条契约（DESIGN 终端页文本选择节）。
+     * 覆盖不到「其他应用能编辑并回写」这条契约（DESIGN 软件节要求文档提供器可读可写）。
      */
     @Test
     fun external_process_write_back_lands_on_disk() {

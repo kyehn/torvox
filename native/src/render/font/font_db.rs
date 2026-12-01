@@ -73,7 +73,8 @@ pub fn add_extra_font_path(path: std::path::PathBuf) {
 /// `load_family` 装入，两者都不在建库时常驻——否则投放字体会抢占 fonts.xml 等宽
 /// 主字体令其选择失败（启动 abort），且建库结果依赖 `setExtraFontPaths` 时序。
 ///
-/// DESIGN 字体节要求「遵循 Android 系统 fonts.xml」，而终端实际只用得上这几族：
+/// DESIGN 字体节的默认字体取自 `/system/etc/fonts.xml` 的 monospace 族，而终端实际
+/// 只用得上这几族：
 /// 符号层承载 ▶ ⏵ ♥ ★，区域层承载当前语言的 CJK，其余 200 余个族是
 /// WebView/UI 用字，渲染路径永不触及，故不加载。例外见 `widen_to_declared_set`。
 #[cfg(target_os = "android")]
