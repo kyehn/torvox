@@ -116,6 +116,8 @@ baselineProfile {
 configurations {
   all {
     resolutionStrategy {
+      // 传递依赖只请求 1.0.0/1.1.0，按 BUILD「依赖使用最新稳定版本」抬到 1.3.0；
+      // 这是全仓唯一的精确版本声明。
       force("androidx.concurrent:concurrent-futures:1.3.0")
     }
   }
