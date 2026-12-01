@@ -127,7 +127,7 @@ dependencies {
   val composeBom = platform("androidx.compose:compose-bom:2026.11.01")
   implementation(composeBom)
 
-  implementation("androidx.core:core-ktx:1.19.1")
+  implementation("androidx.core:core-ktx:1.20.0-alpha01")
   implementation("androidx.core:core-splashscreen:1.2.0")
   implementation("org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2")
   implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.12.0-alpha06")
