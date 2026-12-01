@@ -119,11 +119,11 @@
 
 | 轮次 | 全量失败数 | 说明 |
 | --- | --- | --- |
-| 第 1 轮 | 49 | 系统「无响应」对话框盖住窗口，成片红 |
-| 第 2 轮（用例先关该对话框） | 19 | 红灯收敛到设备饥饿 + IME 前提 |
-| 第 3 轮（输入法稀疏用例修前提与比对口径） | 19 | IME 稀疏用例在全量里仍受同会话残留影响，但单跑已通过 |
+| 首轮排查 | 49 | 系统「无响应」对话框盖住窗口，成片红 |
+| 次轮排查（用例先关该对话框） | 19 | 红灯收敛到设备饥饿 + IME 前提 |
+| 末轮排查（输入法稀疏用例修前提与比对口径） | 19 | IME 稀疏用例在全量里仍受同会话残留影响，但单跑已通过 |
 
-第 3 轮残留 19 例全部来自 CI 的同一批（CI 15 例 ⊂ 本地 19 例），且**逐个单跑全过**
+末轮排查残留的 19 例全部来自 CI 的同一批（CI 15 例 ⊂ 本地 19 例），且**逐个单跑全过**
 （`ShellResponseLatencyTest`、`StickyCtrlInterrupt`、`SessionDrawer`、
 `CursorPixelAcceptance`、`SgrColorPixelAcceptance`、`VisualInlineVerification`、
 `ZoomPreviewGesture`、`SurfaceLossRecovery`、`SelectionEspresso` 等已逐类验证）。

@@ -2,7 +2,7 @@
 
 ## Why
 
-第 9 轮残留中 `scrollbackLine` 负行号抛异常（N1-15）与 `:install` 进程重置崩溃计数（N0-12）仍未修：前者在正常滚动越界时抛 `IllegalArgumentException`，后者让崩溃循环兜底永久不触发。
+早前审计残留中 `scrollbackLine` 负行号抛异常（N1-15）与 `:install` 进程重置崩溃计数（N0-12）仍未修：前者在正常滚动越界时抛 `IllegalArgumentException`，后者让崩溃循环兜底永久不触发。
 
 ## What Changes
 

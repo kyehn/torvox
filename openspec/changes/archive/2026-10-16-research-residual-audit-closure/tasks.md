@@ -59,12 +59,12 @@
       `NIX_BUILD_TOP` 会随之改名而落在该前缀之外，Gradle 即报
       `Must run inside nix develop`。复现完整门禁 MUST 用 `TMPDIR=/tmp ./scripts/check.nu`。
       这是宿主环境限制，非仓库缺陷，故未改 `build.gradle.kts`（属「不得轻易更改」清单）。
-- [x] 连续三轮审阅（可复现机械复核 + 逐句对码 + 门禁），直至无问题。
+- [x] 连续审阅（可复现机械复核 + 逐句对码 + 门禁），直至无问题。
 
-      审阅共三轮，第 1 轮与第 2 轮各发现 1 处并已修，第 3 轮发现 4 处并已修，
-      第四、五、六次复核均无问题：
+      机械复核与对抗式复核各发现 1 处并已修，追查更早归档变更的未勾项时发现 4 处并已修，
+      其后三次复核均无问题：
 
-      - 轮 1（机械复核）：发现 1 处——tasks 第一节写「与两条 Scenario」有歧义
+      - 机械复核：发现 1 处——tasks 第一节写「与两条 Scenario」有歧义
         （读作总数为两条），改为写明 Scenario 由原有 1 条增至 3 条并逐条列名。
         其余项通过：禁改区 `scripts/`、`.github/`、`android/app/build.gradle.kts`
         与 `docs/specification/` 全程 `git diff` 为空（本轮只动 openspec 目录下
@@ -72,12 +72,12 @@
         0 行遗漏、原有 Scenario
         原样保留；基线数字与实测逐项一致（score 90、14 warnings、11+3 规则分布、
         coverage 42/125/Kotlin）；5.4 的五个断言各有实测出处。
-      - 轮 2（对抗式，6 项）：除轮 1 那处外，另 5 项通过——jscpd 数字重跑完全一致
+      - 对抗式复核（6 项）：除机械复核那处外，另 5 项通过——jscpd 数字重跑完全一致
         （31 克隆 / 423 行 / 0.78% / 106 文件，证明可复现而非一次性观测）；
         原 spec Scenario 无遗漏；基线已声明「工具版本可能前进，重跑 MUST 以当日实测
         覆盖」；未实测的两项仍显式标注、未被写成已实测；两条新 Scenario 与正文
         约束互补而非重复。
-      - 轮 3（追查更早归档变更的未勾项，发现 4 处并全修）：
+      - 追查更早归档变更的未勾项（发现 4 处并全修）：
         1. `record-libghostty-audit-verdicts` 3.3 `validate --specs` 全绿：实测
            31 passed / 0 failed，补勾。
         2. 同变更 4.1 / 4.2 两项待办：已由 `adopt-upstream-key-encoder` 与

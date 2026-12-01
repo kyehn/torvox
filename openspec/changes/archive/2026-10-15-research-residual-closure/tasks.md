@@ -142,14 +142,14 @@
 
 ## 六、审阅循环
 
-本变更未自行执行这三轮审阅；审阅由后续变更承接执行，结论与修补记录见对应节次。
+本变更未自行执行这三项审阅；审阅由后续变更承接执行，结论与修补记录见对应节次。
 补记于 `research-residual-audit-closure`（2026-10-16），依据为下列承接方记录。
 
-- [x] 第一次完整审阅（对照 docs/research 逐份抽查 10 份 + 全量构建测试）
-      ——承接方：`research-ledger-closure` 第五节「第一次完整审阅」（对照两份文档集逐份
+- [x] 完整审阅（对照 docs/research 逐份抽查 10 份 + 全量构建测试）
+      ——承接方：`research-ledger-closure` 第五节「完整审阅」（对照两份文档集逐份
       抽查 + 全量构建测试）
-- [x] 第二次完整审阅（对抗式：构造可破坏新 spec 条款的输入）
-      ——承接方：`research-ledger-closure` 第五节「第二次完整审阅（对抗式）」，
+- [x] 对抗式审阅（构造可破坏新 spec 条款的输入）
+      ——承接方：`research-ledger-closure` 第五节「对抗式审阅」，
       修补记录转记于 `research-docs-retirement` 第三节
-- [x] 第三次完整审阅确认无遗留
-      ——承接方：`research-ledger-closure` 第五节「第三次完整审阅确认无遗留」
+- [x] 完整审阅确认无遗留
+      ——承接方：`research-ledger-closure` 第五节「完整审阅确认无遗留」

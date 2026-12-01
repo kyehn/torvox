@@ -1,6 +1,6 @@
 # 任务
 
-## 一、事实核定（第 6 轮审计的实测记录）
+## 一、事实核定（审计实测记录）
 
 - [x] 确认 `docs/research/` 不存在：`ls docs/` 实测目录只有 `STATUS.md`、`spec-code-gaps.md`、
       `persistence/`、`specification/`；`git log --diff-filter=D -- 'docs/research/*'`
@@ -36,8 +36,8 @@
 - [x] 「配置键面」小节由「16 个键」更正为「20 个键」，表内补 `shortcut.create-session`／
       `shortcut.next-session`／`shortcut.previous-session`／`shortcut.rename-session` 四行；
       结论节同步更正「实解析 16 个键」的口径。
-- [x] 「审计轮次记录」按轮次升序重排：第 1 轮条目原先孤立排在末行，现移到列表首位；
-      补第 6 轮记录（含本变更的三处漂移与实测依据）。
+- [x] 「审计轮次记录」按轮次升序重排：首轮条目原先孤立排在末行，现移到列表首位；
+      补记后续审计轮次（含本变更的三处漂移与实测依据）。
 
 ## 四、验证
 
