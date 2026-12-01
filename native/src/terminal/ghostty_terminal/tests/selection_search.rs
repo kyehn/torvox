@@ -546,9 +546,15 @@ fn bench_row_extraction_full_versus_incremental() {
     const UNCHANGED_ROWS: u64 = ROWS - 1;
 
     let mut terminal_under_test = terminal();
+    // 23 行内容合并成一次 `vt_write`：VT 线程按批处理命令、批尾才是唯一的帧
+    // 发布点。逐行 23 次写入在高负载下会被通道暂时为空断成多批，每批各构建一帧，
+    // 计数累积成「首帧 24 行 + 后续帧的变化行」，冷启动的绝对行数断言随之漂移。
+    // 合并后 23 行在一个命令里被一次性解析，批尾只构建一帧，计数恒为网格行数。
+    let mut seed = Vec::new();
     for row in 0..23 {
-        terminal_under_test.vt_write(format!("\x1b[{};1Hseed row {row}", row + 1).as_bytes());
+        seed.extend_from_slice(format!("\x1b[{};1Hseed row {row}", row + 1).as_bytes());
     }
+    terminal_under_test.vt_write(&seed);
     // 冷启动：建立缓存的那一帧必为全量。
     let full_start = Instant::now();
     terminal_under_test.flush();
