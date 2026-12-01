@@ -475,6 +475,13 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   `OverlayQuad` 形参、`terminal/ghostty_terminal/internal/commands.rs:406`、
   `internal/run.rs:29`），按值接收省去一次拷贝或克隆，改成引用只增间接层，故不改。
   复算时不必逐条重判，只需确认默认 clippy 无新增告警。
+- JNI 导出面（2026-12-01 复核）：Kotlin `NativeBridge` 的 `external fun` 76 个与 Rust 的
+  `Java_terminal_emulator_bridge_NativeBridge_*` 导出 76 个逐一对应，两侧均无孤儿、无重复
+  定义。判据是符号名本身——Kotlin 侧按「`Java_` + 包名点换下划线 + 类名 + 方法名」拼出期望
+  符号，Rust 侧以函数声明精确匹配。`jni-boundary` 只把「导出须经 `jni_export_guard!`」固化
+  成 semgrep 规则，导出面本身不由门禁执行，故复核按 `复现方法` 的脚本执行：任一侧单边新增、
+  删除或改名都会在那里判红（单边 Kotlin 声明在运行期是 `UnsatisfiedLinkError`，单边 Rust
+  导出是没有调用方的死代码）。
 - Rust 生产源码形状：剔除测试专用文件（`*_tests.rs`、`tests.rs`、`test_helpers.rs`、
   `mock_pty.rs` 与 `tests/` 目录）、文件内 `#[cfg(test)]` 项、注释与字符串字面量后，
   `unwrap()` 0 处、`expect(` 27 处、`panic!` 5 处、`unsafe` 130 处（unsafe block 45、
@@ -1053,3 +1060,35 @@ if __name__ == '__main__':
 依赖活跃度采样用 crates.io 的 `https://crates.io/api/v1/crates/<name>` 与
 Maven 的 `maven-metadata.xml`（Google Maven 与 Maven Central 各取最新发布元数据），
 采样时刻与本留档的表格一致；重跑时 MUST 以当日实测覆盖表中数字。
+
+JNI 导出面交叉校验由下列脚本执行（`python3 jni_surface.py <仓库根>`，两侧不对称或同名重复
+定义即非零退出）：
+
+```python
+#!/usr/bin/env python3
+"""JNI 导出面交叉校验：Kotlin 的 external fun 与 Rust 的 Java_* 导出须逐一对应。"""
+
+import pathlib
+import re
+import sys
+
+root = pathlib.Path(sys.argv[1])
+source = root / 'android/app/src/main/java/terminal/emulator/bridge/NativeBridge.kt'
+text = source.read_text(encoding='utf-8')
+package = re.search(r'^package\s+(\S+)', text, re.M).group(1)
+prefix = 'Java_' + package.replace('.', '_') + '_NativeBridge_'
+expected = {prefix + name for name in re.findall(r'external\s+fun\s+(\w+)', text)}
+
+occurrences = {}
+for path in (root / 'native/src').rglob('*.rs'):
+    for symbol in re.findall(r'fn\s+(Java_[\w]+)\s*(?:<|\()', path.read_text(encoding='utf-8')):
+        occurrences.setdefault(symbol, []).append(str(path))
+missing = sorted(expected - set(occurrences))
+orphans = sorted(set(occurrences) - expected)
+duplicated = sorted({s: p for s, p in occurrences.items() if len(p) > 1}.items())
+print(f'kotlin={len(expected)} rust={len(occurrences)}')
+print(f'missing={missing}')
+print(f'orphans={orphans}')
+print(f'duplicated={duplicated}')
+sys.exit(1 if missing or orphans or duplicated else 0)
+```
