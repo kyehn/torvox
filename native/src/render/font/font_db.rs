@@ -4,8 +4,11 @@ mod fonts_xml;
 
 #[cfg(test)]
 pub(crate) use fonts_xml::parse_fonts_xml_document;
+// `fonts_xml_document` 仅为 `pub(super)`，只能私有导入；再导出成 `pub(crate)` 会报 E0364。
 #[cfg(target_os = "android")]
-pub(crate) use fonts_xml::{FontsXmlDocument, fonts_xml_aliases, fonts_xml_document};
+use fonts_xml::fonts_xml_document;
+#[cfg(target_os = "android")]
+use fonts_xml::{FontsXmlDocument, fonts_xml_aliases};
 pub(crate) use fonts_xml::{
     FontsXmlFamilies, locale_cjk_variant, locale_fonts_xml_langs, system_fonts_xml_document,
 };
