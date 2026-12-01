@@ -43,6 +43,9 @@ class SurfaceLossRecoveryInstrumentedTest : ComposeTerminalLogcatTest() {
         /** 轮询间隔。 */
         private const val RECOVERY_POLL_MILLIS = 300L
 
+        /** 选区菜单用例的标记：据此反查选区所在行，不写死行号。 */
+        private const val MENU_SELECTION_MARKER = "SEL_MENU_MARKER"
+
         /** 等待画面出现墨迹的轮询上限。 */
         private const val INK_TIMEOUT_MS = 30_000L
 
@@ -280,22 +283,38 @@ class SurfaceLossRecoveryInstrumentedTest : ComposeTerminalLogcatTest() {
         // 选区菜单是**独立系统窗口**，由当前那一个 Surface 定位。宿主换 SurfaceView 后
         // 旧 Surface 已脱离窗口，若菜单不随新 Surface 重显，用户看到的是
         // 「已选中文字却没有任何菜单」——选区状态仍在 ViewModel 里，不会自愈。
-        printAndAwait("echo SEL_MENU_MARKER", "SEL_MENU_MARKER")
+        printAndAwait("echo $MENU_SELECTION_MARKER", MENU_SELECTION_MARKER)
+        // 选区取**标记所在的一行**而非整屏：菜单 MUST 落在选区之外（text-selection
+        // 「菜单锚定与样式」），整屏选区上下两侧都无空间，按设计 MUST 隐藏菜单——
+        // 断言一个设计上不存在的菜单，判红与否取决于当时视口高度。
+        //
+        // 行号按产品的唯一口径换算：选区锚点是**绝对网格行**（0 = 回滚顶部），
+        // 可见视口的顶行由 Surface 的 currentViewportTopGrid() 给出
+        // （回滚长度 − 滚动偏移）。取整屏会把选区落在回滚区顶部（不在可见区），
+        // 菜单便无处安放（实测「菜单跳过：无处安放」）。
+        //
+        // 标记行不能取「第一个含标记串的行」：命令回显行（`… echo SEL_MENU_MARKER`）
+        // 也含该串，只有整行就是标记的那行才是命令输出。
+        val visibleLines = composeTestRule.requireBridge().getVisibleText().lines()
+        val markerViewportRow = visibleLines.indexOfFirst { it.trim() == MENU_SELECTION_MARKER }
+        assertTrue("标记必须落在可见视口内 (标记=$MENU_SELECTION_MARKER)", markerViewportRow >= 0)
         composeTestRule.activityRule.scenario.onActivity { activity ->
-            // 选区取**全屏**（0,0 → 末行末列），既不取固定的「0 行 2..5 列」，也不取
-            // 「最后一行」：全新会话的内容写在**顶部**行（提示符就在第 0 行），任何写死的
-            // 行都可能在整套连跑时落在空白上——而空文本选区按产品语义不挂「复制/分享」
-            // （menuActionsForSelection），菜单其实出现了，断言却被读成菜单缺失，且该分支
-            // 不打任何日志。全屏选择与回滚位置、网格尺寸、列宽都无关。
-            val packed = composeTestRule.requireBridge().getGridRowsColsPacked()
-            val rows = (packed ushr 32).toInt()
-            val cols = (packed and 0xFFFFFFFFL).toInt()
-            activity.terminalViewModel.startSelection(0, 0)
-            activity.terminalViewModel.updateSelection(rows - 1, cols - 1)
+            val surface = findTerminalSurface(activity) as TerminalSurface
+            // 视口顶行同时刷新选区钳位用的回滚长度缓存（见 SelectionManager 的
+            // cachedScrollbackLength）：缓存陈旧时钳位上界退化成网格末行，
+            // 落在回滚区里的选区会被静默改写成另一行。
+            val absoluteRow = surface.currentViewportTopGrid() + markerViewportRow
+            val markerColumn = visibleLines[markerViewportRow].indexOf(MENU_SELECTION_MARKER)
+            activity.terminalViewModel.startSelection(absoluteRow, markerColumn)
+            activity.terminalViewModel.updateSelection(
+                absoluteRow,
+                markerColumn + MENU_SELECTION_MARKER.length - 1,
+            )
             activity.terminalViewModel.endSelection()
-            assertTrue(
-                "全屏选区必须含文本，否则菜单不挂「复制」",
-                activity.terminalViewModel.selectionTextForAction().isNotEmpty(),
+            assertEquals(
+                "选区必须命中标记行 (绝对行=$absoluteRow)",
+                MENU_SELECTION_MARKER,
+                activity.terminalViewModel.selectionTextForAction(),
             )
         }
         composeTestRule.waitForIdle()
