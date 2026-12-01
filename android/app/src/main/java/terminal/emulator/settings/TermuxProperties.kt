@@ -79,8 +79,9 @@ data class TermuxProperties(
          * 即长按抽屉键粘贴剪贴板。本应用把 DRAWER 做成会话抽屉入口，长按同样是粘贴
          * （popup 是完整的按键，见 [ExtraKey]），语义一致。
          *
-         * 默认列数仍守 DESIGN.md 修饰键栏节的「默认 2 行 7 列」。用户一旦写了 `extra-keys`，
-         * 布局、列数与键位完全以配置为准（见 [TermuxPropertiesParser]），本默认值不再参与。
+         * 默认列数取 termux 上游的两行各七键（DESIGN 修饰键栏节要求布局与 Termux
+         * 一致）。用户一旦写了 `extra-keys`，布局、列数与键位完全以配置为准
+         * （见 [TermuxPropertiesParser]），本默认值不再参与。
          */
         val DEFAULT_EXTRA_KEYS: List<List<ExtraKey>> =
             listOf(

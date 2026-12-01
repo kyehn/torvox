@@ -18,7 +18,7 @@ import terminal.emulator.settings.TermuxProperties
  */
 class ModifierBarLayoutTest {
 
-    /** DESIGN.md 修饰键栏节的默认布局是 2 行 7 列，共这 14 个键，全部可渲染。 */
+    /** 默认布局取 termux 上游的两行各七键，共这 14 个键，全部可渲染。 */
     @Test
     fun `the default layout is two rows of seven`() {
         val slots = defaultExtraKeySlots()
