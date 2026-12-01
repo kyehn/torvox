@@ -22,8 +22,9 @@ import java.io.File
  *
  * 源字体取模拟器镜像内的系统字体文件（运行期复制，不 vendor 进仓）。字形像素
  * 判定需宿主 OCR（`TESTING.md` 环境节的 rapidocr），该自动化尚未实现、登记于
- * 解析出的族名、等宽标记翻转与单元格度量变化——三者同时成立即证明主字体
- * 确实来自该文件而非回落 notdef。
+ * `openspec/changes/archive/2026-11-24-code-health-audit/audit.md` 的待办台账；
+ * 本用例先钉住可机读的三条：解析出的族名、等宽标记翻转与单元格度量变化——三者
+ * 同时成立即证明主字体确实来自该文件而非回落 notdef。
  */
 @RunWith(JUnit4::class)
 class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
