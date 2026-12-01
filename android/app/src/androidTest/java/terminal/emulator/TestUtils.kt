@@ -7,6 +7,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import androidx.annotation.StringRes
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -40,6 +41,16 @@ private const val DRAWER_CLOSE_SETTLE_MS = 2_000L
 private const val NOT_RESPONDING_DIALOG_WAIT_ID = "android:id/aerr_wait"
 private const val NOT_RESPONDING_DIALOG_CLOSE_ID = "android:id/aerr_close"
 private const val DIALOG_DISMISS_SETTLE_MS = 500L
+
+/**
+ * 取应用在设备当前语言下的文案。
+ *
+ * 仪器测试不得写死中文标签：应用的默认文案是英文（`values/strings.xml`），中文只是
+ * `values-zh-rCN` 的可选语言，而模拟器默认 en-US——写死中文的用例在默认设备上必然
+ * 判红，且失败与产品行为无关。
+ */
+fun appString(@StringRes resId: Int): String =
+    InstrumentationRegistry.getInstrumentation().targetContext.getString(resId)
 
 // ── Data model ──────────────────────────────────────
 
@@ -363,7 +374,7 @@ private fun AndroidComposeTestRule<*, *>.drawerVisible(device: UiDevice, timeout
     UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 200) {
         probeAssertion {
             onNodeWithTag("SessionDrawer", useUnmergedTree = true).assertIsDisplayed()
-        } || device.hasObject(By.text("Sessions")) || device.hasObject(By.res("SessionDrawer"))
+        } || device.hasObject(By.text(appString(R.string.sessions))) || device.hasObject(By.res("SessionDrawer"))
     } != null
 
 /**
@@ -464,9 +475,9 @@ fun AndroidComposeTestRule<*, *>.openSettings() {
     if (settingsAlreadyVisible) return
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     if (
-        device.hasObject(By.text("Font Family")) ||
+        device.hasObject(By.text(appString(R.string.font_family))) ||
         device.hasObject(By.res("SettingsScreen")) ||
-        device.hasObject(By.text("Appearance"))
+        device.hasObject(By.text(appString(R.string.appearance)))
     ) {
         return
     }
@@ -586,11 +597,11 @@ private fun AndroidComposeTestRule<*, *>.waitForSettingsScreenProbe(timeoutMs: L
                 onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed()
             }
         if (visible) return true
-        // 只看设置页自己的三个锚点：Sessions 单独出现说明抽屉还开着，继续等。
+        // 只看设置页自己的锚点：Sessions 单独出现说明抽屉还开着，继续等。
         if (
-            device.hasObject(By.text("Font Family")) ||
+            device.hasObject(By.text(appString(R.string.font_family))) ||
             device.hasObject(By.res("SettingsScreen")) ||
-            device.hasObject(By.text("Appearance"))
+            device.hasObject(By.text(appString(R.string.appearance)))
         ) {
             return true
         }
@@ -608,10 +619,8 @@ fun AndroidComposeTestRule<*, *>.waitForSettingsScreen(timeoutMs: Long = 60_000)
     waitUntil(timeoutMillis = timeoutMs) {
         probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() } ||
             device.hasObject(By.res("SettingsScreen")) ||
-            device.hasObject(By.text("Font Family")) ||
-            device.hasObject(By.text("Appearance")) ||
-            device.hasObject(By.text("Font Size")) ||
-            device.hasObject(By.text("Cursor style"))
+            device.hasObject(By.text(appString(R.string.font_family))) ||
+            device.hasObject(By.text(appString(R.string.appearance)))
     }
 }
 

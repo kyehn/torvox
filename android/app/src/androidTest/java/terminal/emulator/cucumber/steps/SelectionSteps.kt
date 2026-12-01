@@ -14,8 +14,10 @@ import io.cucumber.java.en.When
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import terminal.emulator.MainActivity
+import terminal.emulator.R
 import terminal.emulator.SelectionAnchor
 import terminal.emulator.UxTestUtils
+import terminal.emulator.appString
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.findTerminalSurface
 import terminal.emulator.getBridge
@@ -156,8 +158,8 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         copiedText = selectedText
         // 选择菜单是原生 PopupWindow，不在 Compose 语义树中，用 UiAutomator 点击。
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        assertTrue("选择菜单未出现", device.wait(Until.hasObject(By.text("复制")), 10_000))
-        device.findObject(By.text("复制")).click()
+        assertTrue("选择菜单未出现", device.wait(Until.hasObject(By.text(appString(R.string.copy))), 10_000))
+        device.findObject(By.text(appString(R.string.copy))).click()
         composeRuleHolder.composeRule.waitForIdle()
     }
 

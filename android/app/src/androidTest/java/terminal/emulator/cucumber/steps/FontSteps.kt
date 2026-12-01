@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.platform.app.InstrumentationRegistry
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
+import terminal.emulator.R
+import terminal.emulator.appString
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.openSettings
 import javax.inject.Inject
@@ -31,9 +33,9 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         // 否则 onNodeWithText 会因节点不在视口内而断言失败。
         composeRuleHolder.composeRule
             .onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true)
-            .performScrollToNode(hasText("字体"))
-        composeRuleHolder.composeRule.onNodeWithText("字体").performScrollTo()
-        composeRuleHolder.composeRule.onNodeWithText("字体").assertIsDisplayed()
+            .performScrollToNode(hasText(appString(R.string.font_family)))
+        composeRuleHolder.composeRule.onNodeWithText(appString(R.string.font_family)).performScrollTo()
+        composeRuleHolder.composeRule.onNodeWithText(appString(R.string.font_family)).assertIsDisplayed()
         // 只有一个主字体选择器（粗体/斜体跟随主字体，无独立设置）。
         composeRuleHolder.composeRule
             .onNodeWithTag("FontFamilySelector", useUnmergedTree = true)
@@ -47,7 +49,10 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
     @Then("^字体选择器已打开且无错误$")
     fun fontPickerOpensWithoutError() {
         // 点击选择器应无崩溃地打开字体选择对话框（标题“选择字体”）。
-        composeRuleHolder.composeRule.onNodeWithText("选择字体", useUnmergedTree = true).assertIsDisplayed()
+        composeRuleHolder.composeRule.onNodeWithText(
+            appString(R.string.select_font_family),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
     }
 
     @Then("^字体文件存放在应用私有字体目录$")

@@ -125,7 +125,7 @@ class UiAutomatorTest : TerminalLogcatTest() {
             // 抽屉已开（滑入动画中节点也在树里）就别再点抽屉按钮：那次点击会落到
             // 遮罩上，把抽屉关掉。
             if (!device.hasObject(By.res(SEARCH_BUTTON))) {
-                val drawerButton = device.findObject(By.desc(CD_OPEN_DRAWER))
+                val drawerButton = device.findObject(By.res(DRAWER_BUTTON))
                 assertNotNull("Session drawer button should exist", drawerButton)
                 requireNotNull(drawerButton).click()
             }
@@ -198,8 +198,12 @@ class UiAutomatorTest : TerminalLogcatTest() {
         /** 搜索输入框（resource-id）。 */
         const val SEARCH_FIELD = "SearchTextField"
 
-        /** 打开会话抽屉按钮的 content description。 */
-        const val CD_OPEN_DRAWER = "打开会话抽屉"
+        /**
+         * 打开会话抽屉按钮的 testTag（经 testTagsAsResourceId 暴露为 resource id）。
+         *
+         * 不按 content description 找：它随界面语言变化，写死中文在英文设备上必然落空。
+         */
+        const val DRAWER_BUTTON = "Key_DRAWER"
 
         /** 打开搜索框的最大尝试次数。 */
         const val SEARCH_OPEN_ATTEMPTS = 3

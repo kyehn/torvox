@@ -13,7 +13,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
 import terminal.emulator.ComposeTerminalLogcatTest
+import terminal.emulator.R
 import terminal.emulator.UxTestUtils
+import terminal.emulator.appString
 import terminal.emulator.awaitShellPrompt
 import terminal.emulator.awaitTerminalReady
 import terminal.emulator.findTerminalSurface
@@ -580,7 +582,7 @@ class SurfaceLossRecoveryInstrumentedTest : ComposeTerminalLogcatTest() {
     /** 轮询至选择菜单的「复制」项出现在无障碍树中（返回耗时，null 表示超时）。 */
     private fun awaitCopyAction(): Long? =
         UxTestUtils.pollUntilTrue(timeoutMs = RECOVERY_TIMEOUT_MS, intervalMs = RECOVERY_POLL_MILLIS) {
-            device.hasObject(By.text("复制"))
+            device.hasObject(By.text(appString(R.string.copy)))
         }
 
     /**

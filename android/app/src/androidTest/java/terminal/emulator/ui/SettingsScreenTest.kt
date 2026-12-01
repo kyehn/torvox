@@ -14,6 +14,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import terminal.emulator.ComposeTerminalLogcatTest
+import terminal.emulator.R
+import terminal.emulator.appString
 import terminal.emulator.closeSettingsOverlay
 import terminal.emulator.openSettings
 import terminal.emulator.waitForSession
@@ -46,7 +48,7 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
 
     @Test
     fun settings_screen_shows_appearance_section() {
-        composeTestRule.onNodeWithText("外观").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.appearance)).assertIsDisplayed()
     }
 
     @Test
@@ -71,8 +73,8 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
         }
         composeTestRule
             .onNodeWithTag("SettingsLazyColumn")
-            .performScrollToNode(hasText("日间主题"))
-        composeTestRule.onNodeWithText("日间主题").assertIsDisplayed()
+            .performScrollToNode(hasText(appString(R.string.day_theme)))
+        composeTestRule.onNodeWithText(appString(R.string.day_theme)).assertIsDisplayed()
     }
 
     @Test
@@ -81,14 +83,16 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
     }
 
     @Test
-    fun settings_screen_shows_chinese_terminal_section_titles() {
-        composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText("终端主题"))
-        composeTestRule.onNodeWithText("终端主题").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText("软件主题"))
-        composeTestRule.onNodeWithText("软件主题").assertIsDisplayed()
+    fun settings_screen_shows_terminal_section_titles() {
+        composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText(appString(R.string.theme)))
+        composeTestRule.onNodeWithText(appString(R.string.theme)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag(
+            "SettingsLazyColumn",
+        ).performScrollToNode(hasText(appString(R.string.software_theme)))
+        composeTestRule.onNodeWithText(appString(R.string.software_theme)).assertIsDisplayed()
         // 软件主题有「跟随系统」选项；断言存在即可。
         assertTrue(
-            composeTestRule.onAllNodes(hasText("跟随系统")).fetchSemanticsNodes().isNotEmpty(),
+            composeTestRule.onAllNodes(hasText(appString(R.string.follow_system))).fetchSemanticsNodes().isNotEmpty(),
         )
     }
 

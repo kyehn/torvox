@@ -6,7 +6,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,7 +32,9 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
 
     private fun openSettings() {
         openSessionDrawer()
-        composeTestRule.onNodeWithText("设置").performClick()
+        // 抽屉里的设置入口用 testTag 定位：文案随界面语言变化，写死中文在 en-US
+        // 设备上必然找不到（通用的 "Settings" 文本还会命中输入法自身的设置入口）。
+        composeTestRule.onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
         device.waitForIdle(2000)
     }
 
@@ -104,7 +105,7 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
     fun settings_back_navigates_to_terminal() {
         composeTestRule.waitForSession()
         openSessionDrawer()
-        composeTestRule.onNodeWithText("设置").performClick()
+        composeTestRule.onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
         device.waitForIdle(2000)
 
         composeTestRule.onNodeWithTag("SettingsScreen").assertIsDisplayed()

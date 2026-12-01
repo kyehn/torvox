@@ -108,10 +108,10 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
         // 故「更改」不是独立节点：按 tag 找行、再断言行内含该文案。
         composeTestRule
             .onNodeWithTag("FontFamilySelector")
-            .assert(hasText("更改"))
+            .assert(hasText(appString(R.string.change)))
             .performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("选择字体").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.select_font_family)).assertIsDisplayed()
     }
 
     @SuppressLint("DeprecatedCall")
@@ -149,8 +149,8 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
             "input touchscreen swipe $pressX $pressY $pressX $pressY 1000",
         )
         Thread.sleep(1500)
-        val copy = device.findObject(By.text("复制"))
-        val paste = device.findObject(By.text("粘贴"))
+        val copy = device.findObject(By.text(appString(R.string.copy)))
+        val paste = device.findObject(By.text(appString(R.string.paste)))
         // 菜单 PopupWindow 若未进无障碍层级，文本查不到但像素必变：双信号判决。
         val changedPixels = countChangedPixels(beforePress, device.takeScreenshot())
         assertTrue(
@@ -204,8 +204,8 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     fun behavior_settings_shell_entry_empty_until_saved() {
         composeTestRule.openSettings()
         // 入口列表默认空：未配置时显示提示，两个输入框都不预填路径。
-        scrollSettingsTo(hasText("未配置启动入口，使用默认入口"))
-        composeTestRule.onNodeWithText("未配置启动入口，使用默认入口").assertIsDisplayed()
+        scrollSettingsTo(hasText(appString(R.string.shell_entries_empty)))
+        composeTestRule.onNodeWithText(appString(R.string.shell_entries_empty)).assertIsDisplayed()
         for (tag in listOf("ShellEntryName", "ShellEntryInput")) {
             scrollSettingsTo(hasTestTag(tag))
             val text =
@@ -232,7 +232,7 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
         composeTestRule.openDrawer()
         composeTestRule.onNodeWithTag("SettingsButton", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule
-            .onAllNodesWithText("会话", substring = true)
+            .onAllNodesWithText(appString(R.string.sessions), substring = true)
             .onFirst()
             .assertIsDisplayed()
     }

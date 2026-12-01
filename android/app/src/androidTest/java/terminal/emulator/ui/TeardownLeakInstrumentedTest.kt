@@ -10,7 +10,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import terminal.emulator.ComposeTerminalLogcatTest
+import terminal.emulator.R
 import terminal.emulator.UxTestUtils
+import terminal.emulator.appString
 import terminal.emulator.getBridge
 import terminal.emulator.waitForSession
 
@@ -80,7 +82,7 @@ class TeardownLeakInstrumentedTest : ComposeTerminalLogcatTest() {
             activity.terminalViewModel.endSelection()
         }
         UxTestUtils.pollUntilTrue(timeoutMs = 5000, intervalMs = 200) {
-            device.hasObject(By.text("复制"))
+            device.hasObject(By.text(appString(R.string.copy)))
         }
     }
 

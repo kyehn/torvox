@@ -125,8 +125,8 @@ class ThemeInstrumentedTest : ComposeTerminalLogcatTest() {
         // 两个选择器各自的标签必须都在树里：只断言 section isDisplayed 时，标签缺失
         // 仍会让用例通过（合并语义下 section 存在即可显示）。
         composeTestRule.waitUntil(timeoutMillis = 10_000) {
-            composeTestRule.onAllNodes(hasText("日间主题")).fetchSemanticsNodes().isNotEmpty() &&
-                composeTestRule.onAllNodes(hasText("夜间主题")).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodes(hasText(appString(R.string.day_theme))).fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodes(hasText(appString(R.string.night_theme))).fetchSemanticsNodes().isNotEmpty()
         }
     }
 

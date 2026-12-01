@@ -842,7 +842,7 @@ MUST NOT 以概括表述代替逐项判定。
 | CRT/scanline 视觉特效 | Scanline-term | 未声明，不立项 |
 | 输出分块与命令状态着色（OSC 133 语义） | hugomyb/Lume | 上游 OSC 133 解析已登记；本仓不消费，DESIGN 未声明 prompt 标记语义；出处更正：先前引 ttyphoon、terminator 属误引（两报告无 OSC 133），ttyphoon 的输出块/退出状态着色归下方「结构化输出块」行 |
 | DBus 远程控制 | qterminal | 未声明（Android 无对应形态），不立项 |
-| 界面多语言/i18n 组织 | qterminal | 本仓界面仅简体中文（`docs/specification/STYLE.md`），不做 i18n；其余语言支持未声明，不立项 |
+| 界面多语言/i18n 组织 | qterminal | 本仓界面支持英文（美国）与简体中文两种语言（`docs/specification/STYLE.md`「Android」节），按 Android 标准资源机制落地（`values/` 与 `values-zh-rCN/`），不引入 i18n 框架与语言切换；其余语言支持未声明，不立项 |
 | 用户自定义主题覆盖与优先级链（用户文件 > 自动取色 > 默认） | termux-monet | **PROHIBITED 明禁**（`docs/specification/PROHIBITED.md` 设置节「自定义终端主题」）；本仓主题列表固定、构建期读取（`theme-configuration`） |
 | RTL/BiDi 文本整形 | RtlTerminal、ThothTerm | **未声明，不立项**；口径更正：`docs/specification/PROHIBITED.md` 无 BiDi 条目，「已禁止」的表述无依据，正确口径是未声明。2026-11-02 复查：ThothTerm 已在 `PaintRenderer` 内实现 `BidiLayout`／`BidiRun` 与整段 RTL 整形（逻辑列↔视觉列映射见 `TranscriptScreen`），其做法为 Canvas 按方向段绘制并依赖平台整形；本仓渲染为 wgpu 单元格实例化（`native/src/render/cell_builder.rs`），`docs/specification/DESIGN.md` 明令「不做跨单元连字」，阿拉伯文字连接天然跨单元格，采纳即改渲染架构并违背既有声明，上游 Ghostty 亦无 BiDi。**不得反向采纳**其整段整形改造 |
 | 界面 layoutDirection RTL | RtlTerminal | 未声明，不立项 |

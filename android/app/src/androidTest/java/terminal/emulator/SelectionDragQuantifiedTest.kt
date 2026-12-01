@@ -255,7 +255,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
                 )
             }
             Thread.sleep(300)
-            if (selected != null && menuVisible("粘贴")) return
+            if (selected != null && menuVisible(appString(R.string.paste))) return
         }
     }
 
@@ -354,10 +354,10 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
         val pressY = device.displayHeight - 260
         injectLongPress(attachedSurface(), pressX.toFloat(), pressY.toFloat())
 
-        assertNotNull("PASTE item missing for whitespace long-press", waitForMenuText("粘贴"))
+        assertNotNull("PASTE item missing for whitespace long-press", waitForMenuText(appString(R.string.paste)))
         assertTrue(
             "whitespace long-press must not offer COPY",
-            !menuVisible("复制"),
+            !menuVisible(appString(R.string.copy)),
         )
         UxTestUtils.metric("menu_whitespace_paste_only", 1)
         resetSelection()
@@ -368,16 +368,16 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
         val (tapX, tapY, tapRow) = prepareWordTarget("targetword")
         longPressUntilSelected(tapX, tapY)
 
-        // 应用仅简体中文：菜单为中文 PopupWindow（复制/分享/全选），英文 COPY 永不出现。
+        // 菜单是 PopupWindow（复制/分享/全选），文案随界面语言变化，故一律取资源。
         val gridDbg = composeTestRule.pumpedTerminalText()?.takeLast(400)
         assertNotNull(
             "COPY item missing for word long-press (tap=$tapX,$tapY row=$tapRow grid=[$gridDbg])",
-            waitForMenuText("复制"),
+            waitForMenuText(appString(R.string.copy)),
         )
-        assertTrue("SELECT_ALL item missing", menuVisible("全选"))
+        assertTrue("SELECT_ALL item missing", menuVisible(appString(R.string.select_all)))
         assertTrue(
             "word long-press must NOT show PASTE (the reported 'paste always visible' bug)",
-            !menuVisible("粘贴"),
+            !menuVisible(appString(R.string.paste)),
         )
         UxTestUtils.metric("menu_word_full_set", 1)
         resetSelection()
@@ -392,7 +392,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
         // 用轮询重试版直至选择激活，与 D75 同口径。
         longPressUntilSelected(tapX, tapY)
         Thread.sleep(900)
-        assertNotNull("长按未打开选择菜单", waitForMenuText("复制"))
+        assertNotNull("长按未打开选择菜单", waitForMenuText(appString(R.string.copy)))
 
         // Grab the END handle at its real anchor: read the selection END from
         // state (grid rows → viewport), rather than guessing tap+2 (misses when
@@ -422,10 +422,10 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
         // 抬手由 finishHandleDrag 按新几何重锚重显（同时防回退）。
         val downTime = grabHandleWithoutLifting(grabX, grabY)
         val hiddenDuringGrab =
-            UxTestUtils.pollUntilTrue(timeoutMs = 1_500, intervalMs = 100) { !menuVisible("复制") }
+            UxTestUtils.pollUntilTrue(timeoutMs = 1_500, intervalMs = 100) { !menuVisible(appString(R.string.copy)) }
         assertNotNull("抓柄期间菜单必须隐藏", hiddenDuringGrab)
         liftGrabbedHandle(downTime, grabX + cwInt / 2f, grabY)
-        assertNotNull("抬手后菜单必须重锚重显", waitForMenuText("复制", 3_000))
+        assertNotNull("抬手后菜单必须重锚重显", waitForMenuText(appString(R.string.copy), 3_000))
 
         repeat(4) {
             currentX += cwInt
@@ -450,7 +450,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
             liveUpdates >= 3,
         )
 
-        val copy = waitForMenuText("复制", 3_000)
+        val copy = waitForMenuText(appString(R.string.copy), 3_000)
         assertNotNull("selection menu vanished after handle drag", copy)
         assertTrue("COPY disabled after drag — range did not grow to real text", requireNotNull(copy).isEnabled)
         resetSelection()
@@ -482,8 +482,8 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
         val blankX = (blankCol + 0.5f) * cellWidth
         val blankY = (blankRow + 0.5f) * cellHeight
         longPressUntilSelected(blankX, blankY)
-        assertNotNull("precondition: PASTE-only menu missing", waitForMenuText("粘贴"))
-        assertTrue("precondition: COPY must be absent on blank selection", !menuVisible("复制"))
+        assertNotNull("precondition: PASTE-only menu missing", waitForMenuText(appString(R.string.paste)))
+        assertTrue("precondition: COPY must be absent on blank selection", !menuVisible(appString(R.string.copy)))
 
         // Grab the stacked END handle of the pressed cell itself: anchor at
         // that cell's bottom-right corner where the END handle hangs.
@@ -501,7 +501,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
 
         // The upgrade is observable exactly through the menu transition:
         // paste-only {PASTE} → full {COPY,...} with non-empty text.
-        val copy = waitForMenuText("复制", 4_000)
+        val copy = waitForMenuText(appString(R.string.copy), 4_000)
         var endDbg = "?"
         var startDbg = "?"
         var draggingDbg = "?"
@@ -517,7 +517,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
             copy,
         )
         assertTrue("grown range has no selectable text", requireNotNull(copy).isEnabled)
-        assertTrue("full menu still shows PASTE after growth to text", !menuVisible("粘贴"))
+        assertTrue("full menu still shows PASTE after growth to text", !menuVisible(appString(R.string.paste)))
         UxTestUtils.metric("d75_blank_drag_upgrade", 1)
         resetSelection()
     }
@@ -643,7 +643,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
                 startColumn = 6,
             )
         longPressUntilSelected(tapX, tapY)
-        assertNotNull("长按未打开选择菜单", waitForMenuText("复制"))
+        assertNotNull("长按未打开选择菜单", waitForMenuText(appString(R.string.copy)))
 
         val before = committedSelection()
         val endCol = before.end?.col ?: -1
@@ -703,7 +703,7 @@ class SelectionDragQuantifiedTest : ComposeTerminalLogcatTest() {
     private fun longPressAndReadSelection(pressX: Float, pressY: Float): SelectionState {
         longPressUntilSelected(pressX, pressY)
         Thread.sleep(700)
-        assertNotNull("长按未打开选择菜单", waitForMenuText("复制"))
+        assertNotNull("长按未打开选择菜单", waitForMenuText(appString(R.string.copy)))
         val selection = committedSelection()
         val startCol = selection.start?.col ?: -1
         val endCol = selection.end?.col ?: -1

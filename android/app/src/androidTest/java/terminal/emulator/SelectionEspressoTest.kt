@@ -86,11 +86,11 @@ class SelectionEspressoTest : ComposeTerminalLogcatTest() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         assertTrue(
             "复制 action must be in the selection menu",
-            device.wait(Until.hasObject(By.text("复制")), MENU_POPUP_TIMEOUT_MS),
+            device.wait(Until.hasObject(By.text(appString(R.string.copy))), MENU_POPUP_TIMEOUT_MS),
         )
         assertTrue(
             "全选 action must be in the selection menu",
-            device.wait(Until.hasObject(By.text("全选")), MENU_POPUP_TIMEOUT_MS),
+            device.wait(Until.hasObject(By.text(appString(R.string.select_all))), MENU_POPUP_TIMEOUT_MS),
         )
     }
 
@@ -160,7 +160,7 @@ class SelectionEspressoTest : ComposeTerminalLogcatTest() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         assertTrue(
             "Selection menu must appear after Select All",
-            device.wait(Until.hasObject(By.text("复制")), MENU_POPUP_TIMEOUT_MS),
+            device.wait(Until.hasObject(By.text(appString(R.string.copy))), MENU_POPUP_TIMEOUT_MS),
         )
         // 全选后重锚（design 决策 3）：选择自视口顶起时上方无位，菜单必须翻到
         // 选择底缘之下（窗口 y ≥ 选择底缘），任何时刻不遮挡选择。
@@ -248,7 +248,7 @@ class SelectionEspressoTest : ComposeTerminalLogcatTest() {
         composeTestRule.waitForIdle()
 
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val copy = device.wait(Until.findObject(By.text("复制")), MENU_POPUP_TIMEOUT_MS)
+        val copy = device.wait(Until.findObject(By.text(appString(R.string.copy))), MENU_POPUP_TIMEOUT_MS)
         assertTrue("复制 action must be present", copy != null)
         requireNotNull(copy).click()
         // Clipboard write happens on the native side after the action callback
@@ -317,7 +317,7 @@ class SelectionEspressoTest : ComposeTerminalLogcatTest() {
         assertEquals("窄选区必须解析出被选中的格子文本", expected, selectedText)
 
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-        val copy = device.wait(Until.findObject(By.text("复制")), MENU_POPUP_TIMEOUT_MS)
+        val copy = device.wait(Until.findObject(By.text(appString(R.string.copy))), MENU_POPUP_TIMEOUT_MS)
         assertTrue("复制 action must be present for a text selection", copy != null)
         requireNotNull(copy).click()
         assertEquals("窄选区复制必须把格子文本放进剪贴板", expected, awaitClipboardText())
@@ -372,11 +372,11 @@ class SelectionEspressoTest : ComposeTerminalLogcatTest() {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         assertTrue(
             "菜单必须弹出：全选仍在",
-            device.wait(Until.hasObject(By.text("全选")), MENU_POPUP_TIMEOUT_MS),
+            device.wait(Until.hasObject(By.text(appString(R.string.select_all))), MENU_POPUP_TIMEOUT_MS),
         )
         assertFalse(
             "空解析的文本选区不得出现「复制」（点下去只会静默无反应）",
-            device.hasObject(By.text("复制")),
+            device.hasObject(By.text(appString(R.string.copy))),
         )
     }
 

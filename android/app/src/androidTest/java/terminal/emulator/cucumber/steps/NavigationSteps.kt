@@ -10,6 +10,8 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
+import terminal.emulator.R
+import terminal.emulator.appString
 import terminal.emulator.assertTerminalScreenDisplayed
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.openDrawer
@@ -74,15 +76,15 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val uiDirect =
             runCatchingCancellable {
-                if (device.wait(Until.hasObject(By.text("设置")), 5000)) {
-                    device.findObject(By.text("设置"))?.click()
+                if (device.wait(Until.hasObject(By.text(appString(R.string.settings_button))), 5000)) {
+                    device.findObject(By.text(appString(R.string.settings_button)))?.click()
                     rule.waitForIdle()
                     Thread.sleep(500)
                     probeAssertion {
                         rule
                             .onNodeWithTag("SettingsScreen", useUnmergedTree = true)
                             .assertIsDisplayed()
-                    } || device.hasObject(By.text("字体"))
+                    } || device.hasObject(By.text(appString(R.string.font_family)))
                 } else {
                     false
                 }
@@ -94,10 +96,10 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         var settingsReached = false
         repeat(3) {
             rule.openDrawer()
-            if (device.wait(Until.hasObject(By.text("设置")), 10_000)) {
-                device.findObject(By.text("设置"))?.click()
-            } else if (device.wait(Until.hasObject(By.desc("设置")), 10_000)) {
-                device.findObject(By.desc("设置"))?.click()
+            if (device.wait(Until.hasObject(By.text(appString(R.string.settings_button))), 10_000)) {
+                device.findObject(By.text(appString(R.string.settings_button)))?.click()
+            } else if (device.wait(Until.hasObject(By.desc(appString(R.string.settings_button))), 10_000)) {
+                device.findObject(By.desc(appString(R.string.settings_button)))?.click()
             } else if (device.wait(Until.hasObject(By.res("SettingsButton")), 10_000)) {
                 device.findObject(By.res("SettingsButton"))?.click()
             }
@@ -108,7 +110,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
                     rule.waitForSettingsScreen(timeoutMs = 15_000)
                     true
                 }.getOrDefault(false) ||
-                device.hasObject(By.text("字体")) ||
+                device.hasObject(By.text(appString(R.string.font_family))) ||
                 device.hasObject(By.res("SettingsScreen"))
             if (settingsReached) return@repeat
             Thread.sleep(1000)
