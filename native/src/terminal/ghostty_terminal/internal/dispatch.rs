@@ -2,7 +2,7 @@ use super::{
     CommandState, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
     KittyGraphicsImageData, Mode, Mods, Query, QueryContext, RenderExtractors, Terminal,
     cell_codepoint, cursor_in_viewport, encode_paste_data, grid_cols, grid_rows, mouse,
-    scrollback_len, try_send,
+    scrollback_len, try_send, viewport_row,
 };
 
 // ── 查询应答 ─────────────────────────────────────────────────
@@ -112,14 +112,20 @@ impl super::GhosttyTerminal {
             }
             Query::ReadVisibleText(tx) => {
                 let rows = grid_rows(terminal);
-                let scrollback_rows = scrollback_len(terminal);
+                // 可见视口的顶行是**绝对行**（`scrollbar.offset`：0 = 回滚顶部），
+                // 视口第 r 行对应绝对行 `viewport_top + r`。
+                //
+                // 不能按活动区（回滚长度处）读：视口贴底时两者重合，上滚浏览后
+                // 活动区多半落在视口之外，那样读到的是屏幕上看不到的行——
+                // 「某行是否看得见」的判据就此失真。
+                let viewport_top = viewport_row(terminal);
                 let mut text = String::new();
                 for row in 0..rows {
                     // read_line_text_impl 要求绝对行号（回滚 + 视口）。
                     // 空行也必须产出一个换行：`read_line_text_impl` 对空行返回 None，
                     // 若连换行一起跳过，其后每一行都会上移一行——调用方按行号定位时
                     // 看到的是错位的内容（同一份文本在 `ReadAllText` 里是保行数的）。
-                    if let Some(line) = Self::read_line_text_impl(terminal, scrollback_rows + row) {
+                    if let Some(line) = Self::read_line_text_impl(terminal, viewport_top + row) {
                         text.push_str(&line);
                     }
                     text.push('\n');

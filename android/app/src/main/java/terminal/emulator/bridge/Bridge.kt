@@ -798,7 +798,11 @@ class Bridge(private val config: TerminalConfig) {
 
     fun getTerminalText(): String? = onQuery("getTerminalText", null) { queryPort.getTerminalText() }
 
-    /** 可见视口文本（不含回滚）。判断「某行是否看得见」用它，别用全量文本。 */
+    /**
+     * 当前可见视口的文本（视口行数行；视口上滚时含回滚区露出的行）。
+     *
+     * 判断「某行是否看得见」用它，别用全量文本。
+     */
     fun getVisibleText(): String = onQuery("getVisibleText", "") { queryPort.visibleText() }
 
     fun selectionText(startRow: Int, startCol: Int, endRow: Int, endCol: Int): String? =

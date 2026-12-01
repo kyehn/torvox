@@ -376,6 +376,56 @@ fn absolute_row_text_survives_viewport_scroll() {
     }
 }
 
+/// 可见文本必须跟随滚动后的视口：上滚浏览时它给的是**屏幕上那几行**，
+/// 而不是活动区（回滚底部）。
+///
+/// 判据用绝对行读回：视口第 r 行 = 绝对行 `scrollback - 上滚量 + r`，
+/// 与 [`absolute_row_text_survives_viewport_scroll`] 同口径。
+/// 贴底时活动区与视口重合，两种读法结果相同——故必须上滚后才显出差别。
+#[test]
+fn visible_text_follows_scrolled_viewport() {
+    const ROWS: u16 = 5;
+    const SCROLL_OFFSET: u32 = 3;
+    let mut terminal_under_test = GhosttyTerminal::new(ROWS, 20, 100).expect("terminal");
+    // vt_write 不做 LF→CRLF 展开，必须自带 CR，否则光标只下移不回列。
+    for line_number in 0..20 {
+        terminal_under_test.vt_write(format!("line{line_number}\r\n").as_bytes());
+    }
+    terminal_under_test.flush();
+    let scrollback = terminal_under_test.scrollback_length();
+    assert!(
+        scrollback > SCROLL_OFFSET,
+        "回滚须多于上滚量, got {scrollback}"
+    );
+    assert!(terminal_under_test.scroll_viewport(ViewportTarget::Delta(-(SCROLL_OFFSET as isize))));
+    terminal_under_test.flush();
+
+    let visible_text = terminal_under_test.read_visible_text();
+    let visible_lines: Vec<&str> = visible_text.lines().collect();
+    for viewport_row in 0..u32::from(ROWS) {
+        let absolute_row = scrollback - SCROLL_OFFSET + viewport_row;
+        let expected = terminal_under_test
+            .read_line_text(absolute_row)
+            .unwrap_or_default();
+        assert_eq!(
+            visible_lines
+                .get(viewport_row as usize)
+                .copied()
+                .unwrap_or(""),
+            expected,
+            "上滚 {SCROLL_OFFSET} 后可见文本第 {viewport_row} 行不是屏幕上那行"
+        );
+    }
+    // 对照：活动区首行此刻在视口之外，读到的必须是另一行。
+    assert_ne!(
+        visible_lines.first().copied().unwrap_or(""),
+        terminal_under_test
+            .read_line_text(scrollback)
+            .unwrap_or_default(),
+        "可见文本首行仍是活动区首行：视口没跟随上滚"
+    );
+}
+
 /// Scrollback browsing: the cursor must be reported in VIEWPORT
 /// coordinates (or hidden when the cursor page is scrolled out of the
 /// viewport), never in active-screen coordinates. The old code used

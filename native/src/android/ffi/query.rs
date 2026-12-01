@@ -189,7 +189,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
 /// 返回当前**可见视口**的文本（每行以换行拼接，行数 == 网格行数）。
 ///
 /// 与 `getTerminalText`（视口 + 全回滚）相对：调用方要判断「某行是否看得见」时
-/// 用它，代价随网格面积而非回滚深度走。仪器测试以此确认视口确实停在底部。
+/// 用它，代价随网格面积而非回滚深度走。视口上滚浏览时它跟随视口（给的是屏幕上
+/// 那几行，含回滚区露出的行），不随活动区走。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getVisibleText<'local>(
     mut unowned_env: EnvUnowned<'local>,
