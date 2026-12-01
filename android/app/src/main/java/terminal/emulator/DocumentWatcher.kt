@@ -19,12 +19,16 @@ import java.io.File
  *
  * 只监视「曾被 [TerminalDocumentsProvider.queryChildDocuments] 查询过」的目录：
  * 客户端看得见哪一层，就守哪一层，查询本身即是登记。每个受监视目录占一个
- * inotify 实例（应用级上限约 128），故设 [MAX_WATCHED_DIRECTORIES] 上限并按最近
- * 使用淘汰：宁可放弃最久未看的目录，也不让 inotify 实例耗尽后整体静默失效。
+ * inotify 实例（系统侧的实例预算约 128），故设 [MAX_WATCHED_DIRECTORIES] 上限
+ * （取 64 留足余量）并按最近使用淘汰：宁可放弃最久未看的目录，也不让 inotify
+ * 实例耗尽后整体静默失效。
  */
 internal class DocumentWatcher(private val context: Context, private val rootDir: () -> File) {
     private companion object {
-        /** 每个受监视目录占一个 inotify 实例，应用级上限约 128，留足余量。 */
+        /**
+         * 每个受监视目录占一个 inotify 实例，系统侧的实例预算约 128；
+         * 本仓取 64 留足余量，耗尽会让全部监视静默失效。
+         */
         const val MAX_WATCHED_DIRECTORIES = 64
 
         /**
