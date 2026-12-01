@@ -7,6 +7,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import terminal.emulator.input.KeyModifiers
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.settings.TermuxProperties
 import terminal.emulator.termuxDefaultFontFile
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.runCatchingCancellable
@@ -28,7 +29,9 @@ data class TerminalConfig(
     val workingDirectory: String,
     val prefix: String,
     val fontSizeTenths: Int,
-    val scrollbackLines: Int = 2000,
+    // 回滚行的唯一真源是 termux 配置项（DESIGN：与 termux-app 一致），此处只给测试
+    // 一个省略入口，避免第二份数字各自漂移。
+    val scrollbackLines: Int = TermuxProperties.DEFAULT_TRANSCRIPT_ROWS,
 )
 
 /**
