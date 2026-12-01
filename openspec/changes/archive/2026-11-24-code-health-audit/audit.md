@@ -1,7 +1,7 @@
 # 代码健康度审计留档
 
 本留档是 `code-health` 能力的唯一审计落点：重复率、代码规模口径、静态形状扫描、依赖
-活跃度四类实测数字与逐处判定都写在此处。最新采样日期 2026-11-30；测量对象是复算当时的
+活跃度四类实测数字与逐处判定都写在此处。最新采样日期 2026-12-01；测量对象是复算当时的
 已提交树快照（`git archive HEAD` 展开到独立目录），不含工作区未提交改动，故结果可复算。
 2026-11-24 的首次基线保留在各表对照栏，偏差逐项写明来源。
 
@@ -11,7 +11,9 @@
 - 参数：`--min-lines 8 --min-tokens 60 --max-lines 100000 --max-size 10mb`（片段少于 8 行或
   60 token 不计；文件超过 100000 行或 10MB 即整file不扫，故上限须显式写高）。
 - 范围：生产口径为 `native/src` 与 `android/app/src/main`；全量口径为 `native/src` 与
-  `android/app/src`。
+  `android/app/src`，但排除 devShell 从 `assets` 分支播入、由 AGP 生成的
+  `**/generated/baselineProfiles/**`（`.gitignore` 已忽略；两份同内容 20468 行，纳入会把
+  全量重复率抬到 12.28%，且是否命中随命令是否经 `nix develop` 波动）。
 - 语义：同一语言、同一 token 序列、连续行且长度达标即计为 clone。
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
@@ -891,6 +893,18 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 aislop score 100、Healthy、1 warning（同一处 `render/font/font_db.rs`，1202 行），依赖坐标
 与版本逐项未变。
 
+2026-12-01 的再一次复算（同一日、在 KDoc 全限定链接修复之后）：生产 87839 → 87840 行是那条
+KDoc 续行所致（行数按文件行计，SLOC 不计注释，故 SLOC 仍为 42933）；tokens 仍为 653171，
+克隆集合与规模（生产 3 处 / 全量 28 处 / 严格口径 50 处）逐项不变；形状扫描逐项一致
+（`unwrap` 0、`expect` 27、`panic!` 5、`unsafe` 130），semgrep 0 findings、0 errors，JNI 导出面
+76 对 76 且无孤儿、无重复定义。
+
+2026-12-01 拆分 `render/font/font_db.rs` 后的复算（拆出 `font_db/fonts_xml.rs`，纯移动）：
+生产口径源文件 288 → 289、87840 → 87850 行、tokens 653171 → 653249，克隆仍是 3 处 /
+30 行 / 0.03%；全量口径源文件 569 → 570、127966 → 127976 行、tokens 970034 → 970112，
+克隆仍是 28 处 / 273 行 / 0.21%。aislop 对 `native/src` 复扫 0 errors / 0 warnings，原
+`font_db.rs` 的超长提示随拆分消失。
+
 ## vendor 与硬编码核对
 
 - 仓内没有 `vendor/`、`third_party/` 目录，没有 `.gitmodules` 子模块，也没有上游 Zig 源码
@@ -911,6 +925,7 @@ cd /tmp/audit-head
 npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 8 --min-tokens 60 \
     --reporters json --output /tmp/jscpd-prod native/src android/app/src/main
 npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 8 --min-tokens 60 \
+    --ignore "**/generated/baselineProfiles/**" \
     --reporters json --output /tmp/jscpd-all native/src android/app/src
 npx --yes jscpd@4.0.5 --max-lines 100000 --max-size 10mb --min-lines 5 --min-tokens 40 \
     --reporters json --output /tmp/jscpd-strict \
