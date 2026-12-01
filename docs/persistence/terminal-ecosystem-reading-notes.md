@@ -106,7 +106,7 @@
 - `netbridge/internal/relay/relay.go`：mosh UDP 中继只转发用 OCB 密钥认证的数据报，按 mosh 的源端口漫游规则跟随客户端；`maxRelays=64`、`maxPayload=65507`。
 - `terminal-emulator/src/main/java/com/termux/terminal/TerminalEmulator.java`：使用 ESC 状态机，限制 32 个参数和 8192 字节 OSC 字符串；`TerminalRow` 每列最多 15 个组合字符。`ResizeTest` 验证缩放锚点在换行历史、CJK 组合字符和空行下的映射。
 - `terminal-view/src/main/java/com/termux/view/TerminalView.java`：用 `RenderNode` 按行缓存绘制，仅在行版本或绘制设置变化时重录；同步输出模式 2026 下延迟到帧尾或超时后绘制。
-- 结论：moke 最值得借鉴的是“三态解密 + 写前复核”和“网络相关密钥按网络隔离”，这两点在本地 `NativeBridge` 的凭据与连接切换路径上都有对应风险。
+- 结论：moke 最值得借鉴的是“三态解密 + 写前复核”和“网络相关密钥按网络隔离”；两者针对其 SSH 主机凭据，本仓无网络凭据与连接切换（`NativeBridge` 只承载本地会话的 JNI 调用），无对应风险面。
 
 ## 逐分块补读：mtty-term
 
