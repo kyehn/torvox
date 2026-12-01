@@ -18,8 +18,8 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 289 | 87878 | 653445 | 3 | 30 | 0.03% |
-| 全量 | 570 | 128005 | 970308 | 28 | 273 | 0.21% |
+| 生产 | 289 | 87922 | 653498 | 3 | 30 | 0.03% |
+| 全量 | 570 | 128065 | 970500 | 28 | 273 | 0.21% |
 
 复算日期：2026-12-01（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
@@ -153,7 +153,7 @@ import 段命中，同样不构成真重复。显式上限后的复算暴露出�
 - 工具与参数：`jscpd` 4.0.5，`--min-lines 5 --min-tokens 40 --max-lines 100000 --max-size 10mb`，
   范围为 `native/src` 与 `android/app/src/main`，并排除测试专用文件（`tests/` 目录、
   `*_tests.rs`、`*Test.kt`）。
-- 结果：50 处命中，其中 42 处触及生产文件（41 处两侧均为生产代码、1 处一侧生产一侧测试），
+- 结果：233 个源文件、69436 行、503782 token，50 处命中，其中 42 处触及生产文件（41 处两侧均为生产代码、1 处一侧生产一侧测试），
   8 处两侧均为测试代码（测试夹具、断言样板与仅测试使用的计数器）。
   相对 2026-11-28 的同参数复扫，新增的一处是 `android/ffi/render/kitty_cache/tests.rs` 内
   两个用例各自的缓存构造段（6 行），其余命中集合不变，即上述逐类判定沿用不变。
@@ -382,13 +382,13 @@ if __name__ == "__main__":
 
 | 仓库 | 生产 | 测试 | 合计 |
 | --- | --- | --- | --- |
-| torvox | 42953 | 52856 | 95809 |
+| torvox | 42977 | 52855 | 95832 |
 | termux-app | 26637 | 2471 | 29108 |
 | ghostty-android-terminal | 22381 | 2850 | 25231 |
 | 两个参考项目生产之和 | 49018 | 5321 | 54339 |
 
-判定：生产口径 42953 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
-52856 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
+判定：生产口径 42977 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
+52855 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
 导出相反结论」的条款，该项判定为**不可判定**，并以生产口径数字作为后续复算基线。
 不得以删测试的方式满足规模约束。
 
@@ -430,6 +430,9 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   测试文件 376 个不变；增长来自 `fonts.xml` 解析层抽成独立模块
   （`render/font/font_db/fonts_xml.rs`）、`libghostty-vt` 上游 rev 跟进的生命周期标注调整，
   以及本轮 8 处规范引用订正的注释改写；生产口径仍低于参考项目之和 49018。
+  2026-12-01 的第三次复算记录生产 42953 → 42977、测试 52856 → 52855，生产文件仍为 236 个、
+  测试文件仍为 376 个；生产口径的 +24 行来自弱用例重写（新增覆盖度断言助手与精确行计数
+  断言），测试口径的 −1 行来自删除 6 个弱用例与其配套样板；生产口径仍低于参考项目之和 49018。
 
 参考项目取自 `termux-app`（v0.119.0-beta.3 分支）与 `ghostty-android-terminal` 的浅克隆，
 与 `docs/specification/DESIGN.md` 点名的两个参考项目一致。
@@ -437,15 +440,15 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 ## 静态形状扫描
 
 - semgrep：`semgrep scan --config .semgrep/rules.yml --json --metrics=off
-  --disable-version-check .`，57 条规则扫过 1771 个文件，**0 findings、0 errors**。
+  --disable-version-check .`，57 条规则扫过 1775 个文件，**0 findings、0 errors**。
   扫描文件数随代码树增长（首次基线 1691 → 1693 → 1694 → 1713 → 1717 → 1721 → 1723 → 1740 →
-  1742 → 1753 → 1760 → 1764 → 1768 → 1771）。
+  1742 → 1753 → 1760 → 1764 → 1768 → 1771 → 1775）。
   2026-11-27 的一次复算曾报 637 处：全部来自新增的全仓审查留档——逐文件 SHA-256 摘要列与
   处置表的提交号列命中 `no-git-short-hash-in-source-and-docs`。两列已撤除（`STYLE.md` 本就
   禁止文档出现哈希），复扫 0 findings、0 errors。
   扫描须在 git 仓库内执行并配置 `origin` 远端，否则规则集里的远端引用无法解析。
-- aislop 0.23.1：`npx --yes aislop@latest scan --json native/src`，`score` 100、label
-  `Healthy`、`errors` 0、`warnings` 1、`coverage.supportedFiles` 124、`unsupportedFiles` 0。
+- aislop 0.24.0：`npx --yes aislop@latest scan --json native/src`，`score` 100、label
+  `Healthy`、`errors` 0、`warnings` 0、`coverage.supportedFiles` 125、`unsupportedFiles` 0。
   此前登记的 `complexity/file-too-large` 告警（`render/cell_builder.rs`）随测试体拆到
   `render/cell_builder/tests/` 后消失，告警归零。按 `code-health`「超大文件阈值必须跨源码
   语言一致应用」，本仓不得为凑行数阈值拆分生产源码文件。该工具扫不到 Kotlin 源码，只能
@@ -470,7 +473,9 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   2026-12-01 更晚一次复算（`fonts.xml` 解析层抽成 `render/font/font_db/fonts_xml.rs` 之后）
   为 score 100、Healthy、`errors` 0、**`warnings` 0**、`coverage.supportedFiles` 125、
   `unsupportedFiles` 0：`font_db.rs` 因解析层拆分降到 1100 行提示线以下，先前唯一那条
-  `complexity/file-too-large` 告警随之消失。
+  `complexity/file-too-large` 告警随之消失。2026-12-01 的第三次复算仍为 score 100、
+  Healthy、五个引擎各 0 issues、`coverage.supportedFiles` 125、`unsupportedFiles` 0，
+  `errors` 0、`warnings` 0。
 - clippy pedantic（一次性评估，非门禁；2026-11-27 复算）：`cargo clippy --all-targets --
   -W clippy::pedantic` 给出 605 条告警，分类为数值转换 425 条（`cast_sign_loss` 144、
   `cast_possible_truncation` 118、`cast_precision_loss` 114、`cast_possible_wrap` 49）、
@@ -652,6 +657,700 @@ Shell 环境变量白名单（14 个透传项）与取值逐项对上 `native/sr
 列出的 22 类禁止实现逐项在代码里查不到（`contentDescription` 只用于 Compose 语义与 UI 测试，
 `SettingsScreen` 还主动清掉语义树使 TalkBack 读不到终端内容，与「无障碍朗读」禁令同向）。
 
+前一轮台账登记的「`STYLE.md`「Android」节点名的 lint issue id 不存在」一条经实测**证伪**，
+已撤除：`MIN_SDK_VERSION_GREATER_THAN_TARGET_SDK` 是 AGP `IssueReporter` 的告警类型
+（`com.android.builder.errors.IssueReporter$Type`），AGP 自己给出的抑制提示即
+「Add android.sync.suppressAgpWarnings=MIN_SDK_VERSION_GREATER_THAN_TARGET_SDK to the
+gradle.properties file」，仓内 `android/gradle.properties` 正按此配置；
+`ExpiredTargetSdkVersion` 则是 lint 侧的 issue id，由 `android/app/lint.xml` 忽略。
+两条分属不同机制，`STYLE.md`「Android」节的表述属实。先前的登记只查了 lint 的
+`IssueRegistry`（其中确实没有该 id），漏掉了 AGP 的同步告警表，属误判。
+
+## 测试断言强度扫描（2026-12-01）
+
+`docs/specification/TESTING.md` 明列「每个测试必须断言具体行为与结果，不得只断言非空、
+非零或『不崩溃』」。按该口径对全仓测试做机械扫描（断言体只比较非空/非零/长度/存在性，
+或整条用例无断言），命中 13 处，逐处改写为对被测语义的精确断言或删除被更强断言取代的
+用例：
+
+| 位置 | 原断言 | 改写后 |
+| --- | --- | --- |
+| `native/src/terminal/ghostty_terminal/tests/selection_search.rs` | `bench_row_extraction_full_versus_incremental` 只断言 `full_extracted > 0` / `reused_total > 0` | 精确断言 `full_extracted == 24`、`full_reused == 0`、`reused_total == 60*23`、`extracted_total == 60`；顺带修正播种行号（`\x1b[{row};1H` 自 row=0 起写会把行 0 当作行 1，且 `{row + 1}` 原写在 format 串的错误位置） |
+| `native/src/render/font/shaping.rs` | `cjk_mixed_text_shapes_without_panic` 只断言有字形 | 断言字形数 == 3、首字形 `pen_x` ≈ 0、笔位严格递增（`pen_x >= prev.pen_x + prev.advance_width`）、中文字形 advance 宽于拉丁字形 |
+| `native/src/render/font/tests/fallback.rs` | `private_use_glyph_renders_notdef_without_panic` 只断言解析出字形，且用私有区码位（宿主装有 Nerd Font 时会误判） | 改用 Unicode 永久非字符码位 U+FFFE / U+FFFF，断言两者图集覆盖度完全相同且有墨 |
+| `native/src/render/font/tests/glyphs.rs` | `bearing_values_for_dot` 只断言宽高 > 0 | 与同一字体的大写 `M` 比形状（句点必须窄于且矮于 `M`），并保留 `left >= 0`、`top > 0` 的方向断言 |
+| `native/src/render/font/tests/glyphs.rs` | `bearing_values_non_zero_for_rendered_glyphs` 只断言宽高 > 0 | 断言图集**覆盖度**非零（非位图尺寸非零），抽样 9 个 ASCII 字形 |
+| `native/src/render/font/tests/glyphs.rs` | `default_font_name` 只断言非空 | 断言 `default_font_name() == current_font_family_name()` 且该名在 `list_monospace_fonts()` 中 |
+| `native/src/render/font/tests/glyphs.rs` | `glyph_hao_cjk_cross_verify`、`glyph_information_ascii`、`glyph_information_has_atlas_coords`、`descent_pixels_is_positive`、`system_monospace_name_returns_nonempty`、`font_pipeline_has_system_fonts` 六个弱用例 | 内容被上述更强断言覆盖，逐个删除 |
+| `android/app/src/test/java/terminal/emulator/DocumentsProviderTest.kt` | `shutdown_releases_watchers_and_query_still_works` 只断言 `assertNotNull(cursor)` | 写入探针文件并断言列举结果**包含该文件名**（停止前与停止后各一次） |
+
+新增共享助手 `native/src/render/font/tests/mod.rs` 的 `atlas_region_coverage` /
+`atlas_region_has_ink`：按字形自身图集矩形取第 0 字节（alpha）判定覆盖度，
+把「有字形」与「字形真画进了图集」分开。
+
+## openspec 规约与实现的交叉核对（2026-12-01）
+
+对 55 个现行 spec 逐条抽出规范性语句（MUST / SHALL），做三类机械交叉核对：
+引用的标识符与文件路径是否在仓内存在、规范给出的数值是否能在代码里找到、
+禁止项是否真的不在代码里。命不中的逐条人工判定，结论两类：
+
+- 绝大多数是「不采用」登记条目、历史沿革叙述或上游（Ghostty / termux-app / AOSP）
+  的符号名，本仓不出现是正确结果；`MUST NOT` 条款点名的那几个符号（`setSurfaceLifecycle`、
+  `SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT`、`Dispatchers.Main.immediate`、
+  `raiseSelectionMenuAboveOverlay`、`Key::Unidentified`、`subtree_leader`）在代码里查不到
+  正是条款要求的。
+- 真实偏差两处，已按 openspec 变更流程订正并归档
+  （`openspec/changes/archive/2026-12-01-align-spec-media-rejection-and-watch-cap/`）：
+  1. `logcat-hygiene` 把共享内存介质的拒绝归给上游并点名上游 Rust 绑定里并不存在的
+     `UnsupportedMedium`，与 `kitty-graphics`「无法服务的介质由本层按上游错误语义代答」
+     的口径相反；实现按后者，在本层回与上游同款的 `EINVAL: unsupported medium`。
+  2. `documents-provider` 写监视目录的「应用级上限约 128」，实现的
+     `MAX_WATCHED_DIRECTORIES` 是 64（系统 inotify 实例预算约 128，本仓留足余量）。
+
+数值交叉核对只剩历史日志条数与一次性能对照的实测值，不属于实现不变量，无需处理。
+
+## 规范条款的逐能力复核（2026-12-01）
+
+机械核对只能定位「符号在不在、数值对不对」，条款的行为语义仍需逐条读实现。本轮按能力
+逐条复核 `code-health`、`build-and-validation`、`settings-propagation`、`text-selection`
+与 `prohibited-features` 的可验收条款，结论如下。
+
+### 实现偏差一处：zig 包装脚本的重试边界
+
+`build-and-validation`「zig 崩溃按信号有界重试」要求：只在 SIGILL、SIGTRAP、SIGABRT、
+SIGBUS、SIGFPE、SIGSEGV 时重试（最多 3 次），编译错误、普通失败与外部终止（SIGHUP、
+SIGINT、SIGTERM、SIGKILL，含 OOM 杀手）MUST 立即原样上抛。
+
+`native/tools/zig-build` 原实现只把 SIGHUP/SIGINT/SIGTERM 排除在重试之外，其余信号
+一律重试——实测假 `zig` 自杀于 SIGKILL 时包装脚本连跑 3 次才以 137 退出。后果有三：
+OOM 终止被拖成三次构建、真实终止原因被重试记录掩盖、且与 `native/.cargo/config.toml`
+里「只在崩溃信号下重试」的自身声明不符。
+
+已改为只对上述 6 个崩溃信号重试，其余信号立即原样上抛；新增回归用例
+`native/tests/zig_build_wrapper.rs`，用假 `zig` 按信号自杀，逐类断言调用次数、退出码与
+stderr 上的重试记录。还原旧实现后该用例判红（SIGKILL 实跑 3 次），确认判别力成立。
+
+### 复核通过、无需改动的条款
+
+- `code-health`：规范内的本仓路径指针全部指向现存文件（5 处失效路径均带「已删除／
+  撤回」状态标记，符合历史陈述例外）；`isPowerSaveMode` 只用于选 wgpu 适配器的功耗偏好，
+  不决定帧率或渲染路径，且 `DESIGN.md` 的「适配设备省电设置」明文要求该行为；代码里
+  无 `setFrameRate` 与固定帧率声明；判定为不采用的上游回调（`on_title_changed`、
+  `on_pwd_changed`、`on_render_hold`、`on_progress_report` 等）在代码里查不到通道描述；
+  Kotlin 格式化门禁只有 spotless＋detekt 的 ktlint 包装一套。
+- `build-and-validation`：`compileSdk` 37＋`compileSdkMinor` 1（构建脚本写明触发原因是
+  Compose 2026.11.01 的 `ui-android` 1.13.0 要求 API 37.1）、`minSdk` 31、`targetSdk` 28、
+  `versionCode` 2000、`versionName` 0.1.0、`JavaVersion.VERSION_17`；Rust `edition` 2024、
+  `rust-version` 1.100；架构只有 `arm64-v8a` 与 `x86_64`；release profile 为
+  `opt-level = 3`＋`lto`＋`codegen-units = 1`＋`strip` 且未置 `panic = "abort"`；
+  Zig 包缓存落在 `native/target/zig-global-cache`，调用方显式设置同名变量时以调用方为准
+  （cargo 的 `[env]` 默认不覆盖已存在的环境变量）；Gradle 脚本里 `setVisible` 引用 0 处。
+- `build-and-validation` 的共存构建：nix 变种 `initWith(release)` ＋
+  `applicationIdSuffix = ".nix"`（包名 `com.termux.nix`）、`app_name` 为 `Nix`、
+  `TERMUX_BOOTSTRAP_PRESET` 置假隐藏 Termux 预设、Nix-on-Droid 预设按架构取地址、
+  文档提供者 authority 与快捷方式 `targetPackage` 都跟随实际 `applicationId`、
+  自定义引导的 URL 输入与离线 zip 选择不受变种影响。
+- `settings-propagation`：live 设置推全部会话、spawn-time 设置只影响新建会话；引导 URL
+  的防抖编辑进设置写入队列（同步入队、FIFO 消费，执行顺序恒等于提交顺序）；清除轮次
+  在清除动作发生的那一刻划下（`invalidatePendingBootstrapUrlEdits`），早于清除的编辑
+  无论何时到期都作废；清除先经 DataStore 清空内存态再删目录，删不掉的条目按未清除
+  记账并记错误日志、不提示成功；删除走 `util/FileDeletion.kt` 的不跟随符号链接实现，
+  探测失败按未清除记账；设置读取不在主线程发起，跨线程派生状态用 `@Volatile` 发布；
+  改字号只按活动会话发布全局网格。
+- `text-selection`：`SurfaceInput` 的「刚经历过长按」标记在 `onDown` 按手势复位（不只在
+  `onSingleTapUp`）；`SelectionState.applyHandleDrag` 返回含翻转归属的五元组且越界判据为
+  严格不等；触点折算由纯函数 `dragTargetColumn`/`dragTargetRow` 承担并由
+  `latchDragAnchor` 在抓柄时锁定参考点。
+- `prohibited-features`：MCP、Termux:API、termux-exec、termux-am、Tasker、Boot、
+  Shizuku 在生产代码里查不到实现或占位入口（仅有两处解释包名沿革与登录 shell PATH 解析的
+  注释）；无粘贴确认对话框、无 `termux.float.properties` 解析；`files/home` 下不创建
+  `.termux/fonts`／`storage`／`storage/shared`，`files/usr/tmp` 不被自动清理。
+
+## 大规约的逐条复核（2026-12-01）
+
+机械核对只能定位「符号在不在、数值对不对」，条款的行为语义仍需逐条读实现。本轮把
+`font-selection`（28 条）、`render-stability`（54 条）、`logcat-hygiene`（32 条）逐条读完
+并对照实现，`performance-measurement`（45 条）按可机械核对的条款抽查；随后按「续」至
+「续十」十个小节补完全部规约的逐条语义复核——`render-loop-scroll-cadence`、
+`jni-boundary`、`cjk-rendering`、`termux-configuration`、`pty-lifecycle`、
+`kitty-graphics`、`documents-provider`、`ime-editor-contract`、`terminal-state-regression`、
+`session-list`、`key-input-encoding`、`text-search`、`session-liveness`、
+`bootstrap-install`、`grid-extraction-incremental`、`app-lifecycle`、
+`desktop-notification`、`instrumentation-harness`、`theme-configuration`、`shell-env`、
+`shell-entry`、`display-adaptation`、`cursor-rendering`、`colors-configuration`、
+`ime-animation-smoothness`、`scroll-physics-drift`、`modifier-bar-sticky-encoding`、
+`terminal-foreground-service`、`modifier-bar-gesture-cancel`、`vt-query-latency`、
+`startup-grid-resize`、`modifier-bar-height-reservation`、`pty-output-backpressure`、
+`paste-encoding`、`bootstrap-integrity`、`storage-access`、`backspace-input-wake`、
+`app-shortcuts`、`scroll-gesture-settle`、`ime-small-write-direct`、`osc-coverage`、
+`modifier-bar-special-keys`、`modifier-bar-auto-repeat`、`modifier-bar-arrow-encoding`、
+`host-linkage`；加上此前「规范条款的逐能力复核」覆盖的 `code-health`、
+`build-and-validation`、`settings-propagation`、`text-selection`、`prohibited-features`，
+55 条规约中除 `research-ledger`（研究台账，其条目在机械核对中逐项确认为「不采用」登记
+或历史沿革叙述，非行为偏差）外，全部完成语义复核。
+
+### 复核通过、无需改动的条款
+
+- `font-selection`：`lang` 标签按逗号切分后逐标签去空白并做 ASCII 不区分大小写比较
+  （`native/src/render/font/font_db.rs:361`）；区域族不匹配时不猜（`matching_lang_fallbacks`
+  取首个命中项，未命中即空）；渲染侧只常驻主字体＋符号族＋区域族三族，放宽装库只在库内
+  无等宽面时触发（`font_db.rs:108`）；主字体降级梯次为「词干匹配 → 首个覆盖拉丁的等宽面
+  → 首个拉丁面 → 首个可用面」，每级正体优先且每级出声（`font_db.rs:789`）；字体库为空经
+  `font_db::fatal` 输出 `FONT_FATAL` 后 abort（`font_db.rs:649`）；族索引按 `fonts.xml`
+  文档顺序返回、精确去重、不排序（`font_db.rs:230`）；用户字体路径只追加
+  （`add_extra_font_path`）；`load_font_file` 取族内常规面作基面、无常规面时退回首个有族名的
+  面、无族名的面不作基面（`native/src/render/font/pipeline/families.rs:28`），并记住该面
+  供按族名选中复用；族名归一后为空即判未找到（`font_db.rs:867`）；全部匹配分支（精确、
+  别名、模糊、`monospace` 兜底）统一走 `pick_upright_or_first`；字号上界只有一处定义
+  （`SettingsRepository.fontSizeMaxSp`），两条约束取紧者并抬到自适应默认值之上；可设档位
+  由 `clampFontSize` 一处收敛，调节条、捏合、预览、落盘值与设置页展示五处共用。
+- `render-stability`：`surface_extent` 是交换链尺寸的唯一计算点，`attach_surface` 与
+  `reconfigure_swapchain` 两条挂载路径共用，宿主单测以判定表覆盖缩放、下限 1 与上限钳制
+  三个不变量（`native/src/render/context/surface.rs:57`、`native/src/render/tests/gpu_core.rs:13`）；
+  交换链格式取自同一处定义 `WINDOW_FORMAT_RGBA_8888`，单通道与双通道格式不被选中；失效位
+  位于打包返回的第 53 位（`SURFACE_INVALIDATED_BIT`）；换窗预算为 5 次快试（间隔 ≥ 500ms）
+  后转 5s 慢重试；启动遮罩 5s 上限撤下、返回前台 30s 上限重新出帧；渲染暂停期间的推进泵
+  按活跃 10 块、后台 2 块分批（`MAX_CHUNKS_PER_FRAME`／`PTY_POLL_CHUNKS_PER_FRAME`）；
+  排干超时上限 2 秒；`setSurfaceLifecycle` 在生产代码里查不到调用；渲染循环按职责拆成
+  `runOneIteration` 等方法，循环体只做流程编排。
+- `logcat-hygiene`：限频闸门统一在 `native/src/slow_log.rs`，以进程内单调时钟（`Instant`）
+  判定且判定时刻与放行同处闸门锁的临界区；慢循环判定扣除空闲门控与渲染失败退避两段主动
+  等待，`SLOW_LOOP` 的 gate／pre／render／backoff／poll／tail 六段之和等于 total；单元
+  构建诊断四段为 build／upload／plan／gpu 且 upload 单列；帧内慢渲染诊断分出
+  keys／query／lock2／prepare／draw 五段；未捕获 GPU 错误按「校验错误＋上游固定文案」判定
+  来源，只有平台收走窗口后的 surface 配置失败记 debug，其余记 error；发布构建的 R8 规则
+  同时匹配实例方法 `debug` 与编译器生成的静态桥接 `debug$default`，并有
+  `verifyReleaseDebugLogsStripped`／`verifyNixDebugLogsStripped` 两个构建门禁断言；发布
+  构建的等级集合封顶到信息级，超出可用集合回退缺省；命令入队、剪贴板回写、剪贴板应答
+  缺失三类告警各用一把带计数的闸门；应用内瞬时提示只经 `TransientMessageChannel` 投递
+  （生产代码里 `Toast` 引用 0 处）。
+
+### 续：滚动节奏、JNI 边界与 CJK 渲染三规约的逐条复核
+
+- `render-loop-scroll-cadence`：滚动运动窗口常量 250ms
+  （`android/app/src/main/java/terminal/emulator/runtime/ScrollFreshness.kt:20`），
+  `hasScrollMotion()` 以该窗口判定（`SessionEntry.kt:286`）；手势写入口刷新滚动运动时钟，
+  清零入口只清余量不刷新（`TerminalRuntime.kt:990`、`:1007`，`ScrollRemainderTest` 四个
+  用例钉住这两条语义）；新输出贴底经 `resetScrollToBottom` 同拍清掉整行偏移与亚行余量；
+  滚动入口只刷新空闲时钟并交给 Choreographer 合并（`TerminalRuntime.kt:973-984`、
+  `:990-998`），不置 `renderSignaled`；活跃闭锁在 vsync 链健康时取明显大于一个显示周期的
+  超时、链停摆时退回 17ms 兜底（`RenderSupervisor.kt:493-520`、`:1311`，
+  `RenderLatchCadenceTest` 覆盖）；窗口封尾的会话标题与回滚行数查询已移出渲染线程
+  （`TerminalRuntime.kt:1211-1232`），趋势判定仍留在渲染线程单线程语义；VT 通道查询统一
+  经 `query_on_attempts`，幂等查询重试一次、动作型 `search_select` 只发一次
+  （`native/src/terminal/ghostty_terminal/public_api/queries.rs:96-135`、`:317-331`）；
+  唤醒源为「代数 + 条件变量」（`native/src/android/ffi.rs:197-231`），等待期间不持注册表
+  锁（`native/src/android/ffi/wake.rs:29-39`），拆卸路径先 `bridge.wakeRender()` 再
+  `interrupt()`（`SessionEntry.kt:160-163`、`RenderSupervisor.kt:1114-1132`）；滚动偏移只
+  登记待用值、uniform 由开帧路径统一写出（`native/src/android/ffi/state.rs:211-217`），
+  会话锁与渲染状态锁的取用均为不阻塞获取（`state.rs:167`）；渲染后采样从注册表共享原子量
+  读 `new_output` 与备用屏标志、不取会话锁
+  （`native/src/android/ffi/render/diagnostics.rs:105-113`），采样段超过 30ms 输出
+  `SLOW_RENDER_SAMPLE`；帧时长窗口按 60 帧或 2 秒先到者结算
+  （`FrameTimingStats.kt:69-70`、`:113-118`）；显示周期取自 `doFrame` 的 `frameTimeNanos`
+  实测间隔并报平均/p95/最大（`VsyncChain.kt:177-206`）；空白默认背景单元不发射实例
+  （`native/src/render/cell_builder/tests/appearance.rs:364`、`:379`）；滚动余量稳定时允许
+  部分渲染、余量变化才强制全量（`native/src/render/pass/bands.rs:142-148`、
+  `native/src/android/ffi/render/frame.rs:166`、`:837-851`）；滚动命令带进程级单调递增请求
+  序号，未送达不推进最新序号
+  （`native/src/terminal/ghostty_terminal/public_api/commands.rs:146-173`），陈旧帧不呈现
+  且两条帧路径共用带超时的 `scroll_pending()` 判定
+  （`native/src/android/ffi/render/frame.rs:688-719`、`:840-843`）。
+- `jni-boundary`：76 个 `Java_*` 导出全部经 `jni_export_guard!`
+  （`native/src/android/ffi.rs:53`），失败值由调用点声明而非类型默认值
+  （`ffi.rs:66-97`）；panic 载荷取可读文本并按「崩溃路径上宁可漏几字节」故意泄漏，杜绝
+  解卷中解卷导致的 abort（`ffi.rs:99-125`）；静态扫描规则
+  `jni-export-must-use-panic-guard` 固化该约束且不误伤普通 `pub` 函数与加载期钩子
+  （`.semgrep/rules.yml:500-511`）；跨 JNI 扁平数据走直接量约定（`IntArray`／`LongArray`），
+  JSON 只保留在 `pollEvent`／`pollNotificationEvent` 两处已登记边界
+  （`native/src/android/ffi/wake.rs:82`、`:146`）；入参收窄改用 `try_from` 并抛
+  `IllegalArgumentException`（`ffi.rs:127-144`），`native/src/android/ffi*` 内无 `as u8`／
+  `as u16` 之类静默截断；会话缺失与真实故障分用 `IllegalStateException` 与
+  `RuntimeException`；网格尺寸以单原子量成对发布、查询不取会话锁
+  （`native/src/terminal/session/mod.rs:62-75`、`native/src/android/ffi/state.rs:86-88`）；
+  注册表锁与会话句柄由 `registry` 模块独占、模块外经访问器取得
+  （`native/src/android/ffi/registry.rs:156-165`），写锁摘下的条目在锁释放后才丢弃
+  （`native/src/android/ffi/session.rs:199-243`）；换主题的排空等待不持注册表锁
+  （`native/src/android/ffi/appearance.rs:106-125`）。
+- `cjk-rendering`：回退面按 fonts.xml 文档顺序、以 `(文件名, ttc_index)` 精确命中，不用族名
+  启发式（`native/src/render/font/font_db.rs:394-432`）；CJK 段判定走 UAX #24 `Script`
+  属性，仅保留兼容符号区两个旧区间（`native/src/render/font/shaping.rs:14-33`）；「面 +
+  码位 → 字形号」查表由样式面与回退链共用同一缓存
+  （`native/src/render/font/pipeline.rs:672-684`），负缓存对合成样式同样生效
+  （`pipeline.rs:770`、`:844-857`）；装入字体文件单独作废负缓存与样式面判定缓存
+  （`native/src/render/font/pipeline/families.rs:393`）；单元宽度取自上游 VT 的
+  `CellData.width` 而非位图墨迹宽（`native/src/terminal/ghostty_terminal/types.rs:180-181`、
+  `native/src/render/cell_builder/emit.rs:180`）；伪字形（字形号 0）不入解析结论缓存
+  （`pipeline.rs:697`、`:718`、`:744`）；私用区真字形以与 `.notdef` 位图逐像素比较判定，
+  豆腐块继续走回退链（`pipeline.rs:518-552`）；区域回退族在 locale 到达后只增补缺失面而不
+  重建库（`native/src/render/font/pipeline.rs:349-377`）；系统字体面共享同一份只读映射并记
+  `FONT_LOAD: shared N of M`（`font_db.rs:446-470`），用户投放字体不共享；字面与度量变更统一
+  经 `RenderState::invalidate_glyph_instances` 失效实例缓存
+  （`native/src/android/ffi.rs:462`，调用点 `ffi/font.rs:197/282/338/390/431`、
+  `ffi/appearance.rs:98`）。
+
+### 续二：termux 配置、PTY 生命周期与 Kitty 图像三规约的逐条复核
+
+- `termux-configuration`（19 条）：读取时机为启动时一次（`loadOnce` 以 `loaded` 标志
+  短路，进程内不重读）；主路径优先、次路径兜底且两条路径不合并，主路径存在但不可用
+  （符号链接、非常规文件、探测失败）时**不**回退次路径
+  （`android/app/src/main/java/terminal/emulator/settings/TermuxPropertiesRepository.kt:185-200`）；
+  探测用 `Files.readAttributes` 加 `NOFOLLOW_LINKS`，IO 错误与权限错误都记入 `errors`
+  而非吞成「不存在」（同文件 `:54-80`）；单文件超过 64 KiB 在 `stat` 与读取两处各挡一次，
+  读取上限在读时再兜一次以防「stat 之后被外部改写」（同文件 `:208-232`）；应用不创建、
+  不写入该文件，`termux.float.properties` 不被读取；语法交给 JDK 的 `Properties`
+  （`StringReader` 而非 `load(InputStream)`，避免 ISO-8859-1 破坏非 ASCII 值），非法 `\u`
+  转义先按「只认引出转义的那一个反斜杠」降级成字面量，反斜杠成对时其后的 `u` 不是转义符
+  （`TermuxProperties.kt:189-215`）；未知键被忽略、数值越界回退各自默认值并记错而不钳到
+  边界（同文件 `:266-296`）；`shortcut.rename-session` 在解析时忽略并记警告（同文件
+  `:324-328`）；`FN` 与 `SHIFT` 不渲染、含 `FN` 的宏不渲染；坏项只丢自己那一项，尾随
+  逗号与空对象不算语法错误，整份文本无法配平或每行都被掏空时才退回默认布局；
+  `default-working-directory` 支持 `~`、相对与绝对路径并归一尾斜杠，目录不存在或不可读
+  时回退家目录；`terminal-cursor-style` 只接受 `block`/`bar`/`underline`，非法值回退
+  `block`；`bell-character` 三态且执行限频，限频窗口内的重复响铃静默丢弃；音量减的按住
+  与抬起只回收自己置的按住态，不吞掉用户手动锁定的 Ctrl（`MainActivity.kt:466-477`）；
+  Ctrl+空格补发 NUL 只在首次下按发生一次、上下两路事件都被消费（同文件 `:480-497`）。
+  该规约 59 个场景在 `TermuxPropertiesParserTest`、`TermuxPropertiesRepositoryTest`、
+  `TermuxPropertiesKeysTest`、`TermuxPropertiesKeyContractTest`、`TermuxMacroParserTest`、
+  `ResolveWorkingDirectoryTest`、`ModifierBarLayoutTest`、`ModifierBarRobolectricTest`
+  中均有对应用例。
+- `pty-lifecycle`（17 条）：生成时按调用方给的行列播种内核 winsize、像素字段为 0，
+  非法尺寸在播种前显式拒绝且生成与 resize 共用同一条判据；resize 携带像素字段、
+  无变化时跳过不发 `SIGWINCH`；收尾先向 shell 所在进程组发挂断并补 `SIGCONT`，
+  50ms（`TRAILING_EXIT_GRACE`）宽限后升级为强杀（`native/src/terminal/session/lifecycle.rs:9`、
+  `:113-205`）；目标选择纯函数 `exit_signal_target` 在同组、组号 ≤ 1、本进程组号取不到
+  三种情形都退化为直杀子进程（`lifecycle.rs:15`，用例
+  `exit_signal_target_declines_group_kill_when_unsafe`）；读循环对从端关闭导致的 `EIO`
+  自行停止，瞬时错误重试由纯函数 `read_error_action` 表达并有单测（`spawn.rs`，用例
+  `read_error_action_classifies_errno`）；拆卸可重入（`exited` 标志短路），子进程已回收
+  后不再按 PID 发信号；`IUTF8` 置位、`IXON`/`IXOFF` 清零（`native/src/terminal/pty.rs:858-865`）；
+  exec 失败把 errno 编码进退出码（`100 + errno`）并向从端写可读错误行，普通非零退出不误报；
+  主端满时写入按绝对墙钟期限等待且不丢字节，失败时给出已写出的字节数，信号打断不算失败
+  也不消耗期限；逐帧回写的期限覆盖等锁与写入整段——`write_with_timeout_counted` 在取锁前
+  记起点、取锁后扣掉已耗时间（`native/src/terminal/session/pty_master.rs:97-108`）；OSC 52
+  剪贴板读取应答与逐帧收割同口径，取锁失败整条退回续写队列而不记为失败；同一帧内的成批
+  应答写入共享一份帧级墙钟预算（`native/src/android/ffi/render/clipboard.rs:92-95`），
+  预算用尽即止本帧剩余写入；网格 resize 被丢弃时以 `ResizeOutcome::Dropped` 区分并置脏，
+  同尺寸重试不被「无变化跳过」挡住（`native/src/terminal/session/mod.rs:108`、`:316-335`）。
+- `kitty-graphics`（17 条）：PNG 解码器在库加载时经 `.init_array` 进程级安装一次
+  （`Once`），用上游 `RustPngDecoder`（`native/src/terminal/ghostty_terminal/mod.rs:36-46`）；
+  能力探测应答回显被查询的图像 id（用例 `kitty_graphics_query_echoes_the_requested_image_id`、
+  `kitty_capability_probes_are_answered_with_their_image_ids`、
+  `split_capability_probe_is_answered_after_the_next_write`）；单元格几何未同步时不得发起
+  放置查询，「空图集 → 首张图像」这一跳同样同步渲染侧几何（生成戳 0 即本会话从未有过图像），
+  换会话时即便网格尺寸未变也同步（`native/src/android/ffi/render/kitty_cache.rs:333-378`）；
+  叠加层只在本帧发生变化时强制整帧重绘，纯文本会话的滚动不丢脏带渲染；放置缓存键含放置
+  生成戳、图像存储生成戳、会话与网格行列，放置生成戳独立于存储生成戳——ED2 撤下虚拟放置
+  时存储生成戳不变、放置生成戳变化，首次清屏即撤下图像；图集预算取 `KGP_STORAGE_LIMIT`
+  （64 MiB）且在分配像素缓冲**之前**比较，设备纹理上限对零拷贝借用路径同样生效，布局宽度
+  用受检加法、溢出即放弃，可服务性判定只有 `check_atlas` 一处实现、打包与复用路径共用
+  （`native/src/render/kitty.rs:81-200`）；图集边缘采样在着色器里按条目 clamp-to-edge，
+  不串色也不发虚（`native/shaders/kitty_graphics.wgsl:46-64`）；无法服务的介质由本层按
+  上游错误语义代答，解析口径与判据顺序与上游一致；临时文件介质的白名单目录与会话子进程
+  的 `TMPDIR` 同源（`$PREFIX/tmp`）。
+
+### 续三：文档提供器、输入法契约与终端状态回归三规约的逐条复核
+
+- `documents-provider`（16 条）：读写权限同时声明 `MANAGE_DOCUMENTS`（`attachInfo`
+  的平台强制要求），不用 `android:permission`；`openDocument` 按 SAF mode 语义打开可写
+  句柄并广播文档 URI 与父目录子文档 URI，非法写入方抛 `FileNotFoundException` 而非
+  `IllegalArgumentException`；空名新建按 mimeType 取默认名，重命名路径不套用默认名；
+  监视上限 `MAX_WATCHED_DIRECTORIES = 64`（`DocumentWatcher.kt:32`），`LinkedHashMap`
+  按访问序淘汰最久未用者，判重经 `get` 而非 `containsKey` 以刷新访问序（同文件
+  `:96-110`）；事件集含 `MODIFY`，只改内容的写入同样被广播；合并窗口内同一目录的多条
+  事件合并成一轮广播；`shutdown` 注销全部监视并结束广播线程，再次查询时重新登记；
+  `isChildDocument` 覆写并按根内包含性回答，越界与畸形 docId 回 `false` 并留 WARN
+  （`TerminalDocumentsProvider.kt:586-596`）；树根前缀别名先按精确路径寻址、仅当精确
+  路径不存在且去前缀后仍在根内时接受别名，返回的 docId 恒为无前缀行内形式；删除幂等，
+  判「还在不在」用 `NOFOLLOW_LINKS` 语义，悬空符号链接的 inode 照样删除；重名冲突在
+  全部变更入口走同一唯一名策略，序号插在扩展名前且从 1 起（`DocumentMutations.kt:411-426`）；
+  复制保留 POSIX 权限位（普通文件与目录树的每一项），符号链接按链接自身复制且不展开，
+  目录权限在整棵子树写入完成后再落（`DocumentMutations.kt:362-406`）；替换流程在
+  `renameDocument` 让位时记住权限位、`createDocument` 建同名条目时继承回来，用掉即删
+  且有容量上限（`applyReplacedPermissions`）；重命名到自身返回 `null`；缺失路径回
+  null 游标而非占位行或带行的空游标，判存在先于 `watch()` 登记；外部寻址一律按根内
+  包含性判定，站外路径拒绝，链接条目按链接自身操作。
+- `ime-editor-contract`（16 条）：组字基线是输入法可见文本的唯一镜像，提交或结束组字
+  后返回空，不泄露终端历史；范围替换先回退相应码点数再追加新文本，两者经与提交文本
+  相同的出口送达，越界范围拒绝且不发字节；已提交词的改写经重锚落到组字基线内再按最长
+  公共前缀差分送达；批量编辑以嵌套计数配对受理，批量期间的单次编辑仍逐次送达（仪器
+  测试 `ImeBatchEditDeliveryTest` 在批量结束之前等回显标记）；光标前删除发退格、光标后
+  删除经原生 `KEYCODE_FORWARD_DEL` 编码发送 `ESC[3~`，差分的公共前缀按**码点边界**
+  切分，代理对按一个码点计（`ComposingDiff.kt:17-34`）；差分非空时先把光标右移到旧
+  组字区末尾再重放，重放后再挪到目标光标位置；组字光标位置回报给输入法，未请求监视、
+  无组字或光标滚出视口时不回报；锚点坐标取自帧内光标原子读
+  （`getRenderedCursorPacked`，`native/src/android/ffi/query.rs:65`），不在组字回调里
+  发起同步 VT 查询，锚点携带视图局部→屏幕矩阵且矩阵取视图当前屏幕位置；输入法给出的
+  下标与偏移参与算术时不溢出（极大偏移钳到组字末尾而非开头，极大取文长度不抛越界异常，
+  极大位移不改变方向）；硬键盘多字符按码点逐个提交；离开修饰键栏文本输入页把输入连接
+  交回终端；组字改写的光标落点必须在组字区内。
+- `terminal-state-regression`（13 条）：并发不变量用例（shuttle 穷举线程交错）运行在
+  独立测试目标 `native/tests/concurrency.rs`，不与 `#[cfg(test)]` 单元测试同进程；四类
+  网格断言的落点逐项存在——回滚顺序
+  `scrollback_keeps_order_and_newest_line_stays_visible`（`selection_search.rs:121`）、
+  回显与光标 `cursor_matches_last_printed_row_after_echo_print`（`render_cache.rs:440`）、
+  显示宽度 `cell_iterator_cjk_double_width`（`grid_text.rs:87`）、字重与颜色
+  `sgr_style_attributes_reach_snapshot_and_cell_data`（`render_cache.rs:948`），回滚区
+  样式保留由 `scrollback_retains_explicit_cell_style`（`grid_text.rs:287`）覆盖；重置
+  终端同步归位 OSC 52 读取扫描器；缩窄重排保留正文、备用屏只裁剪；压力用例不把机器
+  速度当判据；上游测试资产只在不产生自验证时采纳，判定上游语料必须实测通过数，按输入
+  是否格式合规分流采纳，未采纳的用例逐例写明理由并收敛到空；VT 能力缺口按绑定层与
+  终端分别记录；上游 VT 语义不由本仓测试重复覆盖（语料回放考的是上游 `libghostty-vt`
+  的 VT 语义，属 `TESTING.md` 明禁的「不测试依赖行为」）。
+
+### 续四：会话列表、按键编码、文本搜索与存活诊断四规约的逐条复核
+
+- `session-list`（12 条）：抽屉面板不遮挡系统栏（`DrawerSheetInsetRobolectricTest`）；
+  抽屉打开时刷新元数据，标题元数据一次批量取回（`getSessionTitles`）；切换活动会话清空
+  全部会话态（选区、搜索、亚行余量、组字基线等）；活动会话与会话列表同源发布——二者
+  来自同一次持锁读取（`TerminalRuntime.kt:121-128`）；会话序号按运行期会话表换算
+  （`RuntimeState.sessionIds`）；抽屉布局、面板宽度上限与动作区不挤占列表均按规范；
+  元数据查询失败不得抹掉已知标题与目录，查询失败记警告并保留旧值（修复提交
+  `f88f2537`、`bdd27b59`）。
+- `key-input-encoding`（12 条）：按键编码取用上游编码器（`libghostty_vt::key`），
+  Android 键码到上游 `Key` 的映射单一且无行为判断，四段等差映射的前提固定为编译期
+  断言（`native/src/android/keymap.rs:36-38`）；PTY 异步队列跟随活动 Bridge；输入法
+  提交文本不经按键编码路径；编码器未覆盖的按键回退走同一条写入出口；触摸手势在鼠标
+  上报中转发为鼠标事件，转发滚轮与本地回滚同向；焦点上报直写子 PTY 且只在子进程启用
+  1004 时发送（用例 `focus_event_stays_silent_until_the_child_enables_mode_1004`），
+  统一经串行通道派发；Android 键码映射覆盖 Termux 键表。
+- `text-search`（11 条）：搜索走上游 `search::Search`（匹配、软换行跨行、增量同步与
+  滚动策略全部由上游承担）；关闭搜索清空原生搜索状态；原生搜索变更取消陈旧任务；
+  查询长度上限 `MAX_SEARCH_QUERY_CHARS = 128`（`internal/selection.rs:247`），超出
+  直接判无命中而不截断，字符数按码点计（`chars().count()`），UI 侧不 `take` 截断、
+  上限值非法时快速失败；搜索高亮由原生按上游命中直接生成，视口外的命中一律裁掉；
+  定位保留上下文，导航复用上游搜索状态（动作型 `search_select` 只发一次不重试）；
+  搜索居中按实际可见区域；命中行被内容上移推出屏幕时先归零上移量。
+- `session-liveness`（10 条）：挂起判定以在途工作为前提（帧起止一次读出，防「新 start
+  配旧 done」伪造帧在途）；忙标记的时钟域不跨语言边界相减；挂起可定位到层级
+  （`diagnoseSessionLiveness` 纯函数 + `SessionLivenessDiagnosis`，`RenderSupervisor.kt:1149-1170`）；
+  恢复动作按层级分级；自动关闭节流；挂起判定按看门狗实例复核；挂起回调不持有看门狗
+  闸门锁；看门狗启动原子地判定并登记；挂起关闭路径先停渲染线程再销毁原生会话
+  （`stopRenderThread` → `closeBridgeUnlessRenderThreadAlive`，渲染线程仍卡在原生代码
+  时宁可泄漏也不销毁）；新会话首帧必须真正产出并可定位（`firstFramePresented` /
+  `firstFrameWaitStartNanos`，`SessionEntry.kt:76`、`RenderSupervisor.kt:595`）。
+
+### 续五：引导安装、增量网格、应用生命周期、桌面通知与仪器化约束五规约的逐条复核
+
+- `bootstrap-install`（8 条）：staging 解压带滑移防护，清理不跟随符号链接
+  （`FileDeletion.kt:147-154`）；清单建链、原子换入与回滚由安装器负责，服务入口不预删
+  prefix/home/staging（`BootstrapInstallService.kt:62-66`）；应用不运行安装后脚本；
+  所有安装入口共用进程互斥（`BootstrapOrchestrator.kt:25`、`:67`，CAS）；离线安装的
+  中转包必须清理；引导归档的来源路径限定在应用私有目录内。
+- `grid-extraction-incremental`（7 条）：渲染状态跨帧复用且逐帧标记已消费；干净行跳过
+  逐格抽取；帧发布去重只比本帧重抽过的行；渲染侧脏行按帧内掩码判定，序号不连续才逐行
+  比较；待平移行缓存遇输出必须丢弃；行缓存失效即退化为全量重建——`invalidate_row_cache`
+  在 resize、重置、维度变化等多条命令路径上失效（`internal/commands.rs:159/266/268/343/360/380/397`），
+  `RowCache` 只服务于「维度未变」的帧（`internal/mod.rs:314`）。
+- `app-lifecycle`（8 条）：Activity 重建复用现有会话，进程回收后不恢复会话；启动后按
+  `hide-soft-keyboard-on-startup` 的取值决定是否自动弹出输入法，窗口未取得焦点时重试
+  最多 2 秒；前后台切换暂停与恢复渲染；回到前台恢复离开时的输入法——「离开时键盘在场」
+  的判定不依赖 insets 与失焦的到达顺序，恢复请求重试到超时而非只发一次（窗口或输入
+  连接尚未就绪时 `show` 会被平台静默丢弃）；Activity 重建不重放启动 Intent 的状态改写；
+  设置覆盖层的开合状态跨 Activity 重建保持；外部 Intent 的数据只走结构化通道。
+- `desktop-notification`（7 条）：通知按会话采集并投递（`pollNotificationEvent` 独立
+  队列，后台泵不得取走退出事件）；分派形态由应用前后台状态与呈现通道决定；投递不依赖
+  渲染生命周期；系统通知的点击携带 `EXTRA_NOTIFICATION_SESSION_ID` 切换到目标会话
+  （`DesktopNotificationPlayer.kt:106`）；通知排空有界——`NOTIFICATION_QUEUE_CAPACITY = 16`
+  （`types.rs:425`）、`MAX_NOTIFICATIONS_PER_DRAIN`（`DesktopNotificationDrain.kt:13`）；
+  轮询入口只在无通知可取时推进会话；系统通知的标识号段自 `DESKTOP_NOTIFICATION_ID_BASE`
+  起、与常驻通知分开（`DesktopNotificationPlayer.kt:160-173`）。
+- `instrumentation-harness`（7 条）：Compose 规则只属于 UI 用例基类；读终端 Surface 的
+  用例逐轮重取视图；像素断言等呈现完成的新帧——`presented_frame_seq` 只在帧真正走完
+  呈现后才推进（`native/src/android/ffi.rs:257`、`query.rs:88`）；注入真实手势的用例把
+  事件投递给目标视图并按实际布局取落点；改写共享会话状态的用例必须还原；测试专用全局
+  开关在收尾时撤销；仪器化用例不写死界面文案（修复提交 `2d552276` 去除语种依赖）。
+
+### 续六：主题、Shell 环境与入口、显示适配、光标与配色六规约的逐条复核
+
+- `theme-configuration`（6 条）：固定 13 个主题目录，单源按标识寻址；256 色由上游调色板
+  生成（`native/src/terminal/theme.rs:375` 的 `Palette::parse`）；主题目录一次取回
+  （`getThemeCatalog` 一次取回整个目录，`appearance.rs:22`）；日夜切换开关；换主题的
+  排空等待不持注册表锁，主题不存在照实上抛而不说成会话销毁。
+- `shell-env`（6 条）：Shell 钩子与 rc 文件一律不注入；白名单外变量仍被拒绝；
+  `ANDROID_ENV_VARS` 集合固定（`native/src/terminal/pty/env.rs:18`，14 项逐项与 DESIGN
+  一致）；禁止设置的环境变量按规范排除；只透传宿主存在的 Android 系统变量；PATH 以
+  prefix 的 bin 开头并保留宿主原值。
+- `shell-entry`（6 条）：具名启动入口默认空、名称唯一且只有一个激活；长按新建会话列出
+  未激活入口；启动目录默认家目录且可由 `termux.properties` 覆盖；默认入口按存在性依次
+  探测（`SessionConfigBuilder.kt:105` 的 `DEFAULT_SHELL_CANDIDATES` + `:125` 的
+  `firstOrNull { File(...).isFile }`）；Shebang 脚本按内核语义解析解释器参数（子进程
+  以显式 `argv`/`envp` 调 `execve`，`InstalledEntryProbe.kt:27-28` 区分系统解释器
+  脚本与私有目录脚本）；非正常退出保留现场（`[Process completed]` 提示，退出码未知
+  不按 0 处理）。
+- `display-adaptation`（6 条）：配置变化就地生效（Activity 声明 `configChanges` 含
+  orientation/screenSize/screenLayout/keyboardHidden/uiMode/fontScale/density/
+  smallestScreenSize/keyboard/navigation，`AndroidManifest.xml:53`）；任意合法窗口尺寸
+  必须能启动会话；帧回调链随活跃度启停（`vsyncChain.ensureRunning`）；刷新率与省电只
+  影响节拍不影响正确性；刷新率变化重新读取实测帧间隔（`VsyncChain.updateDisplayPeriod`
+  按 `frameTimeNanos` 差值结算，不把 60Hz 常量当实测帧率）。
+- `cursor-rendering`（5 条）：方块光标按整格几何、整格反色；光标标记锚在单元盒
+  （`cursor_marker_geometry`，`emit.rs:47-57`）；宽字符光标几何按 `CellData.width`
+  取 `cell_span`；默认光标样式由配置提供（`terminal-cursor-style` 只接受
+  `block`/`bar`/`underline`），DECSCUSR 优先——`SetCursorStyle` 是默认值、程序仍可用
+  DECSCUSR 覆盖（`native/src/terminal/ghostty_terminal/commands.rs:49-50`）。
+- `colors-configuration`（5 条）：读取路径与容错同 `termux-configuration` 的口径
+  （`ColorsPropertiesParser`，`ColorsProperties.kt:75`；`colors.properties` 只有主路径，
+  没有 `~/.config/termux/` 那一份）；键的语义与色值语法按上游；覆盖是主题的部分覆盖；
+  覆盖后的背景决定光标色与明暗。
+
+### 续七：IME 动画、滚动物理、修饰键编码、前台服务与手势取消五规约的逐条复核
+
+- `ime-animation-smoothness`（9 条）：IME 动画期间位移逐帧跟随；终端位移按内容下沿裁剪
+  （`computeImeSurfaceShift`，`ImeShiftController.kt:57`，备用屏恒 0）；位移裁掉的网格
+  顶部仍可达；位移不经组合往返、来源唯一且生效时刻可不同；位移写入不触发新的 insets
+  派发；动画期间键栏逐帧跟随；输入法动画不重建交换链、主屏不暂停渲染；切后台往返后
+  键盘与位移按离开时恢复。
+- `scroll-physics-drift`（6 条）：亚行余量取整对称；边界外位移就地丢弃；惯性滚动以
+  像素为行程单位，由本视图按 vsync 自驱的指数衰减（`SurfaceInput.kt:38-62`），每帧
+  落点以**当前实际位置**为基准而非惯性起点；衰减曲线由本仓实现；fling 中断须收尾滚动
+  状态。
+- `modifier-bar-sticky-encoding`（6 条）：按键跟随粘滞修饰编码；空提交不消费一次性修饰键
+  （修复提交 `83df27e8`）；回车族载荷必须是 CR 而非 LF，输入法换行提交归一为 CR
+  （`ModifierBar.kt:480`）；Tab 的修饰分支按权威实现分流；CSI 功能键的修饰键位编码。
+- `terminal-foreground-service`（5 条）：常驻通知显示会话数量
+  （`updateForegroundSessionCount`，`TerminalRuntime.kt:930`）；通知提供唤醒锁与退出
+  入口；申请通知权限；执行锁只在有存活会话时生效；灭屏后 Wi-Fi 锁跟随执行锁策略
+  （`TerminalForegroundService.kt:71/80` 的 `wakeLock`/`wifiLock` 配对）。
+- `modifier-bar-gesture-cancel`（5 条）：触摸取消不触发按键；底部内缩只按导航栏 inset；
+  系统手势区内的按下反馈不早于手势判定，但区内不吞掉按下反馈（`ModifierBar.kt:343-391`：
+  系统手势随时可能认领并补发 `ACTION_CANCEL`，否则键栏底边那排按键永远没有反馈）；
+  静止按住的计时按最后一次有效移动重算。
+
+### 续八：VT 查询延迟、启动网格、键栏预留、输出背压、粘贴编码与引导完整性六规约的逐条复核
+
+- `vt-query-latency`（4 条）：查询到达即应答，不得等空闲节拍（`VT_IDLE_TICK_MS = 50`，
+  `types.rs:437`）；命令批有两道界——条数上限 `MAX_COMMANDS_PER_BATCH = 64`
+  （`internal/mod.rs:46`）与时长预算 `COMMAND_BATCH_BUDGET`（`internal/run.rs:249-256`）；
+  状态查询不得取会话锁，状态镜像由终端层暴露为共享原子量（`new_output`、
+  `alt_screen_active`、`rendered_cursor`、`rendered_scrollback` 等）。
+- `startup-grid-resize`（4 条）：Surface 生效前到达的尺寸必须重放；会话运行时重挂载
+  Surface 后必须重算网格；单元格度量首次可用时必须重算网格；PTY 建立时即使用真实网格
+  （生成时按调用方给的行列播种内核 winsize，不看到 0x0）。
+- `modifier-bar-height-reservation`（4 条）：预留高度由布局数据算出
+  （`computeGridAvailableHeight`，`GridGeometry.kt:64`）；网格底部余量小于一行；键栏实际
+  高度与预留高度一致；主屏网格不随输入法变化。
+- `pty-output-backpressure`（3 条）：PTY 输出不得因下游拥塞而丢弃
+  （`OUTPUT_CHANNEL_BOUND = 128`，`session/mod.rs:79`）；重投必须复用成形结果；丢弃路径
+  只保留给无重试槽的调用方。
+- `paste-encoding`（3 条）：粘贴编码取用上游 `paste::encode`（`public_api/encoding.rs:194`）；
+  安全控制字节由上游中化，bracketed 标志取自终端模式 2004 的活体状态，终止序列不可逃逸；
+  包裹序列不被切块拆分（用例 `paste_encoding_plain_and_bracketed`，`lifecycle.rs:811`）。
+- `bootstrap-integrity`（3 条）：引导归档不做完整性校验、不保存校验值、不把传输安全
+  表述为内容完整性（与 DESIGN 一致：传输安全由 HTTPS 承担，本仓不引入自签名校验层）。
+
+### 续九：存储访问、退格唤醒、应用快捷方式、滚动手势收尾与小写入直发五规约的逐条复核
+
+- `storage-access`（3 条）：清单显式声明 `WRITE_EXTERNAL_STORAGE` 与
+  `MANAGE_EXTERNAL_STORAGE`（`AndroidManifest.xml:20-22`，不依赖传递依赖顺带捎上）；
+  运行期不主动弹出存储权限对话框，授权入口留在系统设置；授权后外部存储对宿主与子进程
+  可读写（子进程与宿主同 UID 继承同一份授权），未授权时可达性检查如实失败。
+- `backspace-input-wake`（3 条）：任何写 PTY 的输入唤醒渲染循环并刷新 idle-clock
+  （`notifyRender`），使循环回到 17ms 活跃 latch；空闲回落策略不变，输入停止 >5s 后
+  仍回落 500ms idle latch；latch 选择由纯函数门控（`shouldUseIdleLatch`，
+  `RenderSupervisor.kt:1336`：idle-clock 过期 ∧ 无滚动运动 → idle latch），
+  `RenderLatchCadenceTest` 覆盖门控与新 `notifyRender` 的契约。
+- `app-shortcuts`（3 条）：静态快捷方式有且只有「新建 Failsafe 会话」一项
+  （`res/xml/shortcuts.xml` 的 `new_failsafe_session`），图标与 termux-app 的
+  `ic_new_session` 一致；Failsafe 会话使用 `/system/bin/sh`，不依赖已安装的 bootstrap；
+  Activity 重建时重复投递的同一个启动 Intent 不再建会话也不留下未消费的请求；
+  启动 Intent 以 `android.intent.action.RUN` 启动并携带
+  `com.termux.app.failsafe_session=true`，`targetPackage` 保持为 `com.termux`。
+- `scroll-gesture-settle`（2 条）：`ACTION_UP/CANCEL` 到达时若 `isScrolling` 为真，
+  置假、亚行余量归零并推送渲染线程、发送滚动结束回调，不重置行偏移
+  （`SurfaceInput.kt:131`、`:381`）；外接滚轮在未启用鼠标上报时滚动本地回滚，
+  应用已消费滚轮时不同时滚动本地回滚，备用屏不进入本地回滚。
+- `ime-small-write-direct`（2 条）：编码后字节数不超过直发上限的 `write` 跳过帧同步
+  立即发送（`COMPOSITION_COMMIT_MAX_BYTES = 64`，`InputBatchBuffer.kt:191-193`，
+  64B 覆盖整句级 commitText 约 21 汉字），超过上限的维持批缓冲语义；批缓冲关闭时的
+  最终刷写与常规写入走同一条发送出口，写入失败记错误日志、入队被拒记警告；UI 线程
+  发起的输入写入必须经批缓冲异步送达 PTY，不在 UI 线程直接调用原生 PTY 写入。
+
+### 续十：OSC 覆盖、修饰键栏专项与宿主链接五规约的逐条复核
+
+- `osc-coverage`（1 条）：OSC 逐项核对表覆盖 xterm/ECMA-48 常见段，每段写明行为归属
+  与文件行号依据；上游不处理的段（默认色查询）注明归属内嵌方并给出原生置色入口；
+  本仓不自建 OSC 解析器（`output_processor.rs` 模块文档），除 OSC 52 读取请求的收割
+  外不再自研识别。表中引用的实现点逐项存在：`hyperlink_at_impl`（`internal/selection.rs:190`）、
+  `ReadScan` 状态机（`output_processor.rs:44`）、`osc4_palette_override_reaches_dumped_grid`
+  （`internal/tests.rs:28`）、`osc7_and_osc8_pass_through`（`output_processor.rs:540`）；
+  新增 OSC 消费者前须先在 DESIGN 声明该功能。
+- `modifier-bar-special-keys`（1 条）：`KEYBOARD` 特殊键切换软键盘，行为与抽屉里的键盘
+  按钮一致（`soft-keyboard-toggle-behaviour` 为 `enable/disable` 时翻转可用性，其余模式
+  翻转当次可见性）；键栏显式声明该键的回调，不落进空实现。
+- `modifier-bar-auto-repeat`（1 条）：长按锁定与自动重复起点取系统长按超时
+  （`viewConfiguration.longPressTimeoutMillis`，`ModifierBar.kt:923`），超出 200–3000ms
+  退回 400ms（`MAX_LONG_PRESS_MS = 3000L`、`FALLBACK_LONG_PRESS_MS = 400L`），自动重复
+  间隔 80ms（`AUTO_REPEAT_INTERVAL_MS = 80L`，同文件 `:314-316`）；锁定与重复共用同一
+  阈值（用例 `out of range timeout falls back to the default`，`ModifierBarLongPressTest.kt:23`）。
+- `modifier-bar-arrow-encoding`（1 条）：可配置键栏方向键（含长按重复）经上游
+  `key::Encoder` 编码，应用光标模式的判定取自活体终端状态：普通模式得 CSI（`ESC [ A`），
+  应用光标模式得 SS3（`ESC O A`），与硬件方向键完全一致（用例
+  `horizontal_arrows_encode_in_both_cursor_modes`，`key_encoding_tests.rs:275`）。
+- `host-linkage`（1 条）：宿主构建使用工具链默认链接器（rust-lld），不设覆盖——
+  `fuse-ld`、`--unresolved-symbols=ignore-*`、`--allow-shlib-undefined` 在仓内
+  `.cargo/` 与 CI 工作流中 0 命中（修复提交 `b95514f4` 移除 `.cargo` 链接器覆盖）；
+  Android 目标经 cargo-ndk 自带 lld 构建，不受宿主链接参数影响。
+
+### 本轮订正的三处规约表述
+
+1. `font-selection` 的字号上界条款残留中英混排（「MUST additionally 不小于…」），改为
+   「MUST 同时不小于…」；全仓 spec/docs 的中英混排扫描除此一处外 0 命中。
+2. `render-stability` 的「最终树」用例计数陈旧：仪器化用例数 262 仍与当前树一致，benchmark
+   用例数已由 137 增至 152（另有 1 个 nix 变种用例），据实改写。
+3. `logcat-hygiene` 的命令入队告警出口描述不准：12 处入队调用点共用同一把闸门，其中 11 处
+   经 `warn_command_dropped` 告警，`pty_write`（无重试槽的一次性馈入）在同一闸门上自记
+   一行；据实改写，并把路径指针订正到 `public_api/commands.rs`。
+
+### 工作区注意事项
+
+本仓库有并发会话在同一工作树改动，历史曾被重写（`git reset` 与 rebase），未提交的工作树
+改动会随之丢失——每完成一小步即独立提交并推送；提交后需重新核对文件内容是否仍在 HEAD 上。
+
+## docs/persistence 参考文档的可参考点复核（2026-12-01）
+
+逐份读完 `docs/persistence/` 的 19 个研究文档，逐份提取可参考点并对照本仓现状。结论：
+**19 个文档的可参考点已全部被本仓利用，或明确判定不适用／有意差异／本仓已更优，未发现
+新的未利用项**。这些文档本身多带「与本仓对照」节，此前的会话已系统吸收了其中的可参考
+内容；本次复核逐项确认吸收到位，并对三处做了实现级验证。
+
+### 逐份处置
+
+- `termux-app.md`：6 条「值得留意的设计点」均已对齐或不适用——键白名单作为安全边界已实现；
+  `colors.properties` 的「一个坏条目毁掉整份配置」由逐条校验与错误上报承接；两份 properties
+  编码不一致不适用（本仓均按 UTF-8 读取）；符号链接一律不跟随已实现（`NOFOLLOW_LINKS`）；
+  am.sock root 例外与逗号替代字符无对应面（无插件体系）。
+- `terminal-ecosystem-reading-notes.md`：可借鉴点多针对其他项目的特定场景（SSH／网络／
+  多 pane／agent），本仓为单进程本地终端，多数不适用；bracketed paste 净化已充分利用（见下）。
+- `terminal-protocols.md`：协议覆盖完整（kitty 图形/键盘、同步输出、OSC 8、OSC 9/777、
+  全格式鼠标、bracketed paste、焦点上报），缺口（sixel／iTerm2 图像）属产品决策而非工程
+  缺口，已在「长期（需维护者裁定）」登记；OSC 9;4 进度与 OSC 133 须先补 DESIGN 声明才立项。
+- `osc-notifications.md`：OSC 9/777 桌面通知已完整接线（有界队列、前后台分派、用户开关、
+  Android 特有处理、协议取舍、安全兜底）；bell 三态 + 限频与 termux 对齐。
+- `libghostty.md`：API 接线完整且有明确取舍（采用／暂不接入／不接入各有理由），维护约定
+  禁止「为覆盖率而接线」；paste::is_safe 的保守拒绝规则与 Terminal::paste 的确认对话框
+  流程不接入（PROHIBITED 明禁确认对话框），只取编码器。
+- `glyphon.md`：双图集 + LRU + 帧代淘汰仅作结构参照（本仓 `render/font` 已承担同职责），
+  不引入依赖；上游零单测等做法不得反向采纳。
+- `zelland.md`：surface 格式驱动图集重建与 pending_size 竞态兜底仅参照（本仓
+  render-stability、startup-grid-resize 已覆盖）；「行脏缓存 + 全量 set_rich_text」的伪增量
+  不采纳（本仓以 cell 实例 + 行级脏带为最小单位）。
+- `termlib.md`：damage 合并、IME 共用 FIFO、OSC 52 重置路径测试已覆盖（`e807069e` 钉住
+  RIS 重置须归位 OSC 52 读取扫描器）；无障碍审阅属本地规范未定义功能，不实现。
+- `swipterm.md`：输出高低水位背压与退出放行、搜索节流、主题热更新均已实现（
+  `OUTPUT_CHANNEL_BOUND`、先断开输出通道、`SearchDebouncer`、`apply_theme_to_session`）。
+- `rin.md`：自研 VT 的反例（标题与响铃空实现、「看起来有增量、实际全量取数」），本仓
+  「不重复实现 Ghostty 已有功能」与脏带复用绑定验证正好避开。
+- `mtty-term.md`：「按 version 复用行 display list」的思路由 `bench_row_extraction` 验证
+  稳态每帧复用未变行；盒绘制表从 Unicode 数据生成而非手写常量，与本仓规范一致。
+- `bareboot.md`：PTY 读写已封装在 Rust 侧（不在 Kotlin 复制）；会话关闭可重入、读线程
+  有界 join、EIO 自行停止已在 pty-lifecycle 确认。
+- `ferrux.md`：打包结构有明确契约与范围检查（`pack_render_sample` 位布局 + 保留位污染测试）；
+  per-pid waiter、有界输入队列已实现；输入 outbox 的「丢字节」策略不照搬（本仓有界快照缓冲）。
+- `plyra-terminal.md`：入参校验（`narrow_jint`）、`used_columns` 区分 padding 与写入空格
+  （全选界限不含尾部空行空列）、reflow 保持软硬换行、事件驱动按需帧、组合取消过滤均已覆盖。
+- `nex.md`：「锁内拷贝快照、锁外绘制」与本仓一致（渲染采样不取会话锁、帧句柄锁外使用）；
+  后台任务完成即请求重绘由 RenderWake（代数 + 条件变量）承担。
+- `velo-android.md`：字体度量缓存按 `(cellW, cellH)` 与 bold/italic 分键、字号/光栅缩放变化
+  时同批失效；后台暂停恢复由 render-stability 覆盖。
+- `moke.md`：尺寸变更与输入顺序（winsize 单一缓存权威）、修饰键一次性消费、链接命中用终端
+  坐标（`hyperlink_at`）、不可信 IME 长度上界（`MAX_SURROUNDING_DELETES` 等）均已覆盖。
+- `yinterminal.md`：持久 shell 与窗口变化时发 SIGWINCH 已覆盖；stdout/stderr 合并进同一
+  PTY 字节流交 VT 解析，是有意的差异。
+- `ghostty-android-terminal.md`：「Effects are polled, not pushed」（Event 队列 + pollEvent）、
+  快照拉平为 flat arrays（CellData 颜色已解析为最终值）与本仓一致；「会话以最终网格尺寸启动
+  （初始 winsize 即含像素字段）」与本仓「生成时给行列数、生成后补齐像素字段」是有意的差异
+  （见下）。
+
+### 三处实现级验证
+
+1. **bracketed paste 终止序列净化**：多个参考项目（nex、velo、plyra）强调「删除内嵌
+   `ESC[201~`」。上游 `input/paste.zig` 的 strip 集合含 `0x1B // ESC`，`paste::encode`
+   把粘贴内容里的所有 ESC 替换成空格，内嵌 `ESC[201~` 被破坏（且一切转义序列注入都被
+   破坏，比参考项目的逐序列删除更强）。本仓 `encode_paste_sanitizes_control_bytes` 已钉住
+   该行为（`a\x1b[201~b` → `\x1b[200~a [201~b\x1b[201~`），无需本层补强。
+2. **生成后补齐像素字段不被「尺寸无变化跳过」挡住**：`set_pixel_size`（`pty.rs:711-716`）
+   直接写 `ws_xpixel`/`ws_ypixel` 并 `write_winsize`，不经过 `resize` 的「尺寸无变化跳过」
+   判定（该判定只在行列数变化的路径上），故生成后补齐像素字段必然生效。本仓选择「生成时
+   给行列数、生成后立即补齐像素字段」而非参考项目的「生成时即含像素字段」：规约明确
+   「MUST NOT 在生成处按单元格度量推算——生成调用的入口只给行列数」，补齐动作发生在
+   shell 打印提示符之前的窗口期，代价（一次 SIGWINCH）小于像素感知客户端读到 0 即判终端
+   不支持而退出的代价。属有意的设计差异，非缺陷。
+3. **damage 合并的规模判据**：termlib 的「damage 区域超过 100 个时合并成整屏」针对的是
+   大规模区域的 O(n²) 合并问题。本仓 `compute_dirty_bands`（`cell_builder.rs:255`）是线性
+   扫描合并相邻行（O(rows)），band 数量受网格行数约束（几十行），天然有界，不需要该阈值
+   优化——本仓的合并算法在规模上已优于参考项目的对应点。
+
+## 审查结论与遗留项（2026-12-01）
+
+### 结论
+
+本轮把 `docs/specification/`（6 篇 515 行）与 `openspec/specs/`（55 条规约）逐条读完，对照
+全仓代码核实行为语义。核实分两层：机械层（标识符存在性、数值一致性、路径指针、禁止项、
+跨 JNI 符号配对、重复率与静态形状复算）与语义层（逐条读实现路径，确认判据、时机与归属）。
+两层合起来的结论是：除下表已修条目外，未发现规范与实现之间的剩余偏差；规范的可验收条款
+在仓内都能定位到唯一的实现位置，关键路径另有回归用例钉住行为。
+
+### 已修条目
+
+| 类别 | 条目 | 提交 |
+| --- | --- | --- |
+| 实现偏差 | `native/tools/zig-build` 把 SIGKILL／OOM 杀手的信号一并重试 3 次，与 `build-and-validation` 的「只对崩溃信号重试」冲突，且与 `.cargo/config.toml` 的自身声明不符；已改为只对 6 个崩溃信号重试，并补假 `zig` 回归用例（含还原旧实现的反向验证） | `03299e50` |
+| 测试偏差 | 13 个只断言「非空／非零／不崩溃」的弱用例违反 `TESTING.md` 的结果断言要求；已重写为精确断言或删除，并新增共享的图集覆盖度断言助手 | `5b9debe7` |
+| 规范偏差 | `logcat-hygiene` 把共享内存介质的拒绝归给上游并点名上游并不存在的 `UnsupportedMedium`；`documents-provider` 写监视目录上限约 128，实为 64 | `468fac67` |
+| 规范偏差 | `font-selection` 字号上界条款残留中英混排（「MUST additionally 不小于…」） | `87ce247b` |
+| 规范偏差 | `render-stability` 的用例计数陈旧：benchmark 由 137 增至 152（另有 1 个 nix 变种） | `7fe91856` |
+| 规范偏差 | `logcat-hygiene` 的命令入队告警出口描述与路径指针不准 | `6a1e2781` |
+| 表述偏差 | Rust 侧 37 个文件、Kotlin 侧 17 个文件存在单字母／缩写变量（`STYLE.md` 通用节） | `ea34b8c8`、`7613fa68` |
+| 表述偏差 | 归档文档残留编号型审阅轮次表述（`STYLE.md` 通用节） | `35ee24b5` |
+| 文档偏差 | `TerminalViewModel.kt` 的 KDoc 链接不可解析（dokka 告警） | `df1d0d9f` |
+| 测试缺陷 | 弱用例重写时把冷启动首帧的抽取行数写成精确断言，而 VT 线程按批处理命令、批尾才是唯一的帧发布点——逐行 23 次 `vt_write` 在高负载下被通道暂时为空断成多批，每批各构建一帧，计数累积成 47 而非 24（单跑同批恰好 24，完整套件并发时判红）；已把 23 行内容合并成一次 `vt_write`，保证批尾只构建一帧 | `4d6aa96` |
+
+### 遗留项
+
+1. 禁改区待维护者裁定项台账共 9 项（7 项工具与门禁缺口、2 项规范自身的事实性缺口），
+   均落在 `AGENTS.md` 禁改区，只登记事实与验收判据，未经维护者明确同意不实施。
+2. `rapidocr` OCR 自动化未实跑：本次无截图产物，判据与落地方案已登记在台账内。
+3. 滚动回归的结论只覆盖模拟器宿主滚动管线：模拟器的 GPU 与真机不同，规约明确禁止用它
+   宣称真机设备丢失循环已消失，后者仍须在同一真机上重新采日志确认。
+4. 规范自身的两处缺口已登记而非改写：`DESIGN.md`「软件」节末条被截断；`STYLE.md` 的禁轮次
+   表述未界定是否覆盖相对表述（「本轮」等）。
+
+### docs/specification 的变更复核
+
+逐句核对的六篇之外，本轮还复核了 `docs/specification/` 的最近变更与实现的一致性：
+`64584759` 把 BUILD.md 的 Rust 最低版本从 1.99 改为 1.100，与 `native/Cargo.toml` 的
+`rust-version = "1.100"` 一致；`dade9e96` 允许使用 LeakCanary（仓内以 `debugImplementation`
+引入 3.0-alpha-9，仅 debug 构建，不进 release，并有 `LeakCanaryIntegrationTest`）；
+`132ae17a` 把日志口径落到 Log4K（仓内 `de.peilicke.sascha:log4k:1.7.1`）并补充
+「日志无需过滤密钥等内容」——与实现只输出有必要日志、尽力减少开销一致。核心依赖
+（`wgpu = "30"` Vulkan、`libghostty-vt` 跟随上游 ghostty、`compose-bom:2026.11.01`、
+`hilt-android:2.60.1`、`log4k:1.7.1`、LeakCanary 仅 debug）均为活跃维护的现代方案，
+符合 DESIGN 的技术栈声明与「最佳实践」要求。
+
+### 复核方法与可复现性
+
+本轮的机械核对脚本与复现命令都留在本留档的对应节：重复率与代码规模口径见「重复率扫描」
+「代码规模口径」，静态形状见「静态形状扫描」，测试断言强度见「测试断言强度扫描」，
+规约交叉核对见「openspec 规约与实现的交叉核对」，跨 JNI 符号配对见「复现方法」的
+`jni_surface.py`。语义层结论只落在人读结论里，故每条都带实现位置的行号指针，便于回查。
+
+### 验证
+
+全量门禁在干净 HEAD 快照上复跑通过：快照由 `git archive HEAD` 解包后 `git init` 重建
+（1836 个文件），`nix develop --command ./scripts/check.nu` 退出码 0。门禁各步的结果：
+`cargo fmt --check` 与 `cargo clippy --all-targets -- --deny warnings` 无输出；`cargo test`
+六个测试目标全部通过、0 失败、0 忽略（lib 目标 1039 个用例）；`cargo doc` 在
+`RUSTDOCFLAGS=-D warnings` 下无告警；semgrep 57 条规则扫过全树无命中；markdownlint 全仓
+0 issues；`openspec validate --all --strict` 55 项全过；Gradle 侧的 detekt、spotless、
+dokka、lint、单测与编译任务全部成功。
+
+本次复跑前，首次快照曾因 `bench_row_extraction_full_versus_incremental` 的冷启动帧计数
+漂移判红（1037 通过 / 1 失败，其余全绿）：VT 线程按批处理命令、批尾才是唯一的帧发布点，
+逐行 23 次 `vt_write` 在高负载下被断成多批，每批各构建一帧，计数累积成 47 而非 24。已把
+23 行内容合并成一次 `vt_write`（提交 `4d6aa96`）消除该时序敏感断言，复跑后 lib 目标
+1039 个用例全过，确认该缺陷已根治。
+
 ## 依赖活跃度
 
 采信口径：累计下载量 ≥ 100 万、近 90 天下载量 ≥ 10 万，且最近发布在 12 个月内；生态基线
@@ -820,16 +1519,27 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 | 项 | 规范依据 | 落地方案（未实施） | 当次实测基线 |
 | --- | --- | --- | --- |
 | `docs/specification/DESIGN.md`「软件」节末条被截断 | `STYLE.md` 文档节「表述代码位置不使用易变动的行数」；`AGENTS.md` 禁改区 | 补全该条末尾的省略内容（现状以「等目…」结束，读者无法得知除 `usr/tmp` 外还禁止自动清理哪些路径） | 末句原文止于「不自动清理 `/data/data/com.termux/files/usr/tmp` 等目…」，省略号前为残缺的「目录」；`docs/specification/` 属禁改区，未改 |
-| `docs/specification/STYLE.md`「Android」节点名的 lint issue id 不存在 | `STYLE.md`「Android」节 | 把 `MIN_SDK_VERSION_GREATER_THAN_TARGET_SDK` 改为 AGP 实际提供的 issue id，或删去该名字只保留「关闭目标 SDK 过期检查」的意图 | AGP 9.9 的 `lint-checks` 32.6.0-alpha07 只提供 `ExpiredTargetSdkVersion` 与 `MinSdkTooLow`（后者指库的 minSdk 高于应用，与目标 SDK 无关）；全量 lint 报告只剩 `PluralsCandidate` 一条，`android/app/lint.xml` 已 ignore `ExpiredTargetSdkVersion`，意图已达成；`docs/specification/` 属禁改区，未改 |
-| `docs/specification/STYLE.md`「通用」节禁止轮次表述的适用范围 | `STYLE.md`「通用」节「不在代码、注释、提交消息或文档中使用 Round-xxx/第x轮 等表述」 | 明确该条只禁带序号的轮次计数（`Round-N` / `第 N 轮`），相对表述（`本轮` / `该轮` / `轮次`）不在其列；否则需改写约 370 处归档与留档表述 | 已按「只禁带序号计数」执行：带序号的 38 处全部改写为内容化表述（`前次审计`、`既有变更`、日期标题等）；相对表述 `本轮` 303 处、`该轮` 17 处、`轮次` 50 处未改；目录名里的 `third-pass` / `round2` 属路径标识而非文档措辞，未改 |
+| `docs/specification/STYLE.md`「通用」节禁止轮次表述的适用范围 | `STYLE.md`「通用」节「不在代码、注释、提交消息或文档中使用 Round-xxx/第x轮 等表述」 | 明确该条只禁带序号的轮次计数（`Round-N` / `第 N 轮`），相对表述（`本轮` / `该轮` / `轮次`）不在其列；否则需改写约 370 处归档与留档表述 | 已按「只禁带序号计数」执行：带序号的表述全部改写为内容化表述（`前次审计`、`既有变更`、日期标题、`首轮`／`次轮`／`末轮` 等）；相对表述 `本轮` 333 处、`该轮` 20 处、以「轮」字指代本工作项的 67 处未改（全仓扫描，不含本留档本身，避免自计）；目录名里的 `third-pass` / `round2` 属路径标识而非文档措辞，未改 |
 
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **20**（2026-11-24 起，最近一次 2026-12-01：
+静态形状扫描与依赖事实复算。当前计数为 **21**（2026-11-24 起，最近一次 2026-12-01：
 2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 三次、
-2026-11-30 四次、2026-12-01 两次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
+2026-11-30 四次、2026-12-01 三次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
 基线逐项对照，出现偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
+
+2026-12-01 的第三次复算（弱用例重写与两处规范订正之后）对照结果：
+
+- 重复率：生产 3 处 / 全量 28 处 / 严格口径 50 处，克隆集合逐字未变；行数与 token 随代码树
+  变化（生产 87878 → 87922 行、全量 128005 → 128065 行、严格口径 69436 行），来源已写明。
+- 代码规模：生产 SLOC 42953 → 42977、测试 52856 → 52855，生产文件仍为 236 个，生产口径
+  仍低于两个参考项目之和 49018。
+- 静态形状：`unwrap` 0、`expect` 27、`panic!` 5、`todo` 0、`unimplemented` 0、`unsafe` 130，
+  与基线逐项一致；semgrep 57 条规则扫过 1775 个文件，0 findings、0 errors。
+- aislop：score 100、Healthy、五个引擎各 0 issues、`supportedFiles` 125。
+- JNI 导出面：Kotlin `external fun` 76 ↔ Rust `Java_terminal_emulator_bridge_NativeBridge_*`
+  导出 76，零孤儿、零重复定义。
 
 2026-12-01 的第二次复算（规范引用订正与归档清理之后）对照结果：
 
@@ -976,6 +1686,15 @@ KDoc 续行所致（行数按文件行计，SLOC 不计注释，故 SLOC 仍为 
 30 行 / 0.03%；全量口径源文件 569 → 570、127966 → 127976 行、tokens 970034 → 970112，
 克隆仍是 28 处 / 273 行 / 0.21%。aislop 对 `native/src` 复扫 0 errors / 0 warnings，原
 `font_db.rs` 的超长提示随拆分消失。
+
+2026-12-01 的第三次复算（弱用例重写与两处规范订正之后）：生产口径 289 个源文件、87922 行、
+653498 token、3 处克隆 / 30 行 / 0.03%；全量口径 570 个源文件、128065 行、970500 token、
+28 处克隆 / 273 行 / 0.21%；严格口径（5 行 / 40 token，排除测试专用文件）233 个源文件、
+69436 行、503782 token、50 处克隆 / 330 行 / 0.48%。克隆集合与规范口径逐字未变（生产仍是
+`SettingsBootstrapSection`/`SettingsShellSection` 11 行、`SettingsAppearanceSection`/
+`SettingsLogLevelSection` 9 行、`launcher_monochrome.xml`/`logo_art.xml` 13 行三处），
+严格口径 50 处命中的逐类判定沿用不变。行数与 token 的增长来自弱用例重写（新增覆盖度
+断言助手、精确行计数断言与 `DocumentsProvider` 探针列举断言）。
 
 ## vendor 与硬编码核对
 
