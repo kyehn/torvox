@@ -43,14 +43,14 @@ unsafe fn attach_window_inner(
     // SAFETY: `raw_env` 来自 `get_raw()`，返回有效的 JNIEnv 指针；`surface` 是 JNI
     // 方法参数，JVM 运行时保证其有效。`ANativeWindow_fromSurface` 是 `libandroid.so`
     // 中有文档的 NDK 函数。
-    let ptr = unsafe { ANativeWindow_fromSurface(raw_env as *mut _, surface as *mut _) };
+    let pointer = unsafe { ANativeWindow_fromSurface(raw_env as *mut _, surface as *mut _) };
 
-    if ptr.is_null() {
+    if pointer.is_null() {
         log::error!("FFI: attachWindow — ANativeWindow_fromSurface returned NULL");
         return;
     }
 
-    log::info!("FFI: attachWindow ptr={:p} {}x{}", ptr, width, height);
+    log::info!("FFI: attachWindow ptr={:p} {}x{}", pointer, width, height);
 
     // 设备丢失（Mali 在切后台时实测发生）后，旧 instance 上的 surface 配不到新设备：
     // 必须先建新的 VkInstance/Device，再把 Renderer 换到新设备上，之后才挂载本窗口。
@@ -76,8 +76,8 @@ unsafe fn attach_window_inner(
             Err(error) => {
                 log::error!("FFI: attachWindow — GPU device rebuild failed: {error}");
                 ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
-                // SAFETY: `ptr` 是上面取得、尚无 surface 接管的 `ANativeWindow*`。
-                unsafe { ANativeWindow_release(ptr) };
+                // SAFETY: `pointer` 是上面取得、尚无 surface 接管的 `ANativeWindow*`。
+                unsafe { ANativeWindow_release(pointer) };
                 return;
             }
         }
@@ -96,11 +96,11 @@ unsafe fn attach_window_inner(
     // 否则队列几何与交换链几何各说各话，SwiftShader 仍会拒绝出队。
     let surface_width = width.max(0);
     let surface_height = height.max(0);
-    // SAFETY: `ptr` 是有效的 `ANativeWindow*`（上方已检查非空）；
+    // SAFETY: `pointer` 是有效的 `ANativeWindow*`（上方已检查非空）；
     // `ANativeWindow_setBuffersGeometry` 是有文档的 NDK 函数。
     let geometry_status = unsafe {
         ANativeWindow_setBuffersGeometry(
-            ptr,
+            pointer,
             surface_width,
             surface_height,
             crate::render::context::WINDOW_FORMAT_RGBA_8888,
@@ -119,7 +119,7 @@ unsafe fn attach_window_inner(
         // SAFETY: 同下方的 `ANativeWindow_release`，此处无 surface 接管该引用。
         // 先释放再碰渲染状态：`render_state_mut()` 在渲染器尚未建好时会创建它并可能
         // panic，引用在那之后泄漏就再也归还不回来了。
-        unsafe { ANativeWindow_release(ptr) };
+        unsafe { ANativeWindow_release(pointer) };
         {
             let mut state = render_state_mut();
             state
@@ -144,7 +144,7 @@ unsafe fn attach_window_inner(
     let resume_last_frame =
         ATTACHED_SESSION_ID.load(std::sync::atomic::Ordering::Acquire) == session_id;
     match renderer.attach_surface(
-        ptr.cast(),
+        pointer.cast(),
         surface_width as u32,
         surface_height as u32,
         resume_last_frame,
@@ -179,11 +179,11 @@ unsafe fn attach_window_inner(
             ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
     }
-    // SAFETY: `ptr` 是来自 `ANativeWindow_fromSurface` 的有效 `ANativeWindow*`。
+    // SAFETY: `pointer` 是来自 `ANativeWindow_fromSurface` 的有效 `ANativeWindow*`。
     // 无论挂载成功或失败，调用方自有的引用都必须释放：成功路径下 wgpu 在创建 surface
     // 时已取得自己的引用，失败路径下则无人接管。`ANativeWindow_release` 是有文档的
     // NDK 函数，会递减窗口引用计数。
-    unsafe { ANativeWindow_release(ptr) };
+    unsafe { ANativeWindow_release(pointer) };
 }
 
 /// 卸载当前 surface（仅 Android）。

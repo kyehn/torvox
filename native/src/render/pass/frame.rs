@@ -495,7 +495,7 @@ impl Renderer {
         if total >= std::time::Duration::from_millis(30)
             && let Some(slow_frames) = SLOW_RENDER_PHASE_THROTTLE.record()
         {
-            let ms = |d: std::time::Duration| d.as_secs_f64() * 1000.0;
+            let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
             let message = format!(
                 "SLOW_RENDER_PHASE acquire={:.3}ms encode={:.3}ms submit={:.3}ms present={:.3}ms total={:.3}ms partial={partial} instances={} upload_bytes={uploaded_bytes} slow_frames={slow_frames}",
                 ms(begin_done.duration_since(frame_start)),

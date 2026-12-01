@@ -370,7 +370,7 @@ fn read_all_text_matches_dump_grid_lines() {
         .iter()
         .map(|row| {
             row.iter()
-                .filter_map(|cell| char::from_u32(cell.codepoint).filter(|&c| c != '\0'))
+                .filter_map(|cell| char::from_u32(cell.codepoint).filter(|&code| code != '\0'))
                 .collect::<String>()
                 .trim_end()
                 .to_string()
@@ -380,7 +380,7 @@ fn read_all_text_matches_dump_grid_lines() {
             let end = (start + dumped.cols as usize).min(dumped.visible.len());
             dumped.visible[start..end]
                 .iter()
-                .filter_map(|cell| char::from_u32(cell.codepoint).filter(|&c| c != '\0'))
+                .filter_map(|cell| char::from_u32(cell.codepoint).filter(|&code| code != '\0'))
                 .collect::<String>()
                 .trim_end()
                 .to_string()

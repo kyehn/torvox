@@ -924,7 +924,7 @@ fn kitty_frame(
         source_height,
         cell_offset_x: 0,
         cell_offset_y: 0,
-        z: 0,
+        layer: 0,
         image_width: source_width,
         image_height: source_height,
         image_rgba: rgba.repeat((source_width * source_height) as usize).into(),
@@ -958,8 +958,8 @@ fn kitty_atlas_entries_do_not_bleed_into_each_other() {
     );
 
     let frame = context.render_to_buffer(&[], &instances).expect("readback");
-    let pixel_at = |x: u32, y: u32| -> [u8; 4] {
-        let index = ((y * 50 + x) * 4) as usize;
+    let pixel_at = |pixel_x: u32, pixel_y: u32| -> [u8; 4] {
+        let index = ((pixel_y * 50 + pixel_x) * 4) as usize;
         [
             frame[index],
             frame[index + 1],
@@ -968,21 +968,21 @@ fn kitty_atlas_entries_do_not_bleed_into_each_other() {
         ]
     };
     // 绿图绘制在第 2 列（8 像素一格）起、共 4x4 像素。
-    for y in 0..4 {
-        for x in 16..20 {
+    for pixel_y in 0..4 {
+        for pixel_x in 16..20 {
             assert_eq!(
-                pixel_at(x, y),
+                pixel_at(pixel_x, pixel_y),
                 [0, 255, 0, 255],
-                "绿图 ({x},{y}) 混入了邻条目的像素"
+                "绿图 ({pixel_x},{pixel_y}) 混入了邻条目的像素"
             );
         }
     }
     // 红图 1:1 显示，同样不得被图集边界影响。
-    for y in 0..3 {
+    for pixel_y in 0..3 {
         assert_eq!(
-            pixel_at(0, y),
+            pixel_at(0, pixel_y),
             [255, 0, 0, 255],
-            "红图 (0,{y}) 混入了邻条目的像素"
+            "红图 (0,{pixel_y}) 混入了邻条目的像素"
         );
     }
 }

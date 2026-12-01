@@ -14,7 +14,7 @@ fn parse_rgb_reply(reply: &str) -> Option<[u8; 3]> {
     let rest = reply.split("rgb:").nth(1)?;
     let mut channels = [0u8; 3];
     for (index, part) in rest.split('/').take(3).enumerate() {
-        let digits = part.trim_end_matches(|c: char| !c.is_ascii_hexdigit());
+        let digits = part.trim_end_matches(|character: char| !character.is_ascii_hexdigit());
         let value = u32::from_str_radix(digits, 16).ok()?;
         let max = (1u32 << (4 * digits.len() as u32)) - 1;
         channels[index] = ((value * 255 + max / 2) / max) as u8;

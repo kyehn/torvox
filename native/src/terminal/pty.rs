@@ -101,13 +101,13 @@ fn linker_cstring() -> Result<std::ffi::CString, PtyError> {
 /// 三条 exec 路径（linker + shell、解释器 + shell、直接 shell）都以「shell 参数 +
 /// NULL 结尾」收尾。argv 必须以 NULL 结尾，漏掉一处就是 execve 读到越界内存。
 fn push_shell_arguments(
-    args: &mut Vec<*const libc::c_char>,
+    arguments: &mut Vec<*const libc::c_char>,
     shell_argument_cstrs: &[std::ffi::CString],
 ) {
     for argument in shell_argument_cstrs {
-        args.push(argument.as_ptr());
+        arguments.push(argument.as_ptr());
     }
-    args.push(std::ptr::null());
+    arguments.push(std::ptr::null());
 }
 
 #[derive(Debug, Error)]
@@ -151,9 +151,9 @@ pub trait Pty: Send + Sync {
     /// 并不需要独占借用——写成 `&mut` 会迫使共享路径（resize / `set_pixel_size` /
     /// `child_pid`）去取互斥量，而互斥量此刻可能被无上界的 `write_all` 持住。
     /// 写入之间的字节序由 [`crate::terminal::session::PtyMaster`] 的写入锁保证。
-    fn write(&self, buf: &[u8]) -> io::Result<usize>;
+    fn write(&self, buffer: &[u8]) -> io::Result<usize>;
     /// 读主端。与 [`Pty::write`] 同理只做系统调用，取 `&self`。
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize>;
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize>;
     /// 调整窗口尺寸（行数、列数）。
     fn resize(&self, rows: u16, cols: u16) -> Result<(), PtyError>;
     /// 更新缓存的像素尺寸并经 `TIOCSWINSZ`（`ws_xpixel`/`ws_ypixel`）写入内核，
@@ -200,22 +200,22 @@ pub trait Pty: Send + Sync {
     /// （见 `WRITE_BACK_TIMEOUT`）。
     fn write_all(
         &self,
-        mut buf: &[u8],
+        mut buffer: &[u8],
         drain_timeout: std::time::Duration,
         refresh_budget_on_progress: bool,
     ) -> (usize, io::Result<()>) {
-        let total = buf.len();
+        let total = buffer.len();
         let mut written = 0usize;
         let mut deadline = std::time::Instant::now() + drain_timeout;
-        while !buf.is_empty() {
-            match self.write(buf) {
+        while !buffer.is_empty() {
+            match self.write(buffer) {
                 Ok(0) => {
                     // 非阻塞主端只会以 EAGAIN 失败、绝不会返回 0，但测试替身或异常后端可能：
                     // 在 0 上死循环比一次虚假的 WouldBlock 更糟。
                     return (written, Err(io::Error::from(io::ErrorKind::WouldBlock)));
                 }
                 Ok(bytes_written) => {
-                    buf = &buf[bytes_written..];
+                    buffer = &buffer[bytes_written..];
                     written += bytes_written;
                     // 已推进：默认重新给子进程整个宽限期，慢速消费者不被累计等待
                     // 误伤。逐帧回写 VT 应答的那条路 MUST NOT 续命——调用方给的是
@@ -472,28 +472,28 @@ impl PtyPair {
         };
         let working_directory_ptr = working_directory_cstr.as_ptr();
         let args_ptrs: Vec<*const libc::c_char> = if let Some(linker_cstr) = &linker_cstr {
-            let mut args = Vec::with_capacity(4 + shell_argument_cstrs.len());
-            args.push(linker_cstr.as_ptr());
-            args.push(shell_ptr);
-            push_shell_arguments(&mut args, &shell_argument_cstrs);
-            args
+            let mut arguments = Vec::with_capacity(4 + shell_argument_cstrs.len());
+            arguments.push(linker_cstr.as_ptr());
+            arguments.push(shell_ptr);
+            push_shell_arguments(&mut arguments, &shell_argument_cstrs);
+            arguments
         } else if let Some((interpreter, interpreter_argument)) = &script_dispatch {
-            let mut args = Vec::with_capacity(6 + shell_argument_cstrs.len());
+            let mut arguments = Vec::with_capacity(6 + shell_argument_cstrs.len());
             if let Some(script_linker) = &script_linker_cstr {
-                args.push(script_linker.as_ptr());
+                arguments.push(script_linker.as_ptr());
             }
-            args.push(interpreter.as_ptr());
+            arguments.push(interpreter.as_ptr());
             if let Some(argument) = interpreter_argument {
-                args.push(argument.as_ptr());
+                arguments.push(argument.as_ptr());
             }
-            args.push(shell_ptr);
-            push_shell_arguments(&mut args, &shell_argument_cstrs);
-            args
+            arguments.push(shell_ptr);
+            push_shell_arguments(&mut arguments, &shell_argument_cstrs);
+            arguments
         } else {
-            let mut args = Vec::with_capacity(3 + shell_argument_cstrs.len());
-            args.push(shell_ptr);
-            push_shell_arguments(&mut args, &shell_argument_cstrs);
-            args
+            let mut arguments = Vec::with_capacity(3 + shell_argument_cstrs.len());
+            arguments.push(shell_ptr);
+            push_shell_arguments(&mut arguments, &shell_argument_cstrs);
+            arguments
         };
         let env_ptrs: Vec<*const libc::c_char> = env_cstrings
             .iter()
@@ -630,9 +630,9 @@ impl PtyPair {
                 }
                 // `nix::errno::errno()` 读取线程局部 errno（不分配），底层依平台而定。
                 let errno = nix::errno::Errno::last_raw();
-                let mut buf = [0u8; 64];
+                let mut buffer = [0u8; 64];
                 let prefix = b"execve failed: errno=";
-                buf[..prefix.len()].copy_from_slice(prefix);
+                buffer[..prefix.len()].copy_from_slice(prefix);
                 let mut write_index = prefix.len();
                 let mut errno_value = errno as u32;
                 let mut digits = [0u8; 10];
@@ -648,14 +648,15 @@ impl PtyPair {
                 }
                 while digit_index > 0 {
                     digit_index -= 1;
-                    buf[write_index] = digits[digit_index];
+                    buffer[write_index] = digits[digit_index];
                     write_index += 1;
                 }
-                buf[write_index] = b'\n';
+                buffer[write_index] = b'\n';
                 write_index += 1;
                 // SAFETY: `write(2)` 在 fork 后的单线程子进程中异步信号安全；
-                // `buf` 是栈上定长数组，不触碰堆。
-                let _ = unsafe { libc::write(2, buf.as_ptr().cast::<libc::c_void>(), write_index) };
+                // `buffer` 是栈上定长数组，不触碰堆。
+                let _ =
+                    unsafe { libc::write(2, buffer.as_ptr().cast::<libc::c_void>(), write_index) };
                 // 把确切 errno 写回父进程：等待线程据此判定 execve 真失败。
                 // 退出码承担不了这件事——shell 被 SIGHUP 杀掉时退出码 129 与
                 // 「errno=29」的编码撞车，会把正常收尾误报成 execve 失败。
@@ -775,13 +776,13 @@ impl PtyPair {
 }
 
 impl Pty for PtyPair {
-    fn write(&self, buf: &[u8]) -> io::Result<usize> {
-        nix::unistd::write(&self.master, buf)
+    fn write(&self, buffer: &[u8]) -> io::Result<usize> {
+        nix::unistd::write(&self.master, buffer)
             .map_err(|errno| io::Error::from_raw_os_error(errno as i32))
     }
 
-    fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
-        nix::unistd::read(&self.master, buf)
+    fn read(&self, buffer: &mut [u8]) -> io::Result<usize> {
+        nix::unistd::read(&self.master, buffer)
             .map_err(|errno| io::Error::from_raw_os_error(errno as i32))
     }
 
@@ -879,9 +880,9 @@ fn configure_raw_mode(fd: std::os::unix::io::RawFd) -> Result<(), PtyError> {
 /// 必须在子进程退出后读：execve 成功时写端随 exec 关闭，读到 EOF（无失败）；
 /// 失败时子进程先写入 errno 再退出，故此时管道里必有那 4 个字节。
 pub(crate) fn read_exec_failure_errno(reader: &OwnedFd) -> Option<i32> {
-    let mut buf = [0u8; 4];
-    match nix::unistd::read(reader, &mut buf) {
-        Ok(4) => Some(i32::from_ne_bytes(buf)),
+    let mut buffer = [0u8; 4];
+    match nix::unistd::read(reader, &mut buffer) {
+        Ok(4) => Some(i32::from_ne_bytes(buffer)),
         Ok(_) => None,
         Err(errno) => {
             log::debug!("read exec failure pipe failed: {errno}");

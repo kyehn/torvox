@@ -299,7 +299,10 @@ impl FontPipeline {
             .font_id
             .and_then(|id| font_database.face(id))
             .map(|face| {
-                let name = face.families.first().map_or("unknown", |(n, _)| n.as_str());
+                let name = face
+                    .families
+                    .first()
+                    .map_or("unknown", |(name, _)| name.as_str());
                 FontInfoActive {
                     name: name.to_string(),
                     monospaced: face.monospaced,

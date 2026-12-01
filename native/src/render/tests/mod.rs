@@ -13,14 +13,15 @@ use super::*;
 
 const GPU_POLL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
 
-fn f32_eq(a: f32, b: f32) -> bool {
-    (a - b).abs() < f32::EPSILON
+fn f32_eq(first: f32, second: f32) -> bool {
+    (first - second).abs() < f32::EPSILON
 }
 
-fn f32_arrays_equal(a: &[f32], b: &[f32]) -> bool {
-    a.iter()
-        .zip(b)
-        .all(|(first, second)| first.to_bits() == second.to_bits())
+fn f32_arrays_equal(first: &[f32], second: &[f32]) -> bool {
+    first
+        .iter()
+        .zip(second)
+        .all(|(left, right)| left.to_bits() == right.to_bits())
 }
 
 /// Font pipeline with the ASCII glyph atlas pre-rasterized.
@@ -452,11 +453,11 @@ fn submit_clear_pass(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::Te
 
 /// 取 atlas 位图内 (x, y, w, h) 矩形对应的字节快照（测试辅助）。
 fn snapshot_atlas_rect(bitmap: &[u8], atlas_width: usize, rect: (u32, u32, u32, u32)) -> Vec<u8> {
-    let (x, y, w, h) = rect;
-    let mut out = Vec::with_capacity((w * h * 4) as usize);
-    for row in 0..h as usize {
-        let start = ((y as usize + row) * atlas_width + x as usize) * 4;
-        out.extend_from_slice(&bitmap[start..start + w as usize * 4]);
+    let (origin_x, origin_y, width, height) = rect;
+    let mut out = Vec::with_capacity((width * height * 4) as usize);
+    for row in 0..height as usize {
+        let start = ((origin_y as usize + row) * atlas_width + origin_x as usize) * 4;
+        out.extend_from_slice(&bitmap[start..start + width as usize * 4]);
     }
     out
 }

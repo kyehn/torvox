@@ -253,9 +253,9 @@ pub struct ShapedGlyphInfo {
     /// 字体库中的字体 id。
     pub font_id: fontdb::ID,
     /// 当前笔位在文本内的 x 偏移（像素）。
-    pub x: f32,
+    pub pen_x: f32,
     /// 该字形的推进宽度（像素）。
-    pub w: f32,
+    pub advance_width: f32,
     /// 位图相对笔位的 x 偏移（像素）。
     pub x_offset: f32,
     /// 位图相对笔位的 y 偏移（像素）。

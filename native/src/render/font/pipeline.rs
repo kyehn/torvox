@@ -813,7 +813,7 @@ impl FontPipeline {
                     let face_name = font_database
                         .face(fallback_id)
                         .and_then(|family| family.families.first())
-                        .map_or_else(|| "?".to_string(), |(n, _)| n.clone());
+                        .map_or_else(|| "?".to_string(), |(name, _)| name.clone());
                     log::debug!(
                         "FALLBACK_HIT: ch=U+{:04X} layer='{}' gid={} w={} h={}",
                         ch as u32,
@@ -889,28 +889,32 @@ impl FontPipeline {
 pub(super) fn bitmaps_equal(
     bitmap: &[u8],
     atlas_width: usize,
-    a: &GlyphInfo,
-    b: &GlyphInfo,
+    first: &GlyphInfo,
+    second: &GlyphInfo,
 ) -> bool {
-    if a.width != b.width || a.height != b.height || a.width <= 0 || a.height <= 0 {
+    if first.width != second.width
+        || first.height != second.height
+        || first.width <= 0
+        || first.height <= 0
+    {
         return false;
     }
     let stride = atlas_width * ATLAS_BYTES_PER_PIXEL;
-    for row in 0..a.height as usize {
-        let a_row =
-            (a.atlas_y as usize + row) * stride + a.atlas_x as usize * ATLAS_BYTES_PER_PIXEL;
-        let b_row =
-            (b.atlas_y as usize + row) * stride + b.atlas_x as usize * ATLAS_BYTES_PER_PIXEL;
-        for column in 0..a.width as usize {
-            let a_pixel = a_row + column * ATLAS_BYTES_PER_PIXEL;
-            let b_pixel = b_row + column * ATLAS_BYTES_PER_PIXEL;
-            let (Some(a_pixel), Some(b_pixel)) = (
-                bitmap.get(a_pixel..a_pixel + ATLAS_BYTES_PER_PIXEL),
-                bitmap.get(b_pixel..b_pixel + ATLAS_BYTES_PER_PIXEL),
+    for row in 0..first.height as usize {
+        let first_row = (first.atlas_y as usize + row) * stride
+            + first.atlas_x as usize * ATLAS_BYTES_PER_PIXEL;
+        let second_row = (second.atlas_y as usize + row) * stride
+            + second.atlas_x as usize * ATLAS_BYTES_PER_PIXEL;
+        for column in 0..first.width as usize {
+            let first_pixel = first_row + column * ATLAS_BYTES_PER_PIXEL;
+            let second_pixel = second_row + column * ATLAS_BYTES_PER_PIXEL;
+            let (Some(first_slice), Some(second_slice)) = (
+                bitmap.get(first_pixel..first_pixel + ATLAS_BYTES_PER_PIXEL),
+                bitmap.get(second_pixel..second_pixel + ATLAS_BYTES_PER_PIXEL),
             ) else {
                 return false;
             };
-            if a_pixel != b_pixel {
+            if first_slice != second_slice {
                 return false;
             }
         }

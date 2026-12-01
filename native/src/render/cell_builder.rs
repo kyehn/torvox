@@ -255,17 +255,17 @@ pub struct FramePatch {
 pub fn compute_dirty_bands(dirty: &[bool]) -> Vec<(usize, usize)> {
     let mut bands: Vec<(usize, usize)> = Vec::new();
     let mut start: Option<usize> = None;
-    for (row, &d) in dirty.iter().enumerate() {
-        if d {
+    for (row, &is_dirty) in dirty.iter().enumerate() {
+        if is_dirty {
             if start.is_none() {
                 start = Some(row);
             }
-        } else if let Some(s) = start.take() {
-            bands.push((s, row));
+        } else if let Some(band_start) = start.take() {
+            bands.push((band_start, row));
         }
     }
-    if let Some(s) = start {
-        bands.push((s, dirty.len()));
+    if let Some(band_start) = start {
+        bands.push((band_start, dirty.len()));
     }
     bands
 }

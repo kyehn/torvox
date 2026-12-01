@@ -78,8 +78,8 @@ pub(super) fn poll_event_inner<'local>(env: &mut Env<'local>, _class: JClass<'lo
     let event = EVENT_QUEUE.pop();
 
     match event {
-        Some(e) => {
-            let json = match serde_json::to_string(&e) {
+        Some(queued_event) => {
+            let json = match serde_json::to_string(&queued_event) {
                 Ok(json) => json,
                 Err(err) => {
                     log::error!("pollEvent: event serialization failed: {err}");

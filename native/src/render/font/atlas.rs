@@ -276,7 +276,7 @@ impl FontPipeline {
             .caches
             .glyph_cache
             .iter()
-            .map(|(&k, v)| (k, v.clone()))
+            .map(|(&key, info)| (key, info.clone()))
             .collect();
         self.reset_atlas_storage();
         self.caches.glyph_cache.clear();
@@ -334,12 +334,12 @@ impl FontPipeline {
             if info.width <= 0 || info.height <= 0 {
                 continue;
             }
-            let x = u32::try_from(info.atlas_x).unwrap_or(0);
-            let y = u32::try_from(info.atlas_y).unwrap_or(0);
-            let right = x.saturating_add(u32::try_from(info.width).unwrap_or(0));
-            let bottom = y.saturating_add(u32::try_from(info.height).unwrap_or(0));
-            min_x = min_x.min(x);
-            min_y = min_y.min(y);
+            let atlas_x = u32::try_from(info.atlas_x).unwrap_or(0);
+            let atlas_y = u32::try_from(info.atlas_y).unwrap_or(0);
+            let right = atlas_x.saturating_add(u32::try_from(info.width).unwrap_or(0));
+            let bottom = atlas_y.saturating_add(u32::try_from(info.height).unwrap_or(0));
+            min_x = min_x.min(atlas_x);
+            min_y = min_y.min(atlas_y);
             max_x = max_x.max(right);
             max_y = max_y.max(bottom);
             found = true;

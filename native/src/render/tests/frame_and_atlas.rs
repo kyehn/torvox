@@ -230,7 +230,7 @@ mod last_content_row_tests {
             for col in 0..4u32 {
                 let codepoint = marks
                     .iter()
-                    .find(|(r, c, _)| *r == row && *c == col)
+                    .find(|(mark_row, mark_col, _)| *mark_row == row && *mark_col == col)
                     .map_or(0, |(_, _, cp)| *cp);
                 cells.push(cell(row, codepoint));
             }
@@ -631,7 +631,7 @@ fn repeat_build_is_identical_and_produces_no_new_dirty_rect() {
     let (atlas_w, atlas_h) = font_pipeline.atlas_dimensions();
     let upload_bytes = snapshot_atlas_rect(&first_bitmap, atlas_w as usize, rect);
     assert!(
-        upload_bytes.iter().any(|&b| b > 0),
+        upload_bytes.iter().any(|&byte| byte > 0),
         "首帧脏区必须包含字形像素"
     );
 

@@ -24,7 +24,9 @@ impl Renderer {
             return None;
         }
         let needs_new = match self.frame_texture.as_ref() {
-            Some(t) => t.width() != width || t.height() != height || t.format() != format,
+            Some(texture) => {
+                texture.width() != width || texture.height() != height || texture.format() != format
+            }
             None => true,
         };
         if needs_new {

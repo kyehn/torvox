@@ -693,14 +693,14 @@ fn bench_typing_latency() {
 #[test]
 fn bulk_output_is_processed_without_loss() {
     let mut terminal_under_test = GhosttyTerminal::new(24, 80, 5000).expect("terminal");
-    let mut buf = Vec::with_capacity(4096);
-    while buf.len() < 4096 {
-        buf.extend_from_slice(b"user@host:~$ ls -la src/main.rs docs/README.md\n");
+    let mut buffer = Vec::with_capacity(4096);
+    while buffer.len() < 4096 {
+        buffer.extend_from_slice(b"user@host:~$ ls -la src/main.rs docs/README.md\n");
     }
     let round_count = 50; // 50 × 4KB = 200KB total
 
     for _ in 0..round_count {
-        terminal_under_test.vt_write(&buf);
+        terminal_under_test.vt_write(&buffer);
         terminal_under_test.flush();
         // 每轮取一次单元数据：与渲染帧同口径，确保输出真的走完 VT→CellData 链路。
         black_box(

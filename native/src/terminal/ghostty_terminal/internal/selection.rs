@@ -213,10 +213,10 @@ impl super::GhosttyTerminal {
             }
         }
         // 超长 URI（>4KiB）按上游 OutOfSpace{required} 重试，避免截断长链接。
-        let mut buf = [0u8; HYPERLINK_INLINE_BUFFER_SIZE];
-        match grid_ref.hyperlink_uri(&mut buf) {
+        let mut buffer = [0u8; HYPERLINK_INLINE_BUFFER_SIZE];
+        match grid_ref.hyperlink_uri(&mut buffer) {
             Ok(0) => None,
-            Ok(len) => Some(String::from_utf8_lossy(&buf[..len]).into_owned()),
+            Ok(len) => Some(String::from_utf8_lossy(&buffer[..len]).into_owned()),
             Err(libghostty_vt::error::Error::OutOfSpace { required }) => {
                 // 超过上限的 URI 直接丢弃并出声：截断的链接指向错误地址，
                 // 比没有链接更糟；上限内才值得第二次精确读取。

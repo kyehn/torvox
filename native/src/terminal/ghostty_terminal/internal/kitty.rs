@@ -327,7 +327,7 @@ impl super::GhosttyTerminal {
                 Ok(source_height),
                 Ok(cell_offset_x),
                 Ok(cell_offset_y),
-                Ok(z),
+                Ok(layer),
                 Ok(grid_cols),
                 Ok(grid_rows),
             ) = geometry
@@ -363,13 +363,13 @@ impl super::GhosttyTerminal {
                 source_height,
                 cell_offset_x,
                 cell_offset_y,
-                z,
+                layer,
                 image_width,
                 image_height,
                 image_rgba,
             });
         }
-        out.sort_by_key(|frame| frame.z);
+        out.sort_by_key(|frame| frame.layer);
         out
     }
 }

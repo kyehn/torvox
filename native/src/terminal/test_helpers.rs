@@ -129,9 +129,9 @@ impl<'a> TermTestCase<'a> {
 
     /// Write bytes followed by a newline, then flush.
     pub(crate) fn writeln(self, data: &[u8]) -> Self {
-        let mut buf = data.to_vec();
-        buf.push(b'\n');
-        self.terminal.pty_write(&buf);
+        let mut buffer = data.to_vec();
+        buffer.push(b'\n');
+        self.terminal.pty_write(&buffer);
         self.terminal.flush();
         let snap = self.terminal.take_snapshot();
         assert_invariants(&snap);

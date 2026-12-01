@@ -103,7 +103,7 @@ fn collect_session_strings(
 /// Rust 字符串 → JNI `jstring`：编码失败返回 null，不抛异常、不吞错（调用方按 null 处理）。
 pub(crate) fn string_to_jstring(env: &mut Env<'_>, text: &str) -> jstring {
     match env.new_string(text) {
-        Ok(s) => s.into_raw(),
+        Ok(string) => string.into_raw(),
         Err(_) => std::ptr::null_mut(),
     }
 }

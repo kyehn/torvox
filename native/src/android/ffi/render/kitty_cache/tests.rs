@@ -317,7 +317,7 @@ fn unsynced_sync_keeps_cache_for_same_session_and_discards_on_session_change() {
         source_height: 4,
         cell_offset_x: 0,
         cell_offset_y: 0,
-        z: 0,
+        layer: 0,
         image_width: 4,
         image_height: 4,
         image_rgba: vec![0u8; 64].into(),

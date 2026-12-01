@@ -358,7 +358,7 @@ fn font_matching_stripped_spaces() {
     assert!(!names.is_empty(), "Should have at least one font");
     let name_with_space = names.iter().find(|name| name.contains(' '));
     let name = match name_with_space {
-        Some(n) => n.clone(),
+        Some(matched) => matched.clone(),
         None => {
             panic!(
                 "no monospace font with spaces found; cannot test stripped-name matching; available: {:?}",
@@ -536,7 +536,7 @@ fn atlas_bitmap_not_empty_after_rasterize() {
     let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
     pipeline.glyph_information('A');
     let bitmap = pipeline.atlas_bitmap();
-    assert!(bitmap.iter().any(|&b| b != 0));
+    assert!(bitmap.iter().any(|&byte| byte != 0));
 }
 
 #[test]
@@ -783,7 +783,7 @@ fn glyph_atlas_lru_eviction() {
     );
     let bitmap = pipeline.atlas_bitmap();
     assert!(
-        bitmap.iter().any(|&b| b != 0),
+        bitmap.iter().any(|&byte| byte != 0),
         "atlas bitmap should have non-zero bytes after glyph insertion"
     );
 }

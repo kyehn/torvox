@@ -370,7 +370,7 @@ fn kitty_virtual_placement_uses_placeholder_diacritics() {
     // 客户端在命令里给的 `z=2` 不参与占位符放置的层级。
     assert_eq!(
         (
-            placement.z,
+            placement.layer,
             placement.cell_offset_x,
             placement.cell_offset_y
         ),
@@ -1200,11 +1200,11 @@ fn kitty_virtual_placement_fills_placeholder_grid_and_erases_on_clear() {
         "虚拟放置按占位网格的行切成 4 块，实际 {:?}",
         placements
             .iter()
-            .map(|p| (
-                p.viewport_col,
-                p.viewport_row,
-                p.pixel_width,
-                p.pixel_height
+            .map(|placement| (
+                placement.viewport_col,
+                placement.viewport_row,
+                placement.pixel_width,
+                placement.pixel_height
             ))
             .collect::<Vec<_>>()
     );

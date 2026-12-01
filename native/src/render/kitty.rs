@@ -463,7 +463,7 @@ mod tests {
             source_height: 1,
             cell_offset_x: 0,
             cell_offset_y: 0,
-            z: 0,
+            layer: 0,
             image_width: 1,
             image_height: 1,
             image_rgba: vec![255, 0, 0, 255].into(),
@@ -483,7 +483,7 @@ mod tests {
             source_height: 2,
             cell_offset_x: 0,
             cell_offset_y: 0,
-            z: 1,
+            layer: 1,
             image_width: 2,
             image_height: 2,
             image_rgba: vec![
@@ -536,7 +536,7 @@ mod tests {
             source_height: height,
             cell_offset_x: 0,
             cell_offset_y: 0,
-            z: 0,
+            layer: 0,
             image_width: width,
             image_height: height,
             image_rgba: vec![128u8; (width * height * 4) as usize].into(),
@@ -556,8 +556,8 @@ mod tests {
         // 1 像素的第一张 + 2 像素的第二张，无沟槽。
         assert_eq!((width, height), (3, 2));
         assert_eq!(entries[1].as_ref().map(|entry| entry.atlas_x), Some(1));
-        let texel = |x: u32, y: u32| {
-            let offset = (y * width + x) as usize * 4;
+        let texel = |pixel_x: u32, pixel_y: u32| {
+            let offset = (pixel_y * width + pixel_x) as usize * 4;
             atlas[offset..offset + 4].to_vec()
         };
         assert_eq!(texel(0, 0), vec![255, 0, 0, 255], "第一张图占据首列");

@@ -74,7 +74,7 @@ impl Renderer {
             & !(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT - 1);
         let buf_size = u64::from(bytes_per_row_padded * frame_height);
         let needs_buf_new = match &self.readback_buffer {
-            Some(b) => b.size() < buf_size,
+            Some(buffer) => buffer.size() < buf_size,
             None => true,
         };
         if needs_buf_new {

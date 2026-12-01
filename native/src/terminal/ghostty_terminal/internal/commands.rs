@@ -206,9 +206,9 @@ impl super::GhosttyTerminal {
                 } else {
                     ColorScheme::Light
                 };
-                let mut buf = [0u8; 16];
-                let report = match scheme.encode(&mut buf) {
-                    Ok(written) => buf[..written].to_vec(),
+                let mut buffer = [0u8; 16];
+                let report = match scheme.encode(&mut buffer) {
+                    Ok(written) => buffer[..written].to_vec(),
                     Err(error) => {
                         log::warn!("ghostty_terminal: colour scheme encode failed: {error}");
                         return;

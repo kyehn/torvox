@@ -47,7 +47,7 @@ impl GhosttyTerminal {
         let mut buffer = Vec::with_capacity(data.len() + 4);
         // 用上次调用的末字节识别跨块拆分的 `\r`/`\n`（Linux PTY 输出常见）；否则
         // LF→CRLF 转换会多插入一个 `\r`，产生 `\r\r\n`。
-        let mut prev: u8 = self.last_pty_write_byte;
+        let mut previous: u8 = self.last_pty_write_byte;
         for &raw in data {
             // 仅剔除 NUL（与 `vt_write` 同策略，二进制安全）：0xF8 以上字节在合法
             // UTF-8 中不会出现，但在 Kitty 直接 RGB 等二进制载荷中合法，改为空格
@@ -57,16 +57,16 @@ impl GhosttyTerminal {
             }
             // 裸 LF 转成 CRLF，但仅当其前一个字节不是 CR；否则本已含 CRLF 的输入
             // （PTY 输出常见）会变成 CRCRLF，多出一个回车。
-            if raw == b'\n' && prev != b'\r' {
+            if raw == b'\n' && previous != b'\r' {
                 buffer.push(b'\r');
             }
             buffer.push(raw);
-            prev = raw;
+            previous = raw;
         }
         // 分片直透：上游解析器在同一 Terminal 对象上跨调用保持状态，
         // CSI/OSC/DCS 分片由上游增量重组，此处不得提前闭合（ST 自动闭合
         // 会截断合法跨块 OSC，实测分片 OSC 52 被截为空内容）。
-        self.last_pty_write_byte = prev;
+        self.last_pty_write_byte = previous;
         buffer
     }
 

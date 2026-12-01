@@ -536,6 +536,10 @@ fn darkness_follows_the_overridden_background() {
 }
 
 /// 构造一个 `Rgb`，省掉满屏的分量名。
-fn color(r: u8, g: u8, b: u8) -> Rgb {
-    Rgb { r, g, b }
+fn color(red: u8, green: u8, blue: u8) -> Rgb {
+    Rgb {
+        r: red,
+        g: green,
+        b: blue,
+    }
 }

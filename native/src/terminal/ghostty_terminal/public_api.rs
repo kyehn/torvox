@@ -15,5 +15,5 @@ mod queries;
 /// VT 载荷（如 Kitty `m=1` 直接 RGB）里它们是合法数据——静默替换为空格等于静默损坏
 /// 图像。此函数是 `vt_write` 承诺的二进制安全路径的兑现点。
 pub(crate) fn sanitize_vt_input(data: &[u8]) -> Vec<u8> {
-    data.iter().filter(|&&b| b != 0x00).copied().collect()
+    data.iter().filter(|&&byte| byte != 0x00).copied().collect()
 }

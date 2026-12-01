@@ -496,7 +496,7 @@ impl super::GhosttyTerminal {
         default: [f32; 4],
     ) -> [f32; 4] {
         match color {
-            libghostty_vt::style::StyleColor::Rgb(c) => Self::color_to_float(c),
+            libghostty_vt::style::StyleColor::Rgb(rgb) => Self::color_to_float(rgb),
             libghostty_vt::style::StyleColor::Palette(idx) => terminal
                 .color_palette()
                 .map_or(default, |palette| Self::color_to_float(palette.get(idx))),

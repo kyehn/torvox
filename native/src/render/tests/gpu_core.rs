@@ -305,8 +305,8 @@ fn orthographic_projection_resize_changes_mapping() {
 fn orthographic_projection_resize_full_range() {
     // Compute WGSL clip_y = proj[0][1]*v[0] + proj[1][1]*v[1] + proj[2][1]*v[2] + proj[3][1]*v[3]
     // (Rust row-major → WGSL column-major multiplication)
-    let clip_y = |proj: &[[f32; 4]; 4], y: f32| -> f32 {
-        proj[0][1] * 0.0 + proj[1][1] * y + proj[2][1] * 0.0 + proj[3][1] * 1.0
+    let clip_y = |proj: &[[f32; 4]; 4], vertex_y: f32| -> f32 {
+        proj[0][1] * 0.0 + proj[1][1] * vertex_y + proj[2][1] * 0.0 + proj[3][1] * 1.0
     };
 
     // At 800x400 the entire surface height maps to clip [-1, 1].
@@ -727,7 +727,7 @@ fn all_chars_share_same_baseline_y() {
     let cell_data: Vec<crate::terminal::ghostty_terminal::CellData> = chars
         .iter()
         .enumerate()
-        .map(|(i, &ch)| test_cell_data(ch as u32, 0, i as u32))
+        .map(|(index, &character)| test_cell_data(character as u32, 0, index as u32))
         .collect();
     let cursor = test_cell_cursor(false);
     let instances = build_instances(
@@ -836,22 +836,22 @@ fn gpu_background_plain_color_fill() {
 
     // 清屏色即默认主题背景（单源，不手写色值）。
     let default_background = crate::terminal::theme::default_dark().palette.background;
-    let idx = (25 * 50 + 25) * 4;
+    let pixel_index = (25 * 50 + 25) * 4;
     assert_eq!(
-        result[idx], default_background.r,
+        result[pixel_index], default_background.r,
         "center R should be default theme background R"
     );
     assert_eq!(
-        result[idx + 1],
+        result[pixel_index + 1],
         default_background.g,
         "center G should be default theme background G"
     );
     assert_eq!(
-        result[idx + 2],
+        result[pixel_index + 2],
         default_background.b,
         "center B should be default theme background B"
     );
-    assert_eq!(result[idx + 3], 255, "center A should be 255");
+    assert_eq!(result[pixel_index + 3], 255, "center A should be 255");
 }
 
 #[test]

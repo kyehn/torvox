@@ -210,9 +210,9 @@ pub(crate) fn build_row_ranges(
 ) -> Option<Vec<std::ops::Range<usize>>> {
     let mut ranges: Vec<std::ops::Range<usize>> = (0..rows as usize).map(|_| 0..0).collect();
     let mut current = 0usize;
-    for (r, range) in ranges.iter_mut().enumerate() {
+    for (row, range) in ranges.iter_mut().enumerate() {
         let start = current;
-        while current < cell_data.len() && cell_data[current].row as usize == r {
+        while current < cell_data.len() && cell_data[current].row as usize == row {
             current += 1;
         }
         *range = start..current;
@@ -336,7 +336,7 @@ pub struct KittyPlacementFrame {
     /// 放置相对单元格的纵向像素偏移。
     pub cell_offset_y: u32,
     /// 层叠次序：值越大越靠前。
-    pub z: i32,
+    pub layer: i32,
     /// 所属图像的像素宽。
     pub image_width: u32,
     /// 所属图像的像素高。

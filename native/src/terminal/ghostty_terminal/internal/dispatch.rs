@@ -406,7 +406,7 @@ impl super::GhosttyTerminal {
         let mut text = String::new();
         for col in 0..cols {
             let codepoint = cell_codepoint(terminal, row, col);
-            if let Some(character) = char::from_u32(codepoint).filter(|&c| c != '\0') {
+            if let Some(character) = char::from_u32(codepoint).filter(|&code| code != '\0') {
                 text.push(character);
             }
         }

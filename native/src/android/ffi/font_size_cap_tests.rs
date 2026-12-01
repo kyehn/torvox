@@ -26,10 +26,10 @@ use super::font::is_raster_scale_acceptable;
 /// 常量，两端不再各存一份字面量，测试再抄一份只会掩盖漂移。
 const RASTER_SCALE_SAMPLES: usize = 64;
 
-/// 在合法区间内取第 `i` 个采样系数（含两端）。
-fn sampled_scale(i: usize) -> f32 {
+/// 在合法区间内取第 `index` 个采样系数（含两端）。
+fn sampled_scale(index: usize) -> f32 {
     RASTER_SCALE_MIN
-        + (RASTER_SCALE_MAX - RASTER_SCALE_MIN) * i as f32 / RASTER_SCALE_SAMPLES as f32
+        + (RASTER_SCALE_MAX - RASTER_SCALE_MIN) * index as f32 / RASTER_SCALE_SAMPLES as f32
 }
 
 /// 守卫（`setRasterScale`）实际调用的那个判定：区间外的相邻可表示值必须被拒收。

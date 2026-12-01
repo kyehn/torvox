@@ -622,7 +622,7 @@ fn atlas_defrag_recovers_from_full_atlas() {
     );
     let bitmap = pipeline.atlas_bitmap();
     assert!(
-        bitmap.iter().any(|&b| b != 0),
+        bitmap.iter().any(|&byte| byte != 0),
         "atlas should have content after defrag"
     );
 }

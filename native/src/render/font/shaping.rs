@@ -160,8 +160,8 @@ impl FontPipeline {
             .map(|glyph| ShapedGlyphInfo {
                 glyph_id: glyph.glyph_id,
                 font_id: glyph.font_id,
-                x: glyph.x,
-                w: glyph.w,
+                pen_x: glyph.x,
+                advance_width: glyph.w,
                 // 上游 offset 以字号为单位，物理位置为 `x + font_size * x_offset`；
                 // 下游直接加到物理像素原点，故在此一次性换算。
                 x_offset: glyph.x + glyph.x_offset * glyph.font_size,
@@ -185,7 +185,7 @@ mod tests {
     }
 
     fn advance(glyphs: &[ShapedGlyphInfo]) -> f32 {
-        glyphs.iter().map(|glyph| glyph.w).sum()
+        glyphs.iter().map(|glyph| glyph.advance_width).sum()
     }
 
     #[test]
@@ -201,8 +201,8 @@ mod tests {
         assert!(!glyphs.is_empty(), "ASCII 'Hello' must shape to glyphs");
         let mut prev_x = 0.0f32;
         for glyph in glyphs.iter() {
-            assert!(glyph.x >= prev_x, "glyph x must not go backwards");
-            prev_x = glyph.x;
+            assert!(glyph.pen_x >= prev_x, "glyph x must not go backwards");
+            prev_x = glyph.pen_x;
         }
     }
 
@@ -255,10 +255,10 @@ mod tests {
             glyphs.len()
         );
         assert!(
-            glyphs[1].x_offset >= glyphs[0].w,
+            glyphs[1].x_offset >= glyphs[0].advance_width,
             "后续字形必须落在首字形推进之后，实际 x_offset={} w={}",
             glyphs[1].x_offset,
-            glyphs[0].w
+            glyphs[0].advance_width
         );
     }
 

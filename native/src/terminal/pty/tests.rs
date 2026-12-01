@@ -7,19 +7,23 @@ use super::*;
 /// 收尾逻辑，收尾若丢一个指针，症状是子进程拿到乱码参数或直接崩在 execve。
 #[test]
 fn shell_arguments_are_appended_with_a_null_terminator() {
-    let arguments = vec![
+    let shell_arguments = vec![
         std::ffi::CString::new("-l").expect("参数不含 NUL"),
         std::ffi::CString::new("-c").expect("参数不含 NUL"),
     ];
-    let mut args: Vec<*const libc::c_char> = Vec::new();
-    args.push(std::ptr::null());
-    push_shell_arguments(&mut args, &arguments);
+    let mut arguments: Vec<*const libc::c_char> = Vec::new();
+    arguments.push(std::ptr::null());
+    push_shell_arguments(&mut arguments, &shell_arguments);
 
-    assert_eq!(args.len(), 4, "两个参数 + 结尾 NULL + 前导占位");
-    assert_eq!(args[1], arguments[0].as_ptr(), "参数必须按原顺序追加");
-    assert_eq!(args[2], arguments[1].as_ptr());
+    assert_eq!(arguments.len(), 4, "两个参数 + 结尾 NULL + 前导占位");
+    assert_eq!(
+        arguments[1],
+        shell_arguments[0].as_ptr(),
+        "参数必须按原顺序追加"
+    );
+    assert_eq!(arguments[2], shell_arguments[1].as_ptr());
     assert!(
-        args[3].is_null(),
+        arguments[3].is_null(),
         "argv 必须以 NULL 结尾，否则 execve 会读到越界内存"
     );
 }
@@ -325,12 +329,12 @@ const TEST_TMPDIR: &str = "/data/data/com.termux/files/usr/tmp";
 
 /// 读一次 PTY 并追加到 `output`：无数据时按固定步长休眠后续读，其它错误返回 `false`
 /// 让调用方停止。返回调用方是否可以继续下一轮。
-fn read_available(pty: &PtyPair, buf: &mut [u8], output: &mut Vec<u8>) -> bool {
+fn read_available(pty: &PtyPair, buffer: &mut [u8], output: &mut Vec<u8>) -> bool {
     use crate::terminal::pty::Pty;
 
-    match Pty::read(pty, buf) {
+    match Pty::read(pty, buffer) {
         Ok(byte_count) => {
-            output.extend_from_slice(&buf[..byte_count]);
+            output.extend_from_slice(&buffer[..byte_count]);
             true
         }
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -343,11 +347,11 @@ fn read_available(pty: &PtyPair, buf: &mut [u8], output: &mut Vec<u8>) -> bool {
 
 /// 读取 PTY 输出直到出现 `needle`（截止见 `TEST_READ_DEADLINE_SECS`）；返回已读内容，调用方自行断言。
 fn read_until(pty: &PtyPair, needle: &[u8]) -> Vec<u8> {
-    let mut buf = [0u8; TEST_READ_BUF_SIZE];
+    let mut buffer = [0u8; TEST_READ_BUF_SIZE];
     let mut output = Vec::new();
     let deadline = std::time::Instant::now() + Duration::from_secs(TEST_READ_DEADLINE_SECS);
     while std::time::Instant::now() < deadline {
-        if !read_available(pty, &mut buf, &mut output) {
+        if !read_available(pty, &mut buffer, &mut output) {
             break;
         }
         if output.windows(needle.len()).any(|window| window == needle) {
@@ -860,22 +864,22 @@ fn pty_error_display_works() {
 
 #[test]
 fn chdir_changes_working_directory() {
-    let temp = tempfile::tempdir().expect("create test dir failed");
+    let temp_dir = tempfile::tempdir().expect("create test dir failed");
 
     let env = ShellEnv {
-        working_directory: temp.path().to_string_lossy().to_string(),
+        working_directory: temp_dir.path().to_string_lossy().to_string(),
         ..ShellEnv::default()
     };
 
     let pty = spawn_shell_and_write(&env, b"pwd\n");
 
-    let output = read_until(&pty, temp.path().to_string_lossy().as_bytes());
+    let output = read_until(&pty, temp_dir.path().to_string_lossy().as_bytes());
     assert!(
         output
-            .windows(temp.path().to_string_lossy().len())
-            .any(|window| window == temp.path().to_string_lossy().as_bytes()),
+            .windows(temp_dir.path().to_string_lossy().len())
+            .any(|window| window == temp_dir.path().to_string_lossy().as_bytes()),
         "did not see working directory '{}' in pwd output: {}",
-        temp.path().display(),
+        temp_dir.path().display(),
         String::from_utf8_lossy(&output)
     );
 }
@@ -884,8 +888,8 @@ fn chdir_changes_working_directory() {
 /// 父进程的 cwd（宿主测试里就是仓库目录），与告知用户的路径不符。
 #[test]
 fn missing_working_directory_falls_back_to_root() {
-    let temp = tempfile::tempdir().expect("create test dir failed");
-    let missing = temp.path().join("no-such-working-directory");
+    let temp_dir = tempfile::tempdir().expect("create test dir failed");
+    let missing = temp_dir.path().join("no-such-working-directory");
     let env = ShellEnv {
         working_directory: missing.to_string_lossy().to_string(),
         ..ShellEnv::default()
@@ -979,10 +983,10 @@ fn double_write_then_read_does_not_panic() {
         .1
         .expect("second write must succeed");
 
-    let mut buf = [0u8; TEST_READ_BUF_SIZE];
+    let mut buffer = [0u8; TEST_READ_BUF_SIZE];
     let mut output = Vec::new();
     for _ in 0..TEST_READ_ATTEMPTS {
-        if !read_available(&pty, &mut buf, &mut output) {
+        if !read_available(&pty, &mut buffer, &mut output) {
             break;
         }
         if output.len() > TEST_MIN_OUTPUT_LEN {
