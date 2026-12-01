@@ -164,7 +164,7 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
             // 回前台的恢复期同样 MUST NOT 把「输入法已隐藏」当成用户收起：窗口重新
             // 可见的那一拍先派发的是隐藏态，而键盘要靠 [onWindowShown] 显式要回来，
             // 此间归零就是同一处闪烁。真隐藏由恢复超时兜底（见
-            // [armKeyboardRestoreDeadline]），不会让位移无限期停在离开时的值。
+            // [showKeyboardAndScheduleRetry]），不会让位移无限期停在离开时的值。
             if (surface.viewModel?.runtime?.isBackgroundPaused == true) return@setOnApplyWindowInsetsListener insets
             if (pendingKeyboardRestore && !insets.isVisible(WindowInsetsCompat.Type.ime())) {
                 return@setOnApplyWindowInsetsListener insets
@@ -177,8 +177,8 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
     /**
      * 采纳一次 insets 派发：更新遮挡高度、键栏上移、网格重排与可见性 FLIP。
      *
-     * 单独成函数是为了让「恢复键盘超时」能把一次性的真实 insets 送进同一条路径
-     * （[armKeyboardRestoreDeadline]），口径与派发完全一致。
+     * 单独成函数是为了让恢复超时与恢复成功两条收尾路径走同一口径：前者直接
+     * 按隐藏态采纳（[showKeyboardAndScheduleRetry]），后者由派发经由本函数采纳。
      */
     private fun adoptImeInsets(insets: WindowInsetsCompat) {
         val imeVisible = insets.isVisible(WindowInsetsCompat.Type.ime())
@@ -250,8 +250,11 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
      */
     private var pendingKeyboardRestore = false
 
-    /** 在途的恢复超时（[armKeyboardRestoreDeadline]）；null 表示没有在等。 */
+    /** 在途的恢复超时（[showKeyboardAndScheduleRetry]）；null 表示没有在等。 */
     private var keyboardRestoreDeadline: Runnable? = null
+
+    /** 剩余 `show` 重试次数（见 [showKeyboardAndScheduleRetry]）。 */
+    private var keyboardRestoreAttemptsLeft = 0
 
     /**
      * 宿主窗口不可见（切后台）：快照键盘可见性。
@@ -264,7 +267,11 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         // 后到的那次读到的可能已是平台收起输入法之后的隐藏态。
         if (windowHidden) return
         windowHidden = true
-        imeVisibleAtWindowHide = lastImeVisible
+        // `lastImeVisible` 取决于 insets 与失焦的到达顺序：平台可能先派发隐藏态
+        // insets 再通知失焦，那一刻它已是 false。位移量不受顺序影响——键盘在场时
+        // 它必然非零，而切后台期间派发的隐藏态 insets 会被监听器拒收，保留的正是
+        // 离开时的值（见 [installImeInsetListener]）。
+        imeVisibleAtWindowHide = lastImeVisible || imeInsetPx > 0
     }
 
     /**
@@ -291,32 +298,46 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
     }
 
     private fun requestKeyboardRestore() {
-        // 已请求过（焦点与可见性两条路径都会到）就不再排一次超时、也不再 show 一次。
+        // 已请求过（焦点与可见性两条路径都会到）就不再排一次重试、也不再 show 一次。
         if (keyboardRestoreDeadline != null) return
-        armKeyboardRestoreDeadline()
+        keyboardRestoreAttemptsLeft =
+            (KEYBOARD_RESTORE_TIMEOUT_MS / KEYBOARD_RESTORE_RETRY_INTERVAL_MS).toInt()
         LogUtil.debug(TerminalSurface.TAG, "restoreKeyboard: show(Type.ime())")
         // 平台的 WindowInsetsController 收平台 `WindowInsets.Type` 常量，
         // 与 TerminalSurface/TerminalScreen/SurfaceInput 的同一路径一致。
-        surface.windowInsetsController?.show(Type.ime())
+        showKeyboardAndScheduleRetry()
     }
 
     /**
-     * 恢复键盘的等待上限：超过它仍未见输入法可见（平台拒收或被切到别的输入法），
-     * 按真实 insets 重新采纳——位移不能无限期停在离开时的值。
+     * 发一次 `show`，并在超时前按固定间隔重试。
+     *
+     * 单发不够：窗口尚未就绪或输入连接还没建立时，平台会**静默丢弃** `show`
+     * （`TerminalSurface.requestKeyboardOnStart` 的重试即同一现象）。焦点与窗口可见性
+     * 两条路径都可能早于这一次就绪，单发落空后只能等恢复超时，键盘再也不回来
+     * ——CI 上 `BackgroundResumeFlickerInstrumentedTest` 的「回前台后输入法必须画上」
+     * 即以此判红。
      */
-    private fun armKeyboardRestoreDeadline() {
-        cancelKeyboardRestoreDeadline()
-        keyboardRestoreDeadline =
+    private fun showKeyboardAndScheduleRetry() {
+        if (!pendingKeyboardRestore) return
+        surface.windowInsetsController?.show(Type.ime())
+        val runnable =
             Runnable {
                 keyboardRestoreDeadline = null
-                if (!pendingKeyboardRestore) return@Runnable
-                pendingKeyboardRestore = false
-                LogUtil.debug(TerminalSurface.TAG, "restoreKeyboard: timeout, 按隐藏态采纳")
-                // 没有输入法可见的派发：键盘确实没回来，按隐藏态收尾。不读
-                // `rootWindowInsets`——那是被本类取代的轮询通道（见 displacements 规范）。
-                applyImeInset(0)
-                setImeVisible(false)
-            }.also { surface.postDelayed(it, KEYBOARD_RESTORE_TIMEOUT_MS) }
+                // 用户关掉软键盘（键栏开关）期间不得再把键盘要回来。
+                if (!pendingKeyboardRestore || !surface.softKeyboardEnabled) return@Runnable
+                if (keyboardRestoreAttemptsLeft-- <= 0) {
+                    pendingKeyboardRestore = false
+                    LogUtil.debug(TerminalSurface.TAG, "restoreKeyboard: timeout, 按隐藏态采纳")
+                    // 没有输入法可见的派发：键盘确实没回来，按隐藏态收尾。不读
+                    // `rootWindowInsets`——那是被本类取代的轮询通道（见 displacements 规范）。
+                    applyImeInset(0)
+                    setImeVisible(false)
+                    return@Runnable
+                }
+                showKeyboardAndScheduleRetry()
+            }
+        keyboardRestoreDeadline = runnable
+        surface.postDelayed(runnable, KEYBOARD_RESTORE_RETRY_INTERVAL_MS)
     }
 
     private fun cancelKeyboardRestoreDeadline() {
@@ -468,9 +489,12 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         /**
          * 恢复键盘的等待上限（ms）。
          *
-         * 输入法弹出动画约 250ms，留出平台排队余量；超过它即认为键盘不会回来，
-         * 按真实 insets 重新采纳位移（见 [armKeyboardRestoreDeadline]）。
+         * 输入法弹出动画约 250ms，加上回前台后窗口与输入连接的就绪时间；超过它即
+         * 认为键盘不会回来，按真实 insets 重新采纳位移（见 [showKeyboardAndScheduleRetry]）。
          */
-        const val KEYBOARD_RESTORE_TIMEOUT_MS = 700L
+        const val KEYBOARD_RESTORE_TIMEOUT_MS = 2000L
+
+        /** `show` 的重试间隔（ms）：每次都可能是平台尚未就绪而被丢弃的那一次。 */
+        const val KEYBOARD_RESTORE_RETRY_INTERVAL_MS = 100L
     }
 }
