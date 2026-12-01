@@ -16,8 +16,8 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 288 | 87790 | 652936 | 3 | 30 | 0.03% |
-| 全量 | 569 | 127896 | 969767 | 28 | 273 | 0.21% |
+| 生产 | 288 | 87839 | 653171 | 3 | 30 | 0.03% |
+| 全量 | 569 | 127965 | 970034 | 28 | 273 | 0.21% |
 
 复算日期：2026-11-30（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
 与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
@@ -100,6 +100,12 @@
   以上复制时 MUST 收敛为一处共享实现」收敛为共享夹具 `createViewModelWithSettings`，收敛后
   该命中消失，全量口径维持 28 处；行数增长来自设置读取改由 IO 线程发起的配套用例与删除
   工作目录消费链后各用例的整形。
+- 2026-12-01：再一次复算。生产 87790 → 87839 行、全量 127896 → 127965 行（生产口径源
+  文件 288 个、全量口径 569 个，均不变），增长来自单字母与缩写变量改为完整描述性名称的
+  改名（Rust 侧 37 个文件、Kotlin 侧 17 个文件，净增行数来自改名后拆行）。克隆集合一字未变：
+  生产口径仍是那 3 处、全量仍是 28 处，两口径重复率 0.03% / 0.21% 与基线一致，不是克隆
+  增减。严格口径（5 行 / 40 token）复扫仍为 232 个源文件、69363 行、503315 token、50 处克隆、
+  330 行、0.48%。
 
 生产口径三处命中的判定：
 
@@ -374,13 +380,13 @@ if __name__ == "__main__":
 
 | 仓库 | 生产 | 测试 | 合计 |
 | --- | --- | --- | --- |
-| torvox | 42938 | 52788 | 95726 |
+| torvox | 42933 | 52851 | 95784 |
 | termux-app | 26637 | 2471 | 29108 |
 | ghostty-android-terminal | 22381 | 2850 | 25231 |
 | 两个参考项目生产之和 | 49018 | 5321 | 54339 |
 
-判定：生产口径 42938 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
-52788 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
+判定：生产口径 42933 未越界（不超过 49018），满足 `STYLE.md` 的代码量约束；测试口径
+52851 远超两个参考项目测试之和 5321，源码合计口径同样越界。按 `code-health`「不同口径
 导出相反结论」的条款，该项判定为**不可判定**，并以生产口径数字作为后续复算基线。
 不得以删测试的方式满足规模约束。
 
@@ -413,6 +419,11 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   OSC 0/2 后整条工作目录消费链下线（`WorkingDirectory.kt`、`getPwd`/`getSessionPwds` 导出与
   其查询分发）与字体族纠正性清除的条件删除，增长来自设置读取改由 IO 线程发起的配套用例与
   `Fonts.xml` 缺失不再回退 `fonts_fallback.xml` 的改编；生产口径仍低于参考项目之和 49018。
+  2026-12-01 的复算记录生产 42938 → 42933、测试 52788 → 52851，生产文件 235 个与测试文件
+  376 个均不变；生产口径的 −5 行来自 Rust 侧单字母与缩写变量改名（若干处签名拆行与局部
+  表达式合并方向相反，净减 5 行），测试口径的 +63 行来自同一改名的 Kotlin 侧（仪器化与
+  单测源集里像素采样循环、触摸派发与 import 旁的多行签名拆行）。生产口径仍低于参考项目
+  之和 49018。
 
 参考项目取自 `termux-app`（v0.119.0-beta.3 分支）与 `ghostty-android-terminal` 的浅克隆，
 与 `docs/specification/DESIGN.md` 点名的两个参考项目一致。
@@ -447,7 +458,9 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   `unsupportedFiles` 0，告警与上条同一处。2026-11-30 的两次复算同值（aislop CLI 版本由
   0.23.1 升到 0.24.0，判定口径不变）。2026-11-30 更晚一次复算仍为 score 100、Healthy、
   0 errors、1 warning、`supportedFiles` 124、`unsupportedFiles` 0，告警仍是
-  `render/font/font_db.rs`（1203 行）。
+  `render/font/font_db.rs`（1202 行）。2026-12-01 的复算仍为 score 100、Healthy、0 errors、
+  1 warning、`supportedFiles` 124、`unsupportedFiles` 0，告警仍是同一处
+  `complexity/file-too-large`。
 - clippy pedantic（一次性评估，非门禁；2026-11-27 复算）：`cargo clippy --all-targets --
   -W clippy::pedantic` 给出 605 条告警，分类为数值转换 425 条（`cast_sign_loss` 144、
   `cast_possible_truncation` 118、`cast_precision_loss` 114、`cast_possible_wrap` 49）、
@@ -556,6 +569,37 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
 | `ui/SettingsScreen.kt:96` | `pointerInput(Unit)` | 同上 | 无外部可变状态：手势体只做 `detectTapGestures(onTap = {})` 吞掉点击，不读任何捕获值 |
 | `test/…/bridge/NativeBridgeSmokeTest.kt:55` | `System.load(绝对路径)` | 记下实际打开的文件 | 路径即事实：加载的是拼出的绝对路径，`System.load` 失败即抛错，不存在「同名落到系统副本」的可能，无需再记 |
 | `test/…/ui/SettingsSliderRowRobolectricTest.kt:69`、`:116` | `valueRange` | 同上 | 用例自带区间且取值恒在区间内（`8f..24f`/`8f..16f` 对 `12f`），不涉存量越界 |
+
+## 命名形状扫描（STYLE.md 通用节）
+
+`docs/specification/STYLE.md`「通用」节要求「变量与函数一律使用完整描述性名称：禁止单字母
+变量（如 `s`、`p`、`w`、`h`、`t`、`e`），禁止缩写（如 `config` 而非 `cfg`、`background` 而非
+`bg`、`application` 而非 `app`）」。2026-12-01 按声明位逐项扫描全仓（Rust 的 `let`/`for`/
+闭包形参/`fn` 形参/元组模式/自有结构体字段，Kotlin 的 `val`/`var`/`for`/`catch`/闭包形参/
+`fun` 形参），命中并已改名的位置：
+
+| 语种 | 位置 | 原写法 | 改后写法 |
+| --- | --- | --- | --- |
+| Rust | `render/font/atlas.rs` | `let x` / `let y` | `atlas_x` / `atlas_y` |
+| Rust | `render/font/mod.rs`（`ShapedGlyphInfo` 字段） | `x` / `w` | `pen_x` / `advance_width` |
+| Rust | `render/font/pipeline.rs` | `a` / `b` 形参 | `first` / `second` |
+| Rust | `terminal/ghostty_terminal/types.rs`（`KittyPlacementFrame` 字段） | `z` | `layer` |
+| Rust | `terminal/pty.rs` | `args` / `buf` | `arguments` / `buffer` |
+| Rust | `android/ffi/render/window.rs` | `ptr` | `pointer` |
+| Rust | 其余 31 个文件 | `s`/`e`/`t`/`n`/`b`/`c`/`d`/`k`/`v`/`i`/`m` 等模式绑定与闭包形参 | 按语义改为 `queued_event`、`error`、`texture`、`name`、`buffer`、`character`、`is_dirty`、`key`、`info`、`index` 等 |
+| Kotlin | `runtime/RenderSupervisor.kt` | `catch (t: Throwable)` | `catch (failure: Throwable)` |
+| Kotlin | 仪器化与单测源集 16 个文件 | `var x`/`var y`/`for (i in …)`/`fun(…, x: Float, …)` 等 | `pixelX`/`pixelY`/`index`/`step`/`touchX`/`touchY` 等 |
+
+未改名的单字母字段只剩外部类型自带的名字，本仓无从改名：`libghostty_vt::color::Rgb { r, g, b }`、
+`wgpu::Color { r, g, b, a }`、`wgpu::Origin3d { x, y, z }`、上游 `PointCoordinate { x, y }` 与
+`mouse::Position { x, y }`。缩写扫描按声明位复核：显式点名的 `cfg`/`bg`/`app` 无一命中标识符
+（`cfg` 全是 Rust 的 `#[cfg]` 属性、`app` 全是 Gradle 模块名与散文），其余候选仅余
+`buf`/`args`/`ptr`/`idx`/`prev`/`temp` 六类，已一并改名。
+
+验证：`cargo fmt --check`、`cargo clippy --all-targets -- --deny warnings`、`cargo test`
+（1045 passed）、`cargo doc --no-deps`（`RUSTDOCFLAGS=-D warnings`）、semgrep（1771 个文件、
+0 findings / 0 errors）、`:app:detekt`、`:app:spotlessCheck`、`lintDebug`、
+`:app:testDebugUnitTest`、`:app:compileDebugAndroidTestKotlin` 全部通过。
 
 ## 依赖活跃度
 
@@ -713,6 +757,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 | Android 15+ 16KB 页 `.so` 对齐 | `GlobalTechInfo-RedTerm` 研究结论 | `android/app/build.gradle.kts` 按 AGP 16KB 对齐指南调整打包 | `android/app/build.gradle.kts` 现无 16KB 对齐配置 |
 | `cargo-nextest` / `cargo-mutants` / `cargo-tarpaulin` 测试工具链 | `rust-dependency-survey-2026` 研究结论 | `scripts/check.nu` 的 `cargo test --no-fail-fast` 改用 nextest 运行；变异测试与覆盖率阈值另配 CI 步骤 | 脚本现用 `cargo test --no-fail-fast`，无 nextest、mutants、tarpaulin |
 | detekt 对仪器化测试源集的覆盖面 | `code-health`「规范声明的静态检查工具必须与验证门禁一致」 | `scripts/check.nu` 的 `detekt` 改列 `detektDebugAndroidTest`，使仪器化源集与生产、单测源集同受 detekt 规则约束 | 脚本只执行 `detekt`；Gradle 已提供 `detektDebugAndroidTest` 任务，仪器化源集当前不在 detekt 覆盖面内 |
+| `docs/specification/DESIGN.md`「Shell」节的 `argv[0] = "-login"` 口径 | `DESIGN.md`「Shell」节与 `openspec/specs/research-ledger/spec.md` 的「默认入口探测与登录 shell 语义」行 | 把 `DESIGN.md`「Shell」节该括注改为「登录语义由 shell 自身的 `-l` 开关取得（`bin/login` 入口不带参数，脚本自行以 `exec "$SHELL" -l "$@"` 启动 shell）」，删去不可达的 `argv[0] = "-login"` 表述 | 实现已按 `-l` 落地（`SessionConfigBuilder.loginArgument`），行为与 `DESIGN.md` 要求的「登录 shell」一致；`argv[0]` 在 Android 15+ 不可达——应用数据目录里的 ELF 只能经系统链接器启动（SELinux 拒绝 app_data_file 上的 `execute_no_trans`），而 bionic 链接器把被加载程序的 `argv[0]` 改写成程序路径（`g_argv = args.argv + 1`）。`DESIGN.md` 属 AGENTS.md 禁改区，实际内容修改须维护者明确同意，故只登记 |
 
 验收判据：各项接入后，基线数字 MUST NOT 上升；aislop 的 `confirmed-defect` 与 `errors`
 MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复率 MUST NOT 高于
@@ -721,9 +766,9 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 ## 清洁运行计数
 
 本留档的复算按同一组命令在已提交树快照上重复执行，每次覆盖重复率、代码规模口径、
-静态形状扫描与依赖事实复算。当前计数为 **18**（2026-11-24 起，最近一次 2026-11-30：
+静态形状扫描与依赖事实复算。当前计数为 **19**（2026-11-24 起，最近一次 2026-12-01：
 2026-11-24 一次、2026-11-26 一次、2026-11-27 六次、2026-11-28 三次、2026-11-29 三次、
-2026-11-30 四次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
+2026-11-30 四次、2026-12-01 一次），已达「连续清洁运行计数 ≥ 5」；每次的实测数字 MUST 与本留档各表的
 基线逐项对照，出现偏差时 MUST 写明偏差来源，不得直接改写基线掩盖偏差。
 
 2026-11-27 的六次复算对照结果：
@@ -829,6 +874,15 @@ MUST 维持 0，`style-policy` 类命中 MUST NOT 阻断构建；jscpd 的重复
 
   该次复算的 semgrep 首扫曾报 2 处 `no-prohibited-shells`：本轮修正 FFI 侧探测顺序注释时
   写入了被该规则禁止的 shell 名，已改写为不举名候选顺序的表述，复扫归零。
+
+2026-12-01 的一次复算：在 Rust 与 Kotlin 两侧把单字母与缩写变量改为完整描述性名称之后的新
+代码树上复算：规范口径克隆集合仍是首次基线那 3 处（生产 0.03%），全量口径 28 处（重复率
+0.21% 与基线一致）；严格口径 50 处命中、330 行、0.48%，集合与规模逐项不变；生产 87839 行、
+全量 127965 行（源文件 288 / 569 个），SLOC 生产 42933、测试 52851、合计 95784
+（生产文件 235 个、测试文件 376 个）；形状扫描逐项与基线一致（`unwrap` 0、`expect` 27、
+`panic!` 5、`unsafe` 130），semgrep 57 条规则扫过 1771 个文件得 0 findings、0 errors，
+aislop score 100、Healthy、1 warning（同一处 `render/font/font_db.rs`，1202 行），依赖坐标
+与版本逐项未变。
 
 ## vendor 与硬编码核对
 
