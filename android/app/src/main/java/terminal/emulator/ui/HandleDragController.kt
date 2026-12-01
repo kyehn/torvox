@@ -2,6 +2,7 @@ package terminal.emulator.ui
 
 import android.os.SystemClock
 import terminal.emulator.HandleDragResult
+import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.runCatchingCancellable
 
 /** 边缘滚动单步方向与行数：+1 向上（回滚多露一行）、-1 向下（少露一行）。 */
@@ -71,8 +72,11 @@ internal class HandleDragController(private val surface: TerminalSurface) {
         // 绝不能改变选区。
         this.pointerId = pointerId
         // 按拖动快照化状态，使 MOVE 帧发出零次 JNI 调用。
+        // 失败即按非备用屏幕处理（拖动照常进行），但 MUST 出声：
+        // 快照错了会让备用屏幕里的远端收到本该是本地选区的滚轮事件。
         altScreenSnapshot =
             runCatchingCancellable { surface.viewModel?.runtime?.bridge()?.isAltScreenActive() ?: false }
+                .onFailure { LogUtil.warn(TerminalSurface.TAG, "isAltScreenActive failed", it) }
                 .getOrDefault(false)
         invalidateWideCharTailCache()
         wideCharDragSession = true

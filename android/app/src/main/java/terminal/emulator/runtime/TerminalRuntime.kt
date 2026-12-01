@@ -3331,10 +3331,12 @@ constructor(
             // （slack-lint DenyListedApi）。
             val queried =
                 runCatchingCancellable { NativeBridge.getSessionTitles(longArrayOf(sessionId)) }
+                    .onFailure { LogUtil.warn("TerminalRuntime", "getSessionTitles failed", it) }
                     .getOrNull()
                     ?.firstOrNull()
             // 查询失败（会话刚销毁/JNI 报错）时不动已有标题：宁可显示旧标题，
-            // 也不要把还能用的名字抹成空。
+            // 也不要把还能用的名字抹成空。元素为 null 是会话已不在注册表的正常情形
+            // （那不是错误，不出声）；抛错才是真失败，故只对抛错记警告。
             if (queried == null) return@launch
             runtimeState.update { current ->
                 if (current.activeSessionId == sessionId) current.copy(title = queried) else current
