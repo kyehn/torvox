@@ -324,15 +324,16 @@ fn newest_frame_reaches_consumer_after_a_burst_of_pushes() {
     assert_eq!(row_text(9), "", "光标行必须为空");
 }
 
-/// 视口滚动后，绝对网格行（0 = 回滚顶部，与 Kotlin 的
-/// `scrollbackLength - scrollOffset + row` 同口径）查询必须仍命中该行的内容。
-/// `dump_grid.visible` 直接取 `Point::Viewport`，即屏幕上真实显示的文本，
-/// 作为地面真值。
-#[test]
-fn absolute_row_text_survives_viewport_scroll() {
-    const ROWS: u16 = 5;
-    const SCROLL_OFFSET: u32 = 3;
-    let mut terminal_under_test = GhosttyTerminal::new(ROWS, 20, 100).expect("terminal");
+/// 上滚浏览用例的公共网格行数与上滚量。
+const SCROLL_ROWS: u16 = 5;
+const SCROLL_OFFSET: u32 = 3;
+
+/// 上滚浏览的公共前置：构造终端、写入 20 行、上滚 [`SCROLL_OFFSET`]。
+///
+/// 绝对行读回与可见文本跟随两个用例此前各抄了一份相同铺陈，收敛为一处；
+/// 返回终端与上滚后的回滚长度。
+fn scrolled_terminal() -> (GhosttyTerminal, u32) {
+    let mut terminal_under_test = GhosttyTerminal::new(SCROLL_ROWS, 20, 100).expect("terminal");
     // vt_write 不做 LF→CRLF 展开，必须自带 CR，否则光标只下移不回列。
     for line_number in 0..20 {
         terminal_under_test.vt_write(format!("line{line_number}\r\n").as_bytes());
@@ -345,9 +346,19 @@ fn absolute_row_text_survives_viewport_scroll() {
     );
     assert!(terminal_under_test.scroll_viewport(ViewportTarget::Delta(-(SCROLL_OFFSET as isize))));
     terminal_under_test.flush();
+    (terminal_under_test, scrollback)
+}
+
+/// 视口滚动后，绝对网格行（0 = 回滚顶部，与 Kotlin 的
+/// `scrollbackLength - scrollOffset + row` 同口径）查询必须仍命中该行的内容。
+/// `dump_grid.visible` 直接取 `Point::Viewport`，即屏幕上真实显示的文本，
+/// 作为地面真值。
+#[test]
+fn absolute_row_text_survives_viewport_scroll() {
+    let (mut terminal_under_test, scrollback) = scrolled_terminal();
 
     let dumped = terminal_under_test.dump_grid();
-    assert_eq!(dumped.rows, u32::from(ROWS));
+    assert_eq!(dumped.rows, u32::from(SCROLL_ROWS));
     let visible_line = |viewport_row: u32| -> String {
         let start = (viewport_row * dumped.cols) as usize;
         dumped.visible[start..start + dumped.cols as usize]
@@ -366,7 +377,7 @@ fn absolute_row_text_survives_viewport_scroll() {
         "上滚后视口首行应是回滚中的某一行"
     );
 
-    for viewport_row in 0..u32::from(ROWS) {
+    for viewport_row in 0..u32::from(SCROLL_ROWS) {
         let absolute_row = scrollback - SCROLL_OFFSET + viewport_row;
         assert_eq!(
             terminal_under_test.read_line_text(absolute_row).as_deref(),
@@ -384,25 +395,11 @@ fn absolute_row_text_survives_viewport_scroll() {
 /// 贴底时活动区与视口重合，两种读法结果相同——故必须上滚后才显出差别。
 #[test]
 fn visible_text_follows_scrolled_viewport() {
-    const ROWS: u16 = 5;
-    const SCROLL_OFFSET: u32 = 3;
-    let mut terminal_under_test = GhosttyTerminal::new(ROWS, 20, 100).expect("terminal");
-    // vt_write 不做 LF→CRLF 展开，必须自带 CR，否则光标只下移不回列。
-    for line_number in 0..20 {
-        terminal_under_test.vt_write(format!("line{line_number}\r\n").as_bytes());
-    }
-    terminal_under_test.flush();
-    let scrollback = terminal_under_test.scrollback_length();
-    assert!(
-        scrollback > SCROLL_OFFSET,
-        "回滚须多于上滚量, got {scrollback}"
-    );
-    assert!(terminal_under_test.scroll_viewport(ViewportTarget::Delta(-(SCROLL_OFFSET as isize))));
-    terminal_under_test.flush();
+    let (mut terminal_under_test, scrollback) = scrolled_terminal();
 
     let visible_text = terminal_under_test.read_visible_text();
     let visible_lines: Vec<&str> = visible_text.lines().collect();
-    for viewport_row in 0..u32::from(ROWS) {
+    for viewport_row in 0..u32::from(SCROLL_ROWS) {
         let absolute_row = scrollback - SCROLL_OFFSET + viewport_row;
         let expected = terminal_under_test
             .read_line_text(absolute_row)
