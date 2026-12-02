@@ -422,8 +422,8 @@ impl super::GhosttyTerminal {
     /// 单行文本，**每个网格列恰好一个字符**：codepoint 为 0 的空单元与宽字符尾格
     /// 都以空格占位。
     ///
-    /// 字符下标即列号，故供需要按列寻址的消费方使用（选区拖动经 JNI 的
-    /// `scrollbackLine` 取行文本后按列换算）。搜索高亮不用此读口：它按列填充会把宽字符拆成「字 + 空格」，
+    /// Unicode 码点下标即列号（JVM 调用方须按码点而非 UTF-16 码元寻址），故供需要按列
+    /// 寻址的消费方使用（选区拖动经 JNI 的 `scrollbackLine` 取行文本后按列换算）。搜索高亮不用此读口：它按列填充会把宽字符拆成「字 + 空格」，
     /// CJK 多字命中因而无法定位到整字，见 [`Self::selection_endpoint_columns`]。
     pub(crate) fn read_line_text_impl(terminal: &Terminal<'_>, row: u32) -> Option<String> {
         let cols = grid_cols(terminal);

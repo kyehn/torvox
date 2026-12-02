@@ -57,4 +57,18 @@ class IsWhitespaceCellTest {
         // The space inside the prompt is also blank.
         assertTrue(isWhitespaceCell(promptLine, promptLine.length - 1))
     }
+
+    @Test
+    fun supplementaryCodePointsPreserveGridColumns() {
+        val line = "😀 a"
+        assertFalse("the emoji lead cell is text", isWhitespaceCell(line, 0))
+        assertTrue("the emoji tail cell is blank", isWhitespaceCell(line, 1))
+        assertFalse("the narrow glyph after the emoji is text", isWhitespaceCell(line, 2))
+        assertTrue("the column after the last grid cell is blank", isWhitespaceCell(line, 3))
+
+        val lineWithRealSpace = "😀  A"
+        assertTrue("a real space after the emoji tail is blank", isWhitespaceCell(lineWithRealSpace, 2))
+        assertFalse("a glyph after the real space is text", isWhitespaceCell(lineWithRealSpace, 3))
+        assertTrue("the trimmed line end is blank", isWhitespaceCell(lineWithRealSpace, 4))
+    }
 }

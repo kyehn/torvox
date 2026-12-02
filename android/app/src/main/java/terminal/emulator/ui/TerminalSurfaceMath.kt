@@ -260,9 +260,8 @@ internal fun clampSelection(
 /**
  * 单元格列是否为空白（长按仅弹出粘贴菜单；支撑 handleLongPress）。
  *
- * [line] 是 [Bridge.scrollbackLine] 的原样结果：**每列恰好一个字符**，宽字符尾格是
- * 空格占位，故字符下标即列号，直接取 `line[col]` 即可——按宽度表反推列↔字符映射
- * 会在每个宽字符之后整体错位一格（该模型已删除，见归档变更 design 第 1 节）。
+ * [line] 是 [Bridge.scrollbackLine] 的原样结果：**每列恰好一个 Unicode 码点**，宽字符
+ * 尾格是空格占位。JVM 下标以 UTF-16 码元计，故必须按码点寻址而非直接取 `line[col]`。
  * 宽字符尾格的落点须先经 `snapToWideCharBoundary` 吸附到字符起始列再传入。
  *
  * 空行（null）、空白单元、或行尾之后的任何列都算空白：termux 的
@@ -270,7 +269,10 @@ internal fun clampSelection(
  * 原先的 `col < line.length` 合取条件把行尾各列归类为文本，并在那里弹出带
  * PASTE 的完整菜单（根因 A1）。
  */
-internal fun isWhitespaceCell(line: String?, col: Int): Boolean = line?.getOrNull(col)?.isWhitespace() != false
+internal fun isWhitespaceCell(line: String?, col: Int): Boolean {
+    if (line == null || col < 0 || col >= line.codePointCount(0, line.length)) return true
+    return Character.isWhitespace(line.codePointAt(line.offsetByCodePoints(0, col)))
+}
 
 /** 手柄拖动结束后的保护窗：期间在松手位置的轻点被吞掉，而不是关闭刚重新显示的菜单（termux 隐藏保护）。 */
 internal const val SELECTION_MENU_RESHOW_GUARD_MS = 300L

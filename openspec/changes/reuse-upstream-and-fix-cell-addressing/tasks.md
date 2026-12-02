@@ -2,8 +2,8 @@
 
 ## 1. 修复星面码点的网格列寻址
 
-- [ ] 1.1 在 `IsWhitespaceCellTest` 增加 emoji 头格、宽字符尾格、真实空格、后续文字与行尾断言，运行 `:app:testDebugUnitTest --tests terminal.emulator.ui.IsWhitespaceCellTest`，确认旧实现判红。
-- [ ] 1.2 将 `isWhitespaceCell` 改为 JDK 码点寻址并订正跨语言契约注释，复跑同一用例与 `:app:spotlessCheck :app:detekt`，确认全绿后独立提交并推送。
+- [x] 1.1 在 `IsWhitespaceCellTest` 增加 emoji 头格、宽字符尾格、真实空格、后续文字与行尾断言，运行 `:app:testDebugUnitTest --tests terminal.emulator.ui.IsWhitespaceCellTest`，确认旧实现判红。
+- [x] 1.2 将 `isWhitespaceCell` 改为 JDK 码点寻址并订正跨语言契约注释，复跑同一用例与 `:app:spotlessCheck :app:detekt`，确认全绿后独立提交并推送。
 
 ## 2. 复用上游焦点编码并补齐覆盖
 

@@ -65,8 +65,8 @@ fn read_visible_text_joins_wrapped_line_fragments() {
     );
 }
 
-/// 行文本的字符下标恒等于网格列（每列恰好一个字符），宽字符尾格是空格占位。
-/// Kotlin 侧据此按列直取字符，不再用宽度表反推。
+/// 行文本的 Unicode 码点下标恒等于网格列（每列恰好一个码点），宽字符尾格是空格占位。
+/// Kotlin 侧据此按码点寻址，不再用宽度表或 UTF-16 码元下标反推。
 #[test]
 fn read_line_text_index_equals_grid_column_for_wide_chars() {
     let mut terminal_under_test = terminal();
@@ -77,7 +77,7 @@ fn read_line_text_index_equals_grid_column_for_wide_chars() {
     assert_eq!(
         columns,
         vec!['中', ' ', '文', ' ', 'A', 'B'],
-        "宽字符尾格占一列空格，字符下标即列号"
+        "宽字符尾格占一列空格，Unicode 码点下标即列号"
     );
 }
 
