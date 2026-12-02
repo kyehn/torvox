@@ -28,6 +28,7 @@
 - 不得考虑不同版本的兼容性，不考虑历史版本，只有当前版本，没有迁移机制，不合法的设置数据被清除。
 - 面向专业用户，尽量减少“防误操作”机制，避免过度防御，尽量不考虑极端场景
 - 配置或字体等文件读取后无需监听文件变化
+- 桌面图标、通知图标、启动画面保持和 termux-app 的基本一致，并适配自适应图标
 
 ## 架构
 
@@ -97,7 +98,7 @@
   - 对于区域字体情况应正确提示包括“非匹配区域”、“主字体已覆盖”、“未匹配到”等情况
 - **软件主题**：“日间”、“夜间”、“跟随系统”三种。
 - **终端主题**：作用于终端页面与修饰键栏，默认 dracula_plus 主题，开启“日夜切换”开关后可以分别设置日/夜两种终端主题，并跟随“软件主题”在两者间切换。
-  - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark，不得转换名称，不使用 Dracula Plus 命名
+  - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark flexoki-light flexoki horizon_dark kanagawa_wave kanagawa_dragon miasma solarized_osaka_day solarized_osaka rose_pine_moon rose_pine_dawn rose_pine，不得转换名称，不使用 Dracula Plus 命名
   - 默认主题在第一次使用时即被应用。
   - 主题效果支持预览，主题名称不在预览框内，而是在其下方，长主题名称可以被正常显示。
 - **Shell 启动入口**。支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
@@ -150,7 +151,7 @@
   - 全选时尾部空行不入选
   - 不得支持 双击 三击 多击选择
   - 全选后复制功能必须能够正常工作，全选只涉及有内容区域。
-  - 弹出菜单尽量不遮挡被选择文本，保持合理位置，包括变更选择范围后，按钮一次点击即生效无需重复点击，参考 Termux 实现
+  - 弹出菜单尽量不遮挡被选择文本（全选时可能无法满足），保持合理位置，包括变更选择范围后，按钮一次点击即生效无需重复点击，菜单必须出现在终端页面内，不得溢出到修饰键栏，更不得溢出到屏幕外，亦不得隐藏，参考 Termux 实现。
   - 链接识别仅查询 `libghostty-vt` 的 OSC 8 超链接，不扫描纯文本裸 URL，不检查链接的实际可用性，点击后交系统 API 跳转。
   - 控制柄必须位于选区两端
   - 一侧选区移动不会干扰另一侧
