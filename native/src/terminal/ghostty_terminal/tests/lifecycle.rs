@@ -355,7 +355,7 @@ fn scrolled_terminal() -> (GhosttyTerminal, u32) {
 /// 作为地面真值。
 #[test]
 fn absolute_row_text_survives_viewport_scroll() {
-    let (mut terminal_under_test, scrollback) = scrolled_terminal();
+    let (terminal_under_test, scrollback) = scrolled_terminal();
 
     let dumped = terminal_under_test.dump_grid();
     assert_eq!(dumped.rows, u32::from(SCROLL_ROWS));
@@ -395,7 +395,7 @@ fn absolute_row_text_survives_viewport_scroll() {
 /// 贴底时活动区与视口重合，两种读法结果相同——故必须上滚后才显出差别。
 #[test]
 fn visible_text_follows_scrolled_viewport() {
-    let (mut terminal_under_test, scrollback) = scrolled_terminal();
+    let (terminal_under_test, scrollback) = scrolled_terminal();
 
     let visible_text = terminal_under_test.read_visible_text();
     let visible_lines: Vec<&str> = visible_text.lines().collect();
