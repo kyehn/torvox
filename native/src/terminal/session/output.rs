@@ -460,13 +460,24 @@ impl Session {
     ///
     /// 写入刻意留给调用方在**释放会话锁之后**做：主端满时排空上限是 5s，而会话锁每帧被
     /// 渲染与事件收割取得（理由同 [`PtyMaster`](super::PtyMaster)）。
-    pub fn focus_event_bytes(&mut self, focused: bool) -> Option<&'static [u8]> {
+    pub fn focus_event_bytes(&mut self, focused: bool) -> Option<[u8; 3]> {
         if !self.terminal.mode_get_with_timeout(
             libghostty_vt::mode::Mode::FOCUS_EVENT,
             std::time::Duration::from_millis(Self::FOCUS_MODE_QUERY_TIMEOUT_MS),
         ) {
             return None;
         }
-        Some(if focused { b"\x1b[I" } else { b"\x1b[O" })
+        use libghostty_vt::focus::Event;
+        let event = if focused { Event::Gained } else { Event::Lost };
+        let mut payload = [0; 3];
+        let written = event
+            .encode(&mut payload)
+            .expect("焦点事件编码器必须接受三字节缓冲");
+        assert_eq!(
+            written,
+            payload.len(),
+            "焦点事件编码长度必须恰好填满三字节缓冲"
+        );
+        Some(payload)
     }
 }

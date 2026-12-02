@@ -2,6 +2,7 @@ package terminal.emulator.runtime
 
 import android.annotation.SuppressLint
 import android.content.ClipData
+import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import terminal.emulator.util.runCatchingCancellable
@@ -65,12 +66,17 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
 
     /**
      * 剪贴板里是否有可粘贴的文本；无主剪贴板、空文本剪贴、非文本项（URI/Intent 剪贴）
-     * 或读取失败均为 false。复用 [clipboardText]：粘贴菜单据此决定是否提供 PASTE，
-     * 口径与真正粘贴出去的必须是同一份内容。
-     *
-     * 空文本剪贴（远端发空载荷的 OSC 52 写入把剪贴板清空）同样算「无文本」：它能
-     * 粘出的内容是空串，菜单给出 PASTE 只会得到一次什么也没发生的点击——与复制/
-     * 分享对空选区的同一口径。
+     * 或读取失败均为 false。非文本剪贴只读描述即排除，避免菜单反复显隐时调用
+     * `getPrimaryClip()` 读取不可能粘贴的内容并触发系统剪贴板读取提示。文本剪贴仍复用
+     * [clipboardText]，使空文本与真正粘贴出去的口径一致。
      */
-    fun hasClipboardText(): Boolean = !clipboardText().getOrNull().isNullOrEmpty()
+    @SuppressLint("DeprecatedCall")
+    fun hasClipboardText(): Boolean {
+        val hasText = runCatchingCancellable {
+            manager()?.primaryClipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
+        }.onFailure { failure ->
+            LogUtil.error(tag, "剪贴板描述读取失败: ${failure.javaClass.simpleName}")
+        }.getOrDefault(false)
+        return hasText && !clipboardText().getOrNull().isNullOrEmpty()
+    }
 }

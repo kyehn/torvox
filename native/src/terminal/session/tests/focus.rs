@@ -7,11 +7,8 @@ use super::super::*;
 /// 此前该函数**没有任何断言**（只调用不检查），这正是它在无人察觉的情况下被改坏
 /// 的原因。
 ///
-/// 「已启用时写出 `CSI I`/`CSI O`」这半边在宿主单测里**不覆盖**：它要先问一次
-/// VT 线程模式，答复要穿过 VT 线程的空闲 tick 与整网格重建，并发跑全量测试时
-/// 该往返耗时无上界，写成断言就是一条不稳定用例（TESTING.md 禁止）。此处如实
-/// 登记为覆盖缺口，不以重试或放宽断言冒充覆盖；与本契约直接相关、且能确定覆盖的
-/// 那一半——查询窗口必须宽于该 tick——由下一条用例钉住。
+/// 启用路径用真实 VT 状态覆盖：先写入 DECSET 1004 并等待 FlushAck，再分别
+/// 断言获焦与失焦的完整字节，不用固定睡眠代替状态同步。
 #[test]
 fn focus_event_stays_silent_until_the_child_enables_mode_1004() {
     let (mut session, handle) = crate::terminal::mock_pty::mock_session();
@@ -25,14 +22,32 @@ fn focus_event_stays_silent_until_the_child_enables_mode_1004() {
     );
 }
 
+/// 1004 已确认写入终端后，获焦与失焦都必须产生完整序列。
+///
+/// `flush_with_timeout` 等到 VT 线程处理完模式变更，避免用固定睡眠猜测状态；
+/// 两条断言直接观察焦点查询的返回值，不再把「已启用」留成覆盖缺口。
+#[test]
+fn focus_event_reports_gained_and_lost_after_mode_1004_is_flushed() {
+    let (mut session, _handle) = crate::terminal::mock_pty::mock_session();
+    session.terminal_mut().vt_write(b"\x1b[?1004h");
+    assert!(
+        session
+            .terminal()
+            .flush_with_timeout(std::time::Duration::from_secs(1)),
+        "VT 线程须确认处理 DECSET 1004"
+    );
+
+    assert_eq!(session.focus_event_bytes(true).as_ref(), Some(b"\x1b[I"));
+    assert_eq!(session.focus_event_bytes(false).as_ref(), Some(b"\x1b[O"));
+}
+
 /// 焦点模式查询的窗口必须严格宽于 VT 线程的空闲 tick。
 ///
 /// VT 线程处理命令批期间不排空查询（批尾才应答），故一次查询最坏要等一整批
 /// 命令处理完。两值相等即赛跑：超时先到就被当成「子进程没开 1004」，这一次焦点
 /// 上报静默丢失，vim 一类按 1004 切高亮的程序随即停在错误状态。
 ///
-/// 行为用例（`focus_event_stays_silent_until_the_child_enables_mode_1004`）抓不住
-/// 它——那要撞上线程调度，红不红随机器而变。故此处直接钉住这条不等式。
+/// 行为用例只验证模式门禁与事件字节，不直接比较两个时长，故此处单独钉住这条不等式。
 #[test]
 fn focus_mode_query_window_outlives_the_vt_idle_tick() {
     let tick_ms = crate::terminal::ghostty_terminal::VT_IDLE_TICK_MS;

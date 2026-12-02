@@ -116,6 +116,35 @@ class ClipboardAccessTest {
     }
 
     /**
+     * 非文本剪贴必须只读描述就判否：菜单的反复显隐不应为一个不可能粘贴的 URI/图片
+     * 调用 `getPrimaryClip()`，触发 Android 12+ 的剪贴板读取提示。
+     */
+    @Test
+    @Config(shadows = [ClipboardAccessTest.ContentReadRejectingClipboard::class])
+    @SuppressLint("DeprecatedCall")
+    fun `hasClipboardText rejects a non-text clip without reading its content`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE)
+            as android.content.ClipboardManager
+        manager.setPrimaryClip(
+            android.content.ClipData.newRawUri(
+                "copied link",
+                android.net.Uri.parse("content://terminal.emulator.test/link"),
+            ),
+        )
+
+        org.junit.Assert.assertFalse(access.hasClipboardText())
+    }
+
+    /** 一旦读取剪贴内容即让用例失败，证明非文本分支只使用描述。 */
+    @Implements(android.content.ClipboardManager::class)
+    class ContentReadRejectingClipboard : ShadowClipboardManager() {
+        @Implementation
+        override fun getPrimaryClip(): android.content.ClipData? =
+            throw AssertionError("non-text clip content must not be read")
+    }
+
+    /**
      * Android 10+ 应用失焦时系统拒绝写剪贴板（SecurityException），而 OSC 52 的写入
      * 恰恰常发生在后台。写入失败必须就地记日志消化，不得外抛——渲染循环外层 catch
      * 会把它记成「pollAll failed」并把同帧后续的剪贴板读取应答一并丢弃。

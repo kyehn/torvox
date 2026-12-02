@@ -5,7 +5,7 @@
 - 上游：<https://github.com/Uzaaft/libghostty-rs>，crate `libghostty-vt`（安全封装 `libghostty-vt-sys`，对 C 库 libghostty-vt 的 FFI 绑定）。
 - 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-11-25 对齐），特性 `log` + `png`，无本地补丁。
 - 统计口径：对 `crates/libghostty-vt/src` 的 `pub` 声明做静态枚举（`pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 模块不计；`pub use` 按导出名逐个计；inherent impl 的公开方法计入）。当前 pin 公开项 **835** 个。
-- 本仓接线程度有两个可复现的口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖 82 个上游路径**（下限；导入名 47 个去重 37 个，全限定路径出现 73 处去重 48 个，代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，故系统性低估）；**上游公开声明名与本仓标识符同名 293 项**（上限，含 `rows`/`cols` 等同名成员，方法级项无独立路径，故系统性高估）。真实接线范围介于两者之间，逐项证据见 §2。
+- 本仓接线程度有两个可复现的口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖 83 个上游路径**（下限；导入名 48 个去重 38 个，全限定路径出现 73 处去重 48 个，代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，故系统性低估）；**上游公开声明名与本仓标识符同名 293 项**（上限，含 `rows`/`cols` 等同名成员，方法级项无独立路径，故系统性高估）。真实接线范围介于两者之间，逐项证据见 §2。
 - 目标：只接入“本仓需要且能降低本地复杂度/提高正确性”的 API；不为覆盖率而接线，不引入会话持久化等被禁止能力（见 `docs/specification/PROHIBITED.md`）。
 
 ## 1. 模块总览（上游当前 pin）
@@ -73,7 +73,7 @@
 
 - `key::{Encoder, Event, Key, Action, Mods}`：按终端模式编码按键。`Encoder::set_options_from_terminal` 在每个事件前从活体终端同步 DECCKM、keypad、alt ESC 前缀、modifyOtherKeys 状态与 kitty 键盘协议标志，故 `set_kitty_flags`/`set_modify_other_keys_state_2` 两个显式 setter 不必单独调用——kitty 键盘协议与 modifyOtherKeys 状态 2 均已接线，用例见 `key_encoding_tests.rs` 的 `kitty_disambiguate_reports_escape_by_codepoint` 与 `modify_other_keys_state_two_wraps_modified_chars`。`set_macos_option_as_alt` 未接线：macOS Option→Alt 无产品需求，且上游每次 `set_options_from_terminal` 会把它复位为 False。Android `KeyEvent` 不属上游，经本仓映射逐字段写 `key::Event`。
 - `mouse::{Encoder, Event, Action, Button, Position, EncoderSize}`：鼠标编码跨事件复用，`Encoder::set_options_from_terminal` 同步跟踪模式与编码格式，`EncoderSize` 写入当前网格像素（尺寸写不进编码器时丢这一事件并记日志，不沿用过期尺寸）。`mouse::TrackingMode`/`Format` 不具名——二者取自终端活体状态，本仓不手选。
-- `focus`：焦点开关由 `Mode::FOCUS_EVENT` 判定（会话输出路径直写子 PTY `CSI I`/`CSI O`，不经上游 `focus::Event::encode`）。
+- `focus::{Event}`：焦点开关由 `Mode::FOCUS_EVENT` 判定；获焦/失焦分别映射为 `Event::Gained`/`Event::Lost`，经 `Event::encode` 写入三字节栈缓冲后直写子 PTY。`focus_event_reports_gained_and_lost_after_mode_1004_is_flushed` 先确认模式变更已排空，再覆盖两种完整输出。
 - `paste::encode`：括号化编码（含 `OutOfSpace` 扩容重试）。`paste::is_safe`/`paste::Options`/`Terminal::paste` 未接线的原因见 §3。
 - `report::{ColorScheme, SizeReportSize}`：主题明暗变化主动上报 `CSI ? 997 ; 1|2 n`（`COLOR_SCHEME_REPORT` 模式开启时）；on_size 回答 XTWINOPS 尺寸查询。
 
@@ -99,7 +99,6 @@
 | `effect` 的进度报告类型（`on_progress_report`/`ProgressReport`/`ProgressState`） | 暂不接入 | 进度呈现形态未声明，不立项；有消费者时再注册（见 `code-health` 的「上游 API 取用判定登记」）。 |
 | `effect` 的其余设备属性类型 | 暂不接入 | 只需剪贴板、响铃、桌面通知、尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
 | `paste::is_safe`/`paste::Options`/`Terminal::paste` | 暂不接入 | `paste::encode` 已逐字节中化 NUL/ESC/DEL 等不安全控制字节为空格，bracketed 2004 的包裹与换行转换随终端活体模式生效；`is_safe` 是与终端状态无关的保守拒绝规则，接线收益不足。`Terminal::paste` 的拒绝流程要求确认对话框（PROHIBITED 明禁），故只取编码器。 |
-| `focus::Event::encode` | 暂不替换 | 焦点序列固定、现有实现已正确且无额外状态；替换收益不足以引入接口改动。 |
 | `grid_ref::TrackedGridRef` | 暂不接入 | 选区/搜索已由 `selection`+`search` 覆盖；渲染期 grid_ref 均为帧内瞬态引用，无跨帧跟踪需求。 |
 | `terminal::Terminal::set_default_cursor_blink` | 不接入 | 光标闪烁由子进程 DECSCUSR 与上游默认决定，本仓主题层只下发样式，无独立「光标闪烁」设置项。 |
 | `snapshot` | 不接入 | 会话/状态持久化在本仓被禁止，且与现有生命周期冲突。 |
@@ -114,6 +113,7 @@
 - `scroll_viewport` 改为处理 `Result`，错误显式记日志；越界滚动由上游静默钳制。
 - 光标视觉样式改从 `Snapshot::cursor_visual_style()` 取 `terminal::CursorStyle`，不再依赖 `render::CursorVisualStyle`。
 - 词选改用 `SelectWord` builder；`Search` 生命周期参数减为一；`CellIter::codepoint()` 返回 `char`，本仓按 `u32::from` 转换。
+- 焦点序列改用 `focus::Event::encode`，删除本地 `CSI I`/`CSI O` 字面量；启用路径以 `FlushAck` 同步状态并覆盖获焦与失焦。
 
 ## 5. 维护约定
 

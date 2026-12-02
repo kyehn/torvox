@@ -176,7 +176,7 @@ pub(super) fn focus_event_inner(
     // 焦点事件按用户操作触发、极稀疏，且丢出会让 vim 一类应用停在错误的焦点模式：
     // 故用完整的排空期限，不与逐帧收割共用短上限。
     if let Err(error) =
-        pty_master.write_with_timeout(payload, crate::terminal::pty::WRITE_DRAIN_TIMEOUT)
+        pty_master.write_with_timeout(&payload, crate::terminal::pty::WRITE_DRAIN_TIMEOUT)
     {
         log::warn!("session: focus_event write failed: {error}");
     }

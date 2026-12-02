@@ -7,8 +7,8 @@
 
 ## 2. 复用上游焦点编码并补齐覆盖
 
-- [ ] 2.1 在焦点测试中以 DECSET 1004 + `FlushAck` 建立确定状态，断言获焦/失焦完整字节；改接 `focus::Event::encode` 并调整定长数组借用，运行 `cargo test terminal::session::tests::focus -- --nocapture`，确认两条事件与未启用门禁全绿。
-- [ ] 2.2 更新 `docs/persistence/libghostty.md` 的焦点 API 取舍及 `research-ledger` 的覆盖缺口登记，运行 `openspec validate --all --strict` 与 Markdown 检查，随后独立提交并推送。
+- [x] 2.1 在焦点测试中以 DECSET 1004 + `FlushAck` 建立确定状态，断言获焦/失焦完整字节；改接 `focus::Event::encode` 并调整定长数组借用，运行 `cargo test terminal::session::tests::focus -- --nocapture`，确认两条事件与未启用门禁全绿。
+- [x] 2.2 更新 `docs/persistence/libghostty.md` 的焦点 API 取舍及 `research-ledger` 的覆盖缺口登记，运行 `openspec validate --all --strict` 与 Markdown 检查，随后独立提交并推送。
 
 ## 3. 收敛视口测试夹具
 
