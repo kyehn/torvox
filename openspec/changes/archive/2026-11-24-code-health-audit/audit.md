@@ -1,8 +1,9 @@
 # 代码健康度审计留档
 
 本留档是 `code-health` 能力的唯一审计落点：重复率、代码规模口径、静态形状扫描、依赖
-活跃度四类实测数字与逐处判定都写在此处。最新采样日期 2026-12-01；测量对象是复算当时的
-已提交树快照（`git archive HEAD` 展开到独立目录），不含工作区未提交改动，故结果可复算。
+活跃度四类实测数字与逐处判定都写在此处。最新采样日期 2026-12-04；测量对象是复算当时的
+已提交树快照（`git archive HEAD` 展开到独立目录；本次为提交 `62efcf4e`），不含工作区
+未提交改动，故结果可复算。
 2026-11-24 的首次基线保留在各表对照栏，偏差逐项写明来源。
 
 ## 重复率扫描
@@ -18,11 +19,11 @@
 
 | 口径 | sources | lines | tokens | clones | duplicatedLines | 重复率 |
 | --- | --- | --- | --- | --- | --- | --- |
-| 生产 | 289 | 87922 | 653498 | 3 | 30 | 0.03% |
-| 全量 | 570 | 128065 | 970500 | 28 | 273 | 0.21% |
+| 生产 | 293 | 88915 | 663967 | 2 | 18 | 0.02% |
+| 全量 | 579 | 129362 | 984571 | 27 | 261 | 0.20% |
 
-复算日期：2026-12-01（同一组参数、同一条命令）。每次复算对应一棵已提交树快照，克隆集合
-与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
+复算日期：2026-12-04，快照为提交 `62efcf4e`（同一组参数、同一条命令）。每次复算对应一棵
+已提交树快照，克隆集合与基线逐项对照；`lines`/`tokens` 随代码树变化，偏差逐项写明来源。
 
 2026-11-30 的复算发现并消除了扫描覆盖缺口：`jscpd` 默认 `--max-lines 1000`、
 `--max-size 100kb`，超限文件被整file静默跳过（不进 `sources` 计数，也不报解析失败）。
@@ -117,15 +118,27 @@
   262 行 / 0.20%。与本次审查初扫相比，唯一移除的克隆是上述 18 行视口夹具；全量新增的
   一个源文件是 `MouseGestureButtonTest.kt`，其余克隆集合逐项相同。`aislop` 为 100 分、
   0 error、0 warning、125 个受支持文件；Kotlin footgun 仍只有既有的 9 个 `look` 形状。
+- 2026-12-04：在提交 `62efcf4e` 的干净快照上按同一参数复算，并与上次留档对应的提交
+  `06dc0b01` 同参数复扫逐项对照。生产口径 293 个源文件、88915 行、663967 token、2 处克隆 /
+  18 行 / 0.02%；全量口径 579 个源文件、129362 行、984571 token、27 处克隆 / 261 行 /
+  0.20%。相对 `06dc0b01`，生产与全量口径唯一移除的命中都是 `launcher_monochrome.xml` 与
+  `logo_art.xml` 的矢量几何（13 行）：`5022a707` 把单色图标改为 `<layer-list>` 引用共享
+  素材后，单色版不再自带一份路径数据。全量口径唯一新增的命中是
+  `LauncherAdaptiveIconRobolectricTest.kt` 与 `SplashIconRobolectricTest.kt` 的同形 import
+  段加 Robolectric 注解（12 行），属下述第 1 类天然相似；其余命中集合逐项不变，行数净差
+  −1 即这两处 13 → 12 行，外加一处命中起止行平移。生产口径剩余两处仍是下述 Kotlin 界面
+  样板。
 
-生产口径三处命中的判定：
+生产口径两处命中的判定：
 
 1. `SettingsBootstrapSection.kt` 与 `SettingsShellSection.kt` 的同形包声明与 import 段。
    两个界面文件各自按需 import 同一组 Compose 与项目符号，合并只能靠通配导入或门面对象，
    换来的是可读性与静态检查退化，违 `STYLE.md` 的一次性抽象禁令。
 2. `SettingsAppearanceSection.kt` 与 `SettingsLogLevelSection.kt` 的同形 import 段，理由同上。
-3. `res/drawable/launcher_monochrome.xml` 与 `res/drawable/logo_art.xml` 的 `<vector>` 头与
-   `<group>` 变换。Android drawable 不支持跨文件引用几何，单色版必须自带路径。
+
+原第三处命中（`launcher_monochrome.xml` 与 `logo_art.xml` 的矢量几何）已因 `5022a707`
+改为共享素材引用而消失；同一几何现在只在严格口径下以 `ic_launcher_background.xml` 与
+`logo_art.xml` 的 `<vector>` 头重合出现。
 
 全量口径比生产口径多出的 25 处命中，判定为：
 
@@ -134,18 +147,21 @@
   另一端是测试文件的同形头部；`HardKeyboardMultipleArrivalTest.kt` 与
   `StickyCtrlInterruptInstrumentedTest.kt`、`RenderPauseSemanticsTest.kt` 与
   `VtCorrectnessInstrumentedTest.kt` 两组的片段尾部各带本用例自己的说明注释，被判为同一
-  类 import 样板。新增的两处分别是 `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形
+  类 import 样板。此前的两处新增分别是 `FontManagerTest.kt` 与 `ThemeManagerTest.kt` 的同形
   import 段（9 行）与 `ClearAppDataOrderingTest.kt` 与 `SettingsReadThreadTest.kt` 的同形
   import 段（9 行）：各文件各自按需 import 同一组 JUnit 与被测类，合并同样只得到只为转发
-  符号的中间层。
+  符号的中间层。2026-12-04 复算时该类为 24 处，`06dc0b01` 之后新增的是
+  `LauncherAdaptiveIconRobolectricTest.kt` 与 `SplashIconRobolectricTest.kt` 的同形 import
+  段加 Robolectric 注解（12 行）：两个用例共用同一组运行器与图形模式注解，注解参数还
+  决定各自的像素语义，合并成自定义注解或门面只会把用例前提藏起来。
 - 1 处是 `TermuxPropertiesParserTest.kt` 内两段结构相同的测试数据（坏对象只丢一项与相邻
   用例的同形断言段）。两用例断言的键不同，抽公共夹具会掩盖各自的不变量。
 
-结论：首次基线时生产口径无真重复，未做代码改动。生产口径三处命中的文件对与首次基线完全
-相同，重复率由 0.05% 降到 0.04% 是分母增长所致，不是新增或消除克隆。全量口径新增的一处为
-import 段命中，同样不构成真重复。显式上限后的复算暴露出的 3 处生产口径真重复已按上述
-要求收敛（见下方「本次按该口径判定为真重复并已收敛的命中」），当前生产口径仍是这 3 处
-判定为天然相似的命中。
+结论：首次基线时生产口径无真重复，未做代码改动。当前生产口径是上述 2 处判定为天然相似的
+命中，重复率由 0.03% 降到 0.02% 是分母增长与图标改造移除一处命中共同所致，不是新增克隆。
+全量口径当前 27 处中新增的 `LauncherAdaptiveIconRobolectricTest` 与
+`SplashIconRobolectricTest` 同形 import 段同样不构成真重复。显式上限后的复算暴露出的
+3 处生产口径真重复已按上述要求收敛（见下方「本次按该口径判定为真重复并已收敛的命中」）。
 
 复算期间曾出现第 4 处生产口径克隆：`native/src/terminal/pty/tests.rs` 内
 `chdir_changes_working_directory` 与 `missing_working_directory_falls_back_to_root`
@@ -175,16 +191,26 @@ import 段命中，同样不构成真重复。显式上限后的复算暴露出�
   50 处：新增可见的命中来自此前被跳过的 `frame.rs` 与 `pty/tests.rs`，其中 4 处真重复已
   收敛为共享夹具；收敛后残留 1 处是 `pty/tests.rs` 内两个 shebang 用例对同一共享夹具的
   同形调用（输入与不变式不同：NUL 截断 vs 空白裁剪），判为天然相似。
+  2026-12-04 在提交 `62efcf4e` 的干净快照上复扫：237 个源文件、69665 行、506744 token、
+  50 处命中 / 324 行 / 0.47%。与上次留档对应的提交 `06dc0b01` 同参数复扫逐项对照，唯一
+  新增的命中是 `ic_launcher_background.xml` 与 `logo_art.xml` 的 `<vector>` 头与 `<path>`
+  起首（7 行），唯一移除的是 `launcher_monochrome.xml` 与 `logo_art.xml` 的矢量几何
+  （13 行），两者都是 `5022a707` 图标改造的直接结果；`internal/mod.rs` 的一处命中仅行号
+  平移 3 行，其余命中集合不变。行数净减 6 即 13 → 7 行。
 
 触及生产文件的 42 处逐类判定：
 
 1. Kotlin 的包声明与 import 段（14 处）：各文件按需 import 同一组 Compose 与项目符号，
    合并只能靠通配导入或门面对象，换来的是可读性与静态检查退化，违 `STYLE.md` 的一次性
    抽象禁令。判为天然相似。
-2. Android 资源（3 处）：`launcher_monochrome.xml` 与 `logo_art.xml` 的 `<vector>` 头与
-   `<group>` 变换、`ic_launcher.xml` 与 `ic_launcher_round.xml` 的启动器别名、
-   `data_extraction_rules.xml` 内两段同形排除规则。drawable 不支持跨文件引用几何，
-   资源别名必须自带同一份声明。判为天然相似。
+2. Android 资源（4 处）：`ic_launcher_background.xml` 与 `logo_art.xml` 的 `<vector>` 头与
+   `<path>` 起首、`ic_launcher.xml` 与 `ic_launcher_round.xml` 的启动器别名、
+   `data_extraction_rules.xml` 内两段同形排除规则、`values/strings.xml` 与
+   `values-zh-rCN/strings.xml` 的 `<!-- Advanced -->` 注释与两个未翻译 string
+   （`bootstrap_url_label`、`bootstrap_url_placeholder`）。drawable 不支持跨文件引用
+   几何，资源别名必须自带同一份声明；两 locale 的 string 名称集合一致（各 108 个），其中
+   9 个名称取值相同（品牌名、引导 URL、字节单位与 `session_index` 格式串），翻译文件必须
+   保留同值条目。判为天然相似。
 3. JNI 导出签名（9 处）：导出函数名由 `Java_terminal_emulator_bridge_NativeBridge_<方法名>`
    固定，参数表由 Kotlin 的 `NativeBridge` 声明决定，签名形状不可合并；各导出的函数体
    已共享同一实现（会话标量查询、终端标志读取、批量字符串查询、单会话查询）。判为 ABI
