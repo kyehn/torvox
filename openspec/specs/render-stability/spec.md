@@ -33,7 +33,9 @@ MUST NOT 按系统深浅色或软件主题开关决定——那些与应用内�
 ### Requirement: 字形首帧完整可见且幂等
 
 任意 glyph（含合成斜体/粗体）首次渲染 MUST 完整可见，不得缺失部分字形；重复渲染结果
-MUST 与首次一致（幂等）。MUST NOT 以 advance 宽度裁剪合成斜体位图的有效部分。
+MUST 与首次一致（幂等）。MUST NOT 以 advance 或单元格宽度裁剪合成粗体、斜体与粗斜体
+位图的有效部分。主字形与叠加字形的 quad 宽度 MUST 容纳位图全宽，不得为塞回单元格而
+缩放位图。
 
 实现：`render_cell_data` 在实例构建完成、绘制命令提交之前补传脏区
 （`take_dirty_rect` → `upload_atlas`），`write_texture` 以调用顺序入队先于本帧绘制命令
@@ -43,6 +45,11 @@ MUST 与首次一致（幂等）。MUST NOT 以 advance 宽度裁剪合成斜体
 
 - **WHEN** 终端首次输出合成斜体字形
 - **THEN** 首帧即完整显示，无需重复执行才完整；重复渲染逐字节一致且无新脏区
+
+#### Scenario: 合成粗体超出单元格时不裁切
+
+- **WHEN** 合成粗体位图比单元格更宽
+- **THEN** 主字形与叠加字形的 quad 均覆盖位图全宽，右侧有效墨迹不被裁掉
 
 ### Requirement: IME 动画期间输出完整呈现
 

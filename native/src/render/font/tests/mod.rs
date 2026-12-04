@@ -162,5 +162,6 @@ fn styled_test_pipeline() -> (FontPipeline, String) {
 }
 
 mod fallback;
+mod freetype;
 mod glyphs;
 mod loading;

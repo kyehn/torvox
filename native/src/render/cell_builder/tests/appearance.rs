@@ -57,6 +57,71 @@ fn bold_italic_flags_reach_instance() {
     );
 }
 
+/// 合成粗体比单元格宽时不得裁掉右侧有效像素。
+#[test]
+fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
+    let cells = vec![cell_data(
+        0,
+        0,
+        'A',
+        [1.0; 4],
+        [0.0; 4],
+        1 << cell_flags::BOLD,
+    )];
+    let mut font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let mut cache = CachedInstances::new(1, 1);
+    let result = cache.rebuild(
+        &cells,
+        CellInstanceConfig {
+            rows: 1,
+            cols: 1,
+            grid_cell_width: cell_width,
+            grid_cell_height: cell_height,
+            cursor: CellCursor::default(),
+            search_highlights: &[],
+            default_background: [0.0; 4],
+        },
+        &mut font_pipeline,
+        None,
+    );
+    assert!(result.is_some(), "build should succeed");
+    let instance = cache.instances()[0];
+    let glyph_width = instance.atlas_size[0] * font_pipeline.atlas_width as f32;
+    assert!(
+        glyph_width > cell_width,
+        "test requires an overflowing synthetic bold glyph, got {glyph_width} <= {cell_width}",
+    );
+    assert!(
+        instance.quad_size[0] >= glyph_width,
+        "quad width {} clips the synthetic bold glyph width {}",
+        instance.quad_size[0],
+        glyph_width,
+    );
+
+    let glyph = font_pipeline
+        .glyph_information_styled('A', true, false)
+        .expect("synthetic bold A");
+    let overlay = font_pipeline.shaped_overlay_instance(
+        &glyph,
+        crate::render::font::OverlayQuad {
+            origin: [0.0; 2],
+            size: [cell_width, cell_height],
+            foreground: [1.0; 4],
+            background: [0.0; 4],
+            deco: [0.0; 4],
+            flags: 0.0,
+        },
+        cell_height,
+    );
+    assert!(
+        overlay.quad_size[0] >= glyph.width as f32,
+        "overlay quad width {} clips the synthetic bold glyph width {}",
+        overlay.quad_size[0],
+        glyph.width,
+    );
+}
+
 /// SGR 8 隐藏单元只保留背景，不生成字形或文字装饰。
 #[test]
 fn concealed_cell_emits_background_without_glyph() {

@@ -475,7 +475,10 @@ impl FontPipeline {
             foreground: quad.foreground,
             background: quad.background,
             underline_color: quad.deco,
-            quad_size: quad.size,
+            quad_size: [
+                quad.size[0].max(draw.atlas_size[0] * self.atlas_width as f32),
+                quad.size[1],
+            ],
             flags: quad.flags,
             bearing: [draw.bearing_x, bearing_y],
         }

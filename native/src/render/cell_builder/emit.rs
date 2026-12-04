@@ -324,6 +324,7 @@ pub(super) fn append_row_instances(
         if let Some(draw) = draw {
             let (atlas_offset, atlas_size, bearing_x) =
                 (draw.atlas_offset, draw.atlas_size, draw.bearing_x);
+            // 合成样式可能比单元格更宽，quad 宽度必须容纳位图，否则右侧墨迹被切掉。
             // 字形位图高度单位为物理像素（已乘 raster_scale）
             // ——与物理网格单元高度同单位，居中回退同样按物理像素给出。
             // 该判定与叠加层共用 `glyph_bearing_y`：两处分叉会让组合记号/ZWJ
@@ -343,7 +344,10 @@ pub(super) fn append_row_instances(
                 foreground: effective_foreground,
                 background: effective_background,
                 underline_color: cell_data_entry.underline_color,
-                quad_size,
+                quad_size: [
+                    quad_size[0].max(atlas_size[0] * font_pipeline.atlas_width as f32),
+                    quad_size[1],
+                ],
                 flags: cell_data_entry.flags as f32,
                 bearing: [bearing_x, bearing_y],
             });
