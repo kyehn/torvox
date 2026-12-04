@@ -18,8 +18,8 @@
 
 ## 4. 门禁规则
 
-- [ ] 4.1 在 `.semgrep/rules.yml` 新增 5 条规则：非根包 import `terminal.emulator.ui`、UI 工具包越界、`NativeBridge` 越界、`terminal` 依赖 `render`/`android`、`render` 依赖 `android`；验证 `semgrep scan --error --config .semgrep/rules.yml android/app/src/main/java native/src` 零命中。
-- [ ] 4.2 用临时文件逐条制造违规（Kotlin 三个包各一处、Rust 两处），确认 semgrep 命中并指出文件后删除临时文件；验证 `git status` 无残留。
+- [x] 4.1 在 `.semgrep/rules.yml` 新增 3 条 Kotlin 规则：非根包 import `terminal.emulator.ui`、UI 工具包越界、`NativeBridge` 越界；Rust 两方向沿用已有的 `no-render-in-terminal` 与 `no-android-in-render`。验证 `semgrep scan --error --config .semgrep/rules.yml android/app/src/main/java native/src` 零命中。
+- [x] 4.2 用临时文件逐条制造违规（Kotlin 三个包各一处、Rust 两处），确认 semgrep 命中并指出文件后删除临时文件；验证 `git status` 无残留。
 
 ## 5. 集成验证
 

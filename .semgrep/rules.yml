@@ -750,3 +750,36 @@ rules:
         # 基准模块是仪器测试模块（com.android.test），各源集里都是仪器测试体：
         # 轮询休眠跑在仪器测试线程上，不在主线程。
         - "**/android/benchmark/src/**"
+  # ── 层边界：Kotlin 包与 Rust crate 的依赖方向 ──
+  # 根包（terminal.emulator 直属文件）是应用外壳，允许装配 UI；子包不得反向依赖 UI。
+  - id: no-ui-import-outside-ui
+    pattern-regex: '^import terminal\.emulator\.ui\.'
+    message: "Only the root app shell may import `terminal.emulator.ui`; move shared policy below UI."
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include:
+        - "/android/app/src/main/java/terminal/emulator/**/*.kt"
+      exclude:
+        - "/android/app/src/main/java/terminal/emulator/ui/**"
+        - "/android/app/src/main/java/terminal/emulator/*.kt"
+  # 非 UI 层只依赖标准 Kotlin/协程；Compose 状态与注解会把下层绑死在 UI 工具包上。
+  - id: no-compose-outside-ui
+    pattern-regex: '^import androidx\.compose\.'
+    message: "Compose belongs to the UI layer; keep runtime/settings/theme free of Compose imports."
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include:
+        - "/android/app/src/main/java/terminal/emulator/**/*.kt"
+      exclude:
+        - "/android/app/src/main/java/terminal/emulator/ui/**"
+        - "/android/app/src/main/java/terminal/emulator/*.kt"
+  - id: no-native-bridge-in-ui
+    pattern-regex: '^import terminal\.emulator\.bridge\.NativeBridge$'
+    message: "UI must go through the bridge abstraction, not JNI declarations directly."
+    severity: ERROR
+    languages: [generic]
+    paths:
+      include:
+        - "/android/app/src/main/java/terminal/emulator/ui/**/*.kt"

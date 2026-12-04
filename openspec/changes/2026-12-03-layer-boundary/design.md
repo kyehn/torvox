@@ -44,8 +44,9 @@
 
 ### 1. 用 semgrep 固化，而不是 Gradle 任务或 Rust 测试
 
-`scripts/check.nu` 已经运行 semgrep，CI 也调用该脚本；JNI 守卫就是同一机制。新增 5 条规则即可
-同时覆盖 Kotlin 与 Rust，且不需要改受保护的 `scripts/check.nu`，也不给每次构建增加任务。
+`scripts/check.nu` 已经运行 semgrep，CI 也调用该脚本；JNI 守卫就是同一机制。新增 3 条
+Kotlin 规则，Rust 两方向沿用已有的 `no-render-in-terminal` 与 `no-android-in-render`，
+即可同时覆盖两端，且不需要改受保护的 `scripts/check.nu`，也不给每次构建增加任务。
 Gradle 任务方案需要改 `build.gradle.kts` 并单独接门禁；Rust 测试方案只能覆盖 Rust。
 
 ### 2. 主题拆为纯模型 + 原生仓库 + Compose 映射
