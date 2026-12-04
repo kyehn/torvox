@@ -17,14 +17,14 @@ import java.io.File
 
 /**
  * DESIGN 字体选择节：`~/.termux/font.ttf` 存在即设为主字体（ttc/otf 同理），
- * 覆盖 TESTING.md「复制 `MapleMonoNormal-NF-CN-Medium.ttf` 到 `.termux/font.ttf`
- * 后，字体被正确设置，检查字形」这条契约。
+ * 覆盖 TESTING 的字体覆盖契约：复制字体到 `.termux/font.ttf` 后主字体被正确设置。
  *
- * 源字体由 Nix 的 Maple Mono 包作为 test APK asset 提供，不 vendor 进仓。字形像素
- * 判定需宿主 OCR（`TESTING.md` 环境节的 rapidocr），该自动化尚未实现、登记于
- * `openspec/changes/archive/2026-11-24-code-health-audit/audit.md` 的待办台账；
- * 本用例先钉住可机读的三条：解析出的族名、等宽标记翻转与单元格度量变化——三者
- * 同时成立即证明主字体确实来自该文件而非回落 notdef。
+ * 源字体取模拟器系统自带的 Roboto（`/system/fonts/DroidSans.ttf`），与默认主字体
+ * Droid Sans Mono 不同；TESTING 要求仪器化测试使用系统字体，不把字体 vendor 进仓或
+ * 打包进 APK。字形像素判定需宿主 OCR（`TESTING.md` 环境节的 rapidocr），该自动化
+ * 尚未实现、登记于 `openspec/changes/archive/2026-11-24-code-health-audit/audit.md`
+ * 的待办台账；本用例先钉住可机读的三条：解析出的族名、比例标记与单元格度量变化——
+ * 三者同时成立即证明主字体确实来自该文件而非回落 notdef。
  */
 @RunWith(JUnit4::class)
 class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
@@ -33,9 +33,7 @@ class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val home = File(context.filesDir, "font-override-home").apply { mkdirs() }
         val fontFile = File(File(home, ".termux").apply { mkdirs() }, "font.ttf")
-        InstrumentationRegistry.getInstrumentation().context.assets
-            .open("MapleMonoNormal-NF-CN-Medium.ttf")
-            .use { input -> fontFile.outputStream().use { output -> input.copyTo(output) } }
+        File("/system/fonts/DroidSans.ttf").copyTo(fontFile, overwrite = true)
 
         val bridge =
             Bridge(
@@ -66,10 +64,10 @@ class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
 
             val info = FontInfo.fromPacked(checkNotNull(NativeBridge.getFontInfo()))
             assertEquals("上报的主字体必须是 font.ttf 的族", family, info.activeName)
-            assertEquals("Maple Mono 必须保持等宽", true, info.activeMonospaced)
-            assertEquals("主字体必须是 Maple Mono Normal NF CN", "Maple Mono Normal NF CN", info.activeName)
+            assertEquals("Roboto 必须按比例字体上报", false, info.activeMonospaced)
+            assertEquals("主字体必须是 Roboto", "Roboto", info.activeName)
             assertTrue(
-                "单元格度量必须来自 font.ttf（Maple Mono Medium）而非默认等宽字体",
+                "单元格度量必须来自 font.ttf（Roboto）而非默认等宽字体",
                 info.cellWidthPx != default.cellWidthPx ||
                     info.cellHeightPx != default.cellHeightPx,
             )
