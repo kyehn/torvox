@@ -467,11 +467,8 @@ impl Session {
         ) {
             return None;
         }
-        let event = if focused {
-            libghostty_vt::focus::Event::Gained
-        } else {
-            libghostty_vt::focus::Event::Lost
-        };
+        use libghostty_vt::focus::Event;
+        let event = if focused { Event::Gained } else { Event::Lost };
         let mut payload = [0; 3];
         let written = event
             .encode(&mut payload)
