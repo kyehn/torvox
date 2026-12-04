@@ -982,8 +982,159 @@ fn kitty_atlas_entries_do_not_bleed_into_each_other() {
         assert_eq!(
             pixel_at(0, pixel_y),
             [255, 0, 0, 255],
-            "红图 (0,{pixel_y}) 混入了邻条目的像素"
+            "红图 (0,{pixel_y}) 混入了图集边界的像素"
         );
+    }
+}
+
+/// 合成粗体场景的两个单元：本格是合成粗体 A，邻格是底色由调用方给定的空白格。
+///
+/// 图集边长取 256，与回读脚手架建立的图集纹理一致（UV 按图集尺寸归一化）。
+fn synthetic_bold_row(
+    cell_background: [f32; 4],
+    neighbor_background: [f32; 4],
+    font_pipeline: &mut crate::render::font::FontPipeline,
+) -> (Vec<crate::render::CellInstance>, f32, f32) {
+    use crate::terminal::ghostty_terminal::{CellData, cell_flags};
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let cells = vec![
+        CellData {
+            flags: 1 << cell_flags::BOLD,
+            background: cell_background,
+            ..test_cell_data('A' as u32, 0, 0)
+        },
+        CellData {
+            background: neighbor_background,
+            ..test_cell_data(' ' as u32, 0, 1)
+        },
+    ];
+    let instances = build_instances(
+        &cells,
+        test_config(1, 2, cell_width, cell_height, test_cell_cursor(false), &[]),
+        font_pipeline,
+    );
+    (instances, cell_width, cell_height)
+}
+
+/// 取出行末那只「只画墨迹」的溢出四边形：合成粗体位图越过单元格右缘时必须有。
+fn overflow_instance(instances: &[crate::render::CellInstance]) -> crate::render::CellInstance {
+    instances
+        .iter()
+        .find(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY != 0)
+        .copied()
+        .expect("合成粗体溢出单元格时必须补一个只画墨迹的四边形")
+}
+
+/// 合成粗体越过单元格右缘的墨迹必须落在邻格之上。
+///
+/// 邻格的背景四边形后画，会盖住先画的溢出墨迹——合成粗体右侧被裁就是这么来的。
+/// 判据取像素差：去掉溢出四边形重画一帧，溢出区域必须出现可见差异，且差异方向是
+/// 「红通道变亮」——墨迹是白色，叠在蓝色邻格上只会把红通道提亮；若溢出四边形排在
+/// 邻格背景之前，它会被整块盖掉，差异为零。
+#[test]
+fn synthetic_bold_overflow_ink_is_drawn_over_the_next_cell() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    let (instances, cell_width, cell_height) =
+        synthetic_bold_row([0.0; 4], [0.0, 0.0, 1.0, 1.0], &mut font_pipeline);
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+
+    let overflow = overflow_instance(&instances);
+    assert!(
+        overflow.quad_origin[0] >= cell_width,
+        "溢出四边形必须画在本格之外，实际起点 {} 仍在本格内（本格宽 {cell_width}）",
+        overflow.quad_origin[0],
+    );
+
+    let with_overflow = context.render_to_buffer(&instances, &[]).expect("readback");
+    let without_overflow: Vec<crate::render::CellInstance> = instances
+        .iter()
+        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .copied()
+        .collect();
+    let without_overflow = context
+        .render_to_buffer(&without_overflow, &[])
+        .expect("readback");
+
+    // 溢出区域按像素中心取样：只取落在溢出四边形内的像素列。
+    let overflow_left = overflow.quad_origin[0].floor() as u32;
+    let overflow_right = ((overflow.quad_origin[0] + overflow.quad_size[0]).ceil() as u32).min(50);
+    let mut ink_pixels = 0;
+    for pixel_y in 0..(cell_height as u32).min(50) {
+        for pixel_x in overflow_left..overflow_right {
+            let index = ((pixel_y * 50 + pixel_x) * 4) as usize;
+            if with_overflow[index] == without_overflow[index] {
+                continue;
+            }
+            ink_pixels += 1;
+            assert!(
+                with_overflow[index] > without_overflow[index],
+                "溢出墨迹把邻格的蓝底压暗了 ({pixel_x},{pixel_y})：有溢出 {:?} 无溢出 {:?}",
+                &with_overflow[index..index + 3],
+                &without_overflow[index..index + 3],
+            );
+        }
+    }
+    assert!(
+        ink_pixels > 0,
+        "溢出四边形没有产生任何可见像素：合成粗体右侧的墨迹仍被邻格盖住",
+    );
+}
+
+/// 本格底色不得铺到邻格：加宽本格四边形会把底色染到邻格。
+///
+/// 邻格是透明底的空白格（不发四边形），画面上就是清除色；本格四边形止于单元格
+/// 右缘，溢出部分另由只画墨迹的四边形承载，故邻格区域不得比清除色更红。
+#[test]
+fn synthetic_bold_cell_background_does_not_bleed_into_the_next_cell() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    let (instances, cell_width, cell_height) =
+        synthetic_bold_row([1.0, 0.0, 0.0, 1.0], [0.0; 4], &mut font_pipeline);
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+    let frame = context.render_to_buffer(&instances, &[]).expect("readback");
+
+    // 清除色取自两格之外的画面角落。
+    let corner = ((49 * 50 + 49) * 4) as usize;
+    let clear_red = i32::from(frame[corner]);
+    let clear_green = i32::from(frame[corner + 1]);
+    // 只扫溢出四边形覆盖到的那些像素列：那正是「加宽本格四边形」会染上底色的地方。
+    let overflow = overflow_instance(&instances);
+    let bleed_left = overflow.quad_origin[0].floor() as u32;
+    let bleed_right = ((overflow.quad_origin[0] + overflow.quad_size[0]).ceil() as u32).min(50);
+    assert!(
+        bleed_left >= cell_width.floor() as u32,
+        "溢出区域必须落在邻格里，实际起点 {bleed_left} 早于邻格起点 {}",
+        cell_width.floor() as u32,
+    );
+    for pixel_y in 0..(cell_height as u32).min(50) {
+        for pixel_x in bleed_left..bleed_right {
+            let index = ((pixel_y * 50 + pixel_x) * 4) as usize;
+            let red = i32::from(frame[index]);
+            let green = i32::from(frame[index + 1]);
+            assert!(
+                red - green <= clear_red - clear_green + 8,
+                "本格底色渗到了邻格 ({pixel_x},{pixel_y})：红 {red} 绿 {green}，清除色为红 {clear_red} 绿 {clear_green}",
+            );
+        }
     }
 }
 

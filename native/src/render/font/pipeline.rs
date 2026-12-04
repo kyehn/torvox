@@ -475,13 +475,46 @@ impl FontPipeline {
             foreground: quad.foreground,
             background: quad.background,
             underline_color: quad.deco,
-            quad_size: [
-                quad.size[0].max(draw.atlas_size[0] * self.atlas_width as f32),
-                quad.size[1],
-            ],
+            quad_size: quad.size,
             flags: quad.flags,
             bearing: [draw.bearing_x, bearing_y],
         }
+    }
+
+    /// 字形位图宽于单元格时的溢出四边形：只画墨迹，不铺底色。
+    ///
+    /// 合成粗体/斜体的位图可能宽于单元格。溢出部分落在邻格里：铺本格的底色会把
+    /// 邻格染花，被邻格的背景四边形盖住则右侧墨迹消失（实测合成粗体右侧被裁）。
+    /// 故溢出部分单独成一个只画墨迹的四边形，由调用方排在本行其余实例之后绘制。
+    pub(crate) fn glyph_overflow_instance(
+        &self,
+        instance: &crate::render::CellInstance,
+    ) -> Option<crate::render::CellInstance> {
+        if instance.atlas_size[0] <= 0.0 || instance.atlas_size[1] <= 0.0 {
+            return None;
+        }
+        // 位图宽度（物理像素）：UV 尺寸乘图集像素宽。
+        let bitmap_width = instance.atlas_size[0] * self.atlas_width as f32;
+        let cell_right = instance.quad_origin[0] + instance.quad_size[0];
+        let bitmap_right = instance.quad_origin[0] + instance.bearing[0] + bitmap_width;
+        if bitmap_right <= cell_right {
+            return None;
+        }
+        Some(crate::render::CellInstance {
+            quad_origin: [cell_right, instance.quad_origin[1]],
+            atlas_offset: instance.atlas_offset,
+            atlas_size: instance.atlas_size,
+            foreground: instance.foreground,
+            background: [0.0; 4],
+            underline_color: instance.underline_color,
+            quad_size: [bitmap_right - cell_right, instance.quad_size[1]],
+            flags: ((instance.flags as u32) | crate::render::INSTANCE_INK_ONLY) as f32,
+            // 位图的横向偏移相对溢出四边形左缘：本格左缘在其左侧一个单元宽处。
+            bearing: [
+                instance.bearing[0] - instance.quad_size[0],
+                instance.bearing[1],
+            ],
+        })
     }
 
     /// 当前逻辑字号（sp）。

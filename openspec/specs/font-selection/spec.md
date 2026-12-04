@@ -484,12 +484,12 @@ LRU 的最近使用次序 MUST 仍按帧刷新：每帧每个不同字形刷一�
 
 合成样式测试 MUST 以 FreeType 独立渲染同一常规面作为参照，覆盖中英文的常规、合成粗体、
 合成斜体与合成粗斜体，并比较位图几何、bearing、墨量与灰度覆盖；MUST NOT 用被测实现
-自行生成参照结果。两侧 MUST 使用相同光栅尺寸与未 hinting 口径。
+自行生成参照结果。两侧 MUST 使用相同光栅尺寸与 hinting 口径，并覆盖 1:1 开启 hinting 与高密度关闭 hinting 两条生产路径。
 
 #### Scenario: 中英文合成样式与 FreeType 一致
 
-- **WHEN** 以同一 Regular 面分别渲染 `A` 与 `中` 的四种样式
-- **THEN** 位图尺寸与 bearing 和 FreeType 一致，墨量、灰度误差及墨迹重合度处于光栅器
+- **WHEN** 以同一 Regular 面在 1:1 与高密度尺度分别渲染 `A` 与 `中` 的四种样式
+- **THEN** 两种尺度的位图尺寸与 bearing 都和 FreeType 一致，墨量、灰度误差及墨迹重合度处于光栅器
   边缘差异的限定容差内
 
 ### Requirement: 上报实际供出字形的字体

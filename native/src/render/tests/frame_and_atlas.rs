@@ -524,7 +524,13 @@ fn first_build_leaves_pending_dirty_rect_covering_all_glyphs() {
         test_config(1, text.len() as u32, cell_width, cell_height, cursor, &[]),
         &mut font_pipeline,
     );
-    assert_eq!(instances.len(), text.len(), "每个字形一个 quad");
+    // 每个字形一个 quad；合成斜体把字形顶部向右剪切，越过单元格右缘的字形另带
+    // 一只只画墨迹的补充四边形（承载溢出墨迹，不铺底色）。
+    let glyph_quads = instances
+        .iter()
+        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .count();
+    assert_eq!(glyph_quads, text.len(), "每个字形一个 quad");
     let (rect_x, rect_y, rect_w, rect_h) = font_pipeline
         .take_dirty_rect()
         .expect("构建后必须有待上传脏区（首帧上传契约）");

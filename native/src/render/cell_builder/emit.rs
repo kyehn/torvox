@@ -173,6 +173,9 @@ pub(super) fn append_row_instances(
     // 无搜索高亮（常见情形）时整行跳过逐格查表：`cell_highlight` 要按行号哈希
     // 查表，逐格一次在整屏重建里就是 1920 次哈希；空表在行级一判即知。
     let has_highlights = !highlights_by_row.is_empty();
+    // 溢出四边形（字形位图宽于单元格的部分）单独收集，在本行末尾绘制：
+    // 它们落在邻格里，必须压过邻格的背景四边形，而邻格得先画（它有自己的底色）。
+    let mut overflow_instances: Vec<CellInstance> = Vec::new();
     for cell_data_entry in cell_row {
         // 非法码位由 codepoint_to_char 记录（每个构建都记，不再只有 debug），
         // 避免终端内容缺陷在 release 里被静默替换成方框而不留痕迹。
@@ -286,6 +289,10 @@ pub(super) fn append_row_instances(
         // styled 字面，否则合成）。
         let cell_bold = (cell_data_entry.flags >> cell_flags::BOLD) & 1 == 1;
         let cell_italic = (cell_data_entry.flags >> cell_flags::ITALIC) & 1 == 1;
+        // 带粗/斜属性的单元才需要溢出四边形：合成加粗把轮廓加宽、合成斜体把字形
+        // 顶部向右剪切，两者都把墨迹推到 advance（= 单元格宽）之外，裁掉即缺笔。
+        // 普通字形按历史口径裁在格内（与上游终端一致），故不产生补充四边形。
+        let styled = cell_bold || cell_italic;
         // 组合字形延续符的簇整形（组合记号、emoji ZWJ
         // 序列）：整簇只整形一次，使每个记号落到字体
         // 指定的位置。无附加符的单元完全跳过整形，
@@ -324,7 +331,8 @@ pub(super) fn append_row_instances(
         if let Some(draw) = draw {
             let (atlas_offset, atlas_size, bearing_x) =
                 (draw.atlas_offset, draw.atlas_size, draw.bearing_x);
-            // 合成样式可能比单元格更宽，quad 宽度必须容纳位图，否则右侧墨迹被切掉。
+            // 字形位图宽度单位为物理像素（已乘 raster_scale）；带粗/斜属性时位图可能
+            // 比单元格更宽，那部分由行末的溢出四边形承载（本格四边形保持单元格几何）。
             // 字形位图高度单位为物理像素（已乘 raster_scale）
             // ——与物理网格单元高度同单位，居中回退同样按物理像素给出。
             // 该判定与叠加层共用 `glyph_bearing_y`：两处分叉会让组合记号/ZWJ
@@ -337,20 +345,22 @@ pub(super) fn append_row_instances(
                 cell_height,
             );
             // 方块光标不加修饰：quad 本身就是整格光标盒。
-            instances.push(CellInstance {
+            let glyph_instance = CellInstance {
                 quad_origin,
                 atlas_offset,
                 atlas_size,
                 foreground: effective_foreground,
                 background: effective_background,
                 underline_color: cell_data_entry.underline_color,
-                quad_size: [
-                    quad_size[0].max(atlas_size[0] * font_pipeline.atlas_width as f32),
-                    quad_size[1],
-                ],
+                quad_size,
                 flags: cell_data_entry.flags as f32,
                 bearing: [bearing_x, bearing_y],
-            });
+            };
+            if styled && let Some(overflow) = font_pipeline.glyph_overflow_instance(&glyph_instance)
+            {
+                overflow_instances.push(overflow);
+            }
+            instances.push(glyph_instance);
 
             // 竖线/下划线光标：在字形之上追加细标记（原文颜色不动，
             // 标记盖在上层保证可见）；标记锚在单元盒，不锚字形位图。
@@ -381,7 +391,7 @@ pub(super) fn append_row_instances(
                             quad_origin[0] + glyph.x_offset,
                             quad_origin[1] + glyph.y_offset,
                         ];
-                        instances.push(font_pipeline.shaped_overlay_instance(
+                        let overlay_instance = font_pipeline.shaped_overlay_instance(
                             &info,
                             crate::render::font::OverlayQuad {
                                 origin: shaped_origin,
@@ -392,7 +402,14 @@ pub(super) fn append_row_instances(
                                 flags: cell_data_entry.flags as f32,
                             },
                             cell_height,
-                        ));
+                        );
+                        if styled
+                            && let Some(overflow) =
+                                font_pipeline.glyph_overflow_instance(&overlay_instance)
+                        {
+                            overflow_instances.push(overflow);
+                        }
+                        instances.push(overlay_instance);
                     }
                 }
             } else if !has_merged_glyph {
@@ -412,6 +429,11 @@ pub(super) fn append_row_instances(
                         },
                         cell_height,
                     ) {
+                        if styled
+                            && let Some(overflow) = font_pipeline.glyph_overflow_instance(&overlay)
+                        {
+                            overflow_instances.push(overflow);
+                        }
                         instances.push(overlay);
                     }
                 }
@@ -442,4 +464,7 @@ pub(super) fn append_row_instances(
             }
         }
     }
+    // 溢出四边形最后画：它们只画墨迹，压在本行邻格的背景之上，
+    // 合成粗体/斜体的右侧墨迹才不会被邻格盖掉。
+    instances.extend(overflow_instances);
 }

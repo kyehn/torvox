@@ -57,7 +57,7 @@ fn bold_italic_flags_reach_instance() {
     );
 }
 
-/// 合成粗体比单元格宽时不得裁掉右侧有效像素。
+/// 合成粗体比单元格宽时：本格四边形保持单元格几何，溢出墨迹由行末的补充四边形承载。
 #[test]
 fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
     let cells = vec![cell_data(
@@ -86,17 +86,38 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         None,
     );
     assert!(result.is_some(), "build should succeed");
-    let instance = cache.instances()[0];
-    let glyph_width = instance.atlas_size[0] * font_pipeline.atlas_width as f32;
+    let instances = cache.instances();
+    assert_eq!(
+        instances.len(),
+        2,
+        "溢出部分必须单独成一个补充四边形，排在本格之后"
+    );
+    let glyph_instance = instances[0];
+    let overflow = instances[1];
+    let glyph_width = glyph_instance.atlas_size[0] * font_pipeline.atlas_width as f32;
     assert!(
         glyph_width > cell_width,
         "test requires an overflowing synthetic bold glyph, got {glyph_width} <= {cell_width}",
     );
-    assert!(
-        instance.quad_size[0] >= glyph_width,
-        "quad width {} clips the synthetic bold glyph width {}",
-        instance.quad_size[0],
-        glyph_width,
+    assert_eq!(
+        glyph_instance.quad_size[0], cell_width,
+        "加宽本格四边形会把本格底色铺到邻格",
+    );
+    // 溢出四边形覆盖位图超出单元格的部分，且只画墨迹（不铺底色）。
+    assert_eq!(overflow.quad_origin[0], cell_width);
+    assert_eq!(
+        overflow.quad_size[0],
+        glyph_instance.bearing[0] + glyph_width - cell_width,
+        "溢出四边形必须盖住位图越过单元格右缘的部分",
+    );
+    assert_eq!(
+        overflow.background, [0.0; 4],
+        "溢出部分落在邻格里，不得铺本格的底色",
+    );
+    assert_ne!(
+        overflow.flags as u32 & crate::render::INSTANCE_INK_ONLY,
+        0,
+        "溢出四边形必须只画墨迹",
     );
 
     let glyph = font_pipeline
@@ -114,11 +135,18 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         },
         cell_height,
     );
-    assert!(
-        overlay.quad_size[0] >= glyph.width as f32,
-        "overlay quad width {} clips the synthetic bold glyph width {}",
-        overlay.quad_size[0],
-        glyph.width,
+    assert_eq!(
+        overlay.quad_size[0], cell_width,
+        "加宽叠加四边形会把叠加层底色铺到邻格",
+    );
+    let overlay_overflow = font_pipeline
+        .glyph_overflow_instance(&overlay)
+        .expect("叠加字形的溢出部分同样要有补充四边形");
+    assert_eq!(overlay_overflow.quad_origin[0], cell_width);
+    assert_eq!(
+        overlay_overflow.quad_size[0],
+        overlay.bearing[0] + glyph.width as f32 - cell_width,
+        "叠加字形的溢出四边形必须盖住位图越过单元格右缘的部分",
     );
 }
 

@@ -4,8 +4,6 @@ use freetype_reference::{Library, RenderMode, face::LoadFlag};
 use std::path::Path;
 
 const LOGICAL_FONT_SIZE: f32 = 32.0;
-const RASTER_SCALE: f32 = 2.0;
-const RASTER_SIZE: f32 = LOGICAL_FONT_SIZE * RASTER_SCALE;
 const REFERENCE_BOLD_STRENGTH_EM: f32 = 0.04;
 const REFERENCE_ITALIC_SHEAR: f32 = 0.2126;
 const MAX_INK_DIFFERENCE_RATIO: f64 = 0.005;
@@ -25,17 +23,20 @@ fn freetype_glyph(
     face_index: u32,
     character: char,
     synthesis: GlyphSynthesis,
+    raster_size: f32,
+    hint: bool,
 ) -> RasterizedGlyph {
     let library = Library::init().expect("初始化 FreeType");
     let mut face = library
         .new_face(font_path, face_index as isize)
         .expect("FreeType 打开被测字体面");
-    face.set_char_size(RASTER_SIZE as isize * 64, 0, 72, 72)
+    face.set_char_size(raster_size as isize * 64, 0, 72, 72)
         .expect("FreeType 设置光栅尺寸");
-    face.load_char(
-        character as usize,
-        LoadFlag::NO_HINTING | LoadFlag::NO_BITMAP | LoadFlag::TARGET_NORMAL,
-    )
+    let mut load_flags = LoadFlag::NO_BITMAP | LoadFlag::TARGET_NORMAL;
+    if !hint {
+        load_flags |= LoadFlag::NO_HINTING;
+    }
+    face.load_char(character as usize, load_flags)
     .expect("FreeType 加载轮廓字形");
 
     unsafe {
@@ -48,7 +49,7 @@ fn freetype_glyph(
         );
         if matches!(synthesis, GlyphSynthesis::Bold | GlyphSynthesis::BoldItalic) {
             // FreeType 在 FT_Outline_EmboldenXY 内将强度减半；Swash 的对应移植不减半。
-            let strength = (RASTER_SIZE * REFERENCE_BOLD_STRENGTH_EM * 128.0).round() as i64;
+            let strength = (raster_size * REFERENCE_BOLD_STRENGTH_EM * 128.0).round() as i64;
             let error =
                 freetype_reference::ffi::FT_Outline_Embolden(&mut glyph_slot.outline, strength);
             assert_eq!(
@@ -207,8 +208,8 @@ fn assert_matches_freetype(
     );
 }
 
-fn compare_with_freetype(character: char) {
-    // raster_scale > 1 使被测实现关闭 hinting，与 FreeType::NO_HINTING 使用同一口径。
+fn compare_with_freetype(character: char, raster_scale: f32) {
+    // 与生产路径同一口径：1:1 开启 hinting，高密度关闭；FreeType 同步设置。
     let font_path = find_test_font();
     let mut font_database = fontdb::Database::new();
     font_database
@@ -221,7 +222,7 @@ fn compare_with_freetype(character: char) {
         font_database,
         crate::render::font::glyph_cache::GlyphCache::new(),
     );
-    pipeline.set_raster_scale(RASTER_SCALE);
+    pipeline.set_raster_scale(raster_scale);
     let font_id = pipeline.font_id.expect("隔离字体库的主字体");
     let face_index = pipeline
         .font_system
@@ -236,17 +237,34 @@ fn compare_with_freetype(character: char) {
         GlyphSynthesis::BoldItalic,
     ] {
         let actual = pipeline_glyph(&mut pipeline, character, synthesis);
-        let reference = freetype_glyph(&font_path, face_index, character, synthesis);
+        let reference = freetype_glyph(
+            &font_path,
+            face_index,
+            character,
+            synthesis,
+            LOGICAL_FONT_SIZE * raster_scale,
+            raster_scale <= 1.01,
+        );
         assert_matches_freetype(character, synthesis, &actual, &reference);
     }
 }
 
 #[test]
 fn latin_synthesis_matches_freetype() {
-    compare_with_freetype('A');
+    compare_with_freetype('A', 2.0);
 }
 
 #[test]
 fn cjk_synthesis_matches_freetype() {
-    compare_with_freetype('中');
+    compare_with_freetype('中', 2.0);
+}
+
+#[test]
+fn latin_synthesis_matches_freetype_with_hinting() {
+    compare_with_freetype('A', 1.0);
+}
+
+#[test]
+fn cjk_synthesis_matches_freetype_with_hinting() {
+    compare_with_freetype('中', 1.0);
 }

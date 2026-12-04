@@ -132,6 +132,15 @@ mod gpu_error_recoverability {
 
 // ── GPU 实例类型 ────────────────────────────────────────────────────────
 
+/// 实例标志：只画墨迹，不铺底色。
+///
+/// 字形位图宽于单元格时，溢出部分由独立的补充四边形绘制；该四边形落在邻格里，
+/// 铺自己的底色会把本格的背景染到邻格，故用此位让着色器跳过背景、只输出墨迹。
+///
+/// 位号取 23：实例标志以 f32 传递，只有 2^24 以内的整数能被精确表示，
+/// 再高的位会把样式位一并舍掉。
+pub const INSTANCE_INK_ONLY: u32 = 1 << 23;
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 /// 单个终端单元的 GPU 实例：顶点着色器按此把单元四边形与图集字形画出来。
@@ -150,7 +159,7 @@ pub struct CellInstance {
     pub underline_color: [f32; 4],
     /// 单元四边形的宽高（像素）。
     pub quad_size: [f32; 2],
-    /// 打包的样式标志（位定义见 `cell_flags`）。
+    /// 打包的样式标志（位定义见 `cell_flags`；另有 `INSTANCE_INK_ONLY`）。
     pub flags: f32,
     /// 字形相对单元原点的基线偏移 [x, y]（像素）。
     pub bearing: [f32; 2],

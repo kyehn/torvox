@@ -9,6 +9,9 @@ struct Uniforms {
 @group(0) @binding(1) var atlas_texture: texture_2d<f32>;
 @group(0) @binding(2) var atlas_sampler: sampler;
 
+// 实例标志「只画墨迹」（与 `render::INSTANCE_INK_ONLY` 同源）。
+const INK_ONLY_FLAG: u32 = 8388608u;
+
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
     @location(0) cell_uv: vec2<f32>,
@@ -70,8 +73,9 @@ fn fs_main(
     @location(9) flags: f32,
 ) -> @location(0) vec4<f32> {
     var color: vec4<f32>;
-    // 字形覆盖率（字形位图之外为 0）。Fix F 用它判断默认背景单元格只绘制字形。
-    var glyph_coverage: f32 = 0.0;
+    // 只画墨迹的补充四边形：字形位图宽于单元格时，溢出部分落在邻格里，
+    // 既不能铺本格底色，也不能画文字装饰（那是本格的）。
+    let ink_only = (u32(flags) & INK_ONLY_FLAG) != 0u;
     if has_glyph > 0.5 {
         // World-space cell pixel coordinates in PHYSICAL surface pixels:
         // quad_size is already physical (surface/rows), so multiplying by
@@ -99,8 +103,14 @@ fn fs_main(
         if in_glyph {
             let corrected_uv = uv_offset + glyph_px / uniforms.atlas_size;
             let texel = textureSample(atlas_texture, atlas_sampler, corrected_uv);
-            color = mix(background, foreground, texel.r);
-            glyph_coverage = texel.r;
+            if ink_only {
+                // 墨迹直接叠在已有像素上（邻格背景已在画面里）。
+                color = vec4<f32>(foreground.rgb, foreground.a * texel.r);
+            } else {
+                color = mix(background, foreground, texel.r);
+            }
+        } else if ink_only {
+            color = vec4<f32>(0.0);
         } else {
             color = background;
         }
@@ -110,17 +120,19 @@ fn fs_main(
 
     let f = u32(flags);
     let deco_thickness = 0.06;
-    if (f & 64u) != 0u && cell_uv.y < deco_thickness {
-        color = deco_color;
-    }
-    if (f & 32u) != 0u && abs(cell_uv.y - 0.5) < deco_thickness * 0.5 {
-        color = deco_color;
-    }
-    if (f & 8u) != 0u && cell_uv.y > 1.0 - deco_thickness {
-        color = deco_color;
-    }
-    if (f & 256u) != 0u && abs(cell_uv.y - 0.92) < deco_thickness * 0.4 {
-        color = deco_color;
+    if !ink_only {
+        if (f & 64u) != 0u && cell_uv.y < deco_thickness {
+            color = deco_color;
+        }
+        if (f & 32u) != 0u && abs(cell_uv.y - 0.5) < deco_thickness * 0.5 {
+            color = deco_color;
+        }
+        if (f & 8u) != 0u && cell_uv.y > 1.0 - deco_thickness {
+            color = deco_color;
+        }
+        if (f & 256u) != 0u && abs(cell_uv.y - 0.92) < deco_thickness * 0.4 {
+            color = deco_color;
+        }
     }
 
     if (f & 128u) != 0u {
