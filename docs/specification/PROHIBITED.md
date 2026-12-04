@@ -22,7 +22,7 @@
 - 内嵌 bootstrap，预装发行版。
 - 桌面环境，X11。
 - 无障碍朗读。
-- termux-am
+- termux-am。
 - Termux:Tasker
 - Termux:Boot
 
@@ -36,15 +36,15 @@
 - **光标闪烁速度**：提供调节条，范围与精度须受限。
 - **Shell 启动入口状态**。
 - **修饰键栏布局编辑器**：可以对修饰键栏的布局进行修改（参考 ghostty-android-terminal）。
-  - 不复杂设计，修饰键栏支持的按键种类固定（包括各种常用修饰键）。
+  - 不做复杂设计，修饰键栏支持的按键种类固定（包括各种常用修饰键）。
   - 默认布局和 Termux 完全相同（左侧修饰键栏需要原创）。
   - 修饰键栏支持左右滑动切换多个布局，可以新增/删除/排序，默认：次修饰键栏、主修饰键栏、文本输入框。
   - 编辑器支持预览和长按拖动位置，拖动位置为按键起始坐标。
   - 提供删除和调整按键大小（如 `1*2` 或 `2*2` 以及其他可接受长宽）按钮。
   - 提供“重置为默认”按钮。
 - **自定义终端主题**：支持用户自定义主题，自定义主题可修改（支持预览）和删除（未使用状态下，包括名称也可修改）。
-- **Shizuku 集成开关**。支持从 [Shizuku](https://github.com/rikkaapps/shizuku) 获取权限并提供给 Shell，只为启动入口设置。新会话启动时检查权限如果已打开开关但未被实际授权显示对话框提示提供两个选项：关闭 Shizuku 集成开关/关闭会话（无其他会话时应用退出），Shizuku 需要 `adb shell /data/app/~~Sa3_liMwmjUIoWwNMF_x7w==/moe.shizuku.privileged.api-No2vLGXjkKhlYU6TcXtuHg==/lib/arm64/libshizuku.so` 类似命令激活
+- **Shizuku 集成开关**。支持从 [Shizuku](https://github.com/rikkaapps/shizuku) 获取权限并提供给 Shell，仅为启动入口设置。新会话启动时检查权限；如果已打开开关但未获实际授权，则显示对话框，提供“关闭 Shizuku 集成开关”和“关闭会话”两个选项（无其他会话时应用退出）。Shizuku 需要通过 `adb shell /data/app/~~Sa3_liMwmjUIoWwNMF_x7w==/moe.shizuku.privileged.api-No2vLGXjkKhlYU6TcXtuHg==/lib/arm64/libshizuku.so` 类似命令激活。
 
 ## 配置文件
 
-- 解析 `termux.float.properties`
+- 解析 `termux.float.properties`。

@@ -1,8 +1,8 @@
 # 设计
 
-- 文中“有 `a` `b` `c` 项”的描述指有且只有，不得增加未声明行为。
-- 未声明的实现细节可参考 [termux-app](https://github.com/termux/termux-app/tree/github-releases/v0.119.0-beta.3) 与 [ghostty-android-terminal](https://github.com/sylirre/ghostty-android-terminal) 以及 [termlib](https://github.com/connectbot/termlib) 同时遵循最佳实践。
-- 文档中出现的如 `/data/data/com.termux/` 等描述是为了清晰地表示路径等信息，代码中不得对此硬编码
+- 文中“有 `a`、`b`、`c` 项”的描述指有且只有，不得增加未声明行为。
+- 未声明的实现细节可参考 [termux-app](https://github.com/termux/termux-app/tree/github-releases/v0.119.0-beta.3)、[ghostty-android-terminal](https://github.com/sylirre/ghostty-android-terminal) 和 [termlib](https://github.com/connectbot/termlib)，并遵循最佳实践。
+- 文档中出现的如 `/data/data/com.termux/` 等描述是为了清晰地表示路径等信息，代码中不得对此硬编码。
 
 ---
 
@@ -66,7 +66,7 @@
 
 - `libghostty-vt` / `libghostty-vt-sys` 跟踪 git master rev，无本地补丁。
 
-- 使用 governor、roxmltree、unicode-script 等 crate
+- 使用 `governor`、`roxmltree`、`unicode-script` 等 crate。
 
 ### Kotlin
 
@@ -82,15 +82,15 @@
 
 ## 设置
 
-- **字体大小**：提供调节条，支持双指捏合缩放。默认字号按屏宽自适应，调节条的步长和范围必须合理并且是实际可设置数值，即渲染情况应该和设置 UI 一致。调节条与捏合缩放的精度和范围应当一致，精度 1 sp
+- **字体大小**：提供调节条，支持双指捏合缩放。默认字号按屏宽自适应，调节条的步长和范围必须合理并且是实际可设置数值，即渲染情况应该和设置 UI 一致。调节条与捏合缩放的精度和范围应当一致，精度为 1 sp。
 - **字体选择**：显示当前设置的主字体（默认使用 `/system/etc/fonts.xml` 的 monospace 字体），支持从字体列表中选择字体。
   - 完整字体列表只在实际显示字体列表时获取，字体列表需要被缓存直到应用关闭
   - 系统不存在 `fonts.xml` 或其内容无法解析，软件输出日志并崩溃退出，不做复杂处理。
   - 相关设置出现错误时（如默认字体设置错误）重置设置数据。
   - 从不复制/移动文件。
-  - `/data/data/com.termux/files/home/.termux/font.ttf` 或 `/data/data/com.termux/files/home/.config/termux/font.ttf`（也支持 ttc otf 等格式）如果存在设置为主字体。
+  - `/data/data/com.termux/files/home/.termux/font.ttf` 或 `/data/data/com.termux/files/home/.config/termux/font.ttf`（也支持 `ttc`、`otf` 等格式）如果存在则设置为主字体。
   - 支持多字重字体、动态字体文件。
-  - 如果文件夹 `/data/data/com.termux/files/home/.termux/fonts` 或 `/data/data/com.termux/files/home/.config/termux/fonts` 存在则加入字体扫描路径并显示其中字体在字体列表。
+  - 如果目录 `/data/data/com.termux/files/home/.termux/fonts` 或 `/data/data/com.termux/files/home/.config/termux/fonts` 存在，则将其加入字体扫描路径，并在字体列表中显示其中的字体。
   - 只有一项主字体选择，不支持粗体/斜体单独设置，粗体/斜体跟随主字体。
   - 字体列表无重复项，“DroidSans”和“Droid Sans”以及“Droid Sans Regular”重复，要求外部库 API 提供正确的字体列表。
   - 字体列表中不展示“系统默认”等含糊选项，不显示不存在的字体，不使用硬编码，字体列表不提供“从文件加载”选项。
@@ -101,7 +101,7 @@
   - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark flexoki-light flexoki horizon_dark kanagawa_wave kanagawa_dragon miasma solarized_osaka_day solarized_osaka rose_pine_moon rose_pine_dawn rose_pine，不得转换名称，不使用 Dracula Plus 命名
   - 默认主题在第一次使用时即被应用。
   - 主题效果支持预览，主题名称不在预览框内，而是在其下方，长主题名称可以被正常显示。
-- **Shell 启动入口**。支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
+- **Shell 启动入口**：支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
   - 默认列表为空。
   - “名称”不可重复
   - “Shell 启动入口命令行”可以为空，保存时不检查文本，不检查路径是否存在，不检查参数是否合法。
@@ -112,7 +112,7 @@
 - **Bootstrap**：支持 URL 与本地文件安装。
   - 提供 Termux 预设选项，不提供旧版本如 `apt-android-5 2022.04.28-r6`，从 `termux-app/app/build.gradle` 提取逻辑。
   - 原子化替换 `/data/data/com.termux/files/usr/` 目录，下载/安装前目录 `/data/data/com.termux/files/usr-staging` 如果存在则拒绝执行，原 `usr` 重命名为 `usr.xxxxx`（随机后缀），安装完成后旧目录由用户手动删除，不自动删除。
-  - 使用 context.cacheDir 保存临时文件
+  - 使用 `context.cacheDir` 保存临时文件。
   - 不限制安装包大小
   - 不进行任何 SHA-256 校验或其他类似检查，所有文件中亦不得保存此类数据，不考虑传输安全。
   - 尽量避免非必要的文件复制，不得考虑“安装时文件变动”等用户不会做的事。
@@ -145,11 +145,11 @@
   - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段
   - 长按无内容区域：仅反色该单元格；剪贴板有文本时显示粘贴，无文本时不显示菜单。
   - 控制柄/菜单等样式遵循 Termux 设计和系统样式。
-  - 选区随滚动跟随，支持宽字符吸附 交叉交换归属 拖动时隐藏菜单 下缘拖动逐行滚动
+  - 选区随滚动跟随，支持宽字符吸附、交叉交换归属、拖动时隐藏菜单、下缘拖动逐行滚动。
   - 上下滑动终端时保持选区状态
   - 选区行间无空隙
   - 全选时尾部空行不入选
-  - 不得支持 双击 三击 多击选择
+  - 不得支持双击、三击、多击选择。
   - 全选后复制功能必须能够正常工作，全选只涉及有内容区域。
   - 弹出菜单尽量不遮挡被选择文本（全选时可能无法满足），保持合理位置，包括变更选择范围后，按钮一次点击即生效无需重复点击，菜单必须出现在终端页面内，不得溢出到修饰键栏，更不得溢出到屏幕外，亦不得隐藏，参考 Termux 实现。
   - 链接识别仅查询 `libghostty-vt` 的 OSC 8 超链接，不扫描纯文本裸 URL，不检查链接的实际可用性，点击后交系统 API 跳转。
@@ -192,7 +192,7 @@
 - CTRL、ALT 等粘滞键点击切换一次性激活，发送带修饰键的按键后消费一次性状态。激活反馈为文字/背景变化与短促缩放，不做双击持久或其他复杂操作。
 - 动画/逻辑与 Termux 基本一致，动画简短、不复杂、不卡顿、快速、不浪费时间。
 - 布局与 Termux 保持一致
-- 支持左右滑动在按键页与文本输入页之间切换,和 Termux 实现一致。
+- 支持左右滑动在按键页与文本输入页之间切换，和 Termux 实现一致。
 - 修饰键栏不被输入法遮挡，在输入法弹出/隐藏时跟随移动。
 - **文本搜索输入框**：当文本搜索时，文本搜索输入框取代修饰键栏位置，显示文本输入框、当前位置/总匹配数、上一个、下一个、关闭等按钮。
   - 使用 `libghostty-vt` 提供的功能
@@ -221,9 +221,9 @@
   - 列表只在打开时刷新，标题由一次批量查询按会话顺序取回。
   - 切换会话时清空上一会话的选区。
 - **添加会话按钮**：支持点击和长按，长按显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
-- “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态 、显示状态、会话/渲染缓存 等，不得终止进程。终端页面应该干净，没有残余内容。
+- “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
 - 文本搜索按钮。
-- 显示 / 隐藏输入法按钮。
+- 显示/隐藏输入法按钮。
 - 设置按钮。
 
 ## 应用快捷方式 shortcuts
@@ -242,5 +242,5 @@
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
 - 异常消耗资源时尽快尽早主动退出，不要降级强撑
-- 参考 termux-app 导出 TermuxActivity SettingsActivity RunCommandService TermuxService，无强一致性要求，允许合理的缺失
+- 参考 termux-app 导出 `TermuxActivity`、`SettingsActivity`、`RunCommandService`、`TermuxService`，无强一致性要求，允许合理的缺失。
 - 不检查电池优化，被杀后不自动重启
