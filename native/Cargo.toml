@@ -27,7 +27,7 @@ pollster = "1"
 etagere = "0.3"
 jni = { version = "0.22", default-features = false }
 libc = "0.2"
-libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "d3a306c539b9049df22b2bb38bd5449fb4406ab1", features = [
+libghostty-vt = { git = "https://github.com/Uzaaft/libghostty-rs", rev = "36a4ddd5f96aaf0138ea00915cfa5616620b531f", features = [
   "log",
   "png",
 ] }
