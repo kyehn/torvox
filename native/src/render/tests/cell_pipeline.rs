@@ -1141,3 +1141,79 @@ fn synthetic_bold_cell_background_does_not_bleed_into_the_next_cell() {
 // ══════════════════════════════════════════════════════════════════════
 // Dirty-band computation (render-vulkan-performance)
 // ══════════════════════════════════════════════════════════════════════
+
+/// 彩色 emoji 必须经真实 WGSL 管线保留 RGB，而不是被终端前景色替换成单色。
+#[test]
+fn color_emoji_rgba_survives_the_gpu_pipeline() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let instances = build_instances(
+        &[test_cell_data('😀' as u32, 0, 0)],
+        test_config(1, 1, cell_width, cell_height, test_cell_cursor(false), &[]),
+        &mut font_pipeline,
+    );
+    assert!(
+        instances
+            .iter()
+            .any(|instance| instance.flags as u32 & crate::render::INSTANCE_COLOR_BITMAP != 0),
+        "彩色 emoji 实例必须携带 RGBA 合成标志"
+    );
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+
+    let frame = context.render_to_buffer(&instances, &[]).expect("readback");
+    let chromatic_pixels = frame
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] > 0 && (pixel[0] != pixel[1] || pixel[1] != pixel[2]))
+        .count();
+    assert!(
+        chromatic_pixels > 0,
+        "GPU 输出必须包含彩色字形像素，不得把 RGB 压成单色"
+    );
+}
+
+/// COLR 的预乘 RGBA 不得再次乘 alpha；否则彩色边缘会被人为压暗。
+#[test]
+fn colr_premultiplied_rgba_is_not_multiplied_twice() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut atlas = vec![0_u8; 256 * 256 * 4];
+    atlas[..4].copy_from_slice(&[100, 50, 25, 128]);
+    context.upload_atlas(&atlas, 256, 256, None);
+    let instance = crate::render::CellInstance {
+        quad_origin: [0.0, 0.0],
+        atlas_offset: [0.0, 0.0],
+        atlas_size: [1.0 / 256.0, 1.0 / 256.0],
+        foreground: [1.0; 4],
+        background: [0.0, 0.0, 1.0, 1.0],
+        underline_color: [1.0; 4],
+        quad_size: [1.0, 1.0],
+        flags: (crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_PREMULTIPLIED_ALPHA)
+            as f32,
+        bearing: [0.0, 0.0],
+    };
+
+    let frame = context
+        .render_to_buffer(&[instance], &[])
+        .expect("readback");
+    assert_eq!(frame[0], 100, "预乘 R 不得再次乘 alpha");
+    assert_eq!(frame[1], 50, "预乘 G 不得再次乘 alpha");
+    assert!(
+        (151..=153).contains(&frame[2]),
+        "B 应是 25 + 蓝底 255 × (1 − 128/255)，实际 {}",
+        frame[2]
+    );
+}

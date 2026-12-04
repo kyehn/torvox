@@ -1,0 +1,90 @@
+//! COLR v1 的平台补充光栅：Swash 不支持该格式时，向 Android Skia 请求单字形 RGBA。
+#![cfg(target_os = "android")]
+
+use jni::objects::{JByteArray, JValue};
+use jni::{JavaVM, jni_sig, jni_str};
+use std::sync::OnceLock;
+
+static JAVA_VM: OnceLock<JavaVM> = OnceLock::new();
+
+/// 缓存 `JNI_OnLoad` 收到的 VM；后续补充光栅可在渲染线程附着。
+pub(crate) fn initialize_java_vm(vm: *mut std::ffi::c_void) {
+    // SAFETY: 该指针由 JVM 在 JNI_OnLoad 时传入，进程生命周期内有效。
+    crate::render::font::install_colr_v1_rasterizer(rasterize_colr_glyph);
+    let vm = unsafe { JavaVM::from_raw(vm.cast()) };
+    let _ = JAVA_VM.set(vm);
+}
+
+/// 以平台 Skia 光栅化一个 COLR v1 字形。
+pub(crate) fn rasterize_colr_glyph(
+    font_path: &str,
+    face_index: u32,
+    code_point: char,
+    raster_size: f32,
+) -> Option<swash::scale::image::Image> {
+    let result: jni::errors::Result<Option<swash::scale::image::Image>> =
+        JAVA_VM.get()?.attach_current_thread(|env| {
+            let path = env.new_string(font_path)?;
+            let arguments = [
+                JValue::Object(&path),
+                JValue::Int(face_index as jni::sys::jint),
+                JValue::Int(code_point as jni::sys::jint),
+                JValue::Float(raster_size),
+            ];
+            let result = env.call_static_method(
+                jni_str!("terminal/emulator/bridge/NativeBridge"),
+                jni_str!("rasterizeColrGlyph"),
+                jni_sig!("(Ljava/lang/String;IIF)[B"),
+                &arguments,
+            )?;
+            let object = result.l()?;
+            // SAFETY: 方法签名声明返回 byte[]，对象来自当前 JNI 帧，随后立即复制出字节。
+            let array = unsafe { JByteArray::from_raw(env, object.into_raw()) };
+            let packed = env.convert_byte_array(&array)?;
+            Ok(decode_packed_glyph(packed))
+        });
+    match result {
+        Ok(image) => image,
+        Err(error) => {
+            log::error!("COLR v1 platform rasterization failed: {error}");
+            None
+        }
+    }
+}
+
+fn decode_packed_glyph(packed: Vec<u8>) -> Option<swash::scale::image::Image> {
+    const HEADER_BYTES: usize = 16;
+    if packed.len() < HEADER_BYTES {
+        log::error!("COLR v1 packed glyph is shorter than its header");
+        return None;
+    }
+    let integer = |offset: usize| {
+        i32::from_le_bytes(packed[offset..offset + 4].try_into().expect("四字节头字段"))
+    };
+    let width = integer(0);
+    let height = integer(4);
+    let left = integer(8);
+    let top = integer(12);
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let pixel_bytes = width as usize * height as usize * 4;
+    if packed.len() - HEADER_BYTES != pixel_bytes {
+        log::error!(
+            "COLR v1 packed glyph length mismatch: {} != {pixel_bytes}",
+            packed.len() - HEADER_BYTES
+        );
+        return None;
+    }
+    Some(swash::scale::image::Image {
+        source: swash::scale::Source::ColorBitmap(swash::scale::StrikeWith::BestFit),
+        content: swash::scale::image::Content::Color,
+        placement: swash::zeno::Placement {
+            left,
+            top,
+            width: width as u32,
+            height: height as u32,
+        },
+        data: packed[HEADER_BYTES..].to_vec(),
+    })
+}

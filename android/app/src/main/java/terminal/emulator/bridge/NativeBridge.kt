@@ -1,10 +1,17 @@
 package terminal.emulator.bridge
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import terminal.emulator.runtime.LogUtil
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -440,14 +447,85 @@ object NativeBridge {
     /**
      * 原生接受的光栅缩放（sp→px 系数）区间 `[min, max]`：原生为唯一真源。
      *
+
      * Kotlin MUST NOT 自带一份副本——它与原生 `setRasterScale` 的守卫一旦漂移，
+
      * 字号上界（`SettingsRepository.fontSizeMaxSp` 以该系数为分母）就会用被原生
+
      * 拒收的系数算出，重新出现「设置条范围与实际可设置范围不一致」。
+
      */
     @JvmStatic external fun getRasterScaleRange(): FloatArray?
 
     /** 字体信息打包字节（布局见 `FontInfo.fromPacked`），渲染器未初始化时为 null。 */
     @JvmStatic external fun getFontInfo(): ByteArray?
+
+    /**
+     * 用 Android Skia 光栅化一个 COLR v1 字形。
+     *
+     * 返回小端 `width/height/left/top` 四个 i32，后接等尺寸 RGBA 像素；无法光栅化时
+     * 返回 null。只服务原生 Swash 不支持的 COLR v1，不参与普通字体或逐帧渲染。
+     */
+    @JvmStatic
+    fun rasterizeColrGlyph(path: String, faceIndex: Int, codePoint: Int, sizePx: Float): ByteArray? {
+        if (faceIndex != 0 || sizePx <= 0f || !File(path).isFile) return null
+        return try {
+            val typeface = Typeface.createFromFile(path)
+            if (typeface == Typeface.DEFAULT) {
+                LogUtil.warn(TAG, "COLR v1: unable to load font")
+                return null
+            }
+            val paint =
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    this.typeface = typeface
+                    textSize = sizePx
+                    color = Color.WHITE
+                }
+            val side = (sizePx * 2).toInt().coerceAtLeast(8)
+            val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val baseline = -paint.fontMetrics.ascent.toInt()
+            Canvas(bitmap).drawText(String(Character.toChars(codePoint)), 0f, baseline.toFloat(), paint)
+
+            var minX = side
+            var minY = side
+            var maxX = -1
+            var maxY = -1
+            for (pixelY in 0 until side) {
+                for (pixelX in 0 until side) {
+                    if (Color.alpha(bitmap.getPixel(pixelX, pixelY)) != 0) {
+                        minX = minOf(minX, pixelX)
+                        minY = minOf(minY, pixelY)
+                        maxX = maxOf(maxX, pixelX)
+                        maxY = maxOf(maxY, pixelY)
+                    }
+                }
+            }
+            if (maxX < 0) return null
+
+            val width = maxX - minX + 1
+            val height = maxY - minY + 1
+            val packed =
+                ByteBuffer.allocate(16 + width * height * 4)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+            packed.putInt(width)
+            packed.putInt(height)
+            packed.putInt(minX)
+            packed.putInt(baseline - minY)
+            for (pixelY in minY..maxY) {
+                for (pixelX in minX..maxX) {
+                    val pixel = bitmap.getPixel(pixelX, pixelY)
+                    packed.put(Color.red(pixel).toByte())
+                    packed.put(Color.green(pixel).toByte())
+                    packed.put(Color.blue(pixel).toByte())
+                    packed.put(Color.alpha(pixel).toByte())
+                }
+            }
+            packed.array()
+        } catch (exception: Exception) {
+            LogUtil.warn(TAG, "COLR v1 rasterization failed (${exception.javaClass.simpleName})")
+            null
+        }
+    }
 
     /**
      * 推进全部会话的终端状态（输出灌入 VT、收割 VT 副作用、事件入队），但不消费事件。

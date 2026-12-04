@@ -40,6 +40,7 @@ fn level_to_android(level: Level) -> i32 {
 /// （2026-10-02 真机启动崩溃即为此）。`#[unsafe(no_mangle)]` 是 JNI 的 ABI 约定。
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(_vm: *mut c_void, _reserved: *mut c_void) -> i32 {
+    super::initialize_java_vm(_vm);
     init();
     JNI_VERSION_1_6
 }

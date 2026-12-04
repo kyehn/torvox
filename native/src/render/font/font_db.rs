@@ -213,6 +213,32 @@ pub(crate) fn load_family_files(font_database: &mut fontdb::Database, files: &[S
     loaded > 0
 }
 
+/// 按需装入 `lang="und-Zsye"` 的 emoji 族，返回是否新增了字体文件。
+///
+/// 这些族不属于「无 name 无 lang」的符号层，也不属于当前区域族，故最小常驻库
+/// 不会包含它们。只有真正遇到 emoji 码位时才装入，避免为不显示 emoji 的会话
+/// 常驻大型彩色位图字体。
+#[cfg(target_os = "android")]
+pub(crate) fn load_emoji_faces(font_database: &mut fontdb::Database) -> bool {
+    let document = system_fonts_xml_document_or_fatal();
+    let missing: Vec<String> = document
+        .families
+        .lang_fallbacks
+        .iter()
+        .filter(|(lang, _)| lang == "und-Zsye")
+        .flat_map(|(_, files)| files.iter().map(|(filename, _)| filename.clone()))
+        .filter(|filename| !font_file_is_loaded(font_database, filename))
+        .collect();
+    if missing.is_empty() {
+        return false;
+    }
+    let loaded = load_family_files(font_database, &missing);
+    if loaded {
+        log::debug!("FONT_LOAD: 按需补装 {} 个 emoji 字体文件", missing.len());
+    }
+    loaded
+}
+
 /// 字体族索引项：`display_name` 是展示用原始族名，`files` 是字体文件定位串。
 /// 系统族存 `fonts.xml` 里的裸文件名（加载时经平台字体目录表解析）；用户投放族存
 /// 绝对路径——它不在任何字体目录内，只留文件名会在按需装入时解析到别的文件或解析不到。

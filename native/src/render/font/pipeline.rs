@@ -1,6 +1,8 @@
 //! FontPipeline：字体加载、字形光栅化与图集管理。
 
 use cosmic_text::FontSystem;
+#[cfg(target_os = "android")]
+use unicode_properties::UnicodeEmoji;
 
 use super::{
     ASCII_UPPER_BOUND, ATLAS_BYTES_PER_PIXEL, CJK_IDEOGRAPHIC_START, GlyphInfo, GlyphKey,
@@ -445,6 +447,8 @@ impl FontPipeline {
             bearing_x,
             placement_top: info.placement.top as f32,
             height_px: info.height as f32,
+            is_color: info.is_color,
+            premultiplied_alpha: info.premultiplied_alpha,
         }
     }
 
@@ -476,7 +480,7 @@ impl FontPipeline {
             background: quad.background,
             underline_color: quad.deco,
             quad_size: quad.size,
-            flags: quad.flags,
+            flags: (quad.flags as u32 | draw.instance_flags()) as f32,
             bearing: [draw.bearing_x, bearing_y],
         }
     }
@@ -554,17 +558,18 @@ impl FontPipeline {
     fn private_use_glyph_is_real(
         &mut self,
         font_id: fontdb::ID,
+        character: char,
         glyph_id: swash::GlyphId,
         synthesis: GlyphSynthesis,
     ) -> bool {
         if self
-            .glyph_information_from_font_with_synthesis(font_id, glyph_id, synthesis)
+            .glyph_information_from_font_with_synthesis(font_id, character, glyph_id, synthesis)
             .is_none()
         {
             return false;
         }
         if self
-            .glyph_information_from_font_with_synthesis(font_id, 0, synthesis)
+            .glyph_information_from_font_with_synthesis(font_id, '\0', 0, synthesis)
             .is_none()
         {
             return true;
@@ -643,6 +648,7 @@ impl FontPipeline {
             .filter(|&glyph| glyph != 0)?;
         let info = self.glyph_information_from_font_with_synthesis(
             style_id,
+            ch,
             glyph_id,
             GlyphSynthesis::None,
         )?;
@@ -757,6 +763,7 @@ impl FontPipeline {
             && cached_glyph_id != 0
             && let Some(info) = self.glyph_information_from_font_with_synthesis(
                 cached_font_id,
+                ch,
                 cached_glyph_id,
                 synthesis,
             )
@@ -804,10 +811,11 @@ impl FontPipeline {
         if is_nerd_private_use
             && glyph_id != 0
             && !self.caches.unresolvable_glyphs.contains(&ch)
-            && self.private_use_glyph_is_real(primary_font_id, glyph_id, synthesis)
+            && self.private_use_glyph_is_real(primary_font_id, ch, glyph_id, synthesis)
         {
             let info = self.glyph_information_from_font_with_synthesis(
                 primary_font_id,
+                ch,
                 glyph_id,
                 synthesis,
             )?;
@@ -833,6 +841,13 @@ impl FontPipeline {
         // 私用区字符即使主字体映射成功也必须走链：多数字体把 PUA 映射到
         // .notdef（豆腐块），非零字形号并不代表真的有字形。
         if glyph_id == 0 || is_nerd_private_use {
+            // emoji 族不属于最小常驻库；只有真正需要时才按 fonts.xml 的 und-Zsye 声明补装。
+            // 新字面会让此前的整形与负缓存失效，但已落图集的字形仍可继续使用。
+            #[cfg(target_os = "android")]
+            if ch.is_emoji_char() && super::font_db::load_emoji_faces(self.font_system.db_mut()) {
+                self.fallback_generation = self.fallback_generation.wrapping_add(1);
+                self.clear_identity_caches();
+            }
             // 先收集 id：链会借用 self 的字段，与循环内的 &mut self 渲染调用冲突。
             let cjk_fallback_ids: Vec<fontdb::ID> = self.cjk_fallback_ids.clone();
             for fallback_id in cjk_fallback_ids {
@@ -840,8 +855,12 @@ impl FontPipeline {
                 // 重入 `with_face_data` 重建 charmap（字体文件重新 mmap）。
                 if let Some(fid) = self.face_glyph_id(fallback_id, ch)
                     && fid != 0
-                    && let Some(result) =
-                        self.glyph_information_from_font_with_synthesis(fallback_id, fid, synthesis)
+                    && let Some(result) = self.glyph_information_from_font_with_synthesis(
+                        fallback_id,
+                        ch,
+                        fid,
+                        synthesis,
+                    )
                     && result.width > 0
                     && result.height > 0
                 {
@@ -879,8 +898,8 @@ impl FontPipeline {
             // .notdef 出图——与扫描失败时的可见结果完全一致，只是省掉了扫描。
             if !self.caches.unresolvable_glyphs.contains(&ch)
                 && let Some((scan_id, scan_gid)) = self.find_glyph_anywhere(ch)
-                && let Some(result) =
-                    self.glyph_information_from_font_with_synthesis(scan_id, scan_gid, synthesis)
+                && let Some(result) = self
+                    .glyph_information_from_font_with_synthesis(scan_id, ch, scan_gid, synthesis)
                 && result.width > 0
                 && result.height > 0
             {
@@ -894,8 +913,12 @@ impl FontPipeline {
         }
 
         // ── 回退到主字体 ────────────────────────────────────────────────────
-        let result =
-            self.glyph_information_from_font_with_synthesis(primary_font_id, glyph_id, synthesis)?;
+        let result = self.glyph_information_from_font_with_synthesis(
+            primary_font_id,
+            ch,
+            glyph_id,
+            synthesis,
+        )?;
         // 只记真字形：字形号 0 是 .notdef（空心方框），记进去会让后续命中缓存时
         // 直接返回豆腐块，把本该由回退层/全库扫描给出的真字形顶掉。
         // 私用区同样不记：那里的主字体字形多半也是 .notdef，而私用区的正解在

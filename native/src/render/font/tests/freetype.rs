@@ -37,7 +37,7 @@ fn freetype_glyph(
         load_flags |= LoadFlag::NO_HINTING;
     }
     face.load_char(character as usize, load_flags)
-    .expect("FreeType 加载轮廓字形");
+        .expect("FreeType 加载轮廓字形");
 
     unsafe {
         // SAFETY：load_char 成功后 glyph 槽归 face 独占；此处仅在 render_glyph 前修改其轮廓。
@@ -113,7 +113,7 @@ fn pipeline_glyph(
         .filter(|&glyph_id| glyph_id != 0)
         .unwrap_or_else(|| panic!("被测字体必须覆盖 {character:?}"));
     let info = pipeline
-        .glyph_information_from_font_with_synthesis(font_id, glyph_id, synthesis)
+        .glyph_information_from_font_with_synthesis(font_id, character, glyph_id, synthesis)
         .unwrap_or_else(|| panic!("光栅化 {character:?} {synthesis:?}"));
     RasterizedGlyph {
         width: info.width as usize,

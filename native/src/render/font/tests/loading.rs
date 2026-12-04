@@ -221,7 +221,7 @@ fn rebuild_atlas_preserves_synthesis_keyed_entries() {
     let glyph_id = pipeline.caches.ascii_glyph_ids['A' as usize].expect("ascii gid cached");
     let font_id = pipeline.font_id.expect("primary font set");
     let italic = pipeline
-        .glyph_information_from_font_with_synthesis(font_id, glyph_id, GlyphSynthesis::Italic)
+        .glyph_information_from_font_with_synthesis(font_id, 'A', glyph_id, GlyphSynthesis::Italic)
         .expect("synthesized italic A");
     assert!(
         italic.width > 0 && italic.height > 0,

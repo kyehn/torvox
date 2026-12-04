@@ -60,6 +60,9 @@ wgpu = { version = "30", default-features = false, features = [
 ] }
 wgpu-types = "30"
 
+[target.'cfg(target_os = "android")'.dependencies]
+unicode-properties = "0.1"
+
 [dev-dependencies]
 criterion = { version = "0.8", default-features = false, features = [
   "cargo_bench_support",

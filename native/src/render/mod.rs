@@ -1,13 +1,9 @@
 //! GPU 渲染管线：wgpu 实例管理、图集与字形渲染，无 CPU/Canvas 回退路径。
 //! [`font`] 负责整形与光栅化，`pipeline` 构建管线，`pass` 驱动逐帧渲染。
 //!
-//! 图集的覆盖率纹理用 `Rgba8Unorm`，且覆盖率被写进**全部四个通道**
-//! （`font/atlas` 的 Mask 分支写 R=G=B=A=alpha；有色字形分支写
-//! R=G=B=alpha、A=255）。形式上仍是 `Rgba8Unorm`，语义上只有 `.r` 被消费——
-//! 着色器按 `texel.r` 解析覆盖率，其余通道不参与任何判定。
-//! 且它是**线性**非 sRGB 格式：覆盖率数据本就在线性空间，GPU 采样时不做 gamma 校正。
-//! （此前此处写「R 通道为覆盖率，GBA 为 0」，与实际写入不符——照它改图集会静默
-//! 改变每个抗锯齿字形边缘的颜色。）
+//! 图集纹理由普通字形与彩色位图共用 `Rgba8Unorm`：普通字形把同一覆盖率写进
+//! 全部四个通道，着色器按 `texel.r` 取遮罩；彩色位图保留原始 RGBA，着色器按
+//! `texel.rgb` 与 `texel.a` 做 alpha 合成。格式不是 sRGB，采样时不做 gamma 转换。
 
 // ── 子模块 ──────────────────────────────────────────────────────────────
 /// 字形管线：字体选择、光栅化、整形与图集缓存。
@@ -140,6 +136,13 @@ mod gpu_error_recoverability {
 /// 位号取 23：实例标志以 f32 传递，只有 2^24 以内的整数能被精确表示，
 /// 再高的位会把样式位一并舍掉。
 pub const INSTANCE_INK_ONLY: u32 = 1 << 23;
+
+/// 实例标志：图集内容是带独立 RGBA 的彩色位图，而非单色覆盖率遮罩。
+/// 取尚空闲的 bit 10，避免挤占终端样式位与 `INSTANCE_INK_ONLY`。
+pub const INSTANCE_COLOR_BITMAP: u32 = 1 << 10;
+
+/// 实例标志：彩色位图使用预乘 alpha（COLR），而非独立 RGB 与 alpha（CBDT/CBLC）。
+pub const INSTANCE_PREMULTIPLIED_ALPHA: u32 = 1 << 11;
 
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]

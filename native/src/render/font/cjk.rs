@@ -106,8 +106,7 @@ impl FontPipeline {
             }
         }
         // 库顺序即 fonts.xml 文档顺序，平台自身的优先级，不重排。
-        // 彩色字体（如 Noto Color Emoji）的 charmap 命中无法被 swash 描边，
-        // 逐个跳过直到第一个能真正渲染的候选。
+        // 逐个尝试直到第一个能真正出图的候选：矢量轮廓与彩色位图均可。
         for (id, gid) in candidates {
             if let Some(info) = self.glyph_information_from_font(id, ch, gid)
                 && info.width > 0

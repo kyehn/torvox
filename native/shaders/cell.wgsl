@@ -9,8 +9,10 @@ struct Uniforms {
 @group(0) @binding(1) var atlas_texture: texture_2d<f32>;
 @group(0) @binding(2) var atlas_sampler: sampler;
 
-// 实例标志「只画墨迹」（与 `render::INSTANCE_INK_ONLY` 同源）。
+// 实例标志「只画墨迹」与「彩色位图」（与 render 模块常量同源）。
 const INK_ONLY_FLAG: u32 = 8388608u;
+const COLOR_BITMAP_FLAG: u32 = 1024u;
+const PREMULTIPLIED_ALPHA_FLAG: u32 = 2048u;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -76,6 +78,8 @@ fn fs_main(
     // 只画墨迹的补充四边形：字形位图宽于单元格时，溢出部分落在邻格里，
     // 既不能铺本格底色，也不能画文字装饰（那是本格的）。
     let ink_only = (u32(flags) & INK_ONLY_FLAG) != 0u;
+    let color_bitmap = (u32(flags) & COLOR_BITMAP_FLAG) != 0u;
+    let premultiplied_alpha = (u32(flags) & PREMULTIPLIED_ALPHA_FLAG) != 0u;
     if has_glyph > 0.5 {
         // World-space cell pixel coordinates in PHYSICAL surface pixels:
         // quad_size is already physical (surface/rows), so multiplying by
@@ -103,7 +107,19 @@ fn fs_main(
         if in_glyph {
             let corrected_uv = uv_offset + glyph_px / uniforms.atlas_size;
             let texel = textureSample(atlas_texture, atlas_sampler, corrected_uv);
-            if ink_only {
+            if color_bitmap && premultiplied_alpha {
+                // COLR 已预乘：RGB 直接叠加，不能再次乘 alpha。
+                color = vec4<f32>(
+                    texel.rgb + background.rgb * (1.0 - texel.a),
+                    background.a + texel.a * (1.0 - background.a),
+                );
+            } else if color_bitmap {
+                // CBDT/CBLC 非预乘：RGB 按 alpha 混合。
+                color = vec4<f32>(
+                    mix(background.rgb, texel.rgb, texel.a),
+                    background.a + texel.a * (1.0 - background.a),
+                );
+            } else if ink_only {
                 // 墨迹直接叠在已有像素上（邻格背景已在画面里）。
                 color = vec4<f32>(foreground.rgb, foreground.a * texel.r);
             } else {

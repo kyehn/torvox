@@ -1,6 +1,6 @@
 //! 字形图集：把光栅化后的字形打包进 GPU 纹理。
 use crate::slow_log::CountedLogThrottle;
-use swash::scale::{Render, Source};
+use swash::scale::{Render, Source, StrikeWith};
 use swash::zeno::Transform;
 
 use super::{FontPipeline, GlyphInfo, GlyphKey, GlyphSynthesis};
@@ -20,9 +20,6 @@ pub(crate) const ATLAS_BYTES_PER_PIXEL: usize = 4;
 /// 图集像素内透明通道偏移。
 const ATLAS_ALPHA_OFFSET: usize = 3;
 
-/// 全不透明 alpha 值。
-const OPAQUE_ALPHA: u8 = 255;
-
 /// 斜体剪切斜率：tan(12°)，合成斜体的经典角度。
 const ITALIC_SHEAR: f32 = 0.2126;
 
@@ -33,10 +30,10 @@ impl FontPipeline {
     pub(crate) fn glyph_information_from_font(
         &mut self,
         font_id: fontdb::ID,
-        _ch: char,
+        ch: char,
         glyph_id: swash::GlyphId,
     ) -> Option<GlyphInfo> {
-        self.glyph_information_from_font_with_synthesis(font_id, glyph_id, GlyphSynthesis::None)
+        self.glyph_information_from_font_with_synthesis(font_id, ch, glyph_id, GlyphSynthesis::None)
     }
 
     /// 样式感知字形查询：请求合成 bold/italic 而主字体无匹配面时对 alpha 遮罩做后处理
@@ -48,6 +45,7 @@ impl FontPipeline {
     pub(crate) fn glyph_information_from_font_with_synthesis(
         &mut self,
         font_id: fontdb::ID,
+        character: char,
         glyph_id: swash::GlyphId,
         synthesis: GlyphSynthesis,
     ) -> Option<GlyphInfo> {
@@ -84,7 +82,13 @@ impl FontPipeline {
                 .hint(self.raster_scale <= 1.01)
                 .variations(variations.clone())
                 .build();
-            let mut render = Render::new(&[Source::Outline]);
+            // 与上游推荐一致，依次尝试彩色轮廓、彩色位图与单色轮廓。
+            // COLR 输出预乘 RGBA，CBDT/CBLC 输出非预乘 RGBA，由 GlyphInfo 分开记录。
+            let mut render = Render::new(&[
+                Source::ColorOutline(0),
+                Source::ColorBitmap(StrikeWith::BestFit),
+                Source::Outline,
+            ]);
             // 轮廓级合成（swash 原生）：bold 用 embolden()，italic 用仿射剪切，
             // 在光栅化时应用以保留抗锯齿质量。已由轴表达的部分不重复合成。
             let axis_has = |tag: &[u8; 4]| {
@@ -105,8 +109,29 @@ impl FontPipeline {
                 // 剪切 x' = x + y * slope（顶部行向右倾）。
                 render.transform(Some(Transform::new(1.0, 0.0, ITALIC_SHEAR, 1.0, 0.0, 0.0)));
             }
-            render.render(&mut scaler, glyph_id)
+            let colr_v1 = font_ref
+                .table(swash::tag_from_bytes(b"COLR"))
+                .is_some_and(|table| table.starts_with(&[0, 1]));
+            Some((render.render(&mut scaler, glyph_id), colr_v1))
         })??;
+        let (image, colr_v1) = image;
+        let image = if colr_v1
+            && image
+                .as_ref()
+                .is_none_or(|image| image.placement.width == 0 || image.placement.height == 0)
+        {
+            #[cfg(target_os = "android")]
+            {
+                Some(self.rasterize_colr_v1(font_id, character, raster_size)?)
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                image
+            }
+        } else {
+            image
+        };
+        let image = image?;
 
         let width = image.placement.width as i32;
         let height = image.placement.height as i32;
@@ -188,9 +213,11 @@ impl FontPipeline {
             }
         }
 
-        // 掩码图（普通字形）与彩色图（上游输出 RGBA）都归一到「透明通道写灰度、
-        // 彩色图 alpha 恒不透明」的同一形状，故复制循环只保留一条路径。
-        let is_mask = matches!(image.content, swash::scale::image::Content::Mask);
+        // 普通字形写覆盖率遮罩；彩色位图保留完整 RGBA。着色器据 GlyphInfo.is_color
+        // 分别执行「前景/背景混合」与「彩色字形 alpha 合成」，不得把 RGB 压成灰度。
+        let is_color = matches!(image.content, swash::scale::image::Content::Color);
+        let is_mask = !is_color;
+        let premultiplied_alpha = matches!(image.source, Source::ColorOutline(_));
         let atlas_width_pixels = self.atlas_width as usize;
         let atlas_height_pixels = self.atlas_height as usize;
         for offset_y in 0..height as usize {
@@ -214,12 +241,13 @@ impl FontPipeline {
                 let pixel = if is_mask {
                     [alpha, alpha, alpha, alpha]
                 } else {
-                    let alpha = image
-                        .data
-                        .get(source_index + ATLAS_ALPHA_OFFSET)
-                        .copied()
-                        .unwrap_or(0);
-                    [alpha, alpha, alpha, OPAQUE_ALPHA]
+                    let mut pixel = [0; ATLAS_BYTES_PER_PIXEL];
+                    pixel.copy_from_slice(
+                        image
+                            .data
+                            .get(source_index..source_index + ATLAS_BYTES_PER_PIXEL)?,
+                    );
+                    pixel
                 };
                 if destination_index + ATLAS_ALPHA_OFFSET >= self.atlas_bitmap.len() {
                     continue;
@@ -236,6 +264,9 @@ impl FontPipeline {
             height,
             placement: image.placement,
             allocation_id,
+            is_color,
+            premultiplied_alpha,
+            character,
         };
 
         // LRU 缓存写满时 `lru` 会自行淘汰最久未用的条目并把它交还：那条目的
@@ -246,6 +277,7 @@ impl FontPipeline {
         //
         // 用 `push` 而非 `put`：容量淘汰时只有 `push` 会把被淘汰的条目交还，
         // `put` 静默丢弃（它只在「键已存在」时返回旧值）。
+
         if let Some((_, evicted)) = self.caches.glyph_cache.push(key, info.clone())
             && let Some(evicted_allocation_id) = evicted.allocation_id
         {
@@ -256,6 +288,23 @@ impl FontPipeline {
         // 注意：此处不推进 atlas_generation。新分配只占用空闲区，已有 UV 不变；
         // 代际只在驱逐/重建（真正搬迁 UV）时推进，否则每帧新字形都会误杀增量实例缓存。
         Some(info)
+    }
+
+    /// COLR v1 的平台补充光栅；只接受单面字体，避免 Typeface 误选 TTC 的首面。
+    #[cfg(target_os = "android")]
+    fn rasterize_colr_v1(
+        &self,
+        font_id: fontdb::ID,
+        character: char,
+        raster_size: f32,
+    ) -> Option<swash::scale::image::Image> {
+        let face = self.font_system.db().face(font_id)?;
+        if face.index != 0 {
+            log::error!("COLR v1: Typeface 无法指定 TTC 面索引 {}", face.index);
+            return None;
+        }
+        let font_path = super::font_db::face_source_path(face)?.to_str()?;
+        super::colr::rasterize_colr_v1(font_path, face.index, character, raster_size)
     }
 
     /// 清空图集存储：重建分配器并把位图清零。
@@ -283,9 +332,14 @@ impl FontPipeline {
         // 重建后逐个字形重新入图集，每次入图都登记脏区：先清掉旧脏区，让脏区正好
         // 等于重新落位的字形包围盒，而不是整幅图集（2048×2048×4B = 16MB 的白传）。
         self.dirty_rect = None;
-        for (key, _old_info) in &entries {
+        for (key, old_info) in &entries {
             let synthesis = GlyphSynthesis::from_bits(key.synthesis);
-            self.glyph_information_from_font_with_synthesis(key.font_id, key.glyph_id, synthesis);
+            self.glyph_information_from_font_with_synthesis(
+                key.font_id,
+                old_info.character,
+                key.glyph_id,
+                synthesis,
+            );
         }
         // 与上面驱逐路径同为 wrapping_add：代际是「能否复用已缓存 UV」的闸门，
         // 判据是 `!=`。saturating_add 一旦停在 u64::MAX 就不再变化，于是上一代的

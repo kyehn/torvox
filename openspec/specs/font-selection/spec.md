@@ -492,6 +492,34 @@ LRU 的最近使用次序 MUST 仍按帧刷新：每帧每个不同字形刷一�
 - **THEN** 两种尺度的位图尺寸与 bearing 都和 FreeType 一致，墨量、灰度误差及墨迹重合度处于光栅器
   边缘差异的限定容差内
 
+### Requirement: 彩色位图必须保留 RGBA
+
+彩色字体 MUST 按 `Source::ColorOutline(0)` → `Source::ColorBitmap(StrikeWith::BestFit)` →
+`Source::Outline` 的优先级出图；`fonts.xml` 的 `und-Zsye` 族 MUST 只在实际遇到 emoji 码位时
+按需装入，MUST NOT 为不显示 emoji 的会话常驻大型彩色字体。普通字形 MUST 保持单色覆盖率
+遮罩，彩色位图 MUST 保留完整 RGBA，MUST NOT 被压成灰度或终端前景色。着色器 MUST 按实例
+类型分别执行单色覆盖率混合、COLR 预乘 alpha 合成与 CBDT/CBLC 非预乘 alpha 合成。
+
+回归 MUST 同时覆盖 CPU 图集与真实 GPU 回读：图集内须存在非灰度像素与分数 alpha，GPU
+输出同样须保留彩色像素，不能只验证字体查表或实例构建成功。
+
+#### Scenario: 彩色 emoji 经图集与 GPU 后仍为彩色
+
+- **WHEN** 渲染开发环境固定提供的彩色 emoji 字体
+- **THEN** 图集保留 RGB 与独立 alpha，真实 GPU 输出仍含非灰度像素；COLR 与 CBDT/CBLC
+  均按其 alpha 语义合成，不因重复乘 alpha 而变暗
+
+### Requirement: COLR v1 的平台补充光栅
+
+Swash 不支持的 COLR v1 MUST 经 Android `Typeface`/Skia 补充光栅；该路径只接受单面字体，
+TTC 面索引无法指定时 MUST 记录错误，MUST NOT 误选首面。补充光栅只返回单字形的
+`width/height/left/top` 与 RGBA，MUST NOT 把整帧或网格搬到 Kotlin。
+
+#### Scenario: COLR v1 经平台补充光栅
+
+- **WHEN** 设备字体声明 COLR v1，Swash 无法产出图像
+- **THEN** 平台返回该码点的实际彩色位图与 bearing，随后按非预乘 alpha 进入同一图集与 GPU 管线
+
 ### Requirement: 上报实际供出字形的字体
 
 `getFontInfo` MUST 在主字体与 CJK 回退族之外，上报**实际供出过字形的**其余族名

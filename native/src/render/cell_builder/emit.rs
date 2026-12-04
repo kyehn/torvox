@@ -353,7 +353,7 @@ pub(super) fn append_row_instances(
                 background: effective_background,
                 underline_color: cell_data_entry.underline_color,
                 quad_size,
-                flags: cell_data_entry.flags as f32,
+                flags: (cell_data_entry.flags | draw.instance_flags()) as f32,
                 bearing: [bearing_x, bearing_y],
             };
             if styled && let Some(overflow) = font_pipeline.glyph_overflow_instance(&glyph_instance)

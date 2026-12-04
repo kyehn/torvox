@@ -308,32 +308,42 @@ fn unmapped_code_points_render_the_same_notdef_box() {
 }
 
 #[test]
-fn emoji_glyph_gets_an_outline_when_color_font_cannot_outline() {
-    // Noto Color Emoji 覆盖 😀，而 swash 无法为彩色字形生成轮廓；本仓经系统链
-    // 兜出可用度量。断言的是「确实拿到非空度量 + 垂直不越格 + 后续普通字形
-    // 不受污染」，而不是「没有 panic」——后者不构成行为断言（TESTING：「不崩溃」
-    // 不是有效断言）。
+fn emoji_glyph_preserves_color_bitmap_rgba() {
+    // 开发环境固定提供 Noto Color Emoji。仅请求 Outline 时会错过彩色位图并退回
+    // 单色字形；这里直接检查图集里的真实 RGBA，而不是只断言「有度量」。
     let mut pipeline = FontPipeline::new(512, 512, 14.0);
     let emoji = pipeline
         .glyph_information('😀')
-        .expect("彩色 emoji 必须经系统链兜出可用度量，而不是被静默跳过");
+        .expect("彩色 emoji 必须经彩色位图路径出图");
+    assert!(emoji.width > 0 && emoji.height > 0);
+
+    let atlas_width = pipeline.atlas_width as usize;
+    let bitmap = pipeline.atlas_bitmap();
+    let mut has_chromatic_pixel = false;
+    let mut has_fractional_alpha = false;
+    for row in 0..emoji.height as usize {
+        for column in 0..emoji.width as usize {
+            let offset =
+                ((emoji.atlas_y as usize + row) * atlas_width + emoji.atlas_x as usize + column)
+                    * ATLAS_BYTES_PER_PIXEL;
+            let pixel = &bitmap[offset..offset + ATLAS_BYTES_PER_PIXEL];
+            if pixel[3] > 0 {
+                has_chromatic_pixel |= pixel[0] != pixel[1] || pixel[1] != pixel[2];
+                has_fractional_alpha |= pixel[3] < 255;
+            }
+        }
+    }
     assert!(
-        emoji.placement.width > 0 && emoji.placement.height > 0,
-        "彩色 emoji 的轮廓不得为空：{:?}",
-        emoji.placement
+        has_chromatic_pixel,
+        "彩色 emoji 的图集像素必须保留 RGB，不得被压成单色遮罩"
     );
-    let (_cell_width, cell_height) = pipeline.cell_metrics();
-    let ascent = pipeline.ascent_pixels();
-    let bearing_y = ascent - emoji.placement.top as f32;
     assert!(
-        bearing_y >= -cell_height,
-        "彩色 emoji 越出格子上沿：bearing_y={bearing_y} < -cell_height={cell_height}"
+        has_fractional_alpha,
+        "彩色 emoji 的抗锯齿边缘必须保留独立 alpha"
     );
+
     let after = pipeline.glyph_information('A');
-    assert!(
-        after.is_some(),
-        "彩色 emoji 的查询不得污染同一 pipeline 上的后续字形"
-    );
+    assert!(after.is_some(), "彩色 emoji 不得污染后续普通字形");
 }
 
 #[test]
@@ -749,6 +759,9 @@ fn bitmap_equality_ignores_atlas_position_but_not_pixels() {
         height: 1,
         placement,
         allocation_id: None,
+        is_color: false,
+        premultiplied_alpha: false,
+        character: 'a',
     };
     let second = GlyphInfo {
         atlas_x: 1,

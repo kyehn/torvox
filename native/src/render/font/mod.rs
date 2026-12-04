@@ -1,5 +1,7 @@
 pub mod atlas;
 pub mod cjk;
+#[cfg(target_os = "android")]
+pub mod colr;
 pub mod font_db;
 pub mod glyph_cache;
 pub mod pipeline;
@@ -162,6 +164,8 @@ pub(crate) fn raster_size_key(raster_size: f32) -> u32 {
 #[derive(Debug, Clone)]
 /// 已光栅化的字形：图集位置、尺寸与排版信息。
 pub struct GlyphInfo {
+    /// 此字形对应的 Unicode 码点；COLR v1 的平台补充光栅需要它。
+    pub character: char,
     /// 字形位图在图集内的左缘（像素）。
     pub atlas_x: i32,
     /// 字形位图在图集内的上缘（像素）。
@@ -174,6 +178,10 @@ pub struct GlyphInfo {
     pub placement: swash::zeno::Placement,
     /// 图集分配器给出的分配 id；淘汰时据此回收空间。
     pub allocation_id: Option<etagere::AllocId>,
+    /// 是否为带独立 RGBA 的彩色位图；`false` 表示单色覆盖率遮罩。
+    pub is_color: bool,
+    /// 彩色像素是否已经预乘 alpha（COLR 为真，CBDT/CBLC 为假）。
+    pub premultiplied_alpha: bool,
 }
 
 impl GlyphInfo {
@@ -243,6 +251,25 @@ pub struct GlyphDraw {
     pub placement_top: f32,
     /// 字形位图高（物理像素）。
     pub height_px: f32,
+    /// 是否按彩色位图的 RGBA 合成，而非前景/背景覆盖率混合。
+    pub is_color: bool,
+    /// 彩色像素是否已经预乘 alpha。
+    pub premultiplied_alpha: bool,
+}
+
+impl GlyphDraw {
+    /// 彩色位图在 GPU 实例中的合成标志；普通字形不附加任何位。
+    pub(crate) fn instance_flags(self) -> u32 {
+        if !self.is_color {
+            return 0;
+        }
+        crate::render::INSTANCE_COLOR_BITMAP
+            | if self.premultiplied_alpha {
+                crate::render::INSTANCE_PREMULTIPLIED_ALPHA
+            } else {
+                0
+            }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -263,6 +290,8 @@ pub struct ShapedGlyphInfo {
 }
 
 pub(crate) use atlas::ATLAS_BYTES_PER_PIXEL;
+#[cfg(target_os = "android")]
+pub(crate) use colr::install_colr_v1_rasterizer;
 #[cfg(target_os = "android")]
 pub use font_db::{add_extra_font_path, set_current_locale, set_extra_font_paths};
 pub use pipeline::FontPipeline;

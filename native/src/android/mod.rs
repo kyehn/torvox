@@ -1,6 +1,10 @@
 //! Android JNI 桥接与 NDK 集成。
 
+#[cfg(target_os = "android")]
+mod colr;
 pub mod ffi;
+#[cfg(target_os = "android")]
+pub(crate) use colr::initialize_java_vm;
 pub(crate) mod keymap;
 pub(crate) mod text_utils;
 
