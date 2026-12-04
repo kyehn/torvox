@@ -112,6 +112,11 @@
   654553 token、3 处克隆 / 30 行 / 0.03%；此前两条视口用例新增的 18 行重复铺陈已收敛为
   `scrolled_terminal`，该命中消失。剩余三处仍为下述两处 Kotlin import 段与一处矢量图几何，
   集合未变。焦点编码改用上游 API 未引入新的重复命中。
+- 2026-12-02 完整门禁后的最终复算：生产口径 289 个源文件、88133 行、654873 token、
+  3 处克隆 / 30 行 / 0.03%；全量口径 571 个源文件、128512 行、974100 token、27 处克隆 /
+  262 行 / 0.20%。与本次审查初扫相比，唯一移除的克隆是上述 18 行视口夹具；全量新增的
+  一个源文件是 `MouseGestureButtonTest.kt`，其余克隆集合逐项相同。`aislop` 为 100 分、
+  0 error、0 warning、125 个受支持文件；Kotlin footgun 仍只有既有的 9 个 `look` 形状。
 
 生产口径三处命中的判定：
 
@@ -572,6 +577,10 @@ JNI 局部引用释放、KGP 上限判定与审查留档；再往后生产 41716
   唯一变化是 `unsafe` 132 → 130：会话标题只取 OSC 0/2 后，整条工作目录消费链下线，
   `android/ffi/render/session_ops.rs` 的两处 `#[unsafe(no_mangle)]` JNI 导出（`getPwd`、
   `getSessionPwds`）随之删除；block/fn/extern/impl 四项细分不变。
+- 2026-12-02 复算：同口径得 `unwrap` 0、`expect` 28、`panic!` 5、
+  `todo!`/`unimplemented!` 0、`unsafe` 130（block 45、fn 3、extern 4、impl 0）。新增的
+  `expect` 位于 `terminal/session/output.rs` 的焦点编码路径：上游固定焦点事件必须接受
+  三字节缓冲，失败直接暴露，不得伪装成「1004 未启用」；其余形状逐项不变。
 
 显示节拍核实：`setFrameRate`、`getRefreshRate`、`preferredDisplayModeId` 在生产代码零命中；
 `isPowerSaveMode` 只有 `TerminalApp.kt` 的 `powerPreferenceFor` 一处，用于给 wgpu 适配器选

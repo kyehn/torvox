@@ -17,7 +17,7 @@
 
 ## 4. 集成验证
 
-- [ ] 4.1 运行 `scripts/check.nu`，补跑 `aislop`、生产/全量 `jscpd` 与 Kotlin footgun 扫描；任何失败必须定位并修复，确认没有跳过、忽略或新增未提交改动。
+- [x] 4.1 运行 `scripts/check.nu`，补跑 `aislop`、生产/全量 `jscpd` 与 Kotlin footgun 扫描；任何失败必须定位并修复，确认没有跳过、忽略或新增未提交改动。
 
 ## Workflow follow-up
 
