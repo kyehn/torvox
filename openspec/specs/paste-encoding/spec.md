@@ -43,6 +43,12 @@ MUST NOT 取用上游 `Terminal::paste`：其含换行文本返回 `Error::Rejec
 - **WHEN** 应用在模式 2004 开启前后各粘贴同一多行内容
 - **THEN** 两次的字节序列形态不同：开启时含 bracketed 包裹且换行为 LF
 
+### Requirement: 粘贴输入的所有权与复用
+
+查询入口 MUST 为每次粘贴复制输入并移交所有权；VT 线程 MAY 在该私有缓冲上原地清洗。
+编码输出 MUST 截断后直接返回，MUST NOT 复制第二份输入或输出。
+对外的 `&[u8]` 输入 MUST NOT 被改写，同一原文 MUST 可连续用于不同 bracketed 模式的编码。
+
 #### Scenario: 粘贴文本不被就地改写
 
 - **WHEN** 同一份剪贴板文本先以 bracketed 模式粘贴、再以非 bracketed 模式粘贴
