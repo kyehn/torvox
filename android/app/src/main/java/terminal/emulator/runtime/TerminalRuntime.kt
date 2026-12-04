@@ -173,6 +173,29 @@ data class StartupMetrics(val startupToFirstFrameMs: Long? = null, val startupTo
  */
 internal data class SpawnResult(val sessionId: Long, val rows: Int, val cols: Int)
 
+/**
+ * 已建好且已接好渲染设置的会话：桥、启动配置与原生会话 id。
+ *
+ * 由 [TerminalRuntime.spawnSession] 交出。交出之前该会话的所有权在本方法内：
+ * 失败即关闭，不外泄；交出之后所有权归调用方（注册进会话表或回滚）。
+ */
+private class SpawnedSession(
+    val bridge: Bridge,
+    val config: TerminalConfig,
+    val sessionId: Long,
+    val rows: Int,
+    val cols: Int,
+)
+
+/**
+ * 建会话失败。携带已建出的原生会话 id（spawn 未成功时为 0）。
+ *
+ * 会话尚未入库，调用点的 `nextId` 仍是 0；不把 id 随异常带出来，失败日志就只能说
+ * 「失败的是会话 0」，排障时无从知道是哪一个原生会话出的问题。
+ */
+private class SessionSpawnException(val sessionId: Long, message: String, cause: Throwable? = null) :
+    RuntimeException(message, cause)
+
 // ═══════════════════════════════════════════════════════════════════════════
 // 一、字段与注入依赖
 // ═══════════════════════════════════════════════════════════════════════════
@@ -599,16 +622,16 @@ constructor(
     }
 
     /**
-     * [start] 失败或取消时的回滚：关闭已 spawn 的 bridge。
+     * 建会话失败或取消时的回滚：关闭已 spawn 的 bridge。
      *
      * 取消恰是最易发生的路径（Activity 销毁），跳过回滚即永久泄漏原生会话及其
      * PTY 子进程（既不在会话表里，也无 UI 入口）。
      */
-    private fun rollbackFailedStart(startedBridge: Bridge?) {
+    private fun rollbackFailedSpawn(spawnedBridge: Bridge?) {
         try {
-            startedBridge?.close()
+            spawnedBridge?.close()
         } catch (closeException: Exception) {
-            LogUtil.error("Runtime", "Failed to close bridge during start rollback", closeException)
+            LogUtil.error("Runtime", "Failed to close bridge during session spawn rollback", closeException)
         }
     }
 
@@ -824,21 +847,15 @@ constructor(
         var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(entry.sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(entry.sessionId)
-            if (replacementId != null) {
-                activeSessionReplaced = true
-                // 前台会话刚刚消失；接替会话没有渲染线程（只有活动会话渲染），
-                // 其输出/事件永远不会被轮询，终端将看似卡死。此刻立即激活它。
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "handleSessionExit",
-                        markRunning = false,
-                        syncGrid = false,
-                    )
-                }
-            }
+            // 前台会话刚刚消失；接替会话没有渲染线程（只有活动会话渲染），
+            // 其输出/事件永远不会被轮询，终端将看似卡死。此刻立即激活它。
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = entry.sessionId,
+                    caller = "handleSessionExit",
+                    markRunning = false,
+                    syncGrid = false,
+                )
             foregroundServiceController.updateSessionCount(sessionRegistry.size)
             updateState()
         }
@@ -866,27 +883,25 @@ constructor(
         // 原生会话待进程消亡时回收（宁可泄漏也不在其下销毁）。
         renderSupervisor.stopRenderThread(entry)
         entry.closeBridgeUnlessRenderThreadAlive(reason)
+        var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(entry.sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(entry.sessionId)
+            // 同 handleSessionExit：接替会话需要渲染线程，
+            // 否则其输出/事件永远不会被轮询，终端将看似卡死。
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = entry.sessionId,
+                    caller = "closeDeadSession",
+                    markRunning = false,
+                    syncGrid = false,
+                )
             // 保持前台服务计数同步，与 handleSessionExit 和 closeSession 对称：
             // 经此路径关闭最后一个会话时必须停掉前台服务并清除其陈旧通知。
             foregroundServiceController.updateSessionCount(sessionRegistry.size)
-            if (replacementId != null) {
-                // 同 handleSessionExit：接替会话需要渲染线程，
-                // 否则其输出/事件永远不会被轮询，终端将看似卡死。
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "closeDeadSession",
-                        markRunning = false,
-                        syncGrid = false,
-                    )
-                }
-            }
         } // sessionRegistry.withLock
         updateState()
+        // 接替会话换了，标题不能停留在已退出会话上；查询本身在后台作用域里。
+        if (activeSessionReplaced) scheduleActiveSessionTitleRefresh()
     }
 
     internal data class SelectionStateSnapshot(
@@ -1458,26 +1473,6 @@ constructor(
                     else -> {}
                 }
             }
-            val configStartNs = System.nanoTime()
-            val config = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, null)
-            LogUtil.debug(
-                "Runtime",
-                "buildConfig: fontSizeTenths=${config.fontSizeTenths} elapsed=${(System.nanoTime() - configStartNs) / 1_000_000}ms",
-            )
-            val bridgeStartNs = System.nanoTime()
-            val bridge = Bridge(config)
-            startedBridge = bridge
-            LogUtil.debug(
-                "Runtime",
-                "bridge created: ${bridge.ping()} elapsed=${(System.nanoTime() - bridgeStartNs) / 1_000_000}ms",
-            )
-
-            // 字体投放目录 `~/.termux/fonts` 由用户自己创建：DESIGN 明令软件不得创建它，
-            // 字体路径按「存在才并入」处理，缺失即缺失。
-            // 字体路径与区域设置都由 spawn 之后的 [applyRenderSettings] 一并下发：
-            // Bridge 在 sessionId == 0（spawnTerminal 之前）会跳过每项设置，
-            // 此处调用只会静默丢弃。
-
             // 上方的引导下载/安装可能耗时数分钟。传入 start() 的 Surface
             // 可能已在此期间被销毁（旋转、分屏）；其 ANativeWindow 指针已悬空。
             // 在其上 spawn 会渲染到已死的窗口（黑屏/挂起）。中止，
@@ -1492,16 +1487,6 @@ constructor(
                     "Runtime",
                     "start(): surface became invalid during bootstrap, aborting (will retry on next surface)",
                 )
-                // bridge（原生引擎）已在上方创建；必须关闭它，
-                // 否则每次无效 Surface 重试都会泄漏一个。
-                // （流分析保证此处 startedBridge 非 null：
-                // 赋值发生在同一 try 块内的更早处。）
-                try {
-                    startedBridge.close()
-                } catch (closeException: Exception) {
-                    LogUtil.error("Runtime", "Failed to close bridge on invalid surface", closeException)
-                }
-                startedBridge = null
                 endStarting()
                 // 悬空的 Surface 不得留在待挂载队列里：网格计算以 pendingSurface 的
                 // 宽高为权威，留着会算出一个与任何真实 Surface 都不匹配的网格，
@@ -1512,36 +1497,21 @@ constructor(
 
             // 网格尺寸取登记处里的最新一张：启动期间视图可能换过 Surface，
             // 入参那套尺寸属于旧窗口，据此 spawn 出的 PTY 初始 winsize 会偏。
-            val fontFamily = resolveEffectiveFontFamily()
-            val spawn =
-                spawnTerminalTimed(
-                    bridge,
-                    config,
-                    "start",
-                    pendingSurface?.width ?: width,
-                    pendingSurface?.height ?: height,
-                    fontFamily,
+            val spawned =
+                spawnSession(
+                    shell = null,
+                    caller = "start",
+                    surfaceWidth = pendingSurface?.width ?: width,
+                    surfaceHeight = pendingSurface?.height ?: height,
+                    syncGrid = true,
                 )
+            startedBridge = spawned.bridge
+            val bridge = spawned.bridge
+            val config = spawned.config
             LogUtil.debug(
                 "Runtime",
-                "spawnTerminal: result=${spawn.sessionId}",
+                "spawnTerminal: result=${spawned.sessionId}",
             )
-            if (spawn.sessionId <= 0L) {
-                LogUtil.error(
-                    "Runtime",
-                    "spawnTerminal returned ${spawn.sessionId} — native session init failed, aborting start",
-                )
-                bridge.close()
-                return
-            }
-            // 会话已按（可能的）failsafe 请求建出：清掉请求，使其只对这一次生效。
-            // spawn 失败时**不**清——请求仍在，下一次尝试仍应是应急会话。
-            consumeFailsafeRequest()
-            // 渲染预热：正常路径上 spawn 前的网格计算已经建好渲染态（见 spawnTerminalTimed），
-            // 此处是那时 GPU 恰好不可用时的幂等重试；失败只记账，致命判定在首帧。
-            bridge.prefetchRenderStateAsync(scope)
-
-            applyRenderSettings(bridge, config, caller = "start", syncGrid = true, fontFamily = fontFamily)
 
             // 原生 spawn 结果是权威会话 ID（当 createSession 与这条较慢的引导路径
             // 并发运行时，原生与 Kotlin 两侧的序列可能漂移）。在锁内以该 ID 插入。
@@ -1558,7 +1528,7 @@ constructor(
                     endStarting()
                     abandonedReason = "duplicate"
                 } else {
-                    finalSessionId = spawn.sessionId
+                    finalSessionId = spawned.sessionId
                     entry =
                         SessionEntry(
                             sessionId = finalSessionId,
@@ -1640,8 +1610,8 @@ constructor(
                 runtimeState.value =
                     RuntimeState(
                         isRunning = true,
-                        rows = spawn.rows,
-                        cols = spawn.cols,
+                        rows = spawned.rows,
+                        cols = spawned.cols,
                         activeSessionId = finalSessionId,
                         sessionIds = listOf(finalSessionId),
                     )
@@ -1676,11 +1646,11 @@ constructor(
             // 原生会话及其 PTY 子进程（既不在会话表里，也无 UI 入口）。
             // 重抛取消：吞没它会破坏结构化并发（与 createSessionInner 同一约定）。
             // finally 块仍会重置 starting。
-            rollbackFailedStart(startedBridge)
+            rollbackFailedSpawn(startedBridge)
             throw cancelled
         } catch (exception: Exception) {
             // 失败与取消同形：先回滚已 spawn 的 bridge，再按类型处理。
-            rollbackFailedStart(startedBridge)
+            rollbackFailedSpawn(startedBridge)
             LogUtil.error("Runtime", "Failed to start terminal", exception)
             // 完整堆栈经 LogUtil 抵达 logcat，并带稳定的 FAILED grep 锚点。
             // 构造 Bridge 之后的任何失败（设置、attachSurface、spawnTerminal 抛异常而非返回 0）
@@ -1739,50 +1709,26 @@ constructor(
             LogUtil.error("Runtime", "createSession: surface is not valid")
             return -1L
         }
-        if (!NativeBridge.isNativeLoaded()) {
-            // UnsatisfiedLinkError 是 Error 而非 Exception——当原生库缺失/损坏时
-            // （如 x86 模拟器或 32 位设备上的 ABI 不匹配）它会逃出下方的 catch 并使应用崩溃。
-            // 软失败并复用既有的回滚路径。
-            LogUtil.error("Runtime", "createSession: native library not loaded, refusing to spawn")
-            return -1L
-        }
         var nextId = 0L
         var createdBridge: Bridge? = null
         // 回滚路径可见的条目引用：并发 closeSession 可能把它标记为
         // renderThreadPossiblyAlive，此时绝不可 bridge.close()。
         var hangGuardedEntry: SessionEntry? = null
         try {
-            val configStartNs = System.nanoTime()
-            val config = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
-            val bridgeStartNs = System.nanoTime()
-            val bridge = Bridge(config).also { createdBridge = it }
-            LogUtil.debug(
-                "Runtime",
-                "createSession bridgeElapsed=${(System.nanoTime() - bridgeStartNs) / 1_000_000}ms",
-            )
-            bridge.setSystemLocale(
-                Locale.getDefault().toLanguageTag(),
-            )
-
             // 先 spawn（在锁外），使原生会话 ID 成为权威映射键。
             // 当 start()（较慢的引导路径，同样在其锁外 spawn）与 createSession 并发时，
             // Kotlin 的 max+1 序列与原生序列可能漂移；
             // 以原生 ID 路由 switchSession/handleSessionExit 可保持同步。
-            val fontFamily = resolveEffectiveFontFamily()
-            val spawn = spawnTerminalTimed(bridge, config, "createSession", width, height, fontFamily)
-            if (spawn.sessionId <= 0L) {
-                // 无回退：启动入口失败不尝试其他 shell；已有会话原样保留显示，失败经 logcat 输出。
-                throw RuntimeException("native spawn failed (result=${spawn.sessionId})")
-            }
-            bridge.prefetchRenderStateAsync(scope)
-            nextId = spawn.sessionId
-            consumeFailsafeRequest()
-
-            // 原生渲染状态是进程级单例，而 start() 会在 surface 过小/无效时提前返回
-            // （见上方 bypassMinSurface 分支），此时 createSession 是首个建会话的入口；
-            // 不在此补齐整组设置，本进程余下所有会话都会用硬编码的默认字号、
-            // 默认光栅尺度渲染，且用户字体目录永不注册。
-            applyRenderSettings(bridge, config, caller = "createSession", syncGrid = false, fontFamily = fontFamily)
+            val spawned =
+                spawnSession(
+                    shell = shell,
+                    caller = "createSession",
+                    surfaceWidth = width,
+                    surfaceHeight = height,
+                    syncGrid = false,
+                )
+            val bridge = spawned.bridge.also { createdBridge = it }
+            nextId = spawned.sessionId
 
             val entry: SessionEntry
             val abandonedByStart: Boolean
@@ -1908,7 +1854,10 @@ constructor(
             // 已入库的会话由并发关闭路径负责；未入库的桥接没有渲染线程，
             // 只有条目已被并发移除且其渲染线程挂起时才跳过（UAF 守卫）。
             rollbackFailedCreate(nextId, hangGuardedEntry, createdBridge)
-            LogUtil.error("Runtime", "Failed to create session $nextId", exception)
+            // 建会话事务失败时 nextId 仍为 0（会话尚未入库）：从异常里取回原生 id，
+            // 否则失败日志只能指向「会话 0」。
+            val failedId = (exception as? SessionSpawnException)?.sessionId?.takeIf { it > 0L } ?: nextId
+            LogUtil.error("Runtime", "Failed to create session $failedId", exception)
             // 完整堆栈经 LogUtil 抵达 logcat，并带稳定的 FAILED grep 锚点。
             return -1L
         }
@@ -2282,28 +2231,24 @@ constructor(
         // 阶段 3（加锁）：移除会话，若它是活动的则切换到接替会话。
         // 接替会话的挂起线程 join 与渲染重启留在锁内，与 handleSessionExit 对称
         // （它们仅在关闭活动会话的路径上运行）。
+        var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
-            foregroundServiceController.updateSessionCount(sessionRegistry.size)
-
             // 若关闭的是活动会话，切换到另一个
-            if (replacementId != null) {
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "closeSession",
-                        markRunning = true,
-                        syncGrid = true,
-                    )
-                }
-            }
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = sessionId,
+                    caller = "closeSession",
+                    markRunning = true,
+                    syncGrid = true,
+                )
+            foregroundServiceController.updateSessionCount(sessionRegistry.size)
             updateState()
         }
         // 关闭活动会话后标题要立刻跟着变：活动会话变了，标题不能还挂着旧的。
-        // 与切换同理，刷新必须在锁外做。
-        scheduleActiveSessionTitleRefresh()
+        // 与切换同理，刷新必须在锁外做。关闭的是后台会话时活动会话未变，
+        // 标题仍属当前会话，不必再走一次阻塞式 VT 往返。
+        if (activeSessionReplaced) scheduleActiveSessionTitleRefresh()
     }
 
     suspend fun applySettings() {
@@ -2885,6 +2830,33 @@ constructor(
     }
 
     /**
+     * 移除会话并把接替会话激活为前台会话（会话总闸内调用）。
+     *
+     * 三条拆卸路径（shell 退出、会话死亡、用户关闭）此前各写一遍这段序列：
+     * 选接替 → 发布活动 id → 重启接替会话的渲染线程。判据已出现漂移——
+     * 会话死亡路径漏了标题刷新，接替会话换掉后标题一直空着；故收敛到此处。
+     *
+     * @param caller 日志前缀（如 "handleSessionExit"）
+     * @param markRunning 先把接替会话的 running 置真（用户关闭路径需要；退出路径本就以运行中状态执行）
+     * @param syncGrid 在渲染启动后对接替会话调用 syncGridDimensions（仅用户关闭路径）
+     * @return 被移除的会话是否原为活动会话（接替者是否存在由 [SessionRegistry] 决定）
+     */
+    private fun removeAndActivateReplacement(
+        sessionId: Long,
+        caller: String,
+        markRunning: Boolean,
+        syncGrid: Boolean,
+    ): Boolean {
+        val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
+        if (replacementId == null) return false
+        setActiveSessionId(replacementId)
+        if (replacementId != 0L) {
+            activateReplacementSession(replacementId, caller, markRunning = markRunning, syncGrid = syncGrid)
+        }
+        return true
+    }
+
+    /**
      * 在前一个会话关闭后把 [newId] 激活为前台会话：挂起线程的最终 join、
      * 原生 ACTIVE_SESSION_ID 同步（switchSession）、渲染线程重启与焦点重发。
      *
@@ -3008,6 +2980,105 @@ constructor(
      */
     private suspend fun resolveEffectiveFontFamily(): String =
         resolveEffectiveFontFamily(settingsRepository.fontFamily.first())
+
+    /**
+     * 建出一条原生会话：配置 → 桥 → 字体契约 → spawn → 渲染设置。
+     *
+     * 两条建会话入口（[start] 与 [createSessionInner]）共用同一份序列；此前各写一遍，
+     * 判据已出现漂移——createSession 在 spawn 前多下发了一次按会话生效的区域设置
+     * （会话 id 此刻为 0，是空操作），且两条路径的「spawn 失败」处置不同。
+     * 本方法把序列收在一处，并自带失败回滚：交出之前会话的所有权在本方法内，
+     * 失败即关闭，不外泄；调用方只拿到已建好且已接好渲染设置的会话。
+     *
+     * @param shell 自定义启动入口（长按未激活入口新建会话用）；null 表示走设置里的激活项
+     * @param caller 日志前缀（如 "start"）
+     * @param surfaceWidth 建 PTY 时用的 Surface 宽度（决定初始 winsize）
+     * @param surfaceHeight 建 PTY 时用的 Surface 高度
+     * @param syncGrid 是否顺带从原生字体度量重算网格（冷启动需要；已 attach 的会话改字号只更新度量）
+     */
+    private suspend fun spawnSession(
+        shell: String?,
+        caller: String,
+        surfaceWidth: Int,
+        surfaceHeight: Int,
+        syncGrid: Boolean,
+    ): SpawnedSession {
+        if (!NativeBridge.isNativeLoaded()) {
+            // UnsatisfiedLinkError 是 Error 而非 Exception——当原生库缺失/损坏时
+            // （如 x86 模拟器或 32 位设备上的 ABI 不匹配）它会逃出下方的 catch 并使应用崩溃。
+            // 软失败并复用既有的回滚路径。
+            LogUtil.error("Runtime", "$caller: native library not loaded, refusing to spawn")
+            throw SessionSpawnException(0L, "$caller: native library not loaded")
+        }
+        val configStartNs = System.nanoTime()
+        val config = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
+        LogUtil.debug(
+            "Runtime",
+            "$caller buildConfig: fontSizeTenths=${config.fontSizeTenths} elapsed=${(System.nanoTime() - configStartNs) / 1_000_000}ms",
+        )
+        val bridgeStartNs = System.nanoTime()
+        val bridge = Bridge(config)
+        LogUtil.debug(
+            "Runtime",
+            "$caller bridge created: ${bridge.ping()} elapsed=${(System.nanoTime() - bridgeStartNs) / 1_000_000}ms",
+        )
+        try {
+            // 先 spawn（在锁外），使原生会话 ID 成为权威映射键。
+            // 当 start()（较慢的引导路径，同样在其锁外 spawn）与 createSession 并发时，
+            // Kotlin 的 max+1 序列与原生序列可能漂移；
+            // 以原生 ID 路由 switchSession/handleSessionExit 可保持同步。
+            val fontFamily = resolveEffectiveFontFamily()
+            val spawn = spawnTerminalTimed(bridge, config, caller, surfaceWidth, surfaceHeight, fontFamily)
+            if (spawn.sessionId <= 0L) {
+                // 无回退：启动入口失败不尝试其他 shell；已有会话原样保留显示，失败经 logcat 输出。
+                throw SessionSpawnException(spawn.sessionId, "$caller: native spawn failed (result=${spawn.sessionId})")
+            }
+            // 会话已按（可能的）failsafe 请求建出：清掉请求，使其只对这一次生效。
+            // spawn 失败时**不**清——请求仍在，下一次尝试仍应是应急会话。
+            consumeFailsafeRequest()
+            // 渲染预热：正常路径上 spawn 前的网格计算已经建好渲染态（见 spawnTerminalTimed），
+            // 此处是那时 GPU 恰好不可用时的幂等重试；失败只记账，致命判定在首帧。
+            bridge.prefetchRenderStateAsync(scope)
+            // 字体投放目录 `~/.termux/fonts` 由用户自己创建：DESIGN 明令软件不得创建它，
+            // 字体路径按「存在才并入」处理，缺失即缺失。
+            // 字体路径与区域设置都由 spawn 之后的 [applyRenderSettings] 一并下发：
+            // Bridge 在 sessionId == 0（spawnTerminal 之前）会跳过每项设置，
+            // 此处调用只会静默丢弃。
+            //
+            // 原生渲染状态是进程级单例，而 start() 会在 surface 过小/无效时提前返回
+            // （见 start 的 bypassMinSurface 分支），此时 createSession 是首个建会话的入口；
+            // 不在此补齐整组设置，本进程余下所有会话都会用硬编码的默认字号、
+            // 默认光栅尺度渲染，且用户字体目录永不注册。
+            try {
+                applyRenderSettings(bridge, config, caller = caller, syncGrid = syncGrid, fontFamily = fontFamily)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                // 原生会话已建出，id 此时已知：把它写进异常，否则调用方的
+                // 「失败的是哪个会话」只能记 0（会话尚未入库，调用点拿不到 id）。
+                throw SessionSpawnException(
+                    spawn.sessionId,
+                    "$caller: session ${spawn.sessionId} render setup failed",
+                    exception,
+                )
+            }
+            return SpawnedSession(
+                bridge = bridge,
+                config = config,
+                sessionId = spawn.sessionId,
+                rows = spawn.rows,
+                cols = spawn.cols,
+            )
+        } catch (cancelled: CancellationException) {
+            // 取消恰是最易发生的路径（Activity 销毁）：跳过回滚即永久泄漏
+            // 原生会话及其 PTY 子进程（既不在会话表里，也无 UI 入口）。
+            rollbackFailedSpawn(bridge)
+            throw cancelled
+        } catch (exception: Exception) {
+            rollbackFailedSpawn(bridge)
+            throw exception
+        }
+    }
 
     /**
      * 计时调用原生建会话并记录耗时。

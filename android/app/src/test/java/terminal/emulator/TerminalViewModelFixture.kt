@@ -6,6 +6,7 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import terminal.emulator.runtime.DEFAULT_ACCENT_COLOR
 import terminal.emulator.runtime.RuntimeState
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
@@ -27,6 +28,7 @@ internal fun createTestRuntime(sessionIds: List<Long>): TerminalRuntime {
         MutableStateFlow(
             RuntimeState(isRunning = sessionIds.isNotEmpty(), sessionIds = sessionIds),
         )
+    every { runtime.accentColor } returns MutableStateFlow(DEFAULT_ACCENT_COLOR)
     return runtime
 }
 
@@ -81,6 +83,11 @@ internal fun createViewModelWithSettings(
 ): TerminalViewModel {
     val runtime = mockk<TerminalRuntime>(relaxed = true)
     every { runtime.state } returns MutableStateFlow(RuntimeState())
+    // 强调色流必须是真流：relaxed mock 给的是「永不返回也不抛」的挂起函数替身，
+    // ViewModel 的收集协程会在启动瞬间抛出 KotlinNothingValueException，
+    // 那条异常无人认领，被 kotlinx-coroutines-test 记到下一个用例头上——
+    // 用例顺序一变，红的就不是出问题的那个。
+    every { runtime.accentColor } returns MutableStateFlow(DEFAULT_ACCENT_COLOR)
     val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
     every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
     return TerminalViewModel(
