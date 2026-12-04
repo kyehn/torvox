@@ -106,8 +106,7 @@
   - “名称”不可重复
   - “Shell 启动入口命令行”可以为空，保存时不检查文本，不检查路径是否存在，不检查参数是否合法。
   - “Shell 启动入口命令行”支持如 `/data/data/com.termux/files/usr/bin/sh` `/system/bin/sh /data/data/com.termux/files/usr/bin/login.sh` `/data/data/com.termux/files/usr/bin/bash -l` 等写法。
-  - 不支持相对路径如 `login.sh`（须为绝对路径），不支持无解释器直接执行脚本路径如 `/data/data/com.termux/files/usr/bin/login.sh`（须经 `/system/bin/sh` 间接执行），支持具有 Shebang 的可执行文件
-  - 启动入口应该是二进制文件且是绝对路径。
+  - 启动入口必须使用绝对路径并指向可执行文件；无 Shebang 的脚本（如 `/data/data/com.termux/files/usr/bin/login.sh`）必须经 `/system/bin/sh` 显式指定解释器，具有 Shebang 的可执行文件可直接作为入口。
   - 启动目录为 `/data/data/com.termux/files/home`
 - **Bootstrap**：支持 URL 与本地文件安装。
   - 提供 Termux 预设选项，不提供旧版本如 `apt-android-5 2022.04.28-r6`，从 `termux-app/app/build.gradle` 提取逻辑。
@@ -172,7 +171,7 @@
   - `COLORTERM` 为 `truecolor`。
   - `TERM` 为 `xterm-256color`。
   - `TERMUX_VERSION` 为 `0.119.0-beta.3`。
-  - `PATH` 为 原 `PATH` 附加 `/data/data/com.termux/files/usr/bin`，仅目录存在时附加设置。failsafe 时，保留原 `PATH`，不附加。
+  - `PATH` 由 `/data/data/com.termux/files/usr/bin` 与原 `PATH` 组成，前者置于前面；仅在该目录存在时附加。Failsafe 时保留原 `PATH`，不附加该目录。
 - 不得设置 `LD_LIBRARY_PATH` `PWD` `LD_PRELOAD` `ENV` 等环境变量
 - 不得设置 `.mkshrc`，不得注入 `PROMPT_COMMAND`
 - 仅宿主存在时透传环境变量，不硬编码：`ANDROID_ASSETS`、`ANDROID_DATA`、`ANDROID_ROOT`、`ANDROID_STORAGE`、`EXTERNAL_STORAGE`、`ASEC_MOUNTPOINT`、`LOOP_MOUNTPOINT`、`ANDROID_RUNTIME_ROOT`、`ANDROID_ART_ROOT`、`ANDROID_I18N_ROOT`、`ANDROID_TZDATA_ROOT`、`BOOTCLASSPATH`、`DEX2OATBOOTCLASSPATH`、`SYSTEMSERVERCLASSPATH`。

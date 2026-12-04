@@ -1955,10 +1955,10 @@ MUST NOT 以「平台噪声」概括了事，MUST NOT 加过滤器、降级日�
 
 #### Scenario: CI 构建与仪器化运行的告警逐类归因
 
-- **WHEN** 检查 GitHub Actions 运行 `45533749679` 的完整日志
-- **THEN** 结果 MUST 记为成功：262 个 `connectedDebugAndroidTest`、137 个 benchmark
-      与 1 个 nix 用例全部通过（0 failed、0 skipped），debug／nix／release 三个 APK
-      均产出并完成发布；MUST NOT 把构建成功写成「无告警」
+- **WHEN** 检查 GitHub Actions 构建与仪器化运行的完整日志
+- **THEN** `connectedDebugAndroidTest`、benchmark 与 nix 用例 MUST 全部通过
+      （0 failed、0 skipped），debug／nix／release 三个 APK 均产出并完成发布；
+      MUST NOT 把构建成功写成「无告警」
 - **AND** Gradle 的 `Deprecated Gradle features` 提示 MUST 归因为工具链与插件的弃用
       通告，SwiftShader 的 `WARNING: UNSUPPORTED: curExtension->sType` 与
       `cannnot unmap ptr ... protected range` MUST 归因为模拟器图形栈内部日志

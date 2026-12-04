@@ -91,7 +91,7 @@ API 26+ 上是错的）：`ANDROID_ASSETS`、`ANDROID_DATA`、`ANDROID_ROOT`、
 
 ### Requirement: PATH 以 prefix 的 bin 开头并保留宿主原值
 
-`build_env` MUST 设置 `PATH`：`{prefix}/bin` 在前，宿主进程的 `PATH` 原值在后（`docs/specification/DESIGN.md` Shell 节：原 `PATH` 附加 `/data/data/com.termux/files/usr/bin`，仅目录存在时附加设置）；`{prefix}/bin` 仅在目录存在时附加。`prefix` 为 `None`（无引导或 failsafe）时 MUST 只保留宿主 `PATH`，不附加 Termux 的 bin 目录。宿主没有 `PATH` 时 MUST 只给 `{prefix}/bin`，不得拼出空路径项。
+`build_env` MUST 设置 `PATH`：`{prefix}/bin` 在前，宿主进程的 `PATH` 原值在后（`docs/specification/DESIGN.md` Shell 节：prefix 的 bin 目录在前并保留宿主原值）；`{prefix}/bin` 仅在目录存在时附加。`prefix` 为 `None`（无引导或 failsafe）时 MUST 只保留宿主 `PATH`，不附加 Termux 的 bin 目录。宿主没有 `PATH` 时 MUST 只给 `{prefix}/bin`，不得拼出空路径项。
 
 #### Scenario: 有 prefix 的会话解析 Termux 与系统命令
 
