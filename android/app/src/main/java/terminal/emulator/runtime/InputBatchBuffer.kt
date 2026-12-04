@@ -36,6 +36,7 @@ class InputBatchBuffer(
     private var buffer: ByteBuffer = ByteBuffer.allocateDirect(capacity)
     private var frameCallback: Choreographer.FrameCallback? = null
     private var scheduled = false
+    private var closed = false
     private var bufferedSessionId = 0L
     private val fallbackHandler = Handler(Looper.getMainLooper())
     private val fallbackFlush = Runnable { flush() }
@@ -61,20 +62,28 @@ class InputBatchBuffer(
         }
 
     fun write(data: ByteArray, sessionId: Long = inputSessionId()) {
-        // 组合提交直发：单次 IME 组合提交量级（UTF-8 多码点短语，含 3 字节/码点
-        // 汉字与 4 字节 emoji）的 write 跳过帧同步，延迟与退格直连路径对齐；
-        // 中文一次 commitText 常含多个码点，编码后超单码点上限即被帧调度钳制，
-        // 帧等待按次累加即体感退格慢。仅超过组合提交量级的（粘贴、大批量、
-        // 编程性写入）仍走批缓冲合并写。保序：先排空驻留字节再直发，避免后写先到。
-        if (data.size <= COMPOSITION_COMMIT_MAX_BYTES) {
-            synchronized(lock) {
+        // 关闭判定与入队必须在同一个临界区内：[close] 在同一临界区内排空并置
+        // [closed]，故进入此处的写要么在关闭前（随本次排空送出），要么在关闭后
+        // （当场记警告）。拆开判定与入队时，关闭前一刻落进来的字节会留在缓冲里，
+        // 而回调与帧调度都已被摘除——输入静默丢失。
+        synchronized(lock) {
+            if (closed) {
+                // 关闭后的写入必须出声：无痕丢弃会表现为「输入法能打字、字却到不了
+                // shell」，视图重建与粘贴协程竞态时最常撞见。
+                LogUtil.warn("InputBatchBuffer", "PTY write rejected: batch buffer closed (${data.size} 字节)")
+                return
+            }
+            // 组合提交直发：单次 IME 组合提交量级（UTF-8 多码点短语，含 3 字节/码点
+            // 汉字与 4 字节 emoji）的 write 跳过帧同步，延迟与退格直连路径对齐；
+            // 中文一次 commitText 常含多个码点，编码后超单码点上限即被帧调度钳制，
+            // 帧等待按次累加即体感退格慢。仅超过组合提交量级的（粘贴、大批量、
+            // 编程性写入）仍走批缓冲合并写。保序：先排空驻留字节再直发，避免后写先到。
+            if (data.size <= COMPOSITION_COMMIT_MAX_BYTES) {
                 val (pendingId, pending) = drainLocked()
                 sendLocked(pendingId, pending)
                 sendLocked(sessionId, data)
+                return
             }
-            return
-        }
-        synchronized(lock) {
             if (data.size > capacity) {
                 // 先 flush 已缓冲的输入，使先前排队的字节写在大块之前
                 // ——否则顺序会颠倒（大块粘贴越过更早的击键）。
@@ -136,9 +145,10 @@ class InputBatchBuffer(
                 }
             }
         } catch (exception: RejectedExecutionException) {
-            // 已调用 close()（视图已分离）；待处理输入被丢弃。必须记日志：
-            // 静默丢弃会让输入与粘贴在没有任何症状的情况下彻底失效。
-            LogUtil.warn("InputBatchBuffer", "PTY write rejected: batch buffer closed", exception)
+            // 发送线程已停机。正常路径的关闭后写入在 [write] 入口就被挡下，
+            // 此处只兜关闭与刷新的极端竞态；仍必须记日志：静默丢弃会让输入
+            // 与粘贴在没有任何症状的情况下彻底失效。
+            LogUtil.warn("InputBatchBuffer", "PTY write rejected: sender stopped (${bytes.size} 字节)", exception)
         }
     }
 
@@ -147,26 +157,22 @@ class InputBatchBuffer(
      * 否则重建的视图会泄漏一个「PtyWriter」线程（每个 TerminalSurface 实例一个）。
      */
     fun close() {
-        // 在关闭前 flush 已缓冲的字节——否则 detach 前最后一帧输入的击键会被静默丢弃
-        // （缓冲区只由帧回调或显式 flush 排空）。
-        synchronized(lock) {
-            val (pendingId, pending) = drainLocked()
-            // 走与常规写入同一条出口：执行器会把未捕获异常吞掉（FutureTask 静默收场），
-            // 写入失败必须出声——detach 前的最后一击键丢失没有任何症状才是最难查的故障。
-            sendLocked(pendingId, pending)
-        }
-        // 摘掉已投递的回调：close 之后它们仍会在最长一个回退超时（或下一帧）后触发，
-        // 把本缓冲连同其 sink 闭包一起钉住一个超时周期。摘除与 `scheduled` 的复位
-        // MUST 同批：只摘回调而留下「已排程」的标记，close 后落进来的字节就再也
-        // 排不上任何回调——既不发送也不记日志，输入丢失变成无声的（回退路径正是
-        // 经本处 `RejectedExecutionException` 记日志的）。
+        // 置 closed、摘回调、排空与送出必须在同一个临界区内：拆成两段时，写线程可在
+        // 两段之间把字节放进缓冲并排上回调，随后第二段摘掉回调、把 scheduled 复位，
+        // 这些字节就再无路径排空——输入静默丢失。合并后，[write] 对 [closed] 的判定
+        // 也受同一把锁保护：写要么在临界区前（随本次排空送出），要么在临界区后
+        // （当场记警告），不存在既不发送也不出声的落点。
         synchronized(lock) {
             fallbackHandler.removeCallbacks(fallbackFlush)
             fallbackHandler.removeCallbacks(postFrameOnMain)
             if (useChoreographer) {
                 frameCallback?.let { Choreographer.getInstance().removeFrameCallback(it) }
             }
-            scheduled = false
+            val (pendingId, pending) = drainLocked()
+            closed = true
+            // 走与常规写入同一条出口：执行器会把未捕获异常吞掉（FutureTask 静默收场），
+            // 写入失败必须出声——detach 前的最后一击键丢失没有任何症状才是最难查的故障。
+            sendLocked(pendingId, pending)
         }
         sender.shutdown()
     }
