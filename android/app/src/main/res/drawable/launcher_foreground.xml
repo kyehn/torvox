@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 桌面自适应图标的前景层：图案按 0.75 缩放，星形留在安全圆内，
-     终端窗口最远角允许被平台蒙版裁掉一点以换取更大的视觉占比
-     （见 logo_art.xml）。
-
-     item 不写死 dp 尺寸而用 gravity="fill"：平台把前景层按 1.5× 图标边界绘制，
-     写死尺寸会让图案不随图标大小缩放，密度越高的设备裁得越狠。 -->
+<!-- gravity="fill" 让图案随平台 1.5 倍前景区域缩放，不写死 dp 尺寸。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
         android:drawable="@drawable/logo_art"

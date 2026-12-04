@@ -1,15 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动屏图案的收缩包装（splash_icon 的唯一帧）。
-     平台直接把本层画到 192dp 图标单元，item 的绝对尺寸就是屏幕尺寸：
-     263dp = 旧位图路径的 148dp × (192/108)，图案与修复前同大。
-     logo_art 已按自适应图标安全区预缩放 0.75（见 logo_art.xml），
-     263dp 下实测墨迹半径 88.2dp（蒙版裁切圆半径 88.9dp）：星尖与终端窗口四角
-     几乎顶到蒙版边缘，不再缩成一小团；终端窗口最远角最多被蒙版裁掉一个角
-     （见 logo_art.xml 的 0.75 说明）。 -->
+<!-- 192dp 启动单元使用 240dp 图案：Termux 提示符墨迹半径约为蒙版的 64%。 -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item
-        android:width="263dp"
-        android:height="263dp"
+        android:width="240dp"
+        android:height="240dp"
         android:gravity="center"
         android:drawable="@drawable/logo_art" />
 </layer-list>

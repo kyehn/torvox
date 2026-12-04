@@ -400,11 +400,11 @@ wgpu 的 `Device::poll` 有三种失败形态，调用方的 `Result` 只接得�
 `Animatable` 的自定义图标先按 `starting_surface_default_icon_size`（108dp）光栅化，再
 放大到 192dp 单元（1.78×），矢量边缘会被重采样成模糊。
 
-彩色图案（终端窗口 + 星形 + 点迹）在仓内 MUST 只有一份（`@drawable/logo_art`）：启动屏
-与桌面图标前景都只包装引用它，MUST NOT 各自维护路径副本。
+Termux 官方 `>_` 单色图案在仓内 MUST 只有一份（`@drawable/logo_art`）：启动屏、桌面图标前景与
+monochrome 都只包装引用它，MUST NOT 各自维护路径副本。桌面背景 MUST 为 Termux 黑色。
 
-启动屏包装 MUST 是固定尺寸的收缩包装，其尺寸按图案的预缩放比例放大；其墨迹半径 MUST
-严格小于平台蒙版安全半径且不小于其 40%。
+启动屏包装 MUST 是固定尺寸的收缩包装，其尺寸按图案几何与 192dp 单元计算；其墨迹半径 MUST
+为平台蒙版安全半径的 40%–65%。
 
 #### Scenario: 平台启动屏几何（动机）
 
@@ -420,16 +420,13 @@ wgpu 的 `Device::poll` 有三种失败形态，调用方的 `Result` 只接得�
 - **WHEN** 平台为 `windowSplashScreenAnimatedIcon` 创建绘制包装
 - **THEN** 顶层是 `Animatable` 时走 `AnimatableIconAnimateListener`，每帧直接绘制矢量；
   MUST NOT 落入 `ImmobileIconDrawable` 的 108dp 位图预绘制路径
-- **AND** 启动屏图案在 420dpi 下按 192dp 单元直接栅格化，窗口描边与星尖保持矢量锐度，
+- **AND** 启动屏图案在 420dpi 下按 192dp 单元直接栅格化，提示符边缘保持矢量锐度，
   MUST NOT 出现 108dp→192dp 双线性放大造成的模糊
 
-#### Scenario: 实测口径
+#### Scenario: 当前启动屏几何
 
-- **WHEN** 验证启动屏输出
-- **THEN** Robolectric 模型与平台 emulator 录屏的墨迹半径均 ≈0.86×蒙版，
-  均在 [40%, 95%] 区间内；旧实现 ≈1.0× 即被裁
-- **AND** emulator 420dpi 截图中图案描边的亮度过渡为 2px，与同一屏上的文字抗锯齿一致；
-  修复前为 13–20px（108dp 位图放大）
+- **WHEN** `splash_frame` 以 240dp 包装 108 视口的 Termux 图案并绘制到 192dp 单元
+- **THEN** 实际缩放为 240/108，墨迹半径约为蒙版的 64%，处于 40%–65% 区间内
 
 #### Scenario: 启动屏为图形加底色
 
@@ -440,14 +437,14 @@ wgpu 的 `Device::poll` 有三种失败形态，调用方的 `Result` 只接得�
 
 - **WHEN** `windowSplashScreenAnimatedIcon` 指向 `@mipmap/ic_launcher`
 - **THEN** 图案沿桌面蒙版被裁成图标形状，MUST NOT 如此配置
-- **AND** 自适应图标的 monochrome 层（`launcher_monochrome`）是平台 themed icon 的单色
-      简化重绘，不属仓内那份彩色图案的副本
+- **AND** 自适应图标的 monochrome 层（`launcher_monochrome`）与前景共享 Termux 单色图案，
+  不另存旧窗体、星形或点迹路径
 
 #### Scenario: 与桌面图标同源
 
 - **WHEN** 审查启动屏图标与自适应图标前景
 - **THEN** 启动屏与桌面图标前景都只引用同一份的 `logo_art`，仓内无第二份路径副本；
-  图案按安全区预缩放后，桌面前景以 `fill` 呈现、启动屏以固定尺寸收缩包装呈现
+  桌面前景以 `fill` 呈现、启动屏以固定尺寸收缩包装呈现
 
 ### Requirement: 启动图标图案按自适应图标安全区摆放
 
@@ -455,21 +452,19 @@ wgpu 的 `Device::poll` 有三种失败形态，调用方的 `Result` 只接得�
 视口半径的三分之一（108 视口下即 36 单位），使图案在桌面图标里完整可见。桌面自适应图标
 前景（`launcher_foreground`）MUST 以 `gravity="fill"` 引用 `logo_art`，MUST NOT 写死 dp
 尺寸——平台把图层区域撑到图标边界的 1.5 倍，写死尺寸会让图案不随图标大小缩放，密度越高
-裁得越狠。monochrome 层 MUST 按同一比例预缩放，其路径 MUST 自带起点（弧线直接起头会
-画成一整块色斑）。
+裁得越狠。monochrome 层 MUST 引用同一份图案，不得复制另一套几何。
 
 #### Scenario: 桌面自适应图标的安全区
 
 - **WHEN** 平台按 `AdaptiveIconDrawable` 绘制桌面图标
 - **THEN** 图层区域 = 图标边界的 1.5 倍且居中，蒙版圆半径 = 图标边界的一半，安全区圆
   再乘 `66/72`；前景图案的墨迹半径占图层区域的比例 MUST 不超过 `66/72 ÷ 1.5`，
-  否则星形与尾迹方块被整块裁掉（实测修复前桌面只剩终端窗口的一角与一个绿点）
+  否则有效图案会被平台蒙版裁掉
 
 #### Scenario: 图案完整可见
 
 - **WHEN** 桌面图标在 48/108/216dp 三档尺寸下渲染
-- **THEN** 图案的墨迹半径 MUST 落在安全区内，且星形等细笔画 MUST 有实色像素留存
-  （修复前 48px 下橙色星形实色像素为 0，整颗星被裁掉）
+- **THEN** 图案的墨迹半径 MUST 落在安全区内，且 `>_` 主体在 48dp 下仍清晰可辨
 
 ### Requirement: 启动屏主题配置与回归防线
 
@@ -484,6 +479,17 @@ MUST 解析平台几何后断言墨迹与蒙版关系，并断言顶层 drawable
 - **WHEN** 审查启动屏主题
 - **THEN** 渲染期解析出的 `windowSplashScreenAnimatedIcon` 指向 `splash_icon`，
   顶层是单帧 `AnimationDrawable`，底色 alpha 为 0（无图标背板）
+
+### Requirement: 通知图标使用 Termux 实心提示符
+
+常驻服务通知与桌面通知的 smallIcon MUST 共用 `@drawable/ic_notification`，其几何 MUST 与
+Termux 官方 `ic_service_notification` 一致：24dp 视口、透明背景、白色实心 `>_`，不得使用
+细线窗口、星形或彩色图案。
+
+#### Scenario: 两类通知共用官方剪影
+
+- **WHEN** 常驻服务通知或桌面通知进入系统通知栏
+- **THEN** smallIcon 均为官方 Termux 提示符，小尺寸下轮廓清晰且不依赖颜色
 
 ### Requirement: 渲染 surface 失效后自愈
 
