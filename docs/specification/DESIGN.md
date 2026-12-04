@@ -119,7 +119,7 @@
   - 不得特殊化设置权限，按照 Termux 同款流程设置，不额外设置。
   - 禁止对其他 bootstrap 特殊处理，不做无意义检查/校验，出现问题正常报错。
   - `postinstall` 等不得运行，不得运行 `termux-bootstrap-second-stage.sh`，不得设计替代或类似流程。一旦运行此类命令如果切换失败选择回滚具有风险。`termux-bootstrap-second-stage.sh` 的运行或失败交给用户处理。
-  - 正确处理 SYMLINKS.txt 文件，参考 termux-app 和 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L30>
+  - 正确处理 SYMLINKS.txt 文件，参考 <https://github.com/termux/termux-docker/blob/7033c7639eb86107a4fdf8b72bd6388c07b1284a/generate.sh#L357> 和 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L30>
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>
 - **日志等级**：允许调整日志等级和关闭日志，`INFO` 和 `DEBUG` 等无需语言翻译和转换，显示原始信息
 - **清除应用数据按钮**，清除设置数据/缓存数据等。不得影响 `/data/data/com.termux/files` 目录

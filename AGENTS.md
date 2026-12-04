@@ -1,6 +1,6 @@
 # AGENTS.md
 
-基于 `wgpu`（Vulkan）渲染、`Ghostty` VT 解析（`libghostty-vt`）与 Kotlin + Compose UI 的 Android 终端模拟器。
+Termux-like Android terminal emulator powered by wgpu/Vulkan, Ghostty VT, Rust, and Kotlin/Compose
 
 ## 规范优先级
 

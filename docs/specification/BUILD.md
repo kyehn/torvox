@@ -38,5 +38,5 @@
 
 ## 产物
 
-- 构建产物不得提交到仓库；作为构建输入的 Baseline profile 规则除外。
-- Baseline profile 的手写规则保存在 `android/app/src/main/baselineProfiles/`，采集生成的构建输入保存在 `android/app/src/release/generated/baselineProfiles/`；发布快照保存到 `assets` 分支，不参与 APK 构建，不要求与主分支输入一致。
+- 构建产物不得提交到仓库
+- Baseline profile 的手写规则可以保存到主分支。采集生成的构建输入保存到 `assets` 分支。
