@@ -797,7 +797,6 @@ constructor(
                         replacementId,
                         "handleSessionExit",
                         markRunning = false,
-                        withRetry = true,
                         syncGrid = false,
                     )
                 }
@@ -844,7 +843,6 @@ constructor(
                         replacementId,
                         "closeDeadSession",
                         markRunning = false,
-                        withRetry = true,
                         syncGrid = false,
                     )
                 }
@@ -2214,15 +2212,7 @@ constructor(
                 // 同步原生 ACTIVE_SESSION_ID，使 pollEvent/process_output 作用于新会话。
                 // 不做此步，除首个会话外的所有会话会共用同一个原生活动会话，
                 // 多会话的输出/退出检测将静默失效。
-                try {
-                    NativeBridge.switchSession(sessionId)
-                } catch (exception: Exception) {
-                    LogUtil.error(
-                        "Runtime",
-                        "switchSession: native switchSession failed for session $sessionId",
-                        exception,
-                    )
-                }
+                target.bridge.activateNativeSession("switchSession")
                 syncGridDimensions(target.bridge)
                 // 尺寸一致跳过 resize：冗余 SIGWINCH 会清 mksh 提示符；
                 // 查不到原生网格则无条件对齐（fail-open）。
@@ -2372,7 +2362,6 @@ constructor(
                         replacementId,
                         "closeSession",
                         markRunning = true,
-                        withRetry = false,
                         syncGrid = true,
                     )
                 }
@@ -2972,16 +2961,9 @@ constructor(
      *
      * @param caller 日志前缀（如 "handleSessionExit"）
      * @param markRunning 先把 replacement.running 置真（closeSession 需要；退出路径本就以运行中状态执行）
-     * @param withRetry JNI 失败时重试 switchSession 一次（退出路径；用户关闭跳过重试以限制延迟）
      * @param syncGrid 在渲染启动后对接替会话调用 syncGridDimensions（仅 closeSession）
      */
-    private fun activateReplacementSession(
-        newId: Long,
-        caller: String,
-        markRunning: Boolean,
-        withRetry: Boolean,
-        syncGrid: Boolean,
-    ) {
+    private fun activateReplacementSession(newId: Long, caller: String, markRunning: Boolean, syncGrid: Boolean) {
         val replacement =
             sessionRegistry.entry(newId)
                 ?: run {
@@ -3028,28 +3010,7 @@ constructor(
         // 注意：即使旧渲染线程仍存活也照常执行
         // （它正在退出：running=false 会使循环结束）——跳过会让原生 active=0
         // 并冻结接替会话。
-        val nativeSwitched =
-            try {
-                NativeBridge.switchSession(newId)
-            } catch (exception: Exception) {
-                LogUtil.error("Runtime", "$caller: native switchSession failed", exception)
-                if (withRetry) {
-                    // 重试一次：瞬时 JNI 失败会让原生活动 id 陈旧，
-                    // 接替会话降级到后台清扫速率（2 块/帧）。
-                    try {
-                        val retried = NativeBridge.switchSession(newId)
-                        if (retried) {
-                            LogUtil.warn("Runtime", "$caller: native switchSession recovered on retry")
-                        }
-                        retried
-                    } catch (retryException: Exception) {
-                        LogUtil.error("Runtime", "$caller: native switchSession retry failed", retryException)
-                        false
-                    }
-                } else {
-                    false
-                }
-            }
+        val nativeSwitched = bridge.activateNativeSession(caller)
         if (!nativeSwitched) {
             // 三条路径共用的守卫：原生会话已消失（被并发关闭销毁）。
             // 启动渲染线程会对着缺失的原生会话陷入错误循环；

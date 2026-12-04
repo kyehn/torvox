@@ -1,6 +1,7 @@
 package terminal.emulator.bridge
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -474,5 +475,31 @@ class NativeBridgeSmokeTest {
                 assertNotNull(expected.message)
             }
         }
+    }
+
+    /**
+     * 原生活动会话的切换只在目标会话存活时报告成功。
+     *
+     * 原生侧只有一个「当前会话」，`pollEvent` 与 `process_output` 都作用于它。
+     * 切换失败若被谎报成成功，调用方会以为活动会话已就位，实际事件仍投给上一个
+     * 会话——症状是「切过去的会话画面冻结、输出停住」，且界面上毫无提示。
+     */
+    @Test
+    fun `activating the native session reports success only for a live session`() {
+        val bridge = TestBridges.create()
+        val sessionId = bridge.spawnTerminal(24, 80, HOST_SHELL)
+        assertTrue("spawnTerminal must return a positive session id", sessionId > 0)
+        try {
+            assertTrue(
+                "a live session must become the native active session",
+                bridge.activateNativeSession("test"),
+            )
+        } finally {
+            bridge.close()
+        }
+        assertFalse(
+            "a destroyed session must not report a successful switch",
+            bridge.activateNativeSession("test"),
+        )
     }
 }

@@ -345,7 +345,7 @@ object NativeBridge {
 
     // ── 用户输入回调 ──
 
-    // ── NativeQueryPort（原生查询导出） ──
+    // ── 原生查询导出 ──
 
     /**
      * 会话的终端标题（OSC 0/2）。

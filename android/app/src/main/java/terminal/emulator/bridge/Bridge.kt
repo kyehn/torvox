@@ -22,6 +22,12 @@ sealed interface Shell {
     data class Custom(val path: String) : Shell
 }
 
+/** 一次搜索命中的网格区间：`row` 是绝对网格行（0 = 回滚顶部），`endCol` 为开区间上界。 */
+data class SearchMatchRange(val row: Int, val startCol: Int, val endCol: Int)
+
+/** 搜索选中态：命中序号（0 = 最新）、命中总数与选中命中的区间。 */
+data class SearchSelection(val index: Int, val total: Int, val matched: SearchMatchRange)
+
 /** 构造 [Bridge] 时传入的配置。 */
 data class TerminalConfig(
     val shell: Shell,
@@ -38,11 +44,12 @@ data class TerminalConfig(
  * 包裹 [NativeBridge] 静态 JNI 导出的实例桥接。每个 Bridge 持有会话 ID 并管理生命周期，
  * 使调用方不直接接触会话 ID；所有按会话的 JNI 调用都经 [onSession]，集中处理「拿不到结果」的情况。
  * 函数数量对应 JNI 表面而非接口异味。
+ *
+ * 原生查询面（取值与写入）也归本模块：查询路径曾另立一层转发模块，
+ * 那层只是把一次 JNI 调用换了个名字，既不隐藏策略也不隔离会话——删除后复杂度
+ * 集中在本模块的调用点，而不是散在两层同名方法之间。
  */
 class Bridge(private val config: TerminalConfig) {
-    /** 原生查询路径：所有查询委托给 [NativeQueryPort]，它与 ffi.rs 的 JNI 查询导出 1:1 对应。 */
-    private val queryPort = NativeQueryPort { sessionId }
-
     @Volatile private var sessionId: Long = 0L
 
     @Volatile private var lastSurfaceWidth: Int = 0
@@ -185,6 +192,32 @@ class Bridge(private val config: TerminalConfig) {
                 LogUtil.error(TAG, "close: destroySession failed", exception)
             }
             sessionId = 0L
+        }
+    }
+
+    /**
+     * 把本会话设为原生活动会话：原生侧只有一个「当前会话」，`pollEvent` 与
+     * `process_output` 都作用于它，其余会话降级到后台清扫速率。
+     *
+     * 失败后重试一次：瞬时 JNI 失败会让原生活动 id 陈旧，症状是「切过去的会话
+     * 画面冻结、事件仍投给上一个会话」，而重试只是一次 JNI 调用，代价可忽略。
+     * 两次都失败才返回 false，由调用方按「没有活动会话」处理。
+     *
+     * @param caller 日志前缀（如 "switchSession"），标明是哪条路径发起的切换
+     */
+    fun activateNativeSession(caller: String): Boolean = try {
+        NativeBridge.switchSession(sessionId)
+    } catch (exception: Exception) {
+        LogUtil.error(TAG, "$caller: native switchSession failed for session $sessionId", exception)
+        try {
+            val retried = NativeBridge.switchSession(sessionId)
+            if (retried) {
+                LogUtil.warn(TAG, "$caller: native switchSession recovered on retry")
+            }
+            retried
+        } catch (retryException: Exception) {
+            LogUtil.error(TAG, "$caller: native switchSession retry failed", retryException)
+            false
         }
     }
 
@@ -735,20 +768,26 @@ class Bridge(private val config: TerminalConfig) {
     // ── 选区 ──
 
     /** 返回 false 表示写入被推迟（会话锁被 PTY 写入持有）：调用方保留旧快照并下一帧重试。 */
-    fun setSelection(startRow: Int, startCol: Int, endRow: Int, endCol: Int, hasSelection: Boolean?): Boolean =
-        queryPort.setSelection(startRow, startCol, endRow, endCol, hasSelection)
+    fun setSelection(startRow: Int, startCol: Int, endRow: Int, endCol: Int, hasSelection: Boolean?): Boolean {
+        // 选区由终端侧持有（引用跟踪，经 NativeBridge.setSelection 安装）：
+        // VT 线程把反色烘焙进 CellData，视图侧无需维护单元格簿记。
+        val active = hasSelection ?: true
+        return NativeBridge.setSelection(sessionId, startRow, startCol, endRow, endCol, active)
+    }
 
     // ── 搜索 / 回滚 ──
-    // 取值类查询经 NativeQueryPort 转发到真实的原生 JNI 路径，并经 onQuery 把
-    // 会话竞态异常转为缺省值，使 UI/触摸路径不崩。下方五个写入类覆写不走 onQuery：
+    // 取值类查询经 onQuery 把会话竞态异常转为缺省值，使 UI/触摸路径不崩。
+    // 下方五个写入类覆写不走 onQuery：
     // 它们返回 Unit，吞掉异常等于让调用方以为写入成功——错误必须出声。
-    fun clearSearchHighlights() = queryPort.clearSearchHighlights()
+    fun clearSearchHighlights() = NativeBridge.clearSearchHighlights(sessionId)
 
-    fun applySearchHighlights(scrollOffset: Int) = queryPort.applySearchHighlights(scrollOffset)
+    fun applySearchHighlights(scrollOffset: Int) = NativeBridge.applySearchHighlights(sessionId, scrollOffset)
 
-    fun scrollbackLine(row: Int): String? = onQuery("scrollbackLine", null) { queryPort.scrollbackLine(row) }
+    fun scrollbackLine(row: Int): String? = onQuery("scrollbackLine", null) {
+        NativeBridge.scrollbackLine(sessionId, row)
+    }
 
-    fun scrollbackLength(): Int = onQuery("scrollbackLength", 0) { queryPort.scrollbackLength() }
+    fun scrollbackLength(): Int = onQuery("scrollbackLength", 0) { NativeBridge.scrollbackLength(sessionId) }
 
     /**
      * 会话**已应用**的滚动偏移（0 = 视口贴底）。
@@ -765,16 +804,16 @@ class Bridge(private val config: TerminalConfig) {
      * 故可在每一帧的滚动/拖柄热路径调用。
      */
     fun renderedScrollbackLength(): Int = onQuery("renderedScrollbackLength", -1) {
-        queryPort.renderedScrollbackLength()
+        NativeBridge.getRenderedScrollbackLength(sessionId)
     }
 
     fun cursorViewportPacked(): Long = onQuery("cursorViewportPacked", -1L) {
-        queryPort.cursorViewportPacked()
+        NativeBridge.getCursorViewportPacked(sessionId)
     }
 
     /** 最近一帧渲染取走的光标（同 [cursorViewportPacked] 的打包）；一次原子读，不等待 VT。 */
     fun renderedCursorPacked(): Long = onQuery("renderedCursorPacked", -1L) {
-        queryPort.renderedCursorPacked()
+        NativeBridge.getRenderedCursorPacked(sessionId)
     }
 
     /**
@@ -783,60 +822,77 @@ class Bridge(private val config: TerminalConfig) {
      * 慢帧下截图可能仍早于呈现。
      */
     fun presentedFrameSeq(): Long = onQuery("presentedFrameSeq", -1L) {
-        queryPort.presentedFrameSeq()
+        NativeBridge.getPresentedFrameSeq(sessionId)
     }
 
-    fun searchSetNeedle(needle: String): Int = onQuery("searchSetNeedle", 0) { queryPort.searchSetNeedle(needle) }
+    fun searchSetNeedle(needle: String): Int = onQuery("searchSetNeedle", 0) {
+        NativeBridge.searchSetNeedle(sessionId, needle)
+    }
 
     fun searchSelect(forward: Boolean): SearchSelection? = onQuery("searchSelect", null) {
-        queryPort.searchSelect(forward)
+        NativeBridge.searchSelect(sessionId, forward)?.let { flat ->
+            // 长度不符即原生与 Kotlin 的打包契约已不一致：在此明确报出，
+            // 不让取值落在一次无来由的 ArrayIndexOutOfBounds 上。
+            require(flat.size == SEARCH_SELECTION_FIELDS) {
+                "searchSelect packed ${flat.size} fields, expected $SEARCH_SELECTION_FIELDS"
+            }
+            SearchSelection(
+                index = flat[0],
+                total = flat[1],
+                matched = SearchMatchRange(flat[2], flat[3], flat[4]),
+            )
+        }
     }
 
-    fun setScrollOffset(offset: Int): Boolean = queryPort.setScrollOffset(offset)
+    fun setScrollOffset(offset: Int): Boolean = NativeBridge.setScrollOffset(sessionId, offset)
 
-    fun setScrollYPx(offsetPx: Float) = queryPort.setScrollYPx(offsetPx)
+    fun setScrollYPx(offsetPx: Float) = NativeBridge.setScrollYPx(sessionId, offsetPx)
 
-    fun getTerminalText(): String? = onQuery("getTerminalText", null) { queryPort.getTerminalText() }
+    fun getTerminalText(): String? = onQuery("getTerminalText", null) { NativeBridge.getTerminalText(sessionId) }
 
     /**
      * 当前可见视口的文本（视口行数行；视口上滚时含回滚区露出的行）。
      *
      * 判断「某行是否看得见」用它，别用全量文本。
      */
-    fun getVisibleText(): String = onQuery("getVisibleText", "") { queryPort.visibleText() }
+    fun getVisibleText(): String = onQuery("getVisibleText", "") { NativeBridge.getVisibleText(sessionId).orEmpty() }
 
     fun selectionText(startRow: Int, startCol: Int, endRow: Int, endCol: Int): String? =
         onQuery("selectionText", null) {
-            queryPort.selectionText(startRow, startCol, endRow, endCol)
+            NativeBridge.selectionText(sessionId, startRow, startCol, endRow, endCol)
         }
 
-    fun listFontFamilies(): List<String>? = onQuery("listFontFamilies", null) { queryPort.listFontFamilies() }
+    fun listFontFamilies(): List<String>? = onQuery("listFontFamilies", null) {
+        NativeBridge.listFontFamilies()?.toList()
+    }
 
     fun hyperlinkAt(row: Int, col: Int): String? = onQuery("hyperlinkAt", null) {
-        queryPort.hyperlinkAt(
-            row,
-            col,
-        )
+        NativeBridge.hyperlinkAt(sessionId, row, col)
     }
 
     // 上游选择派生：native 侧已安装选区并回传界限；unknown session 异常
     // 与其余查询方法一致转为缺省值（UI/触摸路径不崩）。
     fun selectWordAt(row: Int, col: Int): IntArray? = onQuery("selectWordAt", null) {
-        queryPort.selectWordAt(row, col)
+        NativeBridge.selectWordAt(sessionId, row, col)
     }
 
-    fun selectAll(): IntArray? = onQuery("selectAll", null) { queryPort.selectAll() }
+    fun selectAll(): IntArray? = onQuery("selectAll", null) { NativeBridge.selectAll(sessionId) }
 
     fun wideCharTailCols(row: Int): IntArray = onQuery("wideCharTailCols", IntArray(0)) {
-        queryPort.wideCharTailCols(row)
+        NativeBridge.wideCharTailCols(sessionId, row)
     }
 
-    fun getDefaultFontName(): String = onQuery("getDefaultFontName", "") { queryPort.getDefaultFontName() }
+    fun getDefaultFontName(): String = onQuery("getDefaultFontName", "") { NativeBridge.getDefaultFontName() ?: "" }
 
-    fun getFontInfo(): FontInfo? = onQuery("getFontInfo", null) { queryPort.getFontInfo()?.let(FontInfo::fromPacked) }
+    fun getFontInfo(): FontInfo? = onQuery("getFontInfo", null) {
+        NativeBridge.getFontInfo()?.let(FontInfo::fromPacked)
+    }
 
     companion object {
         private const val TAG = "Bridge"
+
+        /** `searchSelect` 打包数组的字段数：[index, total, row, startCol, endCol]。 */
+        private const val SEARCH_SELECTION_FIELDS = 5
 
         // font.ttf 覆盖探测缓存：native 每次加载都会向渲染字体库追加面，
         // 同一文件只探测一次，内容变化才重新探测。
