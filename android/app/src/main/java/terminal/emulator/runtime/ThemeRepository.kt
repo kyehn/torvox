@@ -1,8 +1,9 @@
-package terminal.emulator.ui.theme
+package terminal.emulator.runtime
 
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import terminal.emulator.bridge.NativeBridge
+import terminal.emulator.theme.TerminalTheme
 
 /**
  * 内置终端主题仓库：单源在 Rust 侧（构建期嵌入的 alacritty 主题），

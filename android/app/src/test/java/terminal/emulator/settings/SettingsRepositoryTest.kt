@@ -27,7 +27,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import terminal.emulator.runtime.LogLevel
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
 import java.io.File
 
 /**

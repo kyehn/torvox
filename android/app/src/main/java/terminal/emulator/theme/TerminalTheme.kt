@@ -1,24 +1,14 @@
-package terminal.emulator.ui.theme
-
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+package terminal.emulator.theme
 
 /**
- * 终端主题：名字与颜色一律经 [ThemeRepository] 从原生单源取回，
+ * 终端主题：名字与颜色一律经 `ThemeRepository` 从原生单源取回，
  * Kotlin 侧不另存任何名字面量与色值副本。
  *
- * 颜色由目录条目里那 54 字节（背景、前景各 3，十六色 48）在构造时解出，
- * 条目本身不保留——终端页的光标与选区由渲染器按同一份调色板绘制，
- * 设置页只用这里解出的背景、前景与十六色。
+ * 颜色由目录条目里那 54 字节（背景、前景各 3，十六色 48）在构造时解成 ARGB
+ * （`0xAARRGGBB`，不透明），条目本身不保留——终端页的光标与选区由渲染器按同一份
+ * 调色板绘制，设置页只用这里解出的背景、前景与十六色。
  */
-data class TerminalTheme(val name: String, val background: Color, val foreground: Color, val ansi: List<Color>) {
+data class TerminalTheme(val name: String, val background: Int, val foreground: Int, val ansi: List<Int>) {
     init {
         require(ansi.size == ANSI_COLOR_COUNT) { "Theme must have exactly $ANSI_COLOR_COUNT ANSI colors" }
     }
@@ -48,14 +38,12 @@ data class TerminalTheme(val name: String, val background: Color, val foreground
             )
         }
 
-        private fun ByteArray.colorAt(index: Int): Color {
+        private fun ByteArray.colorAt(index: Int): Int {
             val base = index * COLOR_BYTES
-            return Color(
-                0xFF000000L or
-                    ((this[base].toLong() and 0xFF) shl 16) or
-                    ((this[base + 1].toLong() and 0xFF) shl 8) or
-                    (this[base + 2].toLong() and 0xFF),
-            )
+            return 0xFF000000.toInt() or
+                ((this[base].toInt() and 0xFF) shl 16) or
+                ((this[base + 1].toInt() and 0xFF) shl 8) or
+                (this[base + 2].toInt() and 0xFF)
         }
     }
 }
@@ -122,25 +110,4 @@ fun resolveAppDarkMode(appThemeMode: String, systemDark: Boolean): Boolean = whe
     AppThemeMode.NIGHT -> true
     AppThemeMode.DAY -> false
     else -> systemDark
-}
-
-/**
- * 由应用主题模式设置解析 Material 3 配色方案。
- *
- * 动态取色仅在跟随系统时生效（平台只在系统深浅色下给出动态色板）。
- * 深色裁决复用 [resolveAppDarkMode]，调用方不必自己算一遍再传进来。
- */
-@Composable
-@ReadOnlyComposable
-fun resolveMaterialColorScheme(appThemeMode: String, systemDark: Boolean): ColorScheme {
-    val context = LocalContext.current
-    val dark = resolveAppDarkMode(appThemeMode, systemDark)
-    return when {
-        appThemeMode == AppThemeMode.FOLLOW_SYSTEM ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-
-        dark -> darkColorScheme()
-
-        else -> lightColorScheme()
-    }
 }

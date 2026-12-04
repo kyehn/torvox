@@ -12,7 +12,7 @@ import io.cucumber.java.en.When
 import org.junit.Assert.assertTrue
 import terminal.emulator.assertTerminalScreenDisplayed
 import terminal.emulator.cucumber.ComposeRuleHolder
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.waitForSession
 import terminal.emulator.waitForTerminalScreenNode
 import javax.inject.Inject

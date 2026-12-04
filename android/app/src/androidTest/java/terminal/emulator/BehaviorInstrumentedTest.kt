@@ -25,7 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
 
 class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     // MainActivity requests POST_NOTIFICATIONS on Android 13+ at startup;

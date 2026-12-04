@@ -22,9 +22,9 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
-import terminal.emulator.ui.theme.AppThemeMode
-import terminal.emulator.ui.theme.TerminalThemeMode
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
+import terminal.emulator.theme.AppThemeMode
+import terminal.emulator.theme.TerminalThemeMode
 import terminal.emulator.util.TerminalDispatchers
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong

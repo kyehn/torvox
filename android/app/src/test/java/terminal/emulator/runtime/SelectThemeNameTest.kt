@@ -3,10 +3,10 @@ package terminal.emulator.runtime
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import terminal.emulator.settings.SettingsRepository
-import terminal.emulator.ui.theme.AppThemeMode
-import terminal.emulator.ui.theme.TerminalThemeMode
-import terminal.emulator.ui.theme.resolveAppDarkMode
-import terminal.emulator.ui.theme.resolveTerminalThemeName
+import terminal.emulator.theme.AppThemeMode
+import terminal.emulator.theme.TerminalThemeMode
+import terminal.emulator.theme.resolveAppDarkMode
+import terminal.emulator.theme.resolveTerminalThemeName
 
 /**
  * `TerminalRuntime.resolveThemeName` 的真实选择路径：把设置快照逐字段喂给

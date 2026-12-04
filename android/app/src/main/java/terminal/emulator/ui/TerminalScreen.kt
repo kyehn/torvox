@@ -76,14 +76,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import terminal.emulator.R
 import terminal.emulator.TerminalViewModel
-import terminal.emulator.bridge.NativeBridge
 import terminal.emulator.bridge.SearchMatchRange
+import terminal.emulator.bridge.searchQueryMaxCharsOrZero
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.selectionEndpoints
 import terminal.emulator.settings.SoftKeyboardToggleBehaviour
-import terminal.emulator.ui.theme.ThemeRepository
-import terminal.emulator.ui.theme.resolveAppDarkMode
-import terminal.emulator.ui.theme.resolveTerminalThemeName
+import terminal.emulator.theme.resolveAppDarkMode
+import terminal.emulator.theme.resolveTerminalThemeName
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -105,22 +105,7 @@ private const val SURFACE_READY_RETRY_DELAY_MS = 200L
  * 搜索查询串长度上限：向原生取真实值（原生为唯一真源，不在此处自带副本）。
  * 超长查询在 UI 侧直接判为无命中，不送原生（见 [coerceSearchQuery]）。
  */
-private val searchQueryMaxLength: Int by lazy {
-    // 原生库缺失时 NativeBridge 的类初始化仍会成功（它只记日志），
-    // 但 external 方法的链接会抛 UnsatisfiedLinkError——那是 Error 不是 Exception，
-    // 会从 onQueryChange 回调一路逃到全局处理器而崩掉进程。故显式设防。
-    val bridge = NativeBridge
-    if (!bridge.isNativeLoaded()) {
-        0
-    } else {
-        try {
-            bridge.searchQueryMaxChars()
-        } catch (error: UnsatisfiedLinkError) {
-            LogUtil.error("TerminalScreen", "searchQueryMaxChars is unavailable: ${error.message}")
-            0
-        }
-    }
-}
+private val searchQueryMaxLength: Int by lazy { searchQueryMaxCharsOrZero() }
 
 /** 终端内文本搜索状态，取代原先 6 个独立的 remember 变量。 */
 private data class SearchState(
@@ -233,7 +218,7 @@ fun TerminalScreen(
     // 组合树，各自都写的话谁最后重组谁赢——被遮住的那一页也会把图标改成另一套，
     // 表现为「切回终端瞬间图标闪一下」。覆盖层自己按自己的底色写。
     if (!isOverlayVisible) {
-        SystemBarsFollowBackground(view, terminalBackground)
+        SystemBarsFollowBackground(view, Color(terminalBackground))
         SystemBarsFullscreen(
             view = view,
             fullscreen = termuxProperties.properties.fullscreen,
@@ -250,11 +235,10 @@ fun TerminalScreen(
         // 终端内容与键栏由组合层自己画，盖住窗口背景，故这里改窗口背景不影响
         // 任何可见内容；设置页遮住终端时不必改（那一层盖着整个窗口）。
         val window = (view.context as? Activity)?.window
-        val terminalBackgroundArgb = terminalBackground.toArgb()
-        SideEffect(terminalBackgroundArgb) {
-            if (window != null && appliedWindowBackground.get() != terminalBackgroundArgb) {
-                window.setBackgroundDrawable(terminalBackgroundArgb.toDrawable())
-                appliedWindowBackground.set(terminalBackgroundArgb)
+        SideEffect(terminalBackground) {
+            if (window != null && appliedWindowBackground.get() != terminalBackground) {
+                window.setBackgroundDrawable(terminalBackground.toDrawable())
+                appliedWindowBackground.set(terminalBackground)
             }
         }
     }
@@ -454,7 +438,7 @@ fun TerminalScreen(
             modifier =
             Modifier.fillMaxSize()
                 .testTag("TerminalScreen")
-                .background(terminalBackground)
+                .background(Color(terminalBackground))
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 // 裁到安全区内：输入法位移把终端整体上移，位移量可达整个键盘高度，
@@ -547,9 +531,6 @@ fun TerminalScreen(
             /** 空 needle 让上游搜索回到 idle：关闭搜索或查询失效时不留旧命中。 */
             suspend fun clearNativeSearch() {
                 val bridge = viewModel.runtime.bridge() ?: return
-                // 原生库缺失时 external 链接会抛 UnsatisfiedLinkError（Error 非
-                // Exception）；搜索框可在没有原生的降级态打开，关闭路径必须先设防。
-                if (!NativeBridge.isNativeLoaded()) return
                 try {
                     withContext(TerminalDispatchers.inputOutput) { bridge.searchSetNeedle("") }
                 } catch (error: CancellationException) {
@@ -638,7 +619,7 @@ fun TerminalScreen(
             // 失效信号再真实也换不掉视图（实测信号已送达却无重组）。读在组合体里则
             // 本组的重启作用域直接记录该读，信号一变即重组，并把新值作为捕获传给
             // lambda，lambda 随之重跑。
-            val surfaceKey = runtimeForContent.surfaceRecreateSignal.intValue
+            val surfaceKey by runtimeForContent.surfaceRecreateSignal.collectAsStateWithLifecycle()
             // 原生 surface 判死（其原生窗口的 BufferQueue 被遗弃）时换掉整个
             // `SurfaceView`：`key` 变更使旧视图被拆除（`surfaceDestroyed` 释放
             // wgpu surface）、新视图重新 `surfaceCreated` 交付**新的**原生窗口，
@@ -673,7 +654,7 @@ fun TerminalScreen(
                             // 洞里窗口层画的像素一律被抹掉（实测这层底色只在 SurfaceView
                             // 之外的边距上可见）。开孔只能由 SurfaceView 自己画（见
                             // TerminalSurface.onDraw），故此处只保留边距的底色。
-                            .background(terminalBackground)
+                            .background(Color(terminalBackground))
                             // `terminal-margin-*`：内缩的是 SurfaceView，不是整个内容盒——
                             // 背景涂满外层，边距处露出的是同一片终端底色，看起来只是
                             // 文字离屏幕边缘远了一点。网格由 Surface 尺寸算出，随之收窄。
@@ -732,7 +713,7 @@ fun TerminalScreen(
                             update = { surface ->
                                 surface.touchEnabled = !isOverlayVisible
                                 // 没有可复现的上一帧时铺的底色（终端底色）：主题变了就得换。
-                                surface.holeCoverBackground = terminalBackground.toArgb()
+                                surface.holeCoverBackground = terminalBackground
                                 // 组合状态是唯一真源：翻转后由这里推给视图，轻点路径才
                                 // 知道该不该拉起输入法。update 每次重组都跑，赋值幂等。
                                 surface.softKeyboardEnabled = softKeyboardEnabled
@@ -782,7 +763,7 @@ fun TerminalScreen(
                                 if (state.selectionAccent != 0) {
                                     Color(state.selectionAccent)
                                 } else {
-                                    resolvedTerminalTheme.foreground
+                                    Color(resolvedTerminalTheme.foreground)
                                 }
 
                             val themeAccentArgb = themeAccent.toArgb()
@@ -890,7 +871,7 @@ fun TerminalScreen(
                     Modifier.align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .imeLift(imeInsetPx, density)
-                        .background(resolvedTerminalTheme.background)
+                        .background(Color(resolvedTerminalTheme.background))
                         .testTag("ModifierBarOverlay"),
                 ) {
                     // 底部栏——位于终端之下、输入法之上
@@ -983,8 +964,8 @@ fun TerminalScreen(
                                 onToggleAlt = modifierBarActions.onToggleAlt,
                                 onLockCtrl = modifierBarActions.onLockCtrl,
                                 onLockAlt = modifierBarActions.onLockAlt,
-                                textColor = resolvedTerminalTheme.foreground,
-                                backgroundColor = resolvedTerminalTheme.background,
+                                textColor = Color(resolvedTerminalTheme.foreground),
+                                backgroundColor = Color(resolvedTerminalTheme.background),
                                 layout = modifierLayout,
                                 buttonHeightScale = termuxProperties.properties.terminalToolbarHeightScale,
                                 onTextInputPageLeft = {

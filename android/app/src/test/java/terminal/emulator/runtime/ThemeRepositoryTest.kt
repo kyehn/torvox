@@ -1,6 +1,5 @@
-package terminal.emulator.ui.theme
+package terminal.emulator.runtime
 
-import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
@@ -41,11 +40,11 @@ class ThemeRepositoryTest {
                 ),
             )
         val theme = parsed.themes.single { it.name == "test_theme" }
-        assertEquals(Color(0xFF112233), theme.background)
-        assertEquals(Color(0xFF445566), theme.foreground)
+        assertEquals(0xFF112233.toInt(), theme.background)
+        assertEquals(0xFF445566.toInt(), theme.foreground)
         assertEquals(16, theme.ansi.size)
-        assertEquals(Color(0xFF999999), theme.ansi[0])
-        assertEquals(Color(0xFF999999), theme.ansi[15])
+        assertEquals(0xFF999999.toInt(), theme.ansi[0])
+        assertEquals(0xFF999999.toInt(), theme.ansi[15])
         assertEquals("test_theme", parsed.defaultDarkName)
         assertEquals("test_day", parsed.defaultLightName)
     }

@@ -1,7 +1,6 @@
 package terminal.emulator.ui
 
 import androidx.compose.runtime.Composable
-import terminal.emulator.runtime.RenderPauseLedger
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -13,6 +12,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import terminal.emulator.runtime.RenderPauseLedger
 
 /**
  * [SettingsRenderPauseEffect] 的凭证归属不变量。

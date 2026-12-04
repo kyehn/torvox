@@ -5,7 +5,7 @@ import androidx.compose.ui.graphics.luminance
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import terminal.emulator.ui.theme.TerminalTheme
+import terminal.emulator.theme.TerminalTheme
 
 /**
  * 系统栏图标明暗必须跟随**终端主题背景像素**，而不是系统深浅色或软件主题开关
@@ -49,7 +49,7 @@ class SystemBarIconThemeTest {
                 fakeTheme("test_light", Color(0xFFFFFFFF)),
                 fakeTheme("test_dark", Color(0xFF101020)),
             )
-        val lightThemes = themes.filter { hasLightBackground(it.background) }.map { it.name }
+        val lightThemes = themes.filter { hasLightBackground(Color(it.background)) }.map { it.name }
         assertTrue(
             "浅色主题不应为空，否则本用例无判别力",
             lightThemes.isNotEmpty(),
@@ -59,8 +59,8 @@ class SystemBarIconThemeTest {
             lightThemes.size < themes.size,
         )
         for (theme in themes) {
-            val light = hasLightBackground(theme.background)
-            val luminance = theme.background.luminance()
+            val light = hasLightBackground(Color(theme.background))
+            val luminance = Color(theme.background).luminance()
             assertTrue(
                 "主题 ${theme.name} 判据与亮度自洽：light=$light luminance=$luminance",
                 (light && luminance > 0.5f) || (!light && luminance <= 0.5f),

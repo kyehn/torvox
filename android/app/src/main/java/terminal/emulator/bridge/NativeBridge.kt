@@ -675,6 +675,28 @@ object NativeBridge {
     @JvmStatic external fun setLogLevel(priority: Int)
 }
 
+/**
+ * 搜索查询串长度上限；原生库缺失或链接失败时返回 0。
+ *
+ * `external` 方法在库缺失时抛 `UnsatisfiedLinkError`（`Error` 不是 `Exception`），
+ * 会从输入回调逃到全局处理器，故在 bridge 层统一设防，UI 不再各自判一遍。
+ */
+internal fun searchQueryMaxCharsOrZero(): Int = guardedSearchQueryMaxChars(
+    isNativeLoaded = NativeBridge.isNativeLoaded(),
+    fetch = { NativeBridge.searchQueryMaxChars() },
+)
+
+/** [searchQueryMaxCharsOrZero] 的纯决策核心，供单测覆盖两条失败路径。 */
+internal fun guardedSearchQueryMaxChars(isNativeLoaded: Boolean, fetch: () -> Int): Int {
+    if (!isNativeLoaded) return 0
+    return try {
+        fetch()
+    } catch (error: UnsatisfiedLinkError) {
+        LogUtil.error("NativeBridge", "searchQueryMaxChars is unavailable: ${error.message}")
+        0
+    }
+}
+
 /** 等待原生库加载完成的最长时间（毫秒）。 */
 private const val NATIVE_LIBRARY_LOAD_TIMEOUT_MS = 3_000L
 

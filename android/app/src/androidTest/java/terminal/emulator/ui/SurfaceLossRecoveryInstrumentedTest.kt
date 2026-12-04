@@ -1,7 +1,6 @@
 package terminal.emulator.ui
 
 import android.view.View
-import androidx.compose.ui.graphics.toArgb
 import androidx.lifecycle.Lifecycle
 import androidx.test.uiautomator.By
 import org.junit.Assert.assertEquals
@@ -21,9 +20,9 @@ import terminal.emulator.awaitTerminalReady
 import terminal.emulator.findTerminalSurface
 import terminal.emulator.pumpedTerminalText
 import terminal.emulator.requireBridge
-import terminal.emulator.ui.theme.ThemeRepository
-import terminal.emulator.ui.theme.resolveAppDarkMode
-import terminal.emulator.ui.theme.resolveTerminalThemeName
+import terminal.emulator.runtime.ThemeRepository
+import terminal.emulator.theme.resolveAppDarkMode
+import terminal.emulator.theme.resolveTerminalThemeName
 import terminal.emulator.util.runCatchingCancellable
 
 /**
@@ -91,7 +90,7 @@ class SurfaceLossRecoveryInstrumentedTest : ComposeTerminalLogcatTest() {
                 isDark = isDark,
             )
         val theme = ThemeRepository.byNameOrNull(name) ?: ThemeRepository.byName(ThemeRepository.defaultDarkName())
-        theme.background.toArgb()
+        theme.background
     }
 
     /**

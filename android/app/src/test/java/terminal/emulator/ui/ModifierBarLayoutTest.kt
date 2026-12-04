@@ -6,8 +6,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import terminal.emulator.settings.ExtraKey
 import terminal.emulator.settings.ExtraKeysStyle
+import terminal.emulator.settings.KeyAction
 import terminal.emulator.settings.TerminalKeyCatalog
 import terminal.emulator.settings.TermuxProperties
+import terminal.emulator.settings.extraKeyRowCount
 
 /**
  * `extra-keys` → 键栏槽位的转换（[buildExtraKeySlots] / [extraKeyRowCount]）。

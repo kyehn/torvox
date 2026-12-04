@@ -2,16 +2,15 @@ package terminal.emulator
 
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import androidx.compose.ui.graphics.toArgb
 import org.junit.After
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import terminal.emulator.bridge.NativeBridge
-import terminal.emulator.ui.theme.AppThemeMode
-import terminal.emulator.ui.theme.TerminalThemeMode
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
+import terminal.emulator.theme.AppThemeMode
+import terminal.emulator.theme.TerminalThemeMode
 
 /**
  * 终端主题跟随系统日夜：系统夜览模式翻转后，原生渲染的终端底色必须跟着换。
@@ -155,8 +154,8 @@ class ThemeFollowSystemInstrumentedTest : ComposeTerminalLogcatTest() {
      */
     @Test
     fun terminal_background_switches_with_system_night_mode() {
-        val dayBackground = ThemeRepository.byName(ThemeRepository.defaultLightName()).background.toArgb()
-        val nightBackground = ThemeRepository.byName(NIGHT_THEME_NAME).background.toArgb()
+        val dayBackground = ThemeRepository.byName(ThemeRepository.defaultLightName()).background
+        val nightBackground = ThemeRepository.byName(NIGHT_THEME_NAME).background
 
         val dayShot = awaitBackground(dayBackground, "day", absentColor = nightBackground)
         assertNotNull(

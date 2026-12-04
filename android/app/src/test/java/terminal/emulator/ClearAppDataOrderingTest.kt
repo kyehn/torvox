@@ -25,10 +25,10 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.settings.SettingsDataStoreProvider
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.SettingsWriteQueue
-import terminal.emulator.ui.theme.ThemeRepository
 import java.io.File
 
 /**

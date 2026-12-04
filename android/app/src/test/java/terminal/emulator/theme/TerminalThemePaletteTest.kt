@@ -1,4 +1,4 @@
-package terminal.emulator.ui.theme
+package terminal.emulator.theme
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -49,19 +49,14 @@ class TerminalThemePaletteTest {
     }
 
     @Test
-    fun `packed theme keeps its own name`() {
-        val name = "test_theme".toByteArray(Charsets.UTF_8)
-        val entry =
-            byteArrayOf(
-                (
-                    ThemeRepository.FLAG_DEFAULT_DARK or
-                        ThemeRepository.FLAG_DEFAULT_LIGHT
-                    ).toByte(),
-                name.size.toByte(),
-            ) +
-                name +
-                ByteArray(54) { 0x01 }
-        val catalog = byteArrayOf(1, 0) + entry
-        assertEquals("test_theme", ThemeRepository.parseCatalog(catalog).themes.single().name)
+    fun `packed colors become opaque ARGB`() {
+        val packed =
+            byteArrayOf(0x11, 0x22, 0x33, 0x44, 0x55, 0x66) +
+                ByteArray(TerminalTheme.PACKED_COLOR_BYTES - 6) { 0x01 }
+        val theme = TerminalTheme.fromPackedColors("test_theme", packed)
+        assertEquals(0xFF112233.toInt(), theme.background)
+        assertEquals(0xFF445566.toInt(), theme.foreground)
+        assertEquals(0xFF010101.toInt(), theme.ansi.first())
+        assertEquals(0xFF010101.toInt(), theme.ansi.last())
     }
 }

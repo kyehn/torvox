@@ -8,9 +8,6 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.Surface
 import androidx.annotation.MainThread
-import androidx.compose.runtime.IntState
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.graphics.toArgb
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -46,12 +43,11 @@ import terminal.emulator.resolveEffectiveFontFamily
 import terminal.emulator.service.TerminalForegroundService
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
+import terminal.emulator.settings.buttonHeightDp
+import terminal.emulator.settings.extraKeyRowCount
 import terminal.emulator.termuxFontDirs
-import terminal.emulator.ui.buttonHeightDp
-import terminal.emulator.ui.extraKeyRowCount
-import terminal.emulator.ui.theme.ThemeRepository
-import terminal.emulator.ui.theme.resolveAppDarkMode
-import terminal.emulator.ui.theme.resolveTerminalThemeName
+import terminal.emulator.theme.resolveAppDarkMode
+import terminal.emulator.theme.resolveTerminalThemeName
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.runCatchingCancellable
 import terminal.emulator.util.urlOrigin
@@ -428,8 +424,8 @@ constructor(
      * 注意消费侧必须真的被重算：Compose 仪器化用例里组合只在 `waitForIdle`/`advanceTimeBy`
      * 期间前进，写入方（如本类）无法替测试推进时钟。
      */
-    private val surfaceRecreateSignalState = mutableIntStateOf(0)
-    val surfaceRecreateSignal: IntState get() = surfaceRecreateSignalState
+    private val surfaceRecreateSignalState = MutableStateFlow(0)
+    val surfaceRecreateSignal: StateFlow<Int> = surfaceRecreateSignalState.asStateFlow()
 
     /**
      * 启动键盘策略（`hide-soft-keyboard-on-startup = false`）是否已认领过。
@@ -1101,10 +1097,10 @@ constructor(
                 // 快照状态在主线程写：组合的重算调度与主线程一致，跨线程写只会让换视图延迟到
                 // 下一次读，且无法保证与界面重建同帧完成。
                 mainHandler.post {
-                    surfaceRecreateSignalState.intValue += 1
+                    surfaceRecreateSignalState.update { it + 1 }
                     // 走 LogUtil 而非裸 android.util.Log：仪器化失败时 TerminalLogcatRule
                     // 只按终端相关标签过滤，独立标签的锚点会被整条丢掉。
-                    LogUtil.debug(RUNTIME_LOG_TAG, "surface recreate signal -> ${surfaceRecreateSignalState.intValue}")
+                    LogUtil.debug(RUNTIME_LOG_TAG, "surface recreate signal -> ${surfaceRecreateSignalState.value}")
                 }
                 // 报刚才写下的那次计数，而不是重新读引用——并发复位会让日志
                 // 印出一个从未请求过的次数。慢重试阶段不再有分母。
@@ -3196,7 +3192,7 @@ constructor(
             if (accentOverride != null) {
                 0xFF000000.toInt() or accentOverride
             } else {
-                ThemeRepository.byName(themeName).ansi[5].toArgb()
+                ThemeRepository.byName(themeName).ansi[5]
             }
         return RenderContract(
             fontSizeTenths = fontSizeTenths,

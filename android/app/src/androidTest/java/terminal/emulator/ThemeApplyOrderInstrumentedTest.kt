@@ -9,9 +9,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import terminal.emulator.runtime.TerminalRuntime
+import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.settings.SettingsRepository
-import terminal.emulator.ui.theme.TerminalThemeMode
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.theme.TerminalThemeMode
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 

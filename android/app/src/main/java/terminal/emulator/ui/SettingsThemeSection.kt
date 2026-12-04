@@ -29,10 +29,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import terminal.emulator.R
-import terminal.emulator.ui.theme.AppThemeMode
-import terminal.emulator.ui.theme.TerminalTheme
-import terminal.emulator.ui.theme.TerminalThemeMode
-import terminal.emulator.ui.theme.ThemeRepository
+import terminal.emulator.runtime.ThemeRepository
+import terminal.emulator.theme.AppThemeMode
+import terminal.emulator.theme.TerminalTheme
+import terminal.emulator.theme.TerminalThemeMode
 
 /** 软件主题（日间/夜间/跟随系统）设置分区。 */
 @Composable
@@ -286,18 +286,19 @@ private fun ThemePreview(
             .width(previewWidth)
             .clickable(onClick = onClick),
     ) {
+        val previewBackground = Color(theme.background)
         Box(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
                 .background(
-                    if (isSelected) theme.background else theme.background.copy(alpha = 0.7f),
+                    if (isSelected) previewBackground else previewBackground.copy(alpha = 0.7f),
                 ).padding(padding),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 theme.ansi.take(8).forEach { color ->
-                    Box(modifier = Modifier.size(dotSize).clip(RoundedCornerShape(2.dp)).background(color))
+                    Box(modifier = Modifier.size(dotSize).clip(RoundedCornerShape(2.dp)).background(Color(color)))
                 }
             }
         }

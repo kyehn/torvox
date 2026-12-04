@@ -118,7 +118,7 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
             .onNodeWithTag("SettingsLazyColumn")
             .performScrollToNode(hasTestTag("ThemeSelector"))
         composeTestRule.onNodeWithTag("ThemeSelector").assertIsDisplayed()
-        val defaultNightName = terminal.emulator.ui.theme.ThemeRepository.defaultDarkName()
+        val defaultNightName = terminal.emulator.runtime.ThemeRepository.defaultDarkName()
         composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText(defaultNightName))
         composeTestRule.onNodeWithText(defaultNightName).performClick()
         composeTestRule.waitForIdle()
