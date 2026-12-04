@@ -824,21 +824,15 @@ constructor(
         var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(entry.sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(entry.sessionId)
-            if (replacementId != null) {
-                activeSessionReplaced = true
-                // 前台会话刚刚消失；接替会话没有渲染线程（只有活动会话渲染），
-                // 其输出/事件永远不会被轮询，终端将看似卡死。此刻立即激活它。
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "handleSessionExit",
-                        markRunning = false,
-                        syncGrid = false,
-                    )
-                }
-            }
+            // 前台会话刚刚消失；接替会话没有渲染线程（只有活动会话渲染），
+            // 其输出/事件永远不会被轮询，终端将看似卡死。此刻立即激活它。
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = entry.sessionId,
+                    caller = "handleSessionExit",
+                    markRunning = false,
+                    syncGrid = false,
+                )
             foregroundServiceController.updateSessionCount(sessionRegistry.size)
             updateState()
         }
@@ -866,27 +860,25 @@ constructor(
         // 原生会话待进程消亡时回收（宁可泄漏也不在其下销毁）。
         renderSupervisor.stopRenderThread(entry)
         entry.closeBridgeUnlessRenderThreadAlive(reason)
+        var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(entry.sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(entry.sessionId)
+            // 同 handleSessionExit：接替会话需要渲染线程，
+            // 否则其输出/事件永远不会被轮询，终端将看似卡死。
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = entry.sessionId,
+                    caller = "closeDeadSession",
+                    markRunning = false,
+                    syncGrid = false,
+                )
             // 保持前台服务计数同步，与 handleSessionExit 和 closeSession 对称：
             // 经此路径关闭最后一个会话时必须停掉前台服务并清除其陈旧通知。
             foregroundServiceController.updateSessionCount(sessionRegistry.size)
-            if (replacementId != null) {
-                // 同 handleSessionExit：接替会话需要渲染线程，
-                // 否则其输出/事件永远不会被轮询，终端将看似卡死。
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "closeDeadSession",
-                        markRunning = false,
-                        syncGrid = false,
-                    )
-                }
-            }
         } // sessionRegistry.withLock
         updateState()
+        // 接替会话换了，标题不能停留在已退出会话上；查询本身在后台作用域里。
+        if (activeSessionReplaced) scheduleActiveSessionTitleRefresh()
     }
 
     internal data class SelectionStateSnapshot(
@@ -1760,9 +1752,6 @@ constructor(
                 "Runtime",
                 "createSession bridgeElapsed=${(System.nanoTime() - bridgeStartNs) / 1_000_000}ms",
             )
-            bridge.setSystemLocale(
-                Locale.getDefault().toLanguageTag(),
-            )
 
             // 先 spawn（在锁外），使原生会话 ID 成为权威映射键。
             // 当 start()（较慢的引导路径，同样在其锁外 spawn）与 createSession 并发时，
@@ -2282,28 +2271,24 @@ constructor(
         // 阶段 3（加锁）：移除会话，若它是活动的则切换到接替会话。
         // 接替会话的挂起线程 join 与渲染重启留在锁内，与 handleSessionExit 对称
         // （它们仅在关闭活动会话的路径上运行）。
+        var activeSessionReplaced = false
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(sessionId)) return
-            val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
-            foregroundServiceController.updateSessionCount(sessionRegistry.size)
-
             // 若关闭的是活动会话，切换到另一个
-            if (replacementId != null) {
-                setActiveSessionId(replacementId)
-                if (replacementId != 0L) {
-                    activateReplacementSession(
-                        replacementId,
-                        "closeSession",
-                        markRunning = true,
-                        syncGrid = true,
-                    )
-                }
-            }
+            activeSessionReplaced =
+                removeAndActivateReplacement(
+                    sessionId = sessionId,
+                    caller = "closeSession",
+                    markRunning = true,
+                    syncGrid = true,
+                )
+            foregroundServiceController.updateSessionCount(sessionRegistry.size)
             updateState()
         }
         // 关闭活动会话后标题要立刻跟着变：活动会话变了，标题不能还挂着旧的。
-        // 与切换同理，刷新必须在锁外做。
-        scheduleActiveSessionTitleRefresh()
+        // 与切换同理，刷新必须在锁外做。关闭的是后台会话时活动会话未变，
+        // 标题仍属当前会话，不必再走一次阻塞式 VT 往返。
+        if (activeSessionReplaced) scheduleActiveSessionTitleRefresh()
     }
 
     suspend fun applySettings() {
@@ -2882,6 +2867,33 @@ constructor(
         // 的选区推给新会话——在属于前一个回滚缓冲区的绝对行号上烘出反色块，
         // 而手柄并不会出现，用户无从解释这块高亮。
         selectionState.set(SelectionStateSnapshot(0, 0, 0, 0, false))
+    }
+
+    /**
+     * 移除会话并把接替会话激活为前台会话（会话总闸内调用）。
+     *
+     * 三条拆卸路径（shell 退出、会话死亡、用户关闭）此前各写一遍这段序列：
+     * 选接替 → 发布活动 id → 重启接替会话的渲染线程。判据已出现漂移——
+     * 会话死亡路径漏了标题刷新，接替会话换掉后标题一直空着；故收敛到此处。
+     *
+     * @param caller 日志前缀（如 "handleSessionExit"）
+     * @param markRunning 先把接替会话的 running 置真（用户关闭路径需要；退出路径本就以运行中状态执行）
+     * @param syncGrid 在渲染启动后对接替会话调用 syncGridDimensions（仅用户关闭路径）
+     * @return 被移除的会话是否原为活动会话（接替者是否存在由 [SessionRegistry] 决定）
+     */
+    private fun removeAndActivateReplacement(
+        sessionId: Long,
+        caller: String,
+        markRunning: Boolean,
+        syncGrid: Boolean,
+    ): Boolean {
+        val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
+        if (replacementId == null) return false
+        setActiveSessionId(replacementId)
+        if (replacementId != 0L) {
+            activateReplacementSession(replacementId, caller, markRunning = markRunning, syncGrid = syncGrid)
+        }
+        return true
     }
 
     /**
