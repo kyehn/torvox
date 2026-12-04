@@ -5,9 +5,11 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 private const val TARGET_PACKAGE = "com.termux"
 private const val NOTIFICATION_PERMISSION = "android.permission.POST_NOTIFICATIONS"
@@ -36,7 +38,7 @@ private const val ENTER_KEY_EVENT = "KEYCODE_ENTER"
  * 与手写的 `app/src/main/baselineProfiles/baseline-prof.txt` 由 AGP 一并合并进
  * `assets/dexopt/baseline.prof` 与 `baseline.profm`。
  *
- * 全程不断言：未安装引导程序、首次启动弹窗等环境差异不应让整次采集失败。
+ * 采集结果必须包含启动、修饰键栏与会话抽屉的类，防止空旅程生成无效配置。
  */
 @RunWith(AndroidJUnit4::class)
 class BaselineProfileGenerator {
@@ -45,7 +47,7 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() {
-        baselineProfileRule.collect(
+        val profileResult = baselineProfileRule.collectWithResults(
             packageName = TARGET_PACKAGE,
             maxIterations = PROFILE_ITERATION_COUNT,
             // 终端模拟器对冷启动极敏感，采集结果需同时进入 ART 启动类表，
@@ -62,6 +64,14 @@ class BaselineProfileGenerator {
             clickByResourceId(device, CONTROL_KEY_RESOURCE_ID)
             openSessionDrawer(device)
             pressHome()
+        }
+        val profile = File(profileResult.startupProfiles.single()).readText()
+        for (classDescriptor in listOf(
+            "Lterminal/emulator/MainActivity;",
+            "Lterminal/emulator/ui/ModifierBarKt;",
+            "Lterminal/emulator/ui/SessionDrawerKt;",
+        )) {
+            assertTrue("采集结果缺少关键旅程类 $classDescriptor", classDescriptor in profile)
         }
     }
 

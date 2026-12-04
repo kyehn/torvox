@@ -27,8 +27,7 @@
 
 - **规范**：`BUILD.md` 一方面禁止提交构建产物，另一方面要求 `baselineprofile` 文件保存到 `assets` 分支。
 - **实现**：`baselineProfile { saveInSrc = true }` 将采集结果写入主分支的 `android/app/src/release/generated/baselineProfiles/`；`android/app/src/main/baselineProfiles/` 另有手写规则，两者由 AGP 合并。`assets` 分支也保存发布用文件，且与主分支同名文件内容不同。差异本身不等于缺陷，但规范未说明各自的来源和同步关系。
-- **另一处分歧**：`BaselineProfileGenerator.generate` 是 JUnit 测试且注释明确“全程不断言”，而 `TESTING.md` 要求每个测试都断言具体行为与结果。
-- **建议**：明确区分手写规则、生成的构建输入和发布快照，说明哪些允许提交、由何任务生成、如何同步到 `assets` 分支。对采集任务，应声明其不属于正确性测试的例外，或增加非空产物、关键规则存在等采集验收，避免“测试”一词同时覆盖两种口径。
+- **建议**：明确区分手写规则、生成的构建输入和发布快照，说明哪些允许提交、由何任务生成、如何同步到 `assets` 分支。
 
 ### 禁止条件触发测试的句子缺少明确宾语和边界
 
