@@ -156,14 +156,16 @@ internal class FontManager(
                 // 取 fonts.xml 的 monospace 家族，列表首项是字体库枚举顺序，与之无关。
                 // 显示侧本就对空值有回落（FontFamilySelectors 取列表首项仅作标签）。
                 publishFontState(bridge)
+            } catch (cancelled: CancellationException) {
+                // 取消是协作式终止，不是「字体列表加载失败」：不得记错误日志，
+                // 更不得把它当成加载失败继续往下走。
+                throw cancelled
             } catch (fatal: IllegalStateException) {
-                if (fatal is CancellationException) throw fatal
                 // 系统 fonts.xml 缺失或不可解析：按 DESIGN 记录日志并崩溃退出，
                 // 不得静默回退为空列表。
                 LogUtil.error("FontManager", "Fatal: system fonts.xml unreadable", fatal)
                 throw fatal
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 LogUtil.error("FontManager", "Failed to load font list", exception)
                 throw exception
             }
@@ -214,8 +216,9 @@ internal class FontManager(
                         context.getString(R.string.font_applied, _defaultFontName.value)
                     }
                 messages.send(message)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 LogUtil.error("FontManager", "setFontFamily failed for $family", exception)
                 messages.send(
                     context.getString(R.string.font_apply_failed, exception.message ?: ""),

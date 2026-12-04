@@ -1040,8 +1040,9 @@ constructor(
                         "createSession: runtime returned invalid id=$newId",
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 LogUtil.error("TerminalViewModel", "createSession failed", exception)
             }
         }
@@ -1071,8 +1072,9 @@ constructor(
             val switched =
                 try {
                     runtime.switchSession(sessionId, surface, surfaceWidthPixels, surfaceHeightPixels)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (exception: Exception) {
-                    if (exception is CancellationException) throw exception
                     LogUtil.error("TerminalViewModel", "switchSession failed for id=$sessionId", exception)
                     return@launch
                 }
@@ -1202,11 +1204,12 @@ constructor(
             val closedActive = _state.value.activeSessionId == sessionId
             try {
                 runtime.closeSession(sessionId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
                 // closeSession 绝不能逃逸到主线程的未捕获处理器：
                 // 崩溃会让整个会话进程不可用。
                 // 原生侧能容忍未知/已死的会话。
-                if (exception is CancellationException) throw exception
                 LogUtil.error("TerminalViewModel", "closeSession failed for id=$sessionId", exception)
                 return@launch
             }
@@ -1262,8 +1265,9 @@ constructor(
         viewModelScope.launch(TerminalDispatchers.inputOutput) {
             try {
                 NativeBridge.resetTerminal(sessionId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 LogUtil.error("TerminalViewModel", "resetTerminal failed for id=$sessionId", exception)
                 return@launch
             }

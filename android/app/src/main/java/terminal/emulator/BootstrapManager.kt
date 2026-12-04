@@ -123,8 +123,9 @@ internal class BootstrapManager(
                         _bootstrapProgress.value = progress
                     }
                 block(onProgress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 if (!currentCoroutineContext().isActive) {
                     throw CancellationException("Bootstrap cancelled", exception)
                 }

@@ -599,6 +599,43 @@ constructor(
     }
 
     /**
+     * [start] 失败或取消时的回滚：关闭已 spawn 的 bridge。
+     *
+     * 取消恰是最易发生的路径（Activity 销毁），跳过回滚即永久泄漏原生会话及其
+     * PTY 子进程（既不在会话表里，也无 UI 入口）。
+     */
+    private fun rollbackFailedStart(startedBridge: Bridge?) {
+        try {
+            startedBridge?.close()
+        } catch (closeException: Exception) {
+            LogUtil.error("Runtime", "Failed to close bridge during start rollback", closeException)
+        }
+    }
+
+    /**
+     * [createSessionInner] 失败或取消时的回滚：关闭未入库的 bridge。
+     *
+     * 已入库的会话由并发关闭路径负责；未入库的桥接没有渲染线程，
+     * 只有条目已被并发移除且其渲染线程挂起时才跳过（UAF 守卫）。
+     */
+    private fun rollbackFailedCreate(nextId: Long, hangGuardedEntry: SessionEntry?, createdBridge: Bridge?) {
+        val orphanEntry = hangGuardedEntry?.takeIf { sessionRegistry.entry(nextId) == null }
+        if (orphanEntry != null) {
+            orphanEntry.closeBridgeUnlessRenderThreadAlive("createSession failed")
+        } else if (createdBridge != null && createdBridge !== sessionRegistry.entry(nextId)?.bridge) {
+            try {
+                createdBridge.close()
+            } catch (closeException: Exception) {
+                LogUtil.error(
+                    "Runtime",
+                    "Failed to close leaked bridge during createSession rollback",
+                    closeException,
+                )
+            }
+        }
+    }
+
+    /**
      * 应急会话请求（兼容 termux 的应用快捷方式 extra `com.termux.app.failsafe_session`）：
      * 下个会话以系统 shell 启动且不做 prefix 引导，避免引导损坏导致终端不可用。
      *
@@ -678,8 +715,9 @@ constructor(
         requests.forEach { request ->
             try {
                 NativeBridge.clipboardResult(request.sessionId, request.requestId, text)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (exception: Exception) {
-                if (exception is CancellationException) throw exception
                 LogUtil.error(
                     "Runtime",
                     "clipboard reply failed for request ${request.requestId} of session ${request.sessionId}",
@@ -1633,20 +1671,16 @@ constructor(
             } catch (exception: Exception) {
                 LogUtil.error("Runtime", "initial grid recompute failed", exception)
             }
-        } catch (exception: Exception) {
-            // 取消与失败统一先回滚已 spawn 的 bridge，再按类型处理：
-            // 取消恰是最易发生的路径（Activity 销毁），跳过回滚即永久泄漏
+        } catch (cancelled: CancellationException) {
+            // 取消恰是最易发生的路径（Activity 销毁）：跳过回滚即永久泄漏
             // 原生会话及其 PTY 子进程（既不在会话表里，也无 UI 入口）。
-            try {
-                startedBridge?.close()
-            } catch (closeException: Exception) {
-                LogUtil.error("Runtime", "Failed to close bridge during start rollback", closeException)
-            }
-            if (exception is CancellationException) {
-                // 重抛取消：吞没它会破坏结构化并发（与 createSessionInner 同一约定）。
-                // finally 块仍会重置 starting。
-                throw exception
-            }
+            // 重抛取消：吞没它会破坏结构化并发（与 createSessionInner 同一约定）。
+            // finally 块仍会重置 starting。
+            rollbackFailedStart(startedBridge)
+            throw cancelled
+        } catch (exception: Exception) {
+            // 失败与取消同形：先回滚已 spawn 的 bridge，再按类型处理。
+            rollbackFailedStart(startedBridge)
             LogUtil.error("Runtime", "Failed to start terminal", exception)
             // 完整堆栈经 LogUtil 抵达 logcat，并带稳定的 FAILED grep 锚点。
             // 构造 Bridge 之后的任何失败（设置、attachSurface、spawnTerminal 抛异常而非返回 0）
@@ -1865,28 +1899,15 @@ constructor(
             }
             LogUtil.debug("Runtime", "session $nextId created and activated")
             return nextId
+        } catch (cancelled: CancellationException) {
+            // 取消与失败同形：先回滚未入库的 bridge，再重抛取消（吞没它会破坏结构化并发）。
+            rollbackFailedCreate(nextId, hangGuardedEntry, createdBridge)
+            throw cancelled
         } catch (exception: Exception) {
             // 取消与失败统一先回滚未入库的 bridge，再按类型处理（与 start 同形）。
             // 已入库的会话由并发关闭路径负责；未入库的桥接没有渲染线程，
             // 只有条目已被并发移除且其渲染线程挂起时才跳过（UAF 守卫）。
-            val orphanEntry = hangGuardedEntry?.takeIf { sessionRegistry.entry(nextId) == null }
-            if (orphanEntry != null) {
-                orphanEntry.closeBridgeUnlessRenderThreadAlive("createSession failed")
-            } else if (createdBridge != null && createdBridge !== sessionRegistry.entry(nextId)?.bridge) {
-                try {
-                    createdBridge.close()
-                } catch (closeException: Exception) {
-                    LogUtil.error(
-                        "Runtime",
-                        "Failed to close leaked bridge during createSession rollback",
-                        closeException,
-                    )
-                }
-            }
-            if (exception is CancellationException) {
-                // 重抛取消：吞没它会破坏结构化并发。
-                throw exception
-            }
+            rollbackFailedCreate(nextId, hangGuardedEntry, createdBridge)
             LogUtil.error("Runtime", "Failed to create session $nextId", exception)
             // 完整堆栈经 LogUtil 抵达 logcat，并带稳定的 FAILED grep 锚点。
             return -1L
@@ -2022,8 +2043,9 @@ constructor(
             }
             target.forceRenderRequested = true
             target.notifyRender()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (exception: Exception) {
-            if (exception is CancellationException) throw exception
             LogUtil.error(
                 "Runtime",
                 "switchSession: initial render failed for session $sessionId",
@@ -2301,8 +2323,9 @@ constructor(
             sessionRegistry.values().forEach { entry ->
                 try {
                     entry.bridge.applyRenderContract(contract)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (exception: Exception) {
-                    if (exception is CancellationException) throw exception
                     // 会话可能正在拆除（bridge 已关闭）：失败只属于该会话。若让它抛出，
                     // 一个正在关闭的会话就会拦住其余会话拿到新设置——用户看到的是
                     // 「改主题没反应」，而真正的失败点连日志都没有。
@@ -2414,10 +2437,11 @@ constructor(
                     applied = (applied ?: true) && familyResult
                 }
                 entry.bridge.setFontSizeInPlace(fontSizeTenths)
-            } catch (exception: Exception) {
+            } catch (cancelled: CancellationException) {
                 // 取消是协作式终止，必须照原样重抛：吞掉它会把一次取消报成
                 // 「字族无效」，调用方随即清掉用户的字体族设置。
-                if (exception is CancellationException) throw exception
+                throw cancelled
+            } catch (exception: Exception) {
                 LogUtil.error("Runtime", "applyFontSettings failed for session", exception)
                 applied = false
             }
