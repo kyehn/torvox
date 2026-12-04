@@ -213,12 +213,12 @@ fn dark_flag_and_leading_order_follow_background_luminance() {
 
 /// 清单规模须等于 DESIGN「终端主题」节点名的主题数。
 ///
-/// 外部标准（DESIGN 点名 13 个）在此落成一条数：清单曾只有 10 个
+/// 外部标准（DESIGN 点名 24 个）在此落成一条数：清单曾只有 10 个
 /// （缺 `github_dark_high_contrast`、`moonfly`、`pastel_dark`），设置页因此少三项且
 /// 无人察觉——名称不写进测试（见本模块文档），故规模是唯一能钉住这条外部约定的量。
 #[test]
 fn catalog_size_matches_the_design_mandated_set() {
-    const DESIGN_MANDATED_THEME_COUNT: usize = 13;
+    const DESIGN_MANDATED_THEME_COUNT: usize = 24;
     assert_eq!(
         SOURCES.len(),
         DESIGN_MANDATED_THEME_COUNT,

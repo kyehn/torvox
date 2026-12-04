@@ -50,12 +50,11 @@ internal fun <T> normalizeSelectionAnchors(start: T, end: T, row: (T) -> Int, co
     }
 
 /**
- * 菜单锚定纯函数（design 决策 3）：返回菜单左上角 (x, y)；无处可放返回 null（调用方隐藏菜单）。规则：
+ * 菜单锚定纯函数（design 决策 3）：返回菜单左上角 (x, y)；视口无尺寸返回 null（调用方隐藏菜单）。规则：
  * - 上方优先：菜单底缘高出选择顶缘一个手柄高（锚隙）；贴顶（越出视口上缘）则翻到选择底缘之下；
  * - 贴右钳制：水平居中于选择后夹进视口左右缘；
- * - 菜单必须整体落在视口内：任一落点越出视口即不可用（选区完全滚出视口时两处都越界）；
- * - 选择盖满视口 —— 上下两处落点都放不进选区外的剩余空间（等价于两处都会与选择相交）
- *   —— 返回 null：菜单任何时刻不遮挡选择。
+ * - 上下两处都放不下（选区盖满视口，或选区整体滚出视口）时夹进视口：菜单 MUST 出现在
+ *   终端页面内，不得溢出到修饰键栏或屏幕外，也不得隐藏；此时允许遮挡选区（全选时无法避免）。
  */
 internal fun menuAnchor(
     selection: PixelRect,
@@ -64,14 +63,14 @@ internal fun menuAnchor(
     menuHeight: Int,
     handleHeight: Int,
 ): Pair<Int, Int>? {
-    if (viewport.right - viewport.left <= 0 || viewport.bottom - viewport.top <= 0) return null
-    val width = menuWidth.coerceAtMost(viewport.right - viewport.left)
+    val viewportWidth = viewport.right - viewport.left
+    val viewportHeight = viewport.bottom - viewport.top
+    if (viewportWidth <= 0 || viewportHeight <= 0) return null
+    val width = menuWidth.coerceAtMost(viewportWidth)
     val menuLeft = (
         (selection.left + selection.right) / 2 - width / 2
         ).coerceIn(viewport.left, (viewport.right - width).coerceAtLeast(viewport.left))
 
-    // 两处落点共用同一条「整体在视口内」判据：只判单侧会让选区滚出视口时
-    // 返回一个视口外的 y（PopupWindow 被添加到屏幕外，菜单不可见且不报错）。
     fun fits(top: Int) = top >= viewport.top && top + menuHeight <= viewport.bottom
     val aboveTop = selection.top - menuHeight - handleHeight
     if (fits(aboveTop)) {
@@ -81,7 +80,10 @@ internal fun menuAnchor(
     if (fits(belowTop)) {
         return menuLeft to belowTop
     }
-    return null
+    // 无侧向空间：夹进视口，宁可遮挡选区也不隐藏（见 DESIGN 文本选择条款）。
+    val clampedTop =
+        aboveTop.coerceIn(viewport.top, (viewport.bottom - menuHeight).coerceAtLeast(viewport.top))
+    return menuLeft to clampedTop
 }
 
 /**

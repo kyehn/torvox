@@ -27,6 +27,19 @@ private const val ZOOM_PREVIEW_INTERVAL_NANOS = 60_000_000L // 60ms
 /** 从屏幕边缘起算的抽屉手势宽度（dp）。 */
 private const val DRAWER_EDGE_GESTURE_DP = 32
 
+/** 应用手势的鼠标键号：按下/抬起以 `actionButton` 为准，其余事件沿用按下时记录的键号。 */
+internal fun mouseAppGestureButton(actionMasked: Int, actionButton: Int, lastMouseButton: Int): Int =
+    when (actionMasked) {
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> actionButton
+
+        else ->
+            when (lastMouseButton) {
+                1 -> MotionEvent.BUTTON_SECONDARY
+                2 -> MotionEvent.BUTTON_TERTIARY
+                else -> MotionEvent.BUTTON_PRIMARY
+            }
+    }
+
 /**
  * 拥有终端 Surface 的输入处理：手势识别、触摸派发、惯性滚动、长按选词与鼠标上报。
  *
@@ -701,6 +714,17 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
         val fromMouse = event.isFromSource(InputDevice.SOURCE_MOUSE)
 
         if (fromMouse) {
+            // ACTION_UP/CANCEL 的 buttonState 已清零，释放帧必须沿用按下时记下的键号：
+            // 否则右/中键释放会被编码成左键释放，远端按下的键永远配不上抬起。
+            val pressedButton =
+                when {
+                    event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) -> 1
+                    event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> 2
+                    event.isButtonPressed(MotionEvent.BUTTON_PRIMARY) -> 0
+                    else -> null
+                }
+            if (pressedButton != null) lastMouseButton = pressedButton
+            val button = pressedButton ?: lastMouseButton
             // 鼠标模式上报（DECSET 1000/1002/1003）：经 Ghostty 鼠标编码器
             // 把鼠标事件路由到终端。应用未启用鼠标上报时编码器返回空序列，
             // 此时事件落到下方的应用手势（右键选词、中键粘贴）。
@@ -709,18 +733,6 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             if (bridge != null) {
                 val mouseCellWidth = runtime.cellWidth
                 val mouseCellHeight = runtime.cellHeight
-                // ACTION_UP/CANCEL 的 getButtonState 已清零（isButtonPressed 全假），
-                // 释放帧必须沿用按下时记下的键号：否则 SGR 上报把右/中键释放编码成
-                // 左键释放（`<0;x;ym`），远端（tmux、TUI）按下的键永远配不上抬起。
-                val pressedButton =
-                    when {
-                        event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) -> 1
-                        event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> 2
-                        event.isButtonPressed(MotionEvent.BUTTON_PRIMARY) -> 0
-                        else -> null
-                    }
-                if (pressedButton != null) lastMouseButton = pressedButton
-                val button = pressedButton ?: lastMouseButton
                 val action =
                     when (event.actionMasked) {
                         MotionEvent.ACTION_UP,
@@ -746,9 +758,9 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
                 }
             }
 
-            when {
-                event.isButtonPressed(MotionEvent.BUTTON_SECONDARY) -> {
-                    when (event.action) {
+            when (mouseAppGestureButton(event.actionMasked, event.actionButton, lastMouseButton)) {
+                MotionEvent.BUTTON_SECONDARY -> {
+                    when (event.actionMasked) {
                         MotionEvent.ACTION_DOWN -> {
                             surface.viewModel?.clearSelection()
                             startWordSelectionAt(event)
@@ -764,8 +776,8 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
                     return true
                 }
 
-                event.isButtonPressed(MotionEvent.BUTTON_TERTIARY) -> {
-                    if (event.action == MotionEvent.ACTION_DOWN) {
+                MotionEvent.BUTTON_TERTIARY -> {
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) {
                         surface.viewModel?.pasteFromClipboard()
                     }
                     return true

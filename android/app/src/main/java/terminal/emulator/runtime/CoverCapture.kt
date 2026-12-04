@@ -56,6 +56,14 @@ internal class CoverCapture(
     /** 开孔当前是否等着一份遮罩：发布请求已发出、遮罩尚未被视图用掉。 */
     @Volatile private var publishRequested = false
 
+    /**
+     * 发布与撤下的互斥。
+     *
+     * 回读线程在读完帧之后才问「还要发布吗」，视图可能恰在这两步之间撤下遮罩：
+     * 不加锁时迟到的回读会把刚撤下的遮罩重新挂回开孔，回前台后终端一直盖着旧画面。
+     */
+    private val publishLock = Any()
+
     /** 缓存的遮罩帧：最近一次成功回读的**已呈现帧**。 */
     @Volatile private var storedFrame: Bridge.CoverFrame? = null
 
@@ -98,8 +106,10 @@ internal class CoverCapture(
      * 往往已随 surface 一同丢失，再回读只会多一条失败日志。
      */
     fun publishStored(refresh: Boolean) {
-        publishRequested = true
-        storedFrame?.let { publish(it) }
+        synchronized(publishLock) {
+            publishRequested = true
+            storedFrame?.let { publishLocked(it) }
+        }
         if (refresh) {
             captureForced = true
             captureSignal.trySend(Unit)
@@ -122,11 +132,13 @@ internal class CoverCapture(
      * 「这一帧窗口到底有没有画过」。
      */
     fun clear() {
-        publishRequested = false
-        if (frameFlow.value == null) return
-        holeJournal.resetPainted()
-        frameFlow.value = null
-        holeJournal.record(bufferPresent(), false)
+        synchronized(publishLock) {
+            publishRequested = false
+            if (frameFlow.value == null) return
+            holeJournal.resetPainted()
+            frameFlow.value = null
+            holeJournal.record(bufferPresent(), false)
+        }
     }
 
     /** 仅供测试：缓存里是否已有一帧可发布的开孔遮罩。 */
@@ -139,6 +151,10 @@ internal class CoverCapture(
      * 强制回读路径（发布刚回读到的最新帧）。故本方法只碰线程安全的状态。
      */
     fun publish(frame: Bridge.CoverFrame) {
+        synchronized(publishLock) { publishLocked(frame) }
+    }
+
+    private fun publishLocked(frame: Bridge.CoverFrame) {
         val expected = frame.width.toLong() * frame.height.toLong() * 4L
         if (frame.width <= 0 || frame.height <= 0 || frame.pixels.size.toLong() != expected) {
             LogUtil.warn(
@@ -192,7 +208,9 @@ internal class CoverCapture(
         )
         // 开孔正等着一份遮罩（切后台那一刻发出的发布请求）：把刚回读到的新帧发布
         // 出去。周期回读被节流，缓存可能落后于最后一帧；不换上去，遮罩里留的是旧画面。
-        if (publishRequested) publish(frame)
+        synchronized(publishLock) {
+            if (publishRequested) publishLocked(frame)
+        }
     }
 }
 

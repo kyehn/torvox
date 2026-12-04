@@ -310,7 +310,7 @@ class BackgroundResumeFlickerInstrumentedTest : ComposeTerminalLogcatTest() {
             cycle.any { !it.bufferPresent && it.coverPresent },
         )
         assertTrue(
-            "回前台终态必须是「有缓冲 + 无遮罩」（实测 ${cycle.lastOrNull()}）",
+            "回前台终态必须是「有缓冲 + 无遮罩」（实测 ${cycle.lastOrNull()}，全程 $cycle）",
             cycle.last().bufferPresent && !cycle.last().coverPresent,
         )
         // 核心判据一：遮罩必须**真的画进窗口**，而且要在平台拆 surface 之前画完。

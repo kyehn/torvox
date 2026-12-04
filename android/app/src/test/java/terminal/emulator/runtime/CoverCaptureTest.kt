@@ -122,6 +122,30 @@ class CoverCaptureTest {
     }
 
     @Test
+    fun `a read that finishes after the cover was cleared is not published`() = runTest {
+        lateinit var capture: CoverCapture
+        capture =
+            CoverCapture(
+                scope = backgroundScope,
+                backgroundPause = BackgroundRenderPause(RenderPauseLedger { _ -> }),
+                holeJournal = HoleStateJournal(),
+                bufferPresent = { true },
+                activeSession = { 1L to bridge },
+                readFrame = {
+                    // 回读期间视图已把遮罩撤下（回到前台首帧上屏）：这份迟到的帧不得再挂回开孔。
+                    capture.clear()
+                    frame()
+                },
+            )
+        capture.start()
+        capture.publishStored(refresh = true)
+        advanceTimeBy(1)
+
+        assertNull("撤下后迟到的回读不得再发布", capture.frame.value)
+        assertTrue("迟到帧仍进入缓存，供下次切后台使用", capture.hasStored())
+    }
+
+    @Test
     fun `invalid frame size is rejected without publishing`() = runTest {
         val capture =
             CoverCapture(

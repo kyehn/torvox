@@ -376,7 +376,14 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         val menuHeight = densityPixels(MENU_HEIGHT_DP)
         return menuAnchor(
             selection = PixelRect(leftPx.toInt(), topPx.toInt(), rightPx.toInt(), bottomPx.toInt()),
-            viewport = PixelRect(0, 0, surface.width, surface.height),
+            // 视口下缘止于键栏顶：菜单不得溢出到修饰键栏（DESIGN 文本选择条款）。
+            viewport =
+            PixelRect(
+                0,
+                0,
+                surface.width,
+                (surface.height - (surface.viewModel?.runtime?.modifierBarHeightPx ?: 0)).coerceAtLeast(0),
+            ),
             menuWidth = estimatedWidth,
             menuHeight = menuHeight,
             handleHeight = selectionHandleHeight().toInt(),

@@ -367,8 +367,8 @@ class TerminalSurfaceLogicTest {
     }
 
     @Test
-    fun `menu hides when the selection covers the viewport`() {
-        // 全选盖满视口：上方越顶、下方越底 → 无处可放，返回 null（隐藏）。
+    fun `menu clamps to the viewport when the selection covers it`() {
+        // 全选盖满视口：上方越顶、下方越底 → 夹到视口顶，宁可遮挡选区也不隐藏。
         val anchor = menuAnchor(
             selection = PixelRect(0, 0, 400, 800),
             viewport = viewport,
@@ -376,11 +376,12 @@ class TerminalSurfaceLogicTest {
             menuHeight = 44,
             handleHeight = 40,
         )
-        assertEquals(null, anchor)
+        assertEquals(110 to 0, anchor)
     }
 
     @Test
     fun `menu hides when the viewport has no size`() {
+        // 视口无尺寸（度量未就绪）：没有可放置的页面，返回 null。
         val anchor = menuAnchor(
             selection = PixelRect(10, 10, 20, 20),
             viewport = PixelRect(0, 0, 0, 0),
@@ -392,9 +393,8 @@ class TerminalSurfaceLogicTest {
     }
 
     @Test
-    fun `menu hides when the selection is scrolled out of the viewport`() {
-        // 选区整体在视口之上（翻阅回滚后选中区仍留在旧处）：上方落点越顶、下方落点
-        // 虽然「不越底」却在视口外，两侧都不可用 → 隐藏，不返回屏外锚点。
+    fun `menu clamps to the viewport top when the selection is scrolled out above`() {
+        // 选区整体在视口之上（翻阅回滚后选中区仍留在旧处）：夹到视口顶，不隐藏。
         val anchor = menuAnchor(
             selection = PixelRect(0, -400, 400, -200),
             viewport = viewport,
@@ -402,12 +402,12 @@ class TerminalSurfaceLogicTest {
             menuHeight = 44,
             handleHeight = 40,
         )
-        assertEquals(null, anchor)
+        assertEquals(110 to 0, anchor)
     }
 
     @Test
-    fun `menu hides when the selection is below the viewport`() {
-        // 选区整体在视口之下：上方落点不越顶却落在视口外，同样隐藏。
+    fun `menu clamps to the viewport bottom when the selection is below`() {
+        // 选区整体在视口之下：夹到视口底（800-44），不返回屏外锚点、不隐藏。
         val anchor = menuAnchor(
             selection = PixelRect(0, 900, 400, 1000),
             viewport = viewport,
@@ -415,7 +415,20 @@ class TerminalSurfaceLogicTest {
             menuHeight = 44,
             handleHeight = 40,
         )
-        assertEquals(null, anchor)
+        assertEquals(110 to 756, anchor)
+    }
+
+    @Test
+    fun `menu clamp respects a viewport shortened by the modifier bar`() {
+        // 视口下缘止于键栏顶（700）：夹回时不得落进键栏（700-44=656）。
+        val anchor = menuAnchor(
+            selection = PixelRect(0, 900, 400, 1000),
+            viewport = PixelRect(0, 0, 400, 700),
+            menuWidth = 180,
+            menuHeight = 44,
+            handleHeight = 40,
+        )
+        assertEquals(110 to 656, anchor)
     }
 
     @Test
