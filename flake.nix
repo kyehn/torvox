@@ -143,6 +143,12 @@
               );
               VK_ICD_FILENAMES = "${pkgs.mesa}/share/vulkan/icd.d/lvp_icd.x86_64.json";
               VK_LAYER_PATH = "${pkgs.vulkan-validation-layers}/share/vulkan/explicit_layer.d";
+              MAPLE_MONO_MEDIUM_FONT_DIR = pkgs.linkFarm "maple-mono-medium" [
+                {
+                  name = "MapleMonoNormal-NF-CN-Medium.ttf";
+                  path = pkgs.maple-mono.Normal-NF-CN + "/share/fonts/truetype/MapleMonoNormal-NF-CN-Medium.ttf";
+                }
+              ];
               FONTCONFIG_FILE = pkgs.makeFontsConf {
                 fontDirectories = with pkgs; [
                   (maple-mono.Normal-NF-CN.overrideAttrs (_: {

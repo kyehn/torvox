@@ -99,6 +99,7 @@ android {
   }
 
   sourceSets.named("main").get().jniLibs.directories.add("src/main/jniLibs")
+  sourceSets.named("androidTest").get().assets.directories.add(System.getenv("MAPLE_MONO_MEDIUM_FONT_DIR"))
 
   packaging {
     jniLibs {

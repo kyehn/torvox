@@ -14,12 +14,12 @@
 
 ## 优先处理
 
-### 指定字体文件与字形验收未按规范落地
+### 最终字形验收仍未按规范落地
 
 - **规范**：`TESTING.md`「覆盖范围」要求复制 `MapleMonoNormal-NF-CN-Medium.ttf` 到 `.termux/font.ttf`，检查字体设置和字形；同节还声明严格按描述实现，不接受替代方案。
-- **实现**：`FontFileOverrideInstrumentedTest.termux_font_file_becomes_primary_font` 实际复制 `/system/fonts/Roboto-Regular.ttf`，断言族名、等宽标志和单元格度量。测试注释明确说明字形 OCR 自动化尚未实现。Nix 字体环境安装的是 `MapleMonoNormal-NF-CN-Regular.ttf`，也不是规范指定的 Medium 文件。
-- **影响**：现有测试能证明用户字体文件被应用，但不能证明指定 Medium 字体覆盖正确，也不能证明最终字形像素正确；测试注释中的“覆盖该契约”强于实际证据。
-- **建议**：优先补齐原要求：在确定性环境中提供 Medium 文件，测试时复制到目标路径，并增加最终字形像素或 OCR 断言。若产品决定改用 Roboto 和字体度量作为验收，应先明确修改规范中的文件名与验收口径，再调整测试引用；不得只改测试注释来宣称覆盖完成。
+- **实现**：`FontFileOverrideInstrumentedTest.termux_font_file_becomes_primary_font` 已从 Nix 提供的 test APK asset 复制指定 Medium 文件，并验证族名、等宽属性和单元格度量。测试注释明确说明最终字形 OCR 自动化尚未实现。
+- **影响**：现有测试能证明指定 Medium 文件被应用，但不能证明最终字形像素正确；测试注释中的“覆盖该契约”仍强于实际证据。
+- **建议**：增加最终字形像素或 OCR 断言，使用已知字符验证实际渲染结果。完成后同步删除测试注释中“自动化尚未实现”的说明，不得只改注释来宣称覆盖完成。
 
 ## 需要澄清的规则
 

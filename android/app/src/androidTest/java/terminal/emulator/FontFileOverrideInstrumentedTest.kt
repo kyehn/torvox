@@ -20,7 +20,7 @@ import java.io.File
  * 覆盖 TESTING.md「复制 `MapleMonoNormal-NF-CN-Medium.ttf` 到 `.termux/font.ttf`
  * 后，字体被正确设置，检查字形」这条契约。
  *
- * 源字体取模拟器镜像内的系统字体文件（运行期复制，不 vendor 进仓）。字形像素
+ * 源字体由 Nix 的 Maple Mono 包作为 test APK asset 提供，不 vendor 进仓。字形像素
  * 判定需宿主 OCR（`TESTING.md` 环境节的 rapidocr），该自动化尚未实现、登记于
  * `openspec/changes/archive/2026-11-24-code-health-audit/audit.md` 的待办台账；
  * 本用例先钉住可机读的三条：解析出的族名、等宽标记翻转与单元格度量变化——三者
@@ -33,7 +33,9 @@ class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val home = File(context.filesDir, "font-override-home").apply { mkdirs() }
         val fontFile = File(File(home, ".termux").apply { mkdirs() }, "font.ttf")
-        File("/system/fonts/Roboto-Regular.ttf").copyTo(fontFile, overwrite = true)
+        InstrumentationRegistry.getInstrumentation().context.assets
+            .open("MapleMonoNormal-NF-CN-Medium.ttf")
+            .use { input -> fontFile.outputStream().use { output -> input.copyTo(output) } }
 
         val bridge =
             Bridge(
@@ -64,12 +66,10 @@ class FontFileOverrideInstrumentedTest : TerminalLogcatTest() {
 
             val info = FontInfo.fromPacked(checkNotNull(NativeBridge.getFontInfo()))
             assertEquals("上报的主字体必须是 font.ttf 的族", family, info.activeName)
+            assertEquals("Maple Mono 必须保持等宽", true, info.activeMonospaced)
+            assertEquals("主字体必须是 Maple Mono Normal NF CN", "Maple Mono Normal NF CN", info.activeName)
             assertTrue(
-                "Roboto 为比例字体：主字体切换后等宽标记必须翻转为假（默认=$default，切换后=$info）",
-                default.activeMonospaced && !info.activeMonospaced,
-            )
-            assertTrue(
-                "单元格度量必须来自 font.ttf（Roboto）而非默认等宽字体",
+                "单元格度量必须来自 font.ttf（Maple Mono Medium）而非默认等宽字体",
                 info.cellWidthPx != default.cellWidthPx ||
                     info.cellHeightPx != default.cellHeightPx,
             )
