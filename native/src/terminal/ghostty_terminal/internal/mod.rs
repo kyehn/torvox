@@ -769,7 +769,12 @@ impl Encoders<'_> {
     fn new() -> Result<Self, libghostty_vt::Error> {
         Ok(Self {
             mouse: match (mouse::Encoder::new(), mouse::Event::new()) {
-                (Ok(encoder), Ok(event)) => Some((encoder, event)),
+                (Ok(mut encoder), Ok(event)) => {
+                    // 上游默认每个 motion 事件都产出字节；开启后同格移动不产出，
+                    // 与 xterm/Ghostty 一致，也避免触摸拖动把 PTY 刷满。
+                    encoder.set_track_last_cell(true);
+                    Some((encoder, event))
+                }
                 (Err(error), _) | (_, Err(error)) => {
                     log::warn!("ghostty_terminal: mouse encoder unavailable: {error}");
                     None

@@ -801,6 +801,30 @@ fn encode_mouse_event_sgr_right_release_keeps_button() {
     assert_eq!(encoded, b"\x1b[<2;4;3m");
 }
 
+/// 同一单元格内的 motion 只上报一次：上游 `set_track_last_cell(true)` 的
+/// xterm/Ghostty 口径，避免高回报率指针把 PTY 刷满。
+#[test]
+fn encode_mouse_event_motion_dedups_within_cell() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"\x1b[?1003h\x1b[?1006h");
+    terminal_under_test.flush();
+    let first = terminal_under_test
+        .encode_mouse_event((15.0, 25.0), 2, 0, 0, 10.0, 20.0)
+        .expect("first motion encode");
+    assert!(!first.is_empty(), "首个 motion 必须上报");
+    let same_cell = terminal_under_test
+        .encode_mouse_event((17.0, 27.0), 2, 0, 0, 10.0, 20.0)
+        .expect("same-cell motion encode");
+    assert!(
+        same_cell.is_empty(),
+        "同格 motion 必须被上游去重（got {same_cell:?}）"
+    );
+    let next_cell = terminal_under_test
+        .encode_mouse_event((35.0, 25.0), 2, 0, 0, 10.0, 20.0)
+        .expect("next-cell motion encode");
+    assert!(!next_cell.is_empty(), "跨格 motion 必须继续上报");
+}
+
 /// 滑出视口的拖动必须上报：上游 `mouse_encode` 只在有键按下时报告
 /// 视口外 motion（1003 全事件跟踪），标志缺省 false 会静默丢弃，
 /// 手指滑出终端边缘的拖动在远端看来直接中断。
