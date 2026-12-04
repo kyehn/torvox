@@ -922,7 +922,7 @@ MUST NOT 要求读者恢复已删除的研究报告才能复核。
 | 项 | 判定与依据 |
 | --- | --- |
 | `get_capabilities` 在模拟器上失败的真因 | **未查清，维持不处理**：无模拟器反馈闭环，加重试属凭猜测（编号集 `28`）。代码侧已落地的是同根因的可见缺陷修复——`attach_surface` 只在重建**确实成功**后才清失效位与连续失败计数（否则失败路径替成功路径还愿，自愈阈值永远攒不满，渲染停摆，`native/src/render/context/mod.rs`）；该修复带 `#[cfg(target_os = "android")]`、宿主无 seam，判别力用例会被迫把被测逻辑抄进测试体（第一版恒通过），故**据实登记为覆盖缺口**，不冒充已覆盖 |
-| 焦点上报写出的那半边 | **已闭合**：`focus_event_reports_gained_and_lost_after_mode_1004_is_flushed` 先写入 DECSET 1004 并以 `FlushAck` 确认处理，再分别断言获焦/失焦完整字节；不依赖固定睡眠。序列由上游 `focus::Event::encode` 产出，未启用门禁与查询窗口条款继续由既有用例覆盖 |
+| 焦点上报写出的那半边 | **覆盖缺口，维持不冒充**：`focus_event_bytes` 写出需在宿主单测里等一次 VT 线程往返，并发跑全量测试时该耗时无上界，写成断言即不稳定用例（编号集 `28`）。可确定覆盖的半边已钉在 `key-input-encoding`「查询窗口宽于 VT 空闲 tick」；写出半边只保留结构性保证（`Session::focus_event_bytes` 直写子 PTY） |
 | 37 项过度复杂特性嫌疑 | **仅记录，不立即简化**（编号集 `28`）：含高风险六项（上游对标语料裁定流程、备用屏输入位移状态机、表面失效自愈限流、亚毫秒计时、渲染帧调度锁存群、字号上下限换算体系）。简化须单独立项并复现 `docs/specification/DESIGN.md` 保证，本轮不立项 |
 | L2–L6 减码建议 | **有界重构建议（P1/P2），不扩大为变更**（编号集 `29`）：L1 批量合并已执行；红线不变——不减测试、不降覆盖、不弱化断言、不删 `docs/specification/DESIGN.md` 功能；想大幅减码只能改 `docs/specification/DESIGN.md` 收窄规格，属产品决策 |
 | `sugaloaf`／`libsugaloaf` 承接 render／font 的 spike | **维持不做**（编号集 `29`）：须先有 lavapipe 基准且能复现 `docs/specification/DESIGN.md` 字体保证才动；`librio` 的 render-state pull API 与 staticlib 打包仅作设计参照 |
