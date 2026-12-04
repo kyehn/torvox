@@ -117,6 +117,26 @@ class SettingsRepositoryTest {
         }
     }
 
+    /**
+     * 未知名主题的清除按键逐个判定：错值键回落默认，其余主题设置原样保留。
+     *
+     * 运行期读到无法解析的主题名即清除对应键（DESIGN 主题节：设置错误重置应用
+     * 数据）。三个键各存一个名，清除的入参只列出存错值的两个，故第三个键必须
+     * 纹丝不动——把它一并清掉会把用户仍然有效的主题选择抹掉。
+     */
+    @Test
+    fun `unknown theme names are cleared key by key`() = runTest {
+        repository.setThemeName("Solarized Dark")
+        repository.setDayThemeName("Missing Day")
+        repository.setNightThemeName("Missing Night")
+
+        repository.clearUnknownThemeNames(setOf("Missing Day", "Missing Night"))
+
+        assertEquals("Solarized Dark", repository.themeName.first())
+        assertEquals(TEST_LIGHT_THEME, repository.dayThemeName.first())
+        assertEquals(TEST_DARK_THEME, repository.nightThemeName.first())
+    }
+
     @Test
     fun `bootstrap url round-trips`() = runTest {
         repository.bootstrapUrl.test {

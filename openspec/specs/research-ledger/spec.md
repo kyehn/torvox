@@ -287,7 +287,7 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `02-termux-termux-app.md` | P1「topRow 滚动与缩放字体手势划分」 | 已实现：`android/app/src/main/java/terminal/emulator/ui/TerminalSurface.kt` 以 `ScaleGestureDetector` 划分捏合缩放与滚动手势（含实时缩放预览） |
 | `02-termux-termux-app.md` | P2「配置文件落盘后移动避免半读」 | 不适用：本仓设置走 DataStore（`SettingsDataStoreProvider.kt`），无自写配置文件；安装侧落盘原子性归 `bootstrap-install`「原子换入与回滚」 |
 | `03-sohan-f-termux-monet.md` | P0「对比度与可辨识度门限思想及纯函数可测拆分」 | 不适用：本仓主题为构建期固定的上游配置，无运行时合成撞色面；颜色算法面只保留 `RgbColor::parse` 与 `perceived_luminance`（`native/src/terminal/theme.rs`），不另造颜色算法 |
-| `03-sohan-f-termux-monet.md` | P0「固定主题校验与预览可复用其测试套路」 | 已实现：`android/app/src/test/java/terminal/emulator/ui/theme/ThemeRepositoryTest.kt` 与 `TerminalThemePaletteTest.kt` 覆盖目录解析与无法解析主题名的清除；预览归 `theme-configuration`「预览名在框下方」 |
+| `03-sohan-f-termux-monet.md` | P0「固定主题校验与预览可复用其测试套路」 | 已实现：`android/app/src/test/java/terminal/emulator/runtime/ThemeRepositoryTest.kt` 覆盖目录解析，`android/app/src/test/java/terminal/emulator/theme/TerminalThemePaletteTest.kt` 覆盖配色打包，`android/app/src/test/java/terminal/emulator/settings/SettingsRepositoryTest.kt` 覆盖无法解析主题名的清除；预览归 `theme-configuration`「预览名在框下方」 |
 | `03-sohan-f-termux-monet.md` | P1「壁纸变更缓存」 | 不适用：本仓无壁纸取色面（Monet 整链明禁） |
 | `03-sohan-f-termux-monet.md` | P1「状态栏导航栏随终端底色联动并按亮度切图标」 | 已实现：`android/app/src/main/java/terminal/emulator/ui/TerminalScreen.kt` 的 `WindowInsetsControllerCompat` 段以终端底色亮度设 `isAppearanceLightStatusBars`／`isAppearanceLightNavigationBars`；该面未单立能力规范 |
 | `03-sohan-f-termux-monet.md` | P2「色相保持只动明度」 | 同 `00-汇总与可参考点收敛.md` 行：Monet 同族取色手法整面撞明禁，不因单条合成手法另立条目 |
