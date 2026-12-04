@@ -363,7 +363,7 @@ impl super::GhosttyTerminal {
                 };
                 try_send(
                     &tx,
-                    encode_paste_data(&data, bracketed),
+                    encode_paste_data(data, bracketed),
                     "paste encode response send failed",
                 );
             }

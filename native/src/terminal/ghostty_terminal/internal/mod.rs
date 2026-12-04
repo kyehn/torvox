@@ -55,13 +55,16 @@ fn try_send<T>(sender: &Sender<T>, value: T, context: &str) {
 /// 上游 `paste::encode` 的输出缓冲管理：输出恒比输入长（bracketed 包裹与
 /// 控制字节替换），先按输入长度加裕量一次成形；不足时按上游回告的 `required`
 /// 精确扩容。`required` 为 0 是上游未填值，此时翻倍避免原地空转。
+/// 输入缓冲由调用方移交并原地清洗，省掉一次整段复制。
 /// 其他错误记日志后返回空（调用方丢弃本次粘贴）。
-fn encode_paste_data(data: &[u8], bracketed: bool) -> Vec<u8> {
-    let mut working = data.to_vec();
+fn encode_paste_data(mut data: Vec<u8>, bracketed: bool) -> Vec<u8> {
     let mut output = vec![0u8; data.len() + 16];
     loop {
-        match paste::encode(&mut working, bracketed, &mut output) {
-            Ok(written) => return output[..written].to_vec(),
+        match paste::encode(&mut data, bracketed, &mut output) {
+            Ok(written) => {
+                output.truncate(written);
+                return output;
+            }
             Err(libghostty_vt::Error::OutOfSpace { required }) => {
                 let grown = if required > output.len() {
                     required
