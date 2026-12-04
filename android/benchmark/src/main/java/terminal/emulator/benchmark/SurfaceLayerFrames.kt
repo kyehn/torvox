@@ -24,6 +24,9 @@ private const val SURFACE_VIEW_LAYER_PREFIX = "SurfaceView[$TARGET_PACKAGE/$TARG
 /** `--latency` 每帧的列数：期望呈现、实际呈现、就绪时刻。 */
 private const val LAYER_FRAME_COLUMN_COUNT = 3
 
+/** 实际呈现列为该值时表示尚未呈现，不是真实帧时刻。 */
+private const val PENDING_FRAME_PRESENT_NANOS = Long.MAX_VALUE
+
 /** 空白切分：图层清单与帧记录都按空白分列。 */
 internal val WHITESPACE = Regex("\\s+")
 
@@ -80,7 +83,9 @@ internal fun parseLayerFrameStats(output: String): LayerFrameStats? {
         val columns = line.split(WHITESPACE)
         if (columns.size != LAYER_FRAME_COLUMN_COUNT) return@mapNotNull null
         val actualPresentNanos = columns[1].toLongOrNull() ?: return@mapNotNull null
-        actualPresentNanos.takeIf { it > 0 }
+        actualPresentNanos.takeIf { presentNanos ->
+            presentNanos > 0 && presentNanos != PENDING_FRAME_PRESENT_NANOS
+        }
     }
     if (presentTimesNanos.isEmpty()) return null
     val intervalsNanos = presentTimesNanos.zipWithNext { previous, current -> current - previous }

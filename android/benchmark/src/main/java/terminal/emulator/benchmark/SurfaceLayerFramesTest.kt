@@ -51,6 +51,29 @@ class SurfaceLayerFramesTest {
         assertNull(firstPresentMillisAfter(stats, 9_000_000L))
     }
 
+    @Test
+    fun ignoresPendingFrameSentinel() {
+        val stats = requireNotNull(
+            parseLayerFrameStats(
+                LAYER_FRAME_OUTPUT_SAMPLE +
+                    "\n9223372036854775807\t9223372036854775807\t0",
+            ),
+        )
+
+        assertEquals(6, stats.contentFrameCount)
+        assertEquals(0, stats.missedFrameCount)
+        assertEquals(16L, stats.medianIntervalMillis)
+        assertEquals(17L, stats.p90IntervalMillis)
+        assertEquals(17L, stats.maxIntervalMillis)
+        assertEquals(60.97, stats.presentationRatePerSecond, 0.01)
+        assertEquals(1.016, stats.presentationSlotRatio, 0.001)
+        assertEquals(
+            8_482_851.095309,
+            requireNotNull(firstPresentMillisAfter(stats, 8_482_835L)),
+            0.001,
+        )
+    }
+
     private companion object {
         /** 终端内容层的实测帧记录：首行是 60Hz 的刷新周期，其后每行三列纳秒。 */
         val LAYER_FRAME_OUTPUT_SAMPLE =
