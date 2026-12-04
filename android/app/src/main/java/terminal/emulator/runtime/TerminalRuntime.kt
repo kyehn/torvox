@@ -40,7 +40,6 @@ import terminal.emulator.installer.BootstrapInstaller
 import terminal.emulator.installer.BootstrapOrchestrator
 import terminal.emulator.installer.bootstrapDirectories
 import terminal.emulator.resolveEffectiveFontFamily
-import terminal.emulator.service.TerminalForegroundService
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.settings.buttonHeightDp
@@ -642,7 +641,8 @@ constructor(
             Thread(runnable, "SurfaceTransition").apply { isDaemon = true }
         }
 
-    @Volatile private var foregroundServiceRunning = false
+    /** 前台服务（常驻通知）的运行标志与调用策略。 */
+    private val foregroundServiceController = ForegroundServiceController(context)
 
     @Volatile internal var renderMonitorJob: Job? = null
 
@@ -801,7 +801,7 @@ constructor(
                     )
                 }
             }
-            updateForegroundSessionCount(sessionRegistry.size)
+            foregroundServiceController.updateSessionCount(sessionRegistry.size)
             updateState()
         }
         // 接替会话换了，标题不能停留在已退出会话上；查询本身在后台作用域里。
@@ -833,7 +833,7 @@ constructor(
             val replacementId = sessionRegistry.removeAndChooseReplacement(entry.sessionId)
             // 保持前台服务计数同步，与 handleSessionExit 和 closeSession 对称：
             // 经此路径关闭最后一个会话时必须停掉前台服务并清除其陈旧通知。
-            updateForegroundSessionCount(sessionRegistry.size)
+            foregroundServiceController.updateSessionCount(sessionRegistry.size)
             if (replacementId != null) {
                 // 同 handleSessionExit：接替会话需要渲染线程，
                 // 否则其输出/事件永远不会被轮询，终端将看似卡死。
@@ -849,91 +849,6 @@ constructor(
             }
         } // sessionRegistry.withLock
         updateState()
-    }
-
-    private fun startForegroundServiceIfNeeded() {
-        if (!foregroundServiceRunning) {
-            TerminalForegroundService.start(context)
-            foregroundServiceRunning = true
-            LogUtil.debug("Runtime", "foreground service started")
-        }
-    }
-
-    /**
-     * 会话建立后拉起前台服务并同步会话数。
-     *
-     * 失败只记日志：服务启动失败（API 31+ 的后台启动限制、ROM 的 SecurityException）
-     * 绝不能回滚已创建的会话；取消则按项目约定重抛（实践中不可达——该加锁段内无挂起点，
-     * 服务调用是同步 IPC；真发生时条目保持已插入状态，清理由调用方的作用域拆除负责）。
-     * [start] 与 [createSession] 共用这一份实现，避免判据与日志各自漂移。
-     *
-     * 调用点 MUST 持有会话总闸：本方法读会话表并与关闭路径争用
-     * [foregroundServiceRunning] 标志，两者在同一把锁下才自洽。
-     */
-    private fun startForegroundServiceForSession(sessionId: Long) {
-        try {
-            startForegroundServiceIfNeeded()
-            updateForegroundSessionCount(sessionRegistry.size)
-        } catch (serviceException: Exception) {
-            if (serviceException is CancellationException) {
-                throw serviceException
-            }
-            LogUtil.error(
-                RUNTIME_LOG_TAG,
-                "Failed to start foreground service for session $sessionId",
-                serviceException,
-            )
-        }
-    }
-
-    private fun stopForegroundService() {
-        // 不以标志位为闸门：服务可能被系统回收而标志仍停在真（START_STICKY 尚未重启），
-        // 若以标志位控制停止，存活会话的服务就再也停不掉。对未运行的服务调 stopService
-        // 是无害空操作（返回 false），故无条件停止并重置标志。
-        val stopped =
-            try {
-                TerminalForegroundService.stop(context)
-            } catch (serviceException: Exception) {
-                if (serviceException is CancellationException) {
-                    throw serviceException
-                }
-                // stopService 的 binder 失败（罕见）不得让标志残留为真：陈旧标志会使
-                // 下次 startForegroundServiceIfNeeded 跳过启动，存活会话因此没有常驻通知。
-                // 无论如何都重置标志——服务要么已停止，要么即将被系统杀死。
-                LogUtil.error("Runtime", "Failed to stop foreground service", serviceException)
-                false
-            }
-        foregroundServiceRunning = false
-        if (stopped) {
-            LogUtil.debug("Runtime", "foreground service stopped")
-        }
-    }
-
-    /**
-     * 更新前台服务的会话数，并保持 [foregroundServiceRunning] 标志同步：计数降到 0 时服务自行停止，
-     * 故此处必须清除标志，否则后续 startForegroundServiceIfNeeded 会跳过重启服务
-     * ——无前台通知，后台会话可能被杀。
-     *
-     * 异常安全：在关闭路径上于会话总闸内调用，服务异常绝不能逃出锁
-     * （否则会跳过 updateState 并破坏会话簿记）。
-     */
-    private fun updateForegroundSessionCount(count: Int) {
-        if (count <= 0) {
-            foregroundServiceRunning = false
-        }
-        try {
-            if (!TerminalForegroundService.updateSessionCount(context, count)) {
-                foregroundServiceRunning = false
-            }
-        } catch (exception: Exception) {
-            if (exception is CancellationException) {
-                throw exception
-            }
-            // 同理：启动没成功就不能让标志停在真，否则后续 startForegroundServiceIfNeeded
-            // 跳过重启，存活会话没有常驻通知。
-            foregroundServiceRunning = false
-            LogUtil.error("Runtime", "updateSessionCount failed", exception)
-        }
     }
 
     internal data class SelectionStateSnapshot(
@@ -1697,8 +1612,8 @@ constructor(
                     "session $finalSessionId config: fontSizeTenths=${config.fontSizeTenths}",
                 )
                 LogUtil.debug("Runtime", "session $finalSessionId started")
-                // 服务启动失败只记日志，绝不能回滚已创建的会话（见 startForegroundServiceForSession）。
-                startForegroundServiceForSession(finalSessionId)
+                // 服务启动失败只记日志，绝不能回滚已创建的会话（见 ForegroundServiceController）。
+                foregroundServiceController.startForSession(finalSessionId, sessionRegistry.size)
                 // 切后台期间 MUST NOT 启动渲染线程：渲染线程去取帧会得到
                 // ERROR_SURFACE_LOST_KHR（永久黑屏），且与推进泵重复消费全局事件队列。
                 // 会话已注册（running=false），ON_RESUME 由 resumeRendering 统一拉起。
@@ -1752,7 +1667,7 @@ constructor(
                     // 服务可能在失败前已在锁内启动；把计数归零，
                     // 使前台服务连同通知与已申请的锁不活得比空会话映射更久
                     // （updateForegroundSessionCount 异常安全，且在 0 时清除运行标志）。
-                    updateForegroundSessionCount(0)
+                    foregroundServiceController.updateSessionCount(0)
                 }
             }
         } finally {
@@ -1926,7 +1841,7 @@ constructor(
             sessionRegistry.withLock {
                 stillPresent = sessionRegistry.contains(nextId)
                 if (stillPresent) {
-                    startForegroundServiceForSession(nextId)
+                    foregroundServiceController.startForSession(nextId, sessionRegistry.size)
                 }
             }
             if (!stillPresent) {
@@ -2248,7 +2163,7 @@ constructor(
     /**
      * Activity 拆除路径（onDestroy）的唯一入口：无会话运行时停止前台服务，会话存活时刷新通知计数。
      * 把服务生命周期集中在此，而不是由 MainActivity 直接调用静态方法
-     * （那会绕过运行期的 foregroundServiceRunning 标志及其异常保护）。
+     * （那会绕过运行期的前台服务标志及其异常保护）。
      *
      * 计数读取与停止决定都在会话总闸内完成：否则落在快照与停止之间的
      * createSession 会让一个存活会话失去其前台服务。
@@ -2261,11 +2176,7 @@ constructor(
      */
     fun stopForegroundServiceIfIdle() {
         sessionRegistry.withLock {
-            if (sessionRegistry.isEmpty()) {
-                stopForegroundService()
-            } else {
-                updateForegroundSessionCount(sessionRegistry.size)
-            }
+            foregroundServiceController.stopWhenNoSessions(sessionRegistry.size)
         }
     }
 
@@ -2352,7 +2263,7 @@ constructor(
         sessionRegistry.withLock {
             if (!sessionRegistry.contains(sessionId)) return
             val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
-            updateForegroundSessionCount(sessionRegistry.size)
+            foregroundServiceController.updateSessionCount(sessionRegistry.size)
 
             // 若关闭的是活动会话，切换到另一个
             if (replacementId != null) {
