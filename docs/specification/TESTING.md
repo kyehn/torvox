@@ -24,7 +24,7 @@
 
 - 使用 Mesa lavapipe 提供 Vulkan 测试环境。
 - 使用 `rapidocr -img <图片路径>` 进行 OCR 识别。
-- 使用 `npx aislop@latest scan` 和 `npm install -g jscpd` 检查代码
+- 使用 `npx --yes aislop@0.24.0 scan` 和 `npx --yes jscpd@4.0.5` 检查代码。
 - 使用 [code-review-skill](https://github.com/awesome-skills/code-review-skill) 审查代码。
 - 测试使用 nix 提供的字体和系统字体。在模拟器测试使用系统提供的字体，如果需要 nix 提供的字体可以复制文件，通过库或者“FONTCONFIG_FILE 环境变量”寻找字体位置。环境是确定性的，不允许根据环境跳过或隐藏问题，环境不一致视为错误。
 - 性能测试必须有断言，并依据实测结果校准接近当前表现的预算。按指标方向判定回归：耗时超过预算、吞吐低于预算时失败；明确迭代次数及中位数、最佳值或最差值等统计口径，以发现之后的性能降低。
