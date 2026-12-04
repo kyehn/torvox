@@ -105,13 +105,13 @@
 
 阻塞点：
 
-- 下层 import `ui` 共 13 处（`runtime` 10、`settings` 3）。其中 4 个 surface 策略文件
-  （212 行，只依赖 `androidx.annotation`）、主题模型/仓库、`extra-keys` 的解析与行数计算
-  都不属于 UI。
-- `runtime/TerminalRuntime.kt:13` import `androidx.compose.ui.graphics.toArgb`；其余两处
-  `androidx.compose.runtime` 是刻意的快照状态（`surfaceRecreateSignal`）。
-- `ui/TerminalScreen.kt` 与 `ui/theme/ThemeRepository.kt` 直接 import `NativeBridge`；
-  前者还有一处与 `runtime.bridge()` 重复的 `isNativeLoaded` 守卫。
+- 本变更前非根包 import `ui` 共 13 处（`runtime` 10、`settings` 3）；现已下移为 0，
+  只剩根包组装层 8 处（`MainActivity`、`TerminalViewModel`、`SelectionState`），
+  由 semgrep 的 `no-ui-import-outside-ui` 固化。
+- `runtime` 已无 `androidx.compose` 引用：`surfaceRecreateSignal` 改为 `StateFlow<Int>`，
+  光标色直接取 ARGB；`settings/ExtraKeySemantics` 也去掉了 `@Immutable`。
+- `ui` 已无 `NativeBridge` import（只剩一条说明性注释）；搜索查询上限的加载守卫收归
+  `bridge.searchQueryMaxCharsOrZero`，由 `no-native-bridge-in-ui` 固化。
 - `ui/TerminalSurface.kt` 1,352 行、93 处成员声明（63 处非 private），同时依赖
   `TerminalViewModel`、`Bridge` 与 `runtime`/`input` 类型；它事实上是「终端 View」，但还没有
   `TerminalViewClient` 那样的宿主契约。

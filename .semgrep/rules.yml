@@ -763,10 +763,11 @@ rules:
       exclude:
         - "/android/app/src/main/java/terminal/emulator/ui/**"
         - "/android/app/src/main/java/terminal/emulator/*.kt"
-  # 非 UI 层只依赖标准 Kotlin/协程；Compose 状态与注解会把下层绑死在 UI 工具包上。
+  # 非 UI 层只依赖标准 Kotlin/协程；Compose UI 工具包会把下层绑死在渲染框架上。
+  # `androidx.compose.runtime` 的快照状态与稳定性注解允许跨层使用（见 layer-boundary 规约）。
   - id: no-compose-outside-ui
-    pattern-regex: '^import androidx\.compose\.'
-    message: "Compose belongs to the UI layer; keep runtime/settings/theme free of Compose imports."
+    pattern-regex: '^import androidx\.(compose\.(ui|material3|foundation|animation)|activity\.compose)\.'
+    message: "Compose UI toolkits belong to the UI layer; keep runtime/settings/theme free of them."
     severity: ERROR
     languages: [generic]
     paths:
@@ -775,11 +776,16 @@ rules:
       exclude:
         - "/android/app/src/main/java/terminal/emulator/ui/**"
         - "/android/app/src/main/java/terminal/emulator/*.kt"
-  - id: no-native-bridge-in-ui
+  # 允许层与 layer-boundary 规约一致：bridge、runtime 与根包；其余包必须经桥接接口。
+  - id: no-native-bridge-outside-allowed
     pattern-regex: '^import terminal\.emulator\.bridge\.NativeBridge$'
-    message: "UI must go through the bridge abstraction, not JNI declarations directly."
+    message: "Only bridge, runtime and the root shell may reference NativeBridge directly."
     severity: ERROR
     languages: [generic]
     paths:
       include:
-        - "/android/app/src/main/java/terminal/emulator/ui/**/*.kt"
+        - "/android/app/src/main/java/terminal/emulator/**/*.kt"
+      exclude:
+        - "/android/app/src/main/java/terminal/emulator/bridge/**"
+        - "/android/app/src/main/java/terminal/emulator/runtime/**"
+        - "/android/app/src/main/java/terminal/emulator/*.kt"

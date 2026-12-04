@@ -23,8 +23,8 @@
 
 ## 5. 集成验证
 
-- [ ] 5.1 运行 `scripts/check.nu` 全量门禁，验证 cargo fmt/clippy/test/doc/bench、semgrep、markdownlint、`openspec validate --all --strict` 与 Gradle 检查全部通过。
-- [ ] 5.2 复查 `docs/persistence/modularization.md` 的结论与本变更一致，并确认 `docs/specification/` 未被修改（`git diff -- docs/specification` 为空）。
+- [x] 5.1 运行 `scripts/check.nu` 全量门禁，验证 cargo fmt/clippy/test/doc/bench、semgrep、markdownlint、`openspec validate --all --strict` 与 Gradle 检查全部通过。
+- [x] 5.2 复查 `docs/persistence/modularization.md` 的结论与本变更一致，并确认 `docs/specification/` 未被修改（`git diff -- docs/specification` 为空）。
 
 ## Workflow follow-up
 
