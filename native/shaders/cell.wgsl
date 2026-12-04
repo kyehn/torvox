@@ -107,18 +107,17 @@ fn fs_main(
         if in_glyph {
             let corrected_uv = uv_offset + glyph_px / uniforms.atlas_size;
             let texel = textureSample(atlas_texture, atlas_sampler, corrected_uv);
-            if color_bitmap && premultiplied_alpha {
-                // COLR 已预乘：RGB 直接叠加，不能再次乘 alpha。
-                color = vec4<f32>(
-                    texel.rgb + background.rgb * (1.0 - texel.a),
-                    background.a + texel.a * (1.0 - background.a),
-                );
-            } else if color_bitmap {
-                // CBDT/CBLC 非预乘：RGB 按 alpha 混合。
-                color = vec4<f32>(
-                    mix(background.rgb, texel.rgb, texel.a),
-                    background.a + texel.a * (1.0 - background.a),
-                );
+            if color_bitmap {
+                // 彩色位图带独立 RGBA，不能用终端前景色替换 RGB。
+                // 预乘像素（COLR）RGB 已乘过 alpha，直接作墨迹；非预乘（CBDT/CBLC）
+                // 需先乘 alpha。两者都按 over 合成后再除以合成 alpha 回到非预乘：
+                // 下游 ALPHA_BLENDING 会再乘一次 src.a，不除则背景透明（如只画墨迹的
+                // 溢出四边形）时墨迹被二次乘 alpha 而偏暗。背景不透明时 out_alpha = 1，
+                // 与直接合成逐项一致。
+                let out_alpha = background.a + texel.a * (1.0 - background.a);
+                let ink_rgb = select(texel.rgb * texel.a, texel.rgb, premultiplied_alpha);
+                let premult_rgb = background.rgb * background.a * (1.0 - texel.a) + ink_rgb;
+                color = vec4<f32>(premult_rgb / max(out_alpha, 1e-6), out_alpha);
             } else if ink_only {
                 // 墨迹直接叠在已有像素上（邻格背景已在画面里）。
                 color = vec4<f32>(foreground.rgb, foreground.a * texel.r);

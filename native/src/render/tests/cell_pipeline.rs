@@ -1217,3 +1217,72 @@ fn colr_premultiplied_rgba_is_not_multiplied_twice() {
         frame[2]
     );
 }
+
+/// 透明底上的彩色合成夹具：上传单像素 atlas，用透明底渲染一个彩色实例。
+/// 返回帧字节；清除色从无字形覆盖的画面角落读取，不硬编码。
+fn color_over_transparent(atlas_rgba: [u8; 4], flags: u32) -> Vec<u8> {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut atlas = vec![0_u8; 256 * 256 * 4];
+    atlas[..4].copy_from_slice(&atlas_rgba);
+    context.upload_atlas(&atlas, 256, 256, None);
+    let instance = crate::render::CellInstance {
+        quad_origin: [0.0, 0.0],
+        atlas_offset: [0.0, 0.0],
+        atlas_size: [1.0 / 256.0, 1.0 / 256.0],
+        foreground: [1.0; 4],
+        background: [0.0; 4],
+        underline_color: [1.0; 4],
+        quad_size: [1.0, 1.0],
+        flags: flags as f32,
+        bearing: [0.0, 0.0],
+    };
+    context
+        .render_to_buffer(&[instance], &[])
+        .expect("readback")
+}
+
+/// 非预乘彩色位图（CBDT/CBLC）在透明底上不得被二次乘 alpha。
+///
+/// 只画墨迹的溢出四边形（INSTANCE_INK_ONLY）底色是透明黑。彩色分支若把 over 结果
+/// 直接交给 ALPHA_BLENDING，会在透明底上再乘一次 alpha（实测 R 从 117 降到 66）。
+#[test]
+fn color_bitmap_over_transparent_background_is_not_double_premultiplied() {
+    let frame = color_over_transparent([200, 100, 50, 128], crate::render::INSTANCE_COLOR_BITMAP);
+    let clear = ((49 * 50 + 49) * 4) as usize;
+    let alpha = 128.0 / 255.0;
+    for (channel, texel) in [(0_usize, 200_u8), (1, 100), (2, 50)] {
+        // 非预乘 over：texel 按 alpha 叠在清除色上，不得再乘一次 alpha。
+        let expected = texel as f32 * alpha + frame[clear + channel] as f32 * (1.0 - alpha);
+        let actual = frame[channel] as f32;
+        assert!(
+            (actual - expected).abs() <= 2.0,
+            "通道 {channel}：期望 {expected:.1}（over 清除色），实际 {actual}（被二次乘 alpha？）",
+        );
+    }
+}
+
+/// 预乘彩色位图（COLR）在透明底上不得被二次乘 alpha。
+///
+/// 预乘 texel 的 RGB 已乘过 alpha，over 时直接叠加即可；透明底下若再乘一次 src.a，
+/// 墨迹就偏暗（实测 R 从 116 降到 67）。
+#[test]
+fn colr_premultiplied_over_transparent_background_is_not_double_premultiplied() {
+    let frame = color_over_transparent(
+        [100, 50, 25, 128],
+        crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_PREMULTIPLIED_ALPHA,
+    );
+    let clear = ((49 * 50 + 49) * 4) as usize;
+    let alpha = 128.0 / 255.0;
+    for (channel, texel) in [(0_usize, 100_u8), (1, 50), (2, 25)] {
+        // 预乘 over：texel.rgb 直接叠加，只补清除色的 (1 - alpha) 份。
+        let expected = texel as f32 + frame[clear + channel] as f32 * (1.0 - alpha);
+        let actual = frame[channel] as f32;
+        assert!(
+            (actual - expected).abs() <= 2.0,
+            "通道 {channel}：期望 {expected:.1}（预乘 over 清除色），实际 {actual}（被二次乘 alpha？）",
+        );
+    }
+}
