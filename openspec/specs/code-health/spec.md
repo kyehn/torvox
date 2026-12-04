@@ -375,6 +375,15 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
   （`style>UnnecessaryLet` 移除、`style>StringShouldBeRawString` 默认启用）按
   `docs/specification/STYLE.md` 以最小范围禁用或改写代码处理。
 
+**2026-12-02 依赖版本复查**：
+
+- 绑定层：`libghostty-vt` 所钉提交与上游 master 提交数差仍为 0，上游最新提交日期仍为
+  2026-11-24；焦点序列新增消费 `focus::Event::encode`，不再保留本地字面量。
+- crates.io：`cargo update --dry-run` 为 0 个可更新包，直接依赖声明无需变更。
+- Gradle/Android：MockK 由 1.14.12 升至 1.14.13（2026-12-01 发布的最新稳定补丁）；
+  Kotlin、Robolectric 等仅出现更新的预发布或开发构建，不替换当前稳定版。升级后完整
+  `testDebugUnitTest` 共 1221 条用例通过，0 失败、0 忽略。
+
 #### Scenario: 上游改的是语义而非签名
 
 - **WHEN** 上游改动使既有调用的**含义**改变而签名不变（如回滚字节预算的 `None`

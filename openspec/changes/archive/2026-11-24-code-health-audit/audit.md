@@ -1444,7 +1444,7 @@ Maven 与 Google 侧坐标（46 个 Gradle 直接依赖，加 compose-bom 与 4 
 | `com.squareup.okhttp3:okhttp-tls` | central | 5.5.1 | 2026-10-22 | 通过 |
 | `com.squareup.leakcanary:leakcanary-android` | central | 3.0-alpha-9 | 2026-06-24 | 通过 |
 | `junit:junit` | central | 4.13.2 | 2021-02-13 | 超期，见下 |
-| `io.mockk:mockk` | central | 1.14.12 | 2026-11-07 | 通过 |
+| `io.mockk:mockk` | central | 1.14.13 | 2026-12-01 | 通过 |
 | `app.cash.turbine:turbine` | central | 1.2.1 | 2025-06-11 | 超期，见下 |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-test` | central | 1.11.0 | 2026-05-08 | 通过 |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | central | 1.11.0 | 2026-05-08 | 通过 |
