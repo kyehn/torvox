@@ -11,7 +11,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import terminal.emulator.bridge.Bridge
-import terminal.emulator.ui.BackgroundRenderPause
 import java.util.concurrent.atomic.AtomicLong
 
 /** 遮罩周期回读间隔：连续输出时至多每 600ms 回读一次。 */

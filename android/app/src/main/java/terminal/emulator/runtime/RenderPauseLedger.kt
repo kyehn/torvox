@@ -1,4 +1,4 @@
-package terminal.emulator.ui
+package terminal.emulator.runtime
 
 import androidx.annotation.MainThread
 

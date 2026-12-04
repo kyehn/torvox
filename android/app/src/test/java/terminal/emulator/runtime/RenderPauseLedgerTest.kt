@@ -1,4 +1,4 @@
-package terminal.emulator.ui
+package terminal.emulator.runtime
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

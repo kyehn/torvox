@@ -1,6 +1,7 @@
 package terminal.emulator.ui
 
 import androidx.compose.runtime.Composable
+import terminal.emulator.runtime.RenderPauseLedger
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.v2.createComposeRule

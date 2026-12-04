@@ -11,8 +11,6 @@ import org.junit.Test
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.Shell
 import terminal.emulator.bridge.TerminalConfig
-import terminal.emulator.ui.BackgroundRenderPause
-import terminal.emulator.ui.RenderPauseLedger
 
 /**
  * 遮罩回读与发布：强制回读补齐缓存、发布失败尺寸丢弃、切会话作废缓存。

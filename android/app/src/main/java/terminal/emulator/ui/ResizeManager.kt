@@ -26,7 +26,7 @@ internal class ResizeManager(private val surface: TerminalSurface) {
      * 账本由运行期持有（`TerminalRuntime.acquireRenderPause` / `releaseRenderPause`）：
      * 设置页、切后台、Surface 销毁与本文件的两个防抖共用同一本，否则各写同一个
      * 非计数布尔，先结束的那一个会把别人还在等的暂停放掉。不变量见
-     * [RenderPauseLedger]。
+     * [terminal.emulator.runtime.RenderPauseLedger]。
      */
     private var pendingSurfaceResizeToken: Long? = null
 
@@ -182,7 +182,7 @@ internal class ResizeManager(private val surface: TerminalSurface) {
         // 还多出两次 JNI 往返。
         //
         // 被 `removeCallbacks` 丢弃的 runnable 永不执行，它领到的那次暂停必须在此
-        // 归还（见 [RenderPauseLedger.release]）；`onSizeChanged` 与
+        // 归还（见 [terminal.emulator.runtime.RenderPauseLedger.release]）；`onSizeChanged` 与
         // `surfaceChanged` 常在同一帧用同一尺寸各调一次本方法，正是这条替换路径的
         // 常见触发。
         val token = surface.viewModel?.runtime?.acquireRenderPause()

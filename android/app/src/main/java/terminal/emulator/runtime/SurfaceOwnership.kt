@@ -1,4 +1,4 @@
-package terminal.emulator.ui
+package terminal.emulator.runtime
 
 /**
  * Surface 归属记账：判定一次 `surfaceDestroyed` 是否还轮得到「暂停渲染」。

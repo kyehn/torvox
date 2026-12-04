@@ -47,10 +47,6 @@ import terminal.emulator.service.TerminalForegroundService
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.termuxFontDirs
-import terminal.emulator.ui.BackgroundRenderPause
-import terminal.emulator.ui.RenderPauseLedger
-import terminal.emulator.ui.SurfaceAttachGate
-import terminal.emulator.ui.SurfaceOwnership
 import terminal.emulator.ui.buttonHeightDp
 import terminal.emulator.ui.extraKeyRowCount
 import terminal.emulator.ui.theme.ThemeRepository
