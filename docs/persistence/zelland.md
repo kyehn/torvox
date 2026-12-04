@@ -1,8 +1,8 @@
-# zelland 深度审查（0.2.3 / HEAD `8bf9cf55911588451804a39526f8ae869da021b6`）
+# zelland 深度审查（0.2.3 / 上游基线）
 
 ## 范围与基线
 
-- 上游：`https://github.com/njreid/zelland`，审查时 HEAD 为 `8bf9cf55911588451804a39526f8ae869da021b6`，`src-tauri/Cargo.toml` 版本 `0.2.3`、edition 2024。
+- 上游：`https://github.com/njreid/zelland`，审查基线为当时的 `master`，`src-tauri/Cargo.toml` 版本 `0.2.3`、edition 2024。
 - 关键依赖：`wgpu 23`、`glyphon 0.7`、`cosmic-text 0.12`、自绑 `libghostty-vt`（`libghostty/` 与 `libghostty-source/`）、Tauri 2 + Svelte 前端。
 - 实读文件：`README.md`、`WGPU_FIXES.md`、`WGPU_GHOSTTY_PLAN.md`、`docs/features/WGPU_GHOSTTY_REMEDIATION_DESIGN.md`、`CLAUDE_NOTES.md`、`src-tauri/Cargo.toml`、`src-tauri/src/lib.rs`、`src-tauri/src/ghostty.rs`、`src-tauri/src/terminal.rs`、`src-tauri/src/renderer/mod.rs`、`src-tauri/src/renderer/android.rs`、`tests/ghostty_vt_test.rs`，并对照 glyphon 0.7.0 源码。
 - 本仓定位：同引擎（libghostty-vt）+ wgpu 的第二个完整 Android 终端实现，参照价值集中在 JNI 表面生命周期与 glyphon 集成坑；不引入其代码、依赖或 UI 栈。
@@ -47,7 +47,7 @@
 | 高 | **"每帧更新光标"实际不可达**：`draw_ghostty_state` 在 `dirty == FALSE` 时首行 `return`，光标矩形更新写在 return 之后；注释与行为矛盾。纯光标移动帧若上游未置脏，光标不会跟到新位置 | `src-tauri/src/renderer/mod.rs::draw_ghostty_state` |
 | 高 | 文本管线不是行级增量：任一脏行都会 `set_rich_text` 全量重建 + `shape_until_scroll` 全量整形 + `prepare` 全量顶点；行缓存只减少构串次数 | `src-tauri/src/renderer/mod.rs::draw_ghostty_state` 与 `docs/features/WGPU_GHOSTTY_REMEDIATION_DESIGN.md` 的 Non-goal 段 |
 | 高 | cell 语义不完整：`build_row_runs` 丢弃非法 codepoint，不读 cell 宽度（宽字符/emoji 仍按一个 cell 的文本入列），不处理下划线、删除线、背景色；`inverse` 只换前景不画反显背景，底层清屏恒为黑色 | `build_row_runs`、`Renderer::render` 的 `LoadOp::Clear` |
-| 中 | glyphon 钉在 0.7.0：0.7 的 `is_run_visible` 未把 `run.line_top/line_height` 乘 `scale`，且缺少后续版本的 Y 轴裁剪 clamp、生成式在用量跟踪与 wgpu/cosmic-text 升级 | 对照 `glyphon` 提交 `fa9a3f8`、`5698d9e`、`49dc8f7`；本仓留档 `docs/persistence/glyphon.md` 第 4 节 |
+| 中 | glyphon 钉在 0.7.0：0.7 的 `is_run_visible` 未把 `run.line_top/line_height` 乘 `scale`，且缺少后续版本的 Y 轴裁剪 clamp、生成式在用量跟踪与 wgpu/cosmic-text 升级 | 对照 `glyphon` 的可见行计算、Y 轴裁剪与生成式用量跟踪修复；本仓留档 `docs/persistence/glyphon.md` 第 4 节 |
 | 中 | 选区顶点缓冲固定 240 个 float（约 40 行），跨行选择超过该行数时后半段被静默截断 | `Renderer::selection_vertex_buf` / `selection_vertex_count` |
 | 中 | 前 3 帧强制写调试 PPM：`save_debug_frame` 新建 capture 纹理、`device.poll(Maintain::Wait)` 同步等待并写 `/sdcard/Android/data/com.njr.zelland/files/frame_N.ppm`；启动阶段产生阻塞与存储权限依赖，Bgra/Rgba 还靠硬编码交换通道 | `Renderer::render`、`Renderer::save_debug_frame` |
 | 中 | `WGPU_FIXES.md` 的因果表述有误：图集格式是 glyphon 采样纹理与管线 target 的格式，并非 render pass attachment 格式本身；格式不匹配在 wgpu 是校验错误而非"静默丢弃 draw"。修复动作（图集格式跟随 surface）本身正确 | `WGPU_FIXES.md` Fix 1 与 `src-tauri/src/renderer/mod.rs::rebuild_text_pipeline`、`glyphon/src/text_atlas.rs::get_or_create_pipeline` |

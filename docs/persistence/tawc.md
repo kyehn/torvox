@@ -2,9 +2,9 @@
 
 ## 来源与口径
 
-- 上游：<https://github.com/wmww/tawc>，审查时 HEAD 为 `c031f3d2092826aae9e15c62e41e51706386f7ed`（2026-11-28）。
+- 上游：<https://github.com/wmww/tawc>，审查基线日期为 2026-11-28。
 - 许可：非 `deps/` 代码 MIT，整体 GPLv3（`deps/termux-app` 的 extra-keys 组件为 GPLv3-only）。
-- 统计口径：对浅克隆树逐文件核对 `README.md`、`AGENTS.md`、`notes/`、`compositor/src/`、`app/src/main/java/`、`compositor/Cargo.toml`、`app/build.gradle.kts`；结论以该 commit 的源码为准，上游前进后需重核。
+- 统计口径：对浅克隆树逐文件核对 `README.md`、`AGENTS.md`、`notes/`、`compositor/src/`、`app/src/main/java/`、`compositor/Cargo.toml`、`app/build.gradle.kts`；结论以该基线的源码为准，上游前进后需重核。
 - 本仓定位：仅作参照留档。tawc 是「无 root 跑桌面 Linux 程序」的 Wayland 合成器，与本仓「本地 PTY + GPU 终端」目标不同，不引入其代码、依赖或 UI 栈。
 
 ## 定位

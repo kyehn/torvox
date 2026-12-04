@@ -1,8 +1,8 @@
-# glyphon 深度审查（0.12.0 / HEAD `49dc8f7bafa8091f4d71521fd62ee6f647b556f5`）
+# glyphon 深度审查（0.12.0 / 上游基线）
 
 ## 范围与基线
 
-- 上游：`https://github.com/grovesNL/glyphon`，审查时 HEAD 为 `49dc8f7bafa8091f4d71521fd62ee6f647b556f5`，`Cargo.toml` 版本 `0.12.0`。
+- 上游：`https://github.com/grovesNL/glyphon`，审查基线为当时的 `master`，`Cargo.toml` 版本 `0.12.0`。
 - 许可：MIT OR Apache-2.0 OR Zlib；依赖 `wgpu 30`、`cosmic-text 0.19`、`etagere 0.3`、`lru 0.16.2`、`rustc-hash 2.1.1`。
 - 实读文件：`Cargo.toml`、`README.md`、`src/lib.rs`、`src/cache.rs`、`src/custom_glyph.rs`、`src/error.rs`、`src/text_atlas.rs`、`src/text_render.rs`、`src/shader.wgsl`、`src/viewport.rs`、`examples/{hello-world,text-sizes,custom-glyphs}.rs`、`benches/{prepare,state}.rs`；另用 `git show 0.7.0:...` 对照 zelland 钉住的版本。
 - 本仓定位：仅作参考留档。本仓终端渲染走 `native/src/render` 的 wgpu 直绘 + 自有字形图集，不新增 glyphon 依赖，也不改受保护的 `Cargo.toml`。
@@ -66,15 +66,15 @@
 
 ## 4. 版本漂移：zelland 钉的是 0.7.0
 
-zelland 0.2.3 的 `src-tauri/Cargo.toml` 使用 `glyphon 0.7` + `wgpu 23` + `cosmic-text 0.12`。`0.7.0..HEAD` 的相关差异：
+zelland 0.2.3 的 `src-tauri/Cargo.toml` 使用 `glyphon 0.7` + `wgpu 23` + `cosmic-text 0.12`。`0.7.0` 到审查基线的相关差异：
 
 | 变更 | 0.7.0 状态 | 对 zelland 的影响 |
 | --- | --- | --- |
-| `fa9a3f8 Fix the is_run_visible calculation` | `is_run_visible` 用 `run.line_top`/`line_height` 未乘 `text_area.scale` | zelland 传入 `scale = 1.0`，此例不受影响；若后续按 `cell_height` 缩放则可见行判断会偏 |
-| `9dd9376 Fix: Y-axis clipping uses resolution.height instead of width` | 0.7 已按 `height` 求交 | 不是 zelland 的缺陷 |
-| `a21a2fd Fix slice out of bounds` | 0.7 写法为 `buffer.slice(..)[..contents.len()]` | 0.7 写法本身安全 |
-| `5698d9e Clamp max against min for large glyphs` | 0.7 无 clamp | 极端 bounds 下可出现负区间；zelland 用 `(0,0)-(width,height)`，风险低 |
-| `49dc8f7 Switch to generation-based usage tracker` | 0.7 用 `HashSet` 记在用量 | 0.7 跨帧状态更多；zelland 每帧 `prepare` 后调 `atlas.trim()`，未踩到已知失效场景 |
+| `Fix the is_run_visible calculation` | `is_run_visible` 用 `run.line_top`/`line_height` 未乘 `text_area.scale` | zelland 传入 `scale = 1.0`，此例不受影响；若后续按 `cell_height` 缩放则可见行判断会偏 |
+| `Fix: Y-axis clipping uses resolution.height instead of width` | 0.7 已按 `height` 求交 | 不是 zelland 的缺陷 |
+| `Fix slice out of bounds` | 0.7 写法为 `buffer.slice(..)[..contents.len()]` | 0.7 写法本身安全 |
+| `Clamp max against min for large glyphs` | 0.7 无 clamp | 极端 bounds 下可出现负区间；zelland 用 `(0,0)-(width,height)`，风险低 |
+| `Switch to generation-based usage tracker` | 0.7 用 `HashSet` 记在用量 | 0.7 跨帧状态更多；zelland 每帧 `prepare` 后调 `atlas.trim()`，未踩到已知失效场景 |
 | 依赖升级 | wgpu 23→30、cosmic-text 0.12→0.19、etagere 0.2.10→0.3 | 0.7 无法直接吸收新整形/性能修正；升级需连带改受保护清单外的多个 crate 版本 |
 
 ## 5. 基准体系与复算方式
