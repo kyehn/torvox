@@ -387,9 +387,8 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
 **2026-12-05 依赖版本复查**：
 
 - 绑定层：`libghostty-vt` 所钉提交与上游 master 提交数差为 0，上游最新提交日期为
-  2026-12-04。前进的提交含键/鼠标编码的完整容量预留、跟踪网格引用的分配器生命周期、
-  PNG 解码 panic 兜底与 `vt-sys` 绑定再生成；本仓未使用 `TrackedGridRef`，消费面无需改
-  签名，PNG 解码修复随依赖生效。
+  2026-12-04。相比上一钉，上游只改 PNG 解码的 panic 兜底（畸形 PLTE 不再中止宿主）与
+  `vt-sys` 绑定再生成（`no_std` 路径）；本仓消费面签名不变，PNG 修复随依赖生效。
 - crates.io：`cargo update` 将 `cc`、`find-msvc-tools`、`rustc-hash` 刷到最新补丁；直接
   依赖声明无需变更，`fontdb` 仍受 `cosmic-text` 的 `^0.23` 约束。
 - Gradle/Android：`dependencyUpdates` 逐项核对后无可改项；AGP 9.6.0-alpha08、Compose BOM
