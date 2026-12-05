@@ -59,7 +59,7 @@ class BootstrapProgressTest {
                 BootstrapProgress.CreatingSymlinks,
                 BootstrapProgress.Complete,
             )
-        phases.zipWithNext { previous, next ->
+        phases.zipWithNext().forEach { (previous, next) ->
             assertTrue(
                 "进度从 ${previous::class.simpleName} 的 ${previous.overallProgress()} " +
                     "回退到 ${next::class.simpleName} 的 ${next.overallProgress()}",

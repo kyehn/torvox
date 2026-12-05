@@ -96,7 +96,9 @@ class SettingsSliderRowRobolectricTest {
         setSliderRow(value, range = 8f..24f, steps = 0, onValueChange = { changes += it })
 
         composeRule.onNode(sliderMatcher)
-            .performSemanticsAction(SemanticsActions.SetProgress) { action -> action(20f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { action ->
+                assertTrue("SetProgress action must be accepted", action(20f))
+            }
         composeRule.waitForIdle()
 
         assertEquals(listOf(20f), changes)
@@ -172,7 +174,9 @@ class SettingsSliderRowRobolectricTest {
         setSliderRow(value, range = 8f..24f, steps = 0, enabled = false, onValueChange = { changes += it })
 
         composeRule.onNode(sliderMatcher)
-            .performSemanticsAction(SemanticsActions.SetProgress) { action -> action(20f) }
+            .performSemanticsAction(SemanticsActions.SetProgress) { action ->
+                assertTrue("SetProgress action must be accepted", action(20f))
+            }
         composeRule.waitForIdle()
 
         assertTrue(changes.isEmpty())

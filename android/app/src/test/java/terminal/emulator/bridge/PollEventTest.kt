@@ -71,7 +71,7 @@ class PollEventTest {
         samples.forEach { sample ->
             // Decoding succeeding is the assertion: a missing/renamed
             // discriminator throws SerializationException here.
-            pollEventJson.decodeFromString<PollEvent>(sample)
+            assertNotNull(pollEventJson.decodeFromString<PollEvent>(sample))
         }
     }
 
@@ -79,8 +79,9 @@ class PollEventTest {
     fun `unknown discriminator is rejected`() {
         val thrown =
             try {
-                pollEventJson.decodeFromString<PollEvent>("""{"event":"no_such_event","session_id":1}""")
-                null
+                val decoded =
+                    pollEventJson.decodeFromString<PollEvent>("""{"event":"no_such_event","session_id":1}""")
+                throw AssertionError("unknown event discriminator must throw, decoded $decoded")
             } catch (exception: kotlinx.serialization.SerializationException) {
                 exception
             }

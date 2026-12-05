@@ -116,9 +116,10 @@ baselineProfile {
 configurations {
   all {
     resolutionStrategy {
-      // 传递依赖只请求 1.0.0/1.1.0，按 BUILD「依赖使用最新稳定版本」抬到 1.3.0；
-      // 这是全仓唯一的精确版本声明。
+      // 传递依赖只请求 1.0.0/1.1.0，按 BUILD「依赖使用最新稳定版本」抬到 1.3.0。
       force("androidx.concurrent:concurrent-futures:1.3.0")
+      // Hilt 2.61 内置的 metadata 解析器只认到 2.4，跟随 Kotlin 版本覆盖。
+      force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
     }
   }
 }
