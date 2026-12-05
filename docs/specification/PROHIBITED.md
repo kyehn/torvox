@@ -44,6 +44,7 @@
   - 提供“重置为默认”按钮。
 - **自定义终端主题**：支持用户自定义主题，自定义主题可修改（支持预览）和删除（未使用状态下，包括名称也可修改）。
 - **Shizuku 集成开关**。支持从 [Shizuku](https://github.com/rikkaapps/shizuku) 获取权限并提供给 Shell，仅为启动入口设置。新会话启动时检查权限；如果已打开开关但未获实际授权，则显示对话框，提供“关闭 Shizuku 集成开关”和“关闭会话”两个选项（无其他会话时应用退出）。Shizuku 需要通过 `adb shell /data/app/~~Sa3_liMwmjUIoWwNMF_x7w==/moe.shizuku.privileged.api-No2vLGXjkKhlYU6TcXtuHg==/lib/arm64/libshizuku.so` 类似命令激活。
+- 自定义桌面图标
 
 ## 配置文件
 

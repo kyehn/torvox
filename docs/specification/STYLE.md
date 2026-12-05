@@ -72,7 +72,7 @@
 
 ## Android
 
-- 多语言支持只包括英文（美国）和简体中文，无其他语言支持（如不支持日文），Shell 及其他技术词汇不得翻译。
+- 多语言支持只包括英文（美式）和简体中文（大陆），无其他语言支持（如不支持日文），Shell 及其他技术词汇不得翻译。
 - 关闭 `MIN_SDK_VERSION_GREATER_THAN_TARGET_SDK`、`ExpiredTargetSdkVersion` 等检查。
 
 ## Git
@@ -81,4 +81,4 @@
 - 每个提交只暂存本任务相关文件，不夹带会话外修改，不提交构建产物。
 - 保持和旧提交相同作者，不允许其他作者/提交者/协作者。
 - 不得轻易还原会话外修改的文件（无论修改发生的原因是什么都不得轻易还原，如果不影响当前工作禁止修改），`git checkout --` `git restore` 未经允许不得使用。未经用户明确许可禁止撤销任何人类更改。
-- 禁止 Claude、Devin、Cursor、Aider 以及 Copilot 等工具或相关身份进行任何文件修改和 git 操作，以及其他相关的写入行为。
+- 禁止 Claude、ChatGPT、Amp Code、Devin、Cursor、Aider 以及 Copilot 等工具或相关身份进行任何文件修改和 git 操作，以及其他相关的写入行为。
