@@ -384,6 +384,19 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
   Kotlin、Robolectric 等仅出现更新的预发布或开发构建，不替换当前稳定版。升级后完整
   `testDebugUnitTest` 共 1221 条用例通过，0 失败、0 忽略。
 
+**2026-12-05 依赖版本复查**：
+
+- 绑定层：`libghostty-vt` 所钉提交与上游 master 提交数差为 0，上游最新提交日期为
+  2026-12-04。相比上一钉，上游只改 PNG 解码的 panic 兜底（畸形 PLTE 不再中止宿主）与
+  `vt-sys` 绑定再生成（`no_std` 路径）；本仓消费面签名不变，PNG 修复随依赖生效。
+- crates.io：`cargo update` 将 `cc`、`find-msvc-tools`、`rustc-hash` 刷到最新补丁；直接
+  依赖声明无需变更，`fontdb` 仍受 `cosmic-text` 的 `^0.23` 约束。
+- Gradle/Android：`dependencyUpdates` 逐项核对后无可改项；AGP 9.6.0-alpha08、Compose BOM
+  2026.12.00、Gradle 9.9.3、KSP 2.3.15、detekt 2.0.0-alpha.7 均为当前线最新。Kotlin
+  2.5.0 仍受 Hilt 2.61 的 metadata 上限阻塞，保持 2.4.21；KBA 分支不在稳定口径内。
+- 验证：`scripts/check.nu` 全绿，Rust 1052 条用例通过；强制重跑 `testDebugUnitTest`
+  共 1236 条用例通过，0 失败、0 忽略。
+
 #### Scenario: 上游改的是语义而非签名
 
 - **WHEN** 上游改动使既有调用的**含义**改变而签名不变（如回滚字节预算的 `None`
