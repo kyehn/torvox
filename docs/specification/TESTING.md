@@ -26,7 +26,7 @@
 - 使用 `rapidocr` 进行 OCR 识别，使用对应的 cli 而不是 python 库
 - 使用 `npx aislop scan` 和 `npx jscpd` 检查代码。
 - 使用 [code-review-skill](https://github.com/awesome-skills/code-review-skill) 审查代码。
-- 测试使用 nix 提供的字体和系统字体。在模拟器测试使用系统提供的字体，如果需要 nix 提供的字体可以复制文件，通过库或者“FONTCONFIG_FILE 环境变量”寻找字体位置。环境是确定性的，不允许根据环境跳过或隐藏问题，环境不一致视为错误。
+- 测试使用 nix 提供的字体和系统字体。在模拟器测试使用系统提供的字体，如果需要 nix 提供的字体可以复制文件，但仅可通过库或者“FONTCONFIG_FILE 环境变量”寻找字体位置。环境是确定性的，不允许根据环境跳过或隐藏问题，环境不一致视为错误。
 - 性能测试必须有断言，并依据实测结果校准接近当前表现的预算，以发现之后的性能降低，不得放大到数量级。
 - 使用本地环境进行测试，针对性测试，不浪费资源，不启动新的 GitHub Actions 任务
 - 复杂问题尽量先复现问题、确定原因，再设计修复和测试；合理并充分使用 Android 模拟器测试，不得要求真机测试。复杂或顽固问题不可在具有复现条件却不尝试复现问题的情况下处理，不得为了方便或快捷放弃正确性。
@@ -54,7 +54,7 @@
 - `fonts.xml` 可以被正确解析和应用
 - 安装 fastfetch，运行 `fastfetch --logo none --pipe -s "Title:Separator:OS:Host:Kernel:Uptime:Packages:Shell:Terminal:CPU:Memory:Swap:Disk:Locale"` 命令，预览截图保存到 assets 分支
 - `macrobenchmark` 需要在模拟器上运行并断言，要求在模拟器上流畅运行
-- 对中英文字体检查是否模糊、发虚，对比权威软件（如 FreeType 等），也检查斜体、粗体，以及自动生成的斜体、粗体。
+- 对中英文字体检查是否模糊、发虚，对比其他软件（如 FreeType 等），也检查斜体、粗体，以及自动生成的斜体、粗体。
 - 安装 termux-packages 的 kitty，使用 `kitten icat` 和 `clear` 测试，检查图片是否被正确显示和清除
 - 已打开时添加多个 Failsafe 新建会话和未打开时添加多个 Failsafe 新建会话
 - 对 nix 变种测试 Nix-on-Droid bootstrap 的安装，只需测试安装流程，不需要重启会话，不测试安装之后 Shell 是否可用
