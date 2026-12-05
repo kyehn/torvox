@@ -3,9 +3,10 @@ plugins {
   id("com.android.library") version "9.6.0-alpha08" apply false
   id("com.android.test") version "9.6.0-alpha08" apply false
   id("org.jetbrains.dokka") version "2.3.0" apply false
-  // Hilt 2.61 的 kotlin-metadata-jvm 最高支持 2.4.0，Kotlin 2.5 会在 KSP 阶段失败。
-  id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false
-  id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21" apply false
+  // Hilt 2.61 内置的 kotlin-metadata-jvm 只认到 2.4；按 Dagger #5415 的官方规避方式
+  // 在 app 的 KSP 依赖上强制跟随 Kotlin 版本。
+  id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
+  id("org.jetbrains.kotlin.plugin.serialization") version "2.5.0" apply false
   id("com.google.dagger.hilt.android") version "2.61" apply false
   id("com.google.devtools.ksp") version "2.3.15" apply false
   id("com.diffplug.spotless") version "8.12.0" apply false

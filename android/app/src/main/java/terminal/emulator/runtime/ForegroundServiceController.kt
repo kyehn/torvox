@@ -82,8 +82,11 @@ internal class ForegroundServiceController(
             updateSessionCount(sessionCount)
             return
         }
+        val wasRunning = running
         try {
-            stopService(context)
+            if (!stopService(context) && wasRunning) {
+                LogUtil.debug(TAG, "foreground service was already stopped")
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (exception: Exception) {
