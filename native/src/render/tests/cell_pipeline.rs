@@ -752,6 +752,7 @@ fn bench_gpu_atlas_texture_upload() {
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         // Simulate uploading atlas data (background thread rasterized into Vec<u8>)
         let atlas_data = vec![0u8; 1024 * 1024 * 4];

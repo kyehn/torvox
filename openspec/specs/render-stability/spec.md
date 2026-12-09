@@ -1189,7 +1189,7 @@ Surface 时已废弃它的 BufferQueue，此刻恢复渲染会让那一帧落在
 `RENDER_SCALE` 缩放，再钳制到 `[1, device.limits().max_texture_dimension_2d]`。
 `attach_surface` 与 `reconfigure_swapchain` 两条挂载路径 MUST 共用该函数，
 MUST NOT 各写一份缩放/钳制逻辑——补了钳制的那条路径会给另一条留下缺口，而
-该缺口在 wgpu 30 无返回值、只经 `get_current_texture` 的 Lost 状态异步上报，
+该缺口在 `surface.configure` 无返回值、只经 `get_current_texture` 的 Lost 状态异步上报，
 表现为永久黑屏且没有直接错误。
 
 钳制 MUST 在宿主单测里以判定表直接判定（不经 GPU）：缩放、下限 1、上限钳制

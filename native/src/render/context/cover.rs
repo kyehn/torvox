@@ -130,7 +130,14 @@ impl CoverReadbackSource {
         if self.is_lost() {
             return None;
         }
-        self.queue.submit(std::iter::once(encoder.finish()));
+        if self
+            .queue
+            .submit(std::iter::once(encoder.finish()))
+            .is_none()
+        {
+            log::warn!("read_cover_frame: queue submission failed");
+            return None;
+        }
         let slice = buffer.slice(..);
         let (map_tx, map_rx) = std::sync::mpsc::channel();
         slice.map_async(wgpu::MapMode::Read, move |map_result| {

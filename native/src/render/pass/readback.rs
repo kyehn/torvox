@@ -62,6 +62,7 @@ impl Renderer {
                 format: pipeline_format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             }));
         }
         let texture = self
@@ -173,7 +174,10 @@ impl Renderer {
             tex_size,
         );
 
-        let submission_index = self.queue.submit(std::iter::once(encoder.finish()));
+        let submission_index = self
+            .queue
+            .submit(std::iter::once(encoder.finish()))
+            .ok_or_else(|| GpuError::Readback("queue submission failed".into()))?;
 
         // 设备轮询的失败形态不止 `Err`：wgpu 内部会在设备真出错时直接 panic。
         // 走统一封装，失败带原因上来，别让测试死于一道看不懂的 panic。

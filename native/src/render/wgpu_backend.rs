@@ -62,7 +62,7 @@ pub(crate) fn power_preference() -> PowerPreference {
     ))
 }
 
-// `AndroidDisplayHandle` 未实现 `HasDisplayHandle`，而 wgpu 30 建 instance 时要求
+// `AndroidDisplayHandle` 未实现 `HasDisplayHandle`，而 wgpu 建 instance 时要求
 // `InstanceDescriptor::display` 提供该对象，故用此零尺寸类型返回空的 Android display handle。
 #[cfg(target_os = "android")]
 #[derive(Debug)]
@@ -97,7 +97,7 @@ pub(crate) async fn initialize_wgpu()
     let instance_flags = wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::DISCARD_HAL_LABELS;
     #[cfg(not(debug_assertions))]
     let instance_flags = wgpu::InstanceFlags::DISCARD_HAL_LABELS;
-    // Android 上 wgpu 30 建 instance 时必须带 display handle，否则后续
+    // Android 上 wgpu 建 instance 时必须带 display handle，否则后续
     // `create_surface_unsafe`（传入 AndroidNdkWindowHandle）会报
     // "No DisplayHandle is available"。
     #[cfg(target_os = "android")]

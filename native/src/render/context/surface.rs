@@ -48,7 +48,7 @@ pub const WINDOW_FORMAT_RGBA_8888: i32 = 1;
 /// `[1, max_texture_dimension_2d]`。
 ///
 /// `attach_surface` 与 `reconfigure_swapchain` 两条挂载路径 MUST 共用本函数。
-/// 超限的 surface 交给 `configure` 时，wgpu 30 的 `configure` 无返回值，失败只经
+/// 超限的 surface 交给 `configure` 时，`configure` 无返回值，失败只经
 /// `get_current_texture` 的 Lost 状态异步上报——表现为永久黑屏且没有直接错误；
 /// 缩放与钳制各写一份则补了钳制的那条路径会给另一条留下这个缺口。
 /// 与 `select_surface_format` 同理：唯一调用方仅 Android 存在，故限定为
@@ -111,7 +111,7 @@ impl Renderer {
             .formats
             .iter()
             .copied()
-            .find(|candidate| rgba_family(candidate) && !candidate.is_srgb())
+            .find(|candidate| rgba_family(candidate) && !candidate.has_srgb_suffix())
         {
             log::warn!("attach_surface: 设备未提供 Rgba8Unorm，退到交换链格式 {format:?}");
             return Ok(format);
@@ -133,7 +133,7 @@ impl Renderer {
             .formats
             .iter()
             .copied()
-            .find(|candidate| !candidate.is_srgb() && carries_color(candidate))
+            .find(|candidate| !candidate.has_srgb_suffix() && carries_color(candidate))
         {
             log::error!(
                 "attach_surface: 适配器只提供非 RGBA8 族格式，交换链退到 {format:?}；\

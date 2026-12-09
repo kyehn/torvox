@@ -55,7 +55,10 @@ fn cover_readback_returns_the_accumulator_pixels() {
                 ..Default::default()
             });
         }
-        context.queue.submit(Some(encoder.finish()));
+        context
+            .queue
+            .submit(Some(encoder.finish()))
+            .expect("queue submission must be accepted");
     }
     // 累加器里已有一帧**已渲染**的内容：回读的前提（与 warmup 呈现保留帧同一判据）。
     context.frame_content_valid = true;
@@ -183,7 +186,9 @@ fn polling_for_our_own_submission_completes() {
     let encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
         label: Some("Poll Own Submission Encoder"),
     });
-    let submission_index = queue.submit(std::iter::once(encoder.finish()));
+    let submission_index = queue
+        .submit(std::iter::once(encoder.finish()))
+        .expect("queue submission must be accepted");
     assert!(
         matches!(
             crate::render::context::poll_device_wait(

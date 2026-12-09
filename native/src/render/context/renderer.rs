@@ -44,6 +44,7 @@ impl Renderer {
                 format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             self.frame_view = Some(texture.create_view(&wgpu::TextureViewDescriptor::default()));
             self.frame_texture = Some(texture);
@@ -506,7 +507,7 @@ impl Renderer {
         // Android 上 view_formats 故意置空：平台缺少 SURFACE_VIEW_FORMATS 降级标志，
         // 任何非空列表都会使 configure 失败（已在 API 35 模拟器上验证
         // Rgba8Unorm + 空 view_formats 可正常渲染）。
-        // wgpu 30 的 configure 无返回值（错误经 get_current_texture 的 Lost 状态异步
+        // configure 无返回值（错误经 get_current_texture 的 Lost 状态异步
         // 上报），故无可传播的 Result；render/pass.rs 的 acquire 路径在 Lost 时
         // 重新 configure 并丢弃该帧。
         super::gpu::note_gpu_op(super::gpu::GpuOp::Configure);
@@ -801,6 +802,7 @@ pub(super) fn create_rgba_texture(
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     })
 }
 

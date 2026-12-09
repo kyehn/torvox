@@ -53,12 +53,12 @@ swash = "0.2"
 thiserror = { version = "2", default-features = false }
 toml = "1"
 unicode-script = "0.5"
-wgpu = { version = "30", default-features = false, features = [
+wgpu = { version = "31", default-features = false, features = [
   "std",
   "wgsl",
   "vulkan",
 ] }
-wgpu-types = "30"
+wgpu-types = "31"
 
 [target.'cfg(target_os = "android")'.dependencies]
 unicode-properties = "0.1"

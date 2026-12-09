@@ -195,7 +195,9 @@ fn run_compute_and_capture(
     // 把 storage 拷入 staging
     encoder.copy_buffer_to_buffer(&storage_buffer, 0, &staging_buffer, 0, 16);
 
-    queue.submit(Some(encoder.finish()));
+    queue
+        .submit(Some(encoder.finish()))
+        .expect("queue submission must be accepted");
 
     // Map read
     let (tx, rx) = std::sync::mpsc::channel();
@@ -420,6 +422,7 @@ fn bench_render_target(device: &wgpu::Device) -> (wgpu::Texture, wgpu::TextureVi
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     (texture, view)
@@ -448,7 +451,9 @@ fn submit_clear_pass(device: &wgpu::Device, queue: &wgpu::Queue, view: &wgpu::Te
         });
         black_box(&render_pass);
     }
-    queue.submit(black_box([encoder.finish()]));
+    queue
+        .submit(black_box([encoder.finish()]))
+        .expect("queue submission must be accepted");
 }
 
 /// 取 atlas 位图内 (x, y, w, h) 矩形对应的字节快照（测试辅助）。

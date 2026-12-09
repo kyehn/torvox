@@ -52,7 +52,9 @@ pub(crate) fn release_acquired_texture(
 ) {
     let command_buffer = clear_to_background(device, &texture.texture, background);
     crate::render::context::note_gpu_op(crate::render::context::GpuOp::Submit);
-    queue.submit(std::iter::once(command_buffer));
+    if queue.submit(std::iter::once(command_buffer)).is_none() {
+        log::warn!("release_acquired_texture: queue submission failed");
+    }
     crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
     queue.present(texture);
 }

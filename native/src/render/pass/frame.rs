@@ -143,7 +143,13 @@ impl Renderer {
             });
         }
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Submit);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        if self
+            .queue
+            .submit(std::iter::once(encoder.finish()))
+            .is_none()
+        {
+            log::warn!("warmup: queue submission failed; presenting without the clear pass");
+        }
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
         self.queue.present(output);
     }
@@ -463,26 +469,33 @@ impl Renderer {
                 },
             );
         }
-        // 帧已完成，累加器内容保持自洽。
-        if accumulator_view.is_some() {
-            self.frame_invalidated = false;
-            // 累加器里现在有一帧已渲染的内容：它可以被当作「保留帧」呈现。
-            self.frame_content_valid = true;
-        }
-        // 本帧已按当前偏移呈现：作为下一帧滚动变化判定基准。
-        self.last_drawn_viewport_scroll_px = self.viewport_scroll_px;
-
         // 提交 + 呈现
         let encode_done = std::time::Instant::now();
         let encoder = frame_ctx.encoder;
         let texture = frame_ctx.texture;
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Submit);
-        self.queue.submit(std::iter::once(encoder.finish()));
+        let submitted = self
+            .queue
+            .submit(std::iter::once(encoder.finish()))
+            .is_some();
+        if !submitted {
+            log::warn!("render_frame: queue submission failed; this frame was not drawn");
+        }
+        // 帧已完成，累加器内容保持自洽。
+        if submitted && accumulator_view.is_some() {
+            self.frame_invalidated = false;
+            // 累加器里现在有一帧已渲染的内容：它可以被当作「保留帧」呈现。
+            self.frame_content_valid = true;
+        }
+        if submitted {
+            // 本帧已按当前偏移呈现：作为下一帧滚动变化判定基准。
+            self.last_drawn_viewport_scroll_px = self.viewport_scroll_px;
+        }
         let submit_done = std::time::Instant::now();
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
         self.queue.present(texture);
         // 本设备世代真正出过一帧：遮罩回读据此放行（见 `has_presented_frame`）。
-        self.has_presented_frame = true;
+        self.has_presented_frame |= submitted;
         let present_done = std::time::Instant::now();
 
         // 慢帧只记一条，区分 acquire/编码/提交/呈现哪段阻塞；30ms 与 Kotlin 侧

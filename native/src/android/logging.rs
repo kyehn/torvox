@@ -131,7 +131,7 @@ pub(crate) fn init() {
 /// wgpu 在 `Device::poll` 真出错时内部 panic 的消息前缀。
 ///
 /// 来自上游 `wgpu_core::backend::wgpu_core::handle_error_fatal`：`panic!("Error in {operation}: {f}")`，
-/// 其中 `operation` 固定为 `"Device::poll"`（`wgpu-30.0.2` 的 `wgpu_core.rs`）。该 panic
+/// 其中 `operation` 固定为 `"Device::poll"`。该 panic
 /// 会被 `render::context::poll::poll_outcome` 的 `catch_unwind` 接住并归一成设备丢失结局；
 /// 丢失本身已由 `mark_device_lost` 记一条 error，钩子再记一条 error 只是同一事件的
 /// 副本（`render-stability` 要求只记一条）。其余 panic 均记 error，不吞、不滤 tag。

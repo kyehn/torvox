@@ -5,7 +5,7 @@
 //!   （下一步还会再等），不是错误。
 //! - 返回 `Err(PollError::WrongSubmissionIndex)`：提交序号对不上，设备真出错。
 //! - 直接 `panic!`：设备报出非轮询类错误时，wgpu 内部走 `handle_error_fatal`
-//!   （`wgpu-30.0.1/src/backend/wgpu_core.rs:1924`）——panic 发生在 wgpu 内部，
+//!   ——panic 发生在 wgpu 内部，
 //!   会一路穿出 JNI 边界变成未捕获的 Java 异常，直接杀掉整个进程。
 //!   真机实测：切后台时遮罩帧回读撞上设备错误，整进程退出（2026-11-12 日志）。
 //!

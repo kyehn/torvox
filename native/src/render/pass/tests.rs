@@ -711,10 +711,13 @@ fn returned_texture_is_cleared_to_the_background() {
         format: wgpu::TextureFormat::Rgba8Unorm,
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
-    queue.submit(std::iter::once(clear_to_background(
-        &device, &texture, background,
-    )));
+    queue
+        .submit(std::iter::once(clear_to_background(
+            &device, &texture, background,
+        )))
+        .expect("queue submission must be accepted");
 
     let bytes_per_row = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
@@ -747,7 +750,9 @@ fn returned_texture_is_cleared_to_the_background() {
             depth_or_array_layers: 1,
         },
     );
-    let submission_index = queue.submit(std::iter::once(encoder.finish()));
+    let submission_index = queue
+        .submit(std::iter::once(encoder.finish()))
+        .expect("queue submission must be accepted");
 
     let slice = buffer.slice(..);
     let (map_sender, map_receiver) = std::sync::mpsc::channel();
