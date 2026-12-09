@@ -2,7 +2,7 @@ plugins {
   id("com.android.application") version "9.6.0-alpha08" apply false
   id("com.android.library") version "9.6.0-alpha08" apply false
   id("com.android.test") version "9.6.0-alpha08" apply false
-  id("org.jetbrains.dokka") version "2.3.0" apply false
+  id("org.jetbrains.dokka") version "2.3.1" apply false
   // Hilt 2.61 内置的 kotlin-metadata-jvm 只认到 2.4；按 Dagger #5415 的官方规避方式
   // 在 app 的 KSP 依赖上强制跟随 Kotlin 版本。
   id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
