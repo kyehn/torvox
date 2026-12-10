@@ -2091,14 +2091,15 @@ constructor(
                     return false
                 }
             }
+            setActiveSessionId(sessionId)
+            // 同步原生 ACTIVE_SESSION_ID，使 pollEvent/process_output 作用于新会话。
+            // false 表示目标原生会话已不存在：不得发布成功或让目标线程消费错误会话的事件。
+            if (!target.bridge.activateNativeSession("switchSession")) {
+                LogUtil.error("Runtime", "switchSession: native activation failed for session $sessionId")
+                closeDeadSession(target, "native activation failed during switch")
+                return false
+            }
             try {
-                setActiveSessionId(sessionId)
-                // 目标会话的逐像素滚动余量已在阶段 1 清零（那里是唯一的清零点：
-                // 原生视口偏移是全局的，新会话必须从对齐状态开始）。
-                // 同步原生 ACTIVE_SESSION_ID，使 pollEvent/process_output 作用于新会话。
-                // 不做此步，除首个会话外的所有会话会共用同一个原生活动会话，
-                // 多会话的输出/退出检测将静默失效。
-                target.bridge.activateNativeSession("switchSession")
                 syncGridDimensions(target.bridge)
                 // 尺寸一致跳过 resize：冗余 SIGWINCH 会清 mksh 提示符；
                 // 查不到原生网格则无条件对齐（fail-open）。
@@ -2847,13 +2848,20 @@ constructor(
         markRunning: Boolean,
         syncGrid: Boolean,
     ): Boolean {
-        val replacementId = sessionRegistry.removeAndChooseReplacement(sessionId)
-        if (replacementId == null) return false
-        setActiveSessionId(replacementId)
-        if (replacementId != 0L) {
-            activateReplacementSession(replacementId, caller, markRunning = markRunning, syncGrid = syncGrid)
+        var removedSessionId = sessionId
+        var removedActiveSession = false
+        while (true) {
+            val replacementId = sessionRegistry.removeAndChooseReplacement(removedSessionId)
+            if (replacementId == null) return removedActiveSession
+            removedActiveSession = true
+            setActiveSessionId(replacementId)
+            if (replacementId == 0L) return true
+            if (activateReplacementSession(replacementId, caller, markRunning = markRunning, syncGrid = syncGrid)) {
+                return true
+            }
+            // 激活失败的候选在下一轮移除；不得把它留在活动会话槽里。
+            removedSessionId = replacementId
         }
-        return true
     }
 
     /**
@@ -2870,14 +2878,19 @@ constructor(
      * @param markRunning 先把 replacement.running 置真（closeSession 需要；退出路径本就以运行中状态执行）
      * @param syncGrid 在渲染启动后对接替会话调用 syncGridDimensions（仅 closeSession）
      */
-    private fun activateReplacementSession(newId: Long, caller: String, markRunning: Boolean, syncGrid: Boolean) {
+    private fun activateReplacementSession(
+        newId: Long,
+        caller: String,
+        markRunning: Boolean,
+        syncGrid: Boolean,
+    ): Boolean {
         val replacement =
             sessionRegistry.entry(newId)
                 ?: run {
                     LogUtil.warn("Runtime", "$caller: new active session $newId already removed")
                     setActiveSessionId(0L)
                     updateState()
-                    return
+                    return false
                 }
         if (markRunning) {
             replacement.running = true
@@ -2919,25 +2932,14 @@ constructor(
         // 并冻结接替会话。
         val nativeSwitched = bridge.activateNativeSession(caller)
         if (!nativeSwitched) {
-            // 三条路径共用的守卫：原生会话已消失（被并发关闭销毁）。
-            // 启动渲染线程会对着缺失的原生会话陷入错误循环；
-            // 且该条目本就会被那条关闭路径移除。
-            // 重置意图标志并刷新 UI 状态，使期间没有任何东西观察到
-            // 一个「运行中但已死」的接替会话。closing=true 是防御性的：
-            // 若原生侧语义日后变化（新增销毁路径），
-            // 该条目不会变成被监视器永远跳过的僵死僵尸。
             LogUtil.warn(
                 "Runtime",
-                "$caller: native switchSession returned false for session $newId — skipping render start",
+                "$caller: native switchSession returned false for session $newId — removing dead replacement",
             )
             replacement.running = false
             replacement.closing = true
-            // 该条目永不会再渲染，故「无活动会话」才是真实状态：沿用被移除会话的
-            // 备用屏标记会让 imeGridReserve 继续扣着一份早已撤走的键盘高度，
-            // 主屏位移恒为 0，且没有任何线程会再来重新发布这些值。
-            // （由 setActiveSessionId 完成对齐。）
-            updateState()
-            return
+            replacement.closeBridgeUnlessRenderThreadAlive("native replacement activation failed")
+            return false
         }
         // 无条件重启：仍存活的旧线程正在退出；
         // startRenderThread 会 interrupt+join 它并强制换上一个新线程。
@@ -2970,6 +2972,7 @@ constructor(
         } else {
             LogUtil.debug("Runtime", "$caller: restarted render for new active session $newId")
         }
+        return true
     }
 
     /**
