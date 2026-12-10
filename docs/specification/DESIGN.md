@@ -109,7 +109,8 @@
   - 启动入口必须使用绝对路径并指向可执行文件；无 Shebang 的脚本（如 `/data/data/com.termux/files/usr/bin/login.sh`）必须经 `/system/bin/sh` 显式指定解释器，具有 Shebang 的可执行文件可直接作为入口。
   - 启动目录为 `/data/data/com.termux/files/home`
 - **Bootstrap**：支持 URL 与本地文件安装。
-  - 提供 Termux 预设选项，不提供旧版本如 `apt-android-5 2022.04.28-r6`，从 `termux-app/app/build.gradle` 提取逻辑。
+  - 提供 Termux 预设选项，使用<https://github.com/termux/termux-packages/releases/latest>
+  - 提供 Termux Pacman 选项，使用 <https://github.com/termux-pacman/termux-packages/releases/latest>
   - 原子化替换 `/data/data/com.termux/files/usr/` 目录，下载/安装前目录 `/data/data/com.termux/files/usr-staging` 如果存在则拒绝执行，原 `usr` 重命名为 `usr.xxxxx`（随机后缀），安装完成后旧目录由用户手动删除，不自动删除。
   - 使用 `context.cacheDir` 保存临时文件。
   - 不限制安装包大小
