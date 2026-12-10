@@ -10,7 +10,6 @@ import terminal.emulator.runtime.LogUtil
 import terminal.emulator.settings.TermuxProperties
 import terminal.emulator.termuxDefaultFontFile
 import terminal.emulator.util.TerminalDispatchers
-import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 
 /** 终端会话的 shell 配置。 */
@@ -121,18 +120,23 @@ class Bridge(private val config: TerminalConfig) {
     }
 
     /**
-     * 查询委托的失败记警告后回缺省：与 [onSession] 同理，会话竞态不是崩溃理由，
-     * 但真实异常必须可诊断——`getOrNull/getOrDefault` 静默吞掉后 VT 线程死亡
-     * 类问题在日志里无迹可寻。取消信号由 [runCatchingCancellable] 重抛，不记日志。
+     * 只有会话销毁竞态与协程取消按各自契约处理；原生 panic、VT 故障等其余异常
+     * MUST 原样上抛，不得把一次真实故障伪装成空值、空文本或零。
      */
-    private inline fun <T> onQuery(name: String, onUnavailable: T, call: () -> T): T = runCatchingCancellable(call)
-        .onFailure {
-            LogUtil.warn(TAG, "$name failed, returning default (${it.javaClass.simpleName})")
-        }.getOrDefault(onUnavailable)
+    private inline fun <T> onQuery(name: String, onUnavailable: T, call: () -> T): T {
+        try {
+            return call()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (sessionMissing: IllegalStateException) {
+            LogUtil.warn(TAG, "$name: 会话已销毁，返回缺省值")
+            return onUnavailable
+        }
+    }
 
     fun ping(): String {
         if (!NativeBridge.isNativeLoaded()) throw RuntimeException("native library not loaded")
-        val sessions = runCatchingCancellable { NativeBridge.listSessions() }.getOrDefault(LongArray(0))
+        val sessions = NativeBridge.listSessions()
         return "native library OK, sessions=${sessions.size}"
     }
 
