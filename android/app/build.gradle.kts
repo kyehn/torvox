@@ -157,6 +157,8 @@ dependencies {
   debugImplementation("com.squareup.leakcanary:leakcanary-android:3.0-alpha-9")
 
   testImplementation("junit:junit:4.13.2")
+  // Android 的 `org.json` 在 JVM 单测里是空桩；用官方实现跑同一套词法。
+  testImplementation("org.json:json:20260814")
   testImplementation("io.mockk:mockk:1.14.13")
   testImplementation("app.cash.turbine:turbine:1.2.1")
   testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")

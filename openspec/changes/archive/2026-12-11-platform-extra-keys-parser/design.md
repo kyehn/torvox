@@ -12,7 +12,7 @@ Android 与 Termux 使用的 `JSONTokener` 已提供单双引号、JSON/Unicode 
 
 - 字符串转义由平台实现，消除双写词法。
 - 保留对象级错误恢复与所有现有布局语义。
-- 用少量分隔逻辑补齐平台宽松语法，不新增依赖。
+- 用少量分隔逻辑补齐平台宽松语法，不新增运行时依赖。
 
 **Non-Goals:**
 
@@ -31,4 +31,5 @@ Android 与 Termux 使用的 `JSONTokener` 已提供单双引号、JSON/Unicode 
 ## Risks / Trade-offs
 
 - 扫描 token 结束位置仍是一小段自实现 → 它只处理引号与反斜杠，不再解释任何转义；Unicode 用例直接验证平台行为。
+- JVM 单测里的 `android.jar` 只有空桩，故 `testImplementation` 引入官方 `org.json:json` 提供真实 `JSONTokener`；生产 APK 不打包该依赖，运行时仍用平台实现。
 - 宽松语法覆盖面扩大 → 用注释、分号、两种等号分隔、连续分隔和既有错误恢复用例共同限定边界。
