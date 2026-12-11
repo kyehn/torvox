@@ -98,7 +98,7 @@ class BootstrapInstaller(
     // 不写任何标记文件、不做校验文件，安装状态只认启动入口存在性。
     companion object {
         private const val TAG = "BootstrapInstaller"
-        const val COPY_BUFFER_SIZE = 8096
+        const val COPY_BUFFER_SIZE = 8192
 
         /** `SYMLINKS.txt` 与 `EXECUTABLES.txt` 是元数据清单，必须很小；无界读取会 OOM。 */
         const val MAX_METADATA_BYTES = 1024 * 1024
