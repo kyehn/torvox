@@ -35,6 +35,7 @@ internal fun createRuntimeWithStubbedSettings(): TerminalRuntime {
         ),
     )
     every { settingsRepository.fontFamily } returns flowOf("")
+    every { settingsRepository.shell } returns flowOf("")
     val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
     every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())
     return TerminalRuntime(

@@ -32,7 +32,6 @@ import terminal.emulator.bridge.RenderContract
 import terminal.emulator.bridge.TerminalConfig
 import terminal.emulator.bridge.applyFontContract
 import terminal.emulator.bridge.applyRenderContract
-import terminal.emulator.bridge.awaitNativeLibraryLoad
 import terminal.emulator.bridge.coerceSpToPxScale
 import terminal.emulator.bridge.rasterScaleRange
 import terminal.emulator.installer.BootstrapDownloader
@@ -1393,15 +1392,7 @@ constructor(
         // 只在应用启动时读一次，之后文件的变化等下次启动生效。读失败不阻断启动——最坏
         // 是用内置默认值。
         termuxProperties.loadOnce()
-        if (!awaitNativeLibraryLoad()) {
-            // 与 createSession 的守卫对称。没有它，bridge.ping() 抛 RuntimeException，
-            // 回滚中的 destroySession 抛 UnsatisfiedLinkError（是 Error，catch(Exception) 捕获不到），
-            // 原生库缺失或 ABI 不匹配时应用会崩溃。
-            LogUtil.error("Runtime", "start: native library not loaded, aborting start")
-            endStarting()
-            return
-        }
-        // 桌面通知轮询：原生库就绪后即可开始（通知队列与渲染线程无关）。
+        // 桌面通知轮询独立于渲染线程，与首个会话并行启动。
         desktopNotificationPump.start()
         val displayW = context.resources.displayMetrics.widthPixels
         val displayH = context.resources.displayMetrics.heightPixels
@@ -2378,11 +2369,7 @@ constructor(
             try {
                 val familyResult = entry.bridge.setFontFamily(effectiveFontFamily)
                 LogUtil.debug("Runtime", "setFontFamily result: $familyResult")
-                // null = 原生库未加载，无从验证：不计入聚合，
-                // 否则一次原生缺失会把有效的字体设置误判为“未知字族”而清除。
-                if (familyResult != null) {
-                    applied = (applied ?: true) && familyResult
-                }
+                applied = (applied ?: true) && familyResult
                 entry.bridge.setFontSizeInPlace(fontSizeTenths)
             } catch (cancelled: CancellationException) {
                 // 取消是协作式终止，必须照原样重抛：吞掉它会把一次取消报成
@@ -3007,13 +2994,6 @@ constructor(
         surfaceHeight: Int,
         syncGrid: Boolean,
     ): SpawnedSession {
-        if (!NativeBridge.isNativeLoaded()) {
-            // UnsatisfiedLinkError 是 Error 而非 Exception——当原生库缺失/损坏时
-            // （如 x86 模拟器或 32 位设备上的 ABI 不匹配）它会逃出下方的 catch 并使应用崩溃。
-            // 软失败并复用既有的回滚路径。
-            LogUtil.error("Runtime", "$caller: native library not loaded, refusing to spawn")
-            throw SessionSpawnException(0L, "$caller: native library not loaded")
-        }
         val configStartNs = System.nanoTime()
         val config = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
         LogUtil.debug(

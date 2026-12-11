@@ -110,8 +110,8 @@
   由 semgrep 的 `no-ui-import-outside-ui` 固化。
 - `runtime` 已无 `androidx.compose` 引用：`surfaceRecreateSignal` 改为 `StateFlow<Int>`，
   光标色直接取 ARGB；`settings/ExtraKeySemantics` 也去掉了 `@Immutable`。
-- `ui` 已无 `NativeBridge` import（只剩一条说明性注释）；搜索查询上限的加载守卫收归
-  `bridge.searchQueryMaxCharsOrZero`，由 `no-native-bridge-in-ui` 固化。
+- `ui` 已无 `NativeBridge` import（只剩一条说明性注释）；搜索查询上限经
+  `bridge.searchQueryMaxChars` 访问原生，由 `no-native-bridge-in-ui` 固化。
 - `ui/TerminalSurface.kt` 1,352 行、93 处成员声明（63 处非 private），同时依赖
   `TerminalViewModel`、`Bridge` 与 `runtime`/`input` 类型；它事实上是「终端 View」，但还没有
   `TerminalViewClient` 那样的宿主契约。

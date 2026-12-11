@@ -837,9 +837,6 @@ constructor(
     /** 把等级应用到 Kotlin 与原生两侧。 */
     private fun applyLogLevel(level: LogLevel) {
         LogUtil.setLevel(level)
-        // 库未装载时跳过原生侧：宿主 JVM 的测试环境（如 Robolectric）没有
-        // native 库，此时调用会抛 `UnsatisfiedLinkError`——Kotlin 侧的等级照样生效。
-        if (!NativeBridge.isNativeLoaded()) return
         NativeBridge.setLogLevel(level.androidPriority)
     }
 
