@@ -82,9 +82,11 @@ data class SettingsColors(
     val cardBackground: Color,
 )
 
-/** 滑块行：标题 + 格式化数值 + 带强调色的滑块。[enabled] 为假时滑块置灰、数值文本暗淡 50% 且忽略改动。 */
+/**
+ * 滑块行：标题 + 格式化数值 + 带强调色的滑块。[enabled] 为假时滑块置灰、数值文本暗淡 50% 且忽略改动。
+ * lint 按函数名标记弃用，实际调用的 SliderState 重载并未弃用（Kotlin 编译器无告警）。
+ */
 @Composable
-// lint 按函数名标记弃用，实际调用的 SliderState 重载并未弃用（Kotlin 编译器无告警）。
 @SuppressLint("DeprecatedCall")
 fun SettingsSliderRow(
     title: String,

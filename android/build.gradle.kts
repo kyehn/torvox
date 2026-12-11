@@ -1,7 +1,7 @@
 plugins {
-  id("com.android.application") version "9.6.0-alpha08" apply false
-  id("com.android.library") version "9.6.0-alpha08" apply false
-  id("com.android.test") version "9.6.0-alpha08" apply false
+  id("com.android.application") version "9.6.0-rc01" apply false
+  id("com.android.library") version "9.6.0-rc01" apply false
+  id("com.android.test") version "9.6.0-rc01" apply false
   id("org.jetbrains.dokka") version "2.3.1" apply false
   // Hilt 2.61 内置的 kotlin-metadata-jvm 只认到 2.4；按 Dagger #5415 的官方规避方式
   // 在 app 的 KSP 依赖上强制跟随 Kotlin 版本。
@@ -10,7 +10,7 @@ plugins {
   id("com.google.dagger.hilt.android") version "2.61" apply false
   id("com.google.devtools.ksp") version "2.3.15" apply false
   id("com.diffplug.spotless") version "8.12.0" apply false
-  id("dev.detekt") version "2.0.0-alpha.7" apply false
+  id("dev.detekt") version "2.0.0-alpha.8" apply false
   id("androidx.benchmark") version "1.6.0-alpha03" apply false
   id("androidx.baselineprofile") version "1.6.0-alpha03" apply false
   id("io.github.ben-manes.versions") version "0.67.0" apply false
