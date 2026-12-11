@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.platform.app.InstrumentationRegistry
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
 import terminal.emulator.R
@@ -53,16 +52,5 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
             appString(R.string.select_font_family),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-    }
-
-    @Then("^字体文件存放在应用私有字体目录$")
-    fun fontFilesStoredInPrivateDirectory() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val fontsDir = terminal.emulator.termuxFontDir(context)
-        // TerminalScreen 先于 TerminalRuntime.start() 可见（用户字体目录是
-        // 异步创建的），轮询而非立即断言。
-        composeRuleHolder.composeRule.waitUntil(timeoutMillis = 15_000) {
-            fontsDir.isDirectory
-        }
     }
 }

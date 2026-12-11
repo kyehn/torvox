@@ -14,9 +14,6 @@ internal fun termuxConfigDir(context: android.content.Context): java.io.File =
 internal fun termuxFontDirs(context: android.content.Context): List<java.io.File> =
     listOf(termuxDir(context), termuxConfigDir(context)).map { java.io.File(it, "fonts") }
 
-/** 兼容旧调用：主路径的字体目录。 */
-internal fun termuxFontDir(context: android.content.Context): java.io.File = termuxFontDirs(context).first()
-
 /** 主字体覆盖：`~/.termux/font.*` 优先，其次 `~/.config/termux/font.*`（DESIGN.md 设置节字体选择项，
  *  ttc/otf 同理）：存在即设为主字体。 */
 internal fun termuxDefaultFontFile(homePath: String): java.io.File? {
