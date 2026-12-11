@@ -5,8 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeoutOrNull
 import terminal.emulator.runtime.LogUtil
 import java.io.File
 import java.io.IOException
@@ -41,7 +39,6 @@ internal val nativeClassInitStarted = CountDownLatch(1)
  */
 object NativeBridge {
     private const val TAG = "NativeBridge"
-    private var nativeLoaded = false
 
     /**
      * 触发类初始化（也就是装载原生库）的那条线程的名字。
@@ -63,7 +60,6 @@ object NativeBridge {
         nativeClassInitStarted.countDown()
         try {
             System.loadLibrary("native")
-            nativeLoaded = true
             LogUtil.info(
                 TAG,
                 "Native library loaded: native on $loaderThreadName" +
@@ -76,8 +72,6 @@ object NativeBridge {
             LogUtil.error(TAG, "Failed to load native library: ${exception.message}")
         }
     }
-
-    fun isNativeLoaded(): Boolean = nativeLoaded
 
     /** 实际解析到的 `libnative.so` 路径（从 `/proc/self/maps` 取值），读不到返回 null。 */
     private fun resolvedLibraryPath(): String? {
@@ -675,48 +669,5 @@ object NativeBridge {
     @JvmStatic external fun setLogLevel(priority: Int)
 }
 
-/**
- * 搜索查询串长度上限；原生库缺失或链接失败时返回 0。
- *
- * `external` 方法在库缺失时抛 `UnsatisfiedLinkError`（`Error` 不是 `Exception`），
- * 会从输入回调逃到全局处理器，故在 bridge 层统一设防，UI 不再各自判一遍。
- */
-internal fun searchQueryMaxCharsOrZero(): Int = guardedSearchQueryMaxChars(
-    isNativeLoaded = NativeBridge.isNativeLoaded(),
-    fetch = { NativeBridge.searchQueryMaxChars() },
-)
-
-/** [searchQueryMaxCharsOrZero] 的纯决策核心，供单测覆盖两条失败路径。 */
-internal fun guardedSearchQueryMaxChars(isNativeLoaded: Boolean, fetch: () -> Int): Int {
-    if (!isNativeLoaded) return 0
-    return try {
-        fetch()
-    } catch (error: UnsatisfiedLinkError) {
-        LogUtil.error("NativeBridge", "searchQueryMaxChars is unavailable: ${error.message}")
-        0
-    }
-}
-
-/** 等待原生库加载完成的最长时间（毫秒）。 */
-private const val NATIVE_LIBRARY_LOAD_TIMEOUT_MS = 3_000L
-
-/** 等待原生库加载期间的轮询间隔（毫秒）。 */
-private const val NATIVE_LIBRARY_LOAD_POLL_INTERVAL_MS = 50L
-
-/**
- * 等待原生库加载完成，最多等 [NATIVE_LIBRARY_LOAD_TIMEOUT_MS] 毫秒。
- *
- * 原生库由 NativeInit 线程后台装载，首帧 surface 就绪时可能尚未完成；等待而非直接
- * 放弃，避免浪费一轮布局重建的启动延迟。等待以时间预算表达，不用「轮询次数」——
- * 轮询次数隐含「每次恰好间隔固定时长」的前提，负载高时实际等待会远超标称值。
- *
- * @param isLoaded 原生库是否已装载的判据
- * @return 超时前装载完成返回 true，超时返回 false
- */
-internal suspend fun awaitNativeLibraryLoad(isLoaded: () -> Boolean = { NativeBridge.isNativeLoaded() }): Boolean =
-    withTimeoutOrNull(NATIVE_LIBRARY_LOAD_TIMEOUT_MS) {
-        while (!isLoaded()) {
-            delay(NATIVE_LIBRARY_LOAD_POLL_INTERVAL_MS)
-        }
-        true
-    } ?: false
+/** 搜索查询串长度上限：保留桥接层边界，原生失败原样上抛。 */
+internal fun searchQueryMaxChars(): Int = NativeBridge.searchQueryMaxChars()

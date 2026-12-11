@@ -1,8 +1,8 @@
 package terminal.emulator.bridge
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -21,9 +21,10 @@ class NativePreloadInstrumentedTest {
 
     @Test
     fun the_native_library_is_loaded_off_the_main_thread() {
-        assertTrue(
-            "应用进程内原生库必须已装载",
-            NativeBridge.isNativeLoaded(),
+        assertArrayEquals(
+            "原生查询必须成功，且测试进程启动时尚无会话",
+            LongArray(0),
+            NativeBridge.listSessions(),
         )
         val loaderThread = NativeBridge.loaderThreadName
         assertEquals(

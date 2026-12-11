@@ -77,7 +77,7 @@ import kotlinx.coroutines.withContext
 import terminal.emulator.R
 import terminal.emulator.TerminalViewModel
 import terminal.emulator.bridge.SearchMatchRange
-import terminal.emulator.bridge.searchQueryMaxCharsOrZero
+import terminal.emulator.bridge.searchQueryMaxChars
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.selectionEndpoints
@@ -105,7 +105,7 @@ private const val SURFACE_READY_RETRY_DELAY_MS = 200L
  * 搜索查询串长度上限：向原生取真实值（原生为唯一真源，不在此处自带副本）。
  * 超长查询在 UI 侧直接判为无命中，不送原生（见 [coerceSearchQuery]）。
  */
-private val searchQueryMaxLength: Int by lazy { searchQueryMaxCharsOrZero() }
+private val searchQueryMaxLength: Int by lazy { searchQueryMaxChars() }
 
 /** 终端内文本搜索状态，取代原先 6 个独立的 remember 变量。 */
 private data class SearchState(

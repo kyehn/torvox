@@ -135,7 +135,6 @@ class Bridge(private val config: TerminalConfig) {
     }
 
     fun ping(): String {
-        if (!NativeBridge.isNativeLoaded()) throw RuntimeException("native library not loaded")
         val sessions = NativeBridge.listSessions()
         return "native library OK, sessions=${sessions.size}"
     }
@@ -555,12 +554,10 @@ class Bridge(private val config: TerminalConfig) {
      * spawn 之后才落定，attach 时的一次 resize 会给 shell 发 SIGWINCH，
      * shell 重排已打印的 prompt（首屏多出一行提示符）。
      *
-     * null = 原生库未加载，无从验证（调用方不得清除设置）；
      * false = 原生明确未找到该字族。
      */
-    fun setFontFamily(family: String): Boolean? {
+    fun setFontFamily(family: String): Boolean {
         LogUtil.debug(TAG, "setFontFamily($family)")
-        if (!NativeBridge.isNativeLoaded()) return null
         // DESIGN 字体选择节：font.ttf 存在即默认，不复制文件，直接应用覆盖存入设置。
         val override = probeDefaultFontFile()
         return NativeBridge.setFontFamily(0L, override ?: family)
@@ -569,13 +566,11 @@ class Bridge(private val config: TerminalConfig) {
     /** 字号：同样是全局量（字体管线的唯一一份），会话建立之前也须能下发。 */
     fun setFontSizeInPlace(sizeTenths: Int) {
         LogUtil.debug(TAG, "setFontSizeInPlace($sizeTenths)")
-        if (!NativeBridge.isNativeLoaded()) return
         NativeBridge.setFontSizeInPlace(0L, sizeTenths)
     }
 
     /** 光栅尺度（sp→px 系数）：全局量，与会话无关。 */
     fun setRasterScale(scale: Float) {
-        if (!NativeBridge.isNativeLoaded()) return
         NativeBridge.setRasterScale(0L, scale)
     }
 
@@ -587,7 +582,6 @@ class Bridge(private val config: TerminalConfig) {
      */
     fun loadFontFile(path: String): String? {
         LogUtil.debug(TAG, "loadFontFile($path)")
-        if (!NativeBridge.isNativeLoaded()) return null
         return NativeBridge.loadFontFile(0L, path)
     }
 
