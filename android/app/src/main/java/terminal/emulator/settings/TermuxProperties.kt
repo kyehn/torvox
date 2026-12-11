@@ -1,5 +1,7 @@
 package terminal.emulator.settings
 
+import org.json.JSONException
+import org.json.JSONTokener
 import java.io.File
 import java.io.StringReader
 import java.util.Properties
@@ -467,9 +469,10 @@ internal object TermuxPropertiesParser {
  * `extra-keys` 的迷你解析器。
  *
  * 语法就是 termux 的 JSON 风格字面量：外层数组是行，内层数组是按键；按键可以是
- * 带引号的字符串，或 `{key: 'x', popup: 'y'}`。不引入 JSON 库：这份语法只有三种
- * 记号（数组、对象、字符串），而且 termux 允许单引号与裸键名，标准 JSON 解析器反而
- * 不接收。
+ * 带引号的字符串，或 `{key: 'x', popup: 'y'}`。结构扫描必须自己做：布局需要把
+ * 坏项恢复到闭合符之后，标准 JSON 解析器遇到第一处语法错误就整体失败。
+ * 字符串转义交给平台 [org.json.JSONTokener]（单引号、`\uXXXX`、`\'` 与 Android
+ * 上游逐字节一致）；注释在词法层按平台宽松 JSON 的三种写法跳过。
  *
  * `popup` 是**完整的按键**（上游 `ExtraKeysInfo.normalizeKeyConfig` 把字符串包成
  * `{key: 'X'}`，对象原样成为次级按键），故对象形式必须解析出键名与宏。
@@ -492,8 +495,44 @@ internal object ExtraKeysParser {
         var index: Int = 0
         val warnings: MutableList<String> = mutableListOf()
 
+        private companion object {
+            /** 裸字面量的终止符：与平台 `JSONTokener.readLiteral` 的排除集一致。 */
+            const val BARE_TERMINATORS = ",]}{[:=;/#\\ \t\u000C\r\n"
+        }
+
         fun skipWhitespace() {
-            while (index < text.length && text[index].isWhitespace()) index++
+            while (index < text.length) {
+                if (text[index].isWhitespace()) {
+                    index++
+                    continue
+                }
+                if (!skipComment()) return
+            }
+        }
+
+        /** 平台宽松 JSON 的三种注释：`//`、`#` 到行尾，`/* ... */` 到闭合符。 */
+        private fun skipComment(): Boolean {
+            if (text.startsWith("//", index)) {
+                index += 2
+                skipToLineEnd()
+                return true
+            }
+            if (text.startsWith("/*", index)) {
+                val end = text.indexOf("*/", index + 2)
+                require(end >= 0) { "unterminated block comment at offset $index" }
+                index = end + 2
+                return true
+            }
+            if (text[index] == '#') {
+                index++
+                skipToLineEnd()
+                return true
+            }
+            return false
+        }
+
+        private fun skipToLineEnd() {
+            while (index < text.length && text[index] != '\n' && text[index] != '\r') index++
         }
 
         fun peek(): Char? {
@@ -509,34 +548,60 @@ internal object ExtraKeysParser {
             index++
         }
 
+        /** 数组/对象成员分隔符：平台 JSON 同时接受逗号与分号。 */
+        fun consumeSeparator() {
+            skipWhitespace()
+            val separator = text.getOrNull(index)
+            require(separator == ',' || separator == ';') {
+                "expected ',' or ';' at offset $index"
+            }
+            index++
+        }
+
+        /** 对象字段分隔符：平台 JSON 接受 `:`、`=` 与 `=>`。 */
+        fun consumeFieldSeparator() {
+            skipWhitespace()
+            val separator = text.getOrNull(index)
+            require(separator == ':' || separator == '=') {
+                "expected ':' or '=' at offset $index"
+            }
+            index++
+            if (separator == '=' && text.getOrNull(index) == '>') index++
+        }
+
         fun readString(): String {
             skipWhitespace()
             val quote = text.getOrNull(index)
             if (quote != '\'' && quote != '"') {
                 val start = index
-                while (index < text.length && text[index] !in ",]}") index++
+                while (index < text.length && text[index] !in BARE_TERMINATORS) index++
                 val bare = text.substring(start, index).trim()
                 require(bare.isNotEmpty()) { "empty key at offset $start" }
                 return bare
             }
             val start = index
             index++
-            val output = StringBuilder()
             while (index < text.length) {
-                val character = text[index]
-                if (character == '\\' && index + 1 < text.length) {
-                    output.append(text[index + 1])
-                    index += 2
-                    continue
+                when (text[index]) {
+                    '\\' -> index += 2
+
+                    quote -> {
+                        val token = text.substring(start, index + 1)
+                        index++
+                        return decodeQuoted(token, start)
+                    }
+
+                    else -> index++
                 }
-                if (character == quote) {
-                    index++
-                    return output.toString()
-                }
-                output.append(character)
-                index++
             }
             error("unterminated string starting at offset $start")
+        }
+
+        /** 带引号的 token 交给平台词法解码；`JSONTokener` 只收这一段，不碰结构。 */
+        private fun decodeQuoted(token: String, offset: Int): String = try {
+            JSONTokener(token).nextValue() as String
+        } catch (error: JSONException) {
+            throw IllegalArgumentException("invalid string at offset $offset: ${error.message}", error)
         }
 
         fun readBare(): String {
@@ -575,6 +640,7 @@ internal object ExtraKeysParser {
         fun skipComposite() {
             var depth = 0
             while (index < text.length) {
+                if (skipComment()) continue
                 when (text[index]) {
                     '\'', '"' -> readString()
 
@@ -612,24 +678,33 @@ internal object ExtraKeysParser {
         val cursor = Cursor(text)
         cursor.consume('[')
         val rows = mutableListOf<List<ExtraKey>>()
-        if (cursor.peek() == ']') {
-            cursor.consume(']')
-        } else {
-            while (true) {
-                rows += parseRow(cursor)
-                when (cursor.peek()) {
-                    ',' -> {
-                        cursor.consume(',')
-                        // 末行后的逗号允许（手写配置常见）。
-                        if (cursor.peek() == ']') break
+        while (true) {
+            when (cursor.peek()) {
+                ']' -> {
+                    cursor.consume(']')
+                    break
+                }
+
+                // 连续/前置分隔符在平台 JSON 里产生空项：记说明并忽略，不当作整份作废。
+                ',', ';' -> {
+                    cursor.warnings += "extra-keys: empty row ignored"
+                    cursor.consumeSeparator()
+                }
+
+                else -> {
+                    rows += parseRow(cursor)
+                    when (cursor.peek()) {
+                        ',', ';' -> cursor.consumeSeparator()
+
+                        ']' -> {
+                            cursor.consume(']')
+                            break
+                        }
+
+                        else -> error("expected ',' or ']' after a row")
                     }
-
-                    ']' -> break
-
-                    else -> error("expected ',' or ']' after a row")
                 }
             }
-            cursor.consume(']')
         }
         cursor.skipWhitespace()
         require(cursor.index == text.length) { "trailing characters after ']'" }
@@ -649,27 +724,35 @@ internal object ExtraKeysParser {
     private fun parseRow(cursor: Cursor): List<ExtraKey> {
         cursor.consume('[')
         val keys = mutableListOf<ExtraKey>()
-        if (cursor.peek() == ']') {
-            cursor.consume(']')
-            return keys
-        }
         while (true) {
-            // 单个写坏的对象只丢自己那一项（见类文档）：整行/整份布局作废会让用户
-            // 精心配好的键位因为一个不认识的字段全部消失。
-            parseKey(cursor)?.let { keys += it }
             when (cursor.peek()) {
-                ',' -> {
-                    cursor.consume(',')
-                    if (cursor.peek() == ']') break
+                ']' -> {
+                    cursor.consume(']')
+                    return keys
                 }
 
-                ']' -> break
+                ',', ';' -> {
+                    cursor.warnings += "extra-keys: empty item ignored"
+                    cursor.consumeSeparator()
+                }
 
-                else -> error("expected ',' or ']' inside a row")
+                else -> {
+                    // 单个写坏的对象只丢自己那一项（见类文档）：整行/整份布局作废会让
+                    // 用户精心配好的键位因为一个不认识的字段全部消失。
+                    parseKey(cursor)?.let { keys += it }
+                    when (cursor.peek()) {
+                        ',', ';' -> cursor.consumeSeparator()
+
+                        ']' -> {
+                            cursor.consume(']')
+                            return keys
+                        }
+
+                        else -> error("expected ',' or ']' inside a row")
+                    }
+                }
             }
         }
-        cursor.consume(']')
-        return keys
     }
 
     /**
@@ -727,7 +810,7 @@ internal object ExtraKeysParser {
                 break
             }
             val name = cursor.readName()
-            cursor.consume(':')
+            cursor.consumeFieldSeparator()
             fieldCount++
             when (name) {
                 "key" -> key = cursor.readValueOrNull()
@@ -748,7 +831,7 @@ internal object ExtraKeysParser {
                 else -> cursor.readValueOrNull()
             }
             when (cursor.peek()) {
-                ',' -> cursor.consume(',')
+                ',', ';' -> cursor.consumeSeparator()
                 '}' -> break
                 else -> error("expected ',' or '}' inside a key object")
             }

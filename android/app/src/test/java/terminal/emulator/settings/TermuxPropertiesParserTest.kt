@@ -16,6 +16,11 @@ class TermuxPropertiesParserTest {
 
     private fun parse(text: String): TermuxPropertiesLoad = TermuxPropertiesParser.parse(text)
 
+    private fun parseExtraKeys(text: String): List<List<ExtraKey>> = when (val result = ExtraKeysParser.parse(text)) {
+        is ExtraKeysParser.Result.Success -> result.rows
+        is ExtraKeysParser.Result.Failure -> throw AssertionError("unexpected failure: ${result.message}")
+    }
+
     @Test
     fun `empty file means every default`() {
         val loaded = parse("")
@@ -525,5 +530,100 @@ class TermuxPropertiesParserTest {
     fun `an escaped backslash before a malformed unicode escape does not invalidate the file`() {
         val loaded = parse("default-working-directory = \\\\u12")
         assertEquals("\\u12", loaded.properties.defaultWorkingDirectory)
+    }
+
+    /**
+     * 带引号的键名与字符串走平台 `JSONTokener` 解码，`\u` 与 `\n` 是转义而非字面量。
+     *
+     * 手写词法只做「反斜杠后取下一字符」，`\u0041` 会变成 `u0041`；键名因此对不上
+     * `TerminalKeyCatalog`，一个合法的 Unicode 键名被静默当成字面量文本发出。
+     */
+    @Test
+    fun `quoted keys decode json escapes`() {
+        // 直接喂给键栏解析器：termux.properties 那一层会先消费一轮 `\u`，这里验的是
+        // 键栏自己的解码，不能借道 properties 把 `\u0041` 提前变成 `A`。
+        assertEquals(
+            listOf(listOf(ExtraKey("A", display = "line\nnext"))),
+            parseExtraKeys("""[[{key:'\u0041',display:'line\nnext'}]]"""),
+        )
+    }
+
+    /** 转义引号不能让扫描器提前结束 token，且解码结果是一个引号字符。 */
+    @Test
+    fun `an escaped quote stays inside the token`() {
+        assertEquals(listOf(listOf(ExtraKey("it's"))), parseExtraKeys("""[['it\'s']]"""))
+    }
+
+    /** 平台宽松 JSON 的三种注释在数组、行与对象字段之间都被忽略。 */
+    @Test
+    fun `loose json comments are ignored between tokens`() {
+        // properties 一层只认「行首 #」为注释，值里的 #/ // 原样留下；`\n` 是
+        // properties 的转义，解码后正是行注释的终止符。
+        val loaded =
+            parse(
+                """extra-keys = [['ESC', /* 块注释 */ 'TAB'], // 行注释\n ['CTRL'], # 井号注释\n ['ALT']]""",
+            )
+        assertEquals(
+            listOf(
+                listOf(ExtraKey("ESC"), ExtraKey("TAB")),
+                listOf(ExtraKey("CTRL")),
+                listOf(ExtraKey("ALT")),
+            ),
+            loaded.properties.extraKeys,
+        )
+        assertTrue("注释不是错误: ${loaded.errors}", loaded.errors.isEmpty())
+    }
+
+    /** 分号与逗号等价：数组项、行与对象字段都可以用分号分隔。 */
+    @Test
+    fun `semicolons separate items like commas`() {
+        val loaded = parse("""extra-keys = [['A'; 'B'];['C']]""")
+        assertEquals(
+            listOf(listOf(ExtraKey("A"), ExtraKey("B")), listOf(ExtraKey("C"))),
+            loaded.properties.extraKeys,
+        )
+    }
+
+    /** 对象字段接受 `=` 与 `=>`，与平台 `JSONTokener` 一致。 */
+    @Test
+    fun `object fields accept equals separators`() {
+        val loaded = parse("""extra-keys = [[{key = 'TAB', display => 'x'}]]""")
+        assertEquals(listOf(listOf(ExtraKey("TAB", display = "x"))), loaded.properties.extraKeys)
+    }
+
+    /** 连续分隔符产生空项：记说明并忽略，不让它变成一整份布局作废。 */
+    @Test
+    fun `repeated separators are reported and ignored`() {
+        val loaded = parse("""extra-keys = [['A',,'B'],;['C']]""")
+        assertEquals(
+            listOf(listOf(ExtraKey("A"), ExtraKey("B")), listOf(ExtraKey("C"))),
+            loaded.properties.extraKeys,
+        )
+        assertTrue(
+            "空项必须留痕: ${loaded.errors}",
+            loaded.errors.any { it.contains("empty") },
+        )
+    }
+
+    /** 未闭合的块注释无从可靠恢复：整份布局退回默认并报错。 */
+    @Test
+    fun `an unterminated block comment falls back to the default layout`() {
+        val loaded = parse("""extra-keys = [['ESC']] /* unterminated""")
+        assertEquals(TermuxProperties.DEFAULT_EXTRA_KEYS, loaded.properties.extraKeys)
+        assertTrue(loaded.errors.any { it.contains("comment") })
+    }
+
+    /** 宽松词法不扩大错误范围：坏 popup 仍然只丢自己，主键与同行其余键位照常。 */
+    @Test
+    fun `loose lexing still keeps popup error recovery local`() {
+        val loaded = parse("""extra-keys = [['ESC';{key = 'TAB', popup = {key:'X' bad}};'CTRL']]""")
+        assertEquals(
+            listOf(listOf(ExtraKey("ESC"), ExtraKey("TAB"), ExtraKey("CTRL"))),
+            loaded.properties.extraKeys,
+        )
+        assertTrue(
+            "丢掉坏 popup 必须留痕: ${loaded.errors}",
+            loaded.errors.any { it.contains("popup") },
+        )
     }
 }
