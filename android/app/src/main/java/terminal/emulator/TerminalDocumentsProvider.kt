@@ -47,7 +47,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         /** 列举超过该耗时即落日志：正常规模在毫秒级，出现即说明目录规模异常。 */
         private const val SLOW_LISTING_MILLIS = 250L
 
-        /** mode 字符串允许的字符（与 `parseOpenModeFallback` 的语义集合一致）。 */
+        /** mode 字符串允许的字符（与 [parseOpenMode] 的语义集合一致）。 */
         private const val OPEN_MODE_CHARACTERS = "rwatsd"
 
         private val ROOT_PROJECTION =
@@ -209,7 +209,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             }
         }
 
-        internal fun parseOpenModeFallback(mode: String): Int {
+        internal fun parseOpenMode(mode: String): Int {
             // 抛 FileNotFoundException 而非 require() 的 IllegalArgumentException：
             // openDocument 跨 Binder 返回，后者在调用方进程里是未捕获异常（崩溃），
             // 前者才是 SAF 契约里「这个文档打不开」的可处理失败。
@@ -237,7 +237,8 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                 }
             if (write || append) parsed = parsed or ParcelFileDescriptor.MODE_CREATE
             if (append) parsed = parsed or ParcelFileDescriptor.MODE_APPEND
-            if (mode.contains('t')) parsed = parsed or ParcelFileDescriptor.MODE_TRUNCATE
+            // SAF 的 "w" 与 "wt" 都截断，追加模式不得隐式截断。
+            if (mode == "w" || mode.contains('t')) parsed = parsed or ParcelFileDescriptor.MODE_TRUNCATE
             return parsed
         }
     }
@@ -468,50 +469,9 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // 的客户端拿到 FileNotFoundException，正是「无法修改文件」的直接成因。
         // 是否创建交由模式位决定：只读模式不含 CREATE，文件不存在时
         // ParcelFileDescriptor.open 自然抛 FileNotFoundException。
-        // 显式映射而非委托 parseMode：实测本平台 parseMode("w") 不含
-        // TRUNCATE，会破坏 SAF 的“w 截断”语义（单测已锁定）。
-        // 已知模式走精确映射；未知但合法的组合（如编辑器偶发的 "rwa"）按语义派生，
-        // 仅完全非法的模式才抛错，避免“无法修改”。
-        val fileMode =
-            when (mode) {
-                "r" -> {
-                    ParcelFileDescriptor.MODE_READ_ONLY
-                }
-
-                "w",
-                "wt",
-                -> {
-                    ParcelFileDescriptor.MODE_WRITE_ONLY or
-                        ParcelFileDescriptor.MODE_CREATE or
-                        ParcelFileDescriptor.MODE_TRUNCATE
-                }
-
-                "wa" -> {
-                    ParcelFileDescriptor.MODE_WRITE_ONLY or
-                        ParcelFileDescriptor.MODE_CREATE or
-                        ParcelFileDescriptor.MODE_APPEND
-                }
-
-                "rw" -> {
-                    ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE
-                }
-
-                "rwt" -> {
-                    ParcelFileDescriptor.MODE_READ_WRITE or
-                        ParcelFileDescriptor.MODE_CREATE or
-                        ParcelFileDescriptor.MODE_TRUNCATE
-                }
-
-                "rws",
-                "rwd",
-                -> {
-                    ParcelFileDescriptor.MODE_READ_WRITE or ParcelFileDescriptor.MODE_CREATE
-                }
-
-                else -> {
-                    parseOpenModeFallback(mode)
-                }
-            }
+        // 平台 parseMode 只接受固定组合；规范还要求 rwa 等 CREATE 组合，且非法模式
+        // 必须以 FileNotFoundException 跨 Binder 返回，故统一走本类的语义解析。
+        val fileMode = parseOpenMode(mode)
         // 句柄关闭即视为外部写回：广播文档与父目录，文件选择器才能看到大小/时间变化。裸 open() 时外部编辑"看起来没反应"。
         return ParcelFileDescriptor.open(file, fileMode, closeNotifyHandler()) {
             mutations.notifyWritten(file)
