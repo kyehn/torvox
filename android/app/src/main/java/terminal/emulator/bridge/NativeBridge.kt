@@ -99,9 +99,8 @@ object NativeBridge {
 
     // ── 会话生命周期 ──
 
-    /** 新建终端会话，返回会话 ID（0 表示失败）。 */
+    /** 新建终端会话，返回会话 ID（0 表示失败）；JNI 签名对齐原生 init_session，参数不可合并。 */
     @JvmStatic
-    // JNI 签名对齐原生 init_session，参数不可合并
     external fun initSession(
         rows: Int,
         cols: Int,
