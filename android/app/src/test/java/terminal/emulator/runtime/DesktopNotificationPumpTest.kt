@@ -2,6 +2,7 @@ package terminal.emulator.runtime
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -27,6 +28,7 @@ class DesktopNotificationPumpTest {
         val pump =
             DesktopNotificationPump(
                 scope = backgroundScope,
+                state = MutableStateFlow(RuntimeState(sessionIds = listOf(1L))),
                 pollEvent = {
                     pollCount += 1
                     queue.removeFirstOrNull()
@@ -55,6 +57,7 @@ class DesktopNotificationPumpTest {
         val pump =
             DesktopNotificationPump(
                 scope = backgroundScope,
+                state = MutableStateFlow(RuntimeState(sessionIds = listOf(1L))),
                 pollEvent = {
                     if (failNextPoll) {
                         failNextPoll = false
@@ -81,6 +84,7 @@ class DesktopNotificationPumpTest {
         val pump =
             DesktopNotificationPump(
                 scope = backgroundScope,
+                state = MutableStateFlow(RuntimeState(sessionIds = listOf(1L))),
                 pollEvent = {
                     polls += 1
                     throw CancellationException("cancelled")
@@ -94,5 +98,47 @@ class DesktopNotificationPumpTest {
         advanceTimeBy(1)
         advanceTimeBy(100)
         assertEquals("取消后轮询循环必须结束，而不是被当作单轮失败继续", 1, polls)
+    }
+
+    /**
+     * 无会话时挂起等待，最后一个会话关闭后不再调用原生接口。
+     *
+     * 判别力在取用次数：空状态下的等待若只是 `delay` 空转，计数会随时间增长；
+     * 关闭后若只等下一个节拍再检查，关闭边界还会多出一次原生调用。
+     */
+    @Test
+    fun `polling waits for a session and stops when the last one closes`() = runTest {
+        val state = MutableStateFlow(RuntimeState())
+        var polls = 0
+        val pump =
+            DesktopNotificationPump(
+                scope = backgroundScope,
+                state = state,
+                pollEvent = {
+                    polls += 1
+                    null
+                },
+                sessionLabel = { "" },
+                deliver = { _, _ -> throw AssertionError("空队列时不得投递") },
+                foreground = { true },
+            )
+
+        pump.start()
+        advanceTimeBy(1_000)
+        assertEquals("无会话期间不得调用原生接口", 0, polls)
+
+        state.value = RuntimeState(sessionIds = listOf(1L))
+        advanceTimeBy(1)
+        assertEquals("会话出现后立即恢复轮询", 1, polls)
+        advanceTimeBy(100)
+        assertEquals(2, polls)
+
+        state.value = RuntimeState()
+        advanceTimeBy(500)
+        assertEquals("最后一个会话关闭后不得再调用原生接口", 2, polls)
+
+        state.value = RuntimeState(sessionIds = listOf(2L))
+        advanceTimeBy(1)
+        assertEquals("无会话后新建会话必须自动恢复", 3, polls)
     }
 }

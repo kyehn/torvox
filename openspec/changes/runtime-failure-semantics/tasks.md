@@ -10,7 +10,7 @@
 
 ## 3. 无会话通知休眠
 
-- [ ] 3.1 以无会话不调用原生接口及新会话自动恢复的回归测试驱动状态流休眠，通过针对性测试、完整 JVM 单测、Spotless、Detekt 与 `desktop-notification` 增量规范校验
+- [x] 3.1 以无会话不调用原生接口及新会话自动恢复的回归测试驱动状态流休眠，通过针对性测试、完整 JVM 单测、Spotless、Detekt 与 `desktop-notification` 增量规范校验
 
 ## 4. 集成验证
 
