@@ -3,6 +3,8 @@ package terminal.emulator.runtime
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -16,9 +18,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  *
  * 通知走独立的原生队列（与事件队列分开），故需单独轮询；且与渲染生命周期无关——
  * 应用在后台时通知仍须及时出现（那时只有会话推进泵在跑，它把通知推进队列）。
+ * 无会话时挂起等待会话状态流，不空转原生接口；会话出现时由同一次等待自然唤醒。
  */
 internal class DesktopNotificationPump(
     private val scope: CoroutineScope,
+    private val state: StateFlow<RuntimeState>,
     private val pollEvent: () -> String?,
     private val sessionLabel: (Long) -> String,
     private val deliver: (SessionNotification, Boolean) -> Unit,
@@ -34,22 +38,27 @@ internal class DesktopNotificationPump(
         if (!started.compareAndSet(false, true)) return
         scope.launch {
             while (isActive) {
-                try {
-                    drainDesktopNotifications(
-                        pollEvent = pollEvent,
-                        sessionLabel = sessionLabel,
-                        deliver = { notification -> deliver(notification, foreground()) },
-                    )
-                } catch (cancelled: CancellationException) {
-                    // 结构化取消不是轮询失败，必须继续上抛。
-                    throw cancelled
-                } catch (exception: Exception) {
-                    // 单次轮询失败不终止轮询：原生侧把 VT 处理的 panic 转成 Java 异常
-                    // 抛出（见 `pollEvent` 的同类保护），异常逸出协程会走默认的未捕获
-                    // 异常处理——直接带崩进程。渲染循环对同类失败也是记日志后继续。
-                    LogUtil.error(TAG, "desktop notification polling failed", exception)
+                state.first { it.sessionIds.isNotEmpty() }
+                // 每轮排空前复查会话表：最后一个会话在等待节拍期间关闭时，不得再
+                // 调用一次原生接口，而是回到挂起点等下一次会话出现。
+                while (isActive && state.value.sessionIds.isNotEmpty()) {
+                    try {
+                        drainDesktopNotifications(
+                            pollEvent = pollEvent,
+                            sessionLabel = sessionLabel,
+                            deliver = { notification -> deliver(notification, foreground()) },
+                        )
+                    } catch (cancelled: CancellationException) {
+                        // 结构化取消不是轮询失败，必须继续上抛。
+                        throw cancelled
+                    } catch (exception: Exception) {
+                        // 单次轮询失败不终止轮询：原生侧把 VT 处理的 panic 转成 Java 异常
+                        // 抛出（见 `pollEvent` 的同类保护），异常逸出协程会走默认的未捕获
+                        // 异常处理——直接带崩进程。渲染循环对同类失败也是记日志后继续。
+                        LogUtil.error(TAG, "desktop notification polling failed", exception)
+                    }
+                    delay(POLL_INTERVAL_MS)
                 }
-                delay(POLL_INTERVAL_MS)
             }
         }
     }

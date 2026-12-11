@@ -264,17 +264,18 @@ constructor(
 
     internal val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
 
+    internal val runtimeState = MutableStateFlow(RuntimeState())
+    val state: StateFlow<RuntimeState> = runtimeState.asStateFlow()
+
     private val desktopNotificationPump =
         DesktopNotificationPump(
             scope = scope,
+            state = runtimeState,
             pollEvent = { NativeBridge.pollNotificationEvent() },
             sessionLabel = ::desktopNotificationSessionLabel,
             deliver = desktopNotificationPlayer::dispatch,
             foreground = { appForeground },
         )
-
-    internal val runtimeState = MutableStateFlow(RuntimeState())
-    val state: StateFlow<RuntimeState> = runtimeState.asStateFlow()
 
     /**
      * 是否已向 Surface 呈现过至少一帧（渲染线程写，主线程读）。
