@@ -189,12 +189,11 @@ class Bridge(private val config: TerminalConfig) {
             try {
                 NativeBridge.destroySession(sessionId)
             } catch (exception: Throwable) {
-                // 清理路径：此处失败（未知会话的 RuntimeException、库部分加载的 UnsatisfiedLinkError）
-                // 绝不能外逃——调用方只捕获 Exception，Error 会直达全局处理器并杀掉进程。
-                // 无论成败都移除注册表项，原生容忍未知 ID。
                 LogUtil.error(TAG, "close: destroySession failed", exception)
+                throw exception
+            } finally {
+                sessionId = 0L
             }
-            sessionId = 0L
         }
     }
 
