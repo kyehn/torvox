@@ -8,6 +8,9 @@ use super::frame::render_inner;
 // ── 上报位与采样 ────────────────────────────────────────────────────
 /// 「视口全空」哨兵：10 位全 1 模式。
 pub(crate) const LAST_CONTENT_ROW_NONE_BITS: i64 = 0x3FF;
+/// 光标行「不可见」哨兵：与内容下沿同值（10 位全 1），含义是该帧没有可报的光标行
+/// （光标被应用隐藏、落在视口外，或本帧没有缓存帧），宿主据此退化为只看内容下沿。
+pub(crate) const CURSOR_ROW_NONE_BITS: i64 = 0x3FF;
 /// 打包位偏移：内容下沿 43（10 位）、surface 失效位 53、备用屏 54。
 pub(crate) const SURFACE_INVALIDATED_BIT: i64 = 1 << 53;
 /// 备用屏（helix/vim 等全屏 TUI）激活标志。随每帧渲染结果上报，与内容下沿同批采样，
@@ -15,22 +18,42 @@ pub(crate) const SURFACE_INVALIDATED_BIT: i64 = 1 << 53;
 pub(crate) const ALT_SCREEN_ACTIVE_BIT: i64 = 1 << 54;
 /// 采样段 panic 时的上报值：渲染计数为负（-1）、`new_output` 为 0、内容下沿取
 /// 未知哨兵、失效位为 0——与本导出文档声明的出错位形一致。
-pub(crate) const RENDER_SAMPLE_FAILURE_BITS: i64 = 0xFFFF_FFFF | (LAST_CONTENT_ROW_NONE_BITS << 43);
+pub(crate) const RENDER_SAMPLE_FAILURE_BITS: i64 =
+    0xFFFF_FFFF | (CURSOR_ROW_NONE_BITS << 33) | (LAST_CONTENT_ROW_NONE_BITS << 43);
 
 /// 把一帧的采样拼成上报位。
 ///
-/// 抽成纯函数是为了让「保留位 33..42 MUST 为 0」这条不变量可测：直接在导出里写
-/// `| (a << 32) | (b << 43) | …` 时，任何人加进一个新字段都可能悄悄落进保留位，
-/// 而 Kotlin 侧不读那 10 位，于是没有任何一侧的测试会红。
+/// 抽成纯函数是为了让「各字段互不重叠、且失败位形带哨兵」这两条不变量可测：直接在
+/// 导出里写 `| (a << 32) | (b << 43) | …` 时，任何人加进一个新字段都可能悄悄落进
+/// 另一字段的位，Kotlin 侧按掩码解码时没有任何一侧的测试会红。
 #[must_use]
 pub(crate) fn pack_render_sample(
     count: i64,
     new_output: i64,
+    cursor_row_bits: i64,
     content_row_bits: i64,
     surface_invalidated: i64,
     alt_screen_active: i64,
 ) -> i64 {
-    count | (new_output << 32) | (content_row_bits << 43) | surface_invalidated | alt_screen_active
+    count
+        | (new_output << 32)
+        | (cursor_row_bits << 33)
+        | (content_row_bits << 43)
+        | surface_invalidated
+        | alt_screen_active
+}
+
+/// 把已渲染帧缓存的光标映射为上报位：光标隐藏或落在视口外时回哨兵，否则取
+/// 视口相对行号（与绘制同源的 `cursor_in_viewport` 口径）。超出 10 位按哨兵处理，
+/// 理由与 [`last_content_row_bits_for_frame`] 相同。
+pub(super) fn cursor_row_bits_for_frame(
+    cursor_info: &crate::terminal::ghostty_terminal::CursorInfo,
+) -> i64 {
+    if cursor_info.visible && i64::from(cursor_info.row) < CURSOR_ROW_NONE_BITS {
+        i64::from(cursor_info.row)
+    } else {
+        CURSOR_ROW_NONE_BITS
+    }
 }
 
 /// 把已渲染帧缓存的单元数据映射为上报位：视口全空时回未知哨兵，否则取视口内
@@ -51,8 +74,8 @@ pub(super) fn last_content_row_bits_for_frame(
 /// `new_output` 标志，比分开两次调用每帧省约 0.1-0.3ms。
 ///
 /// 返回打包的 `jlong`：位 0..31 = 渲染计数（语义同 `render()`）；位 32 = `new_output`
-/// 标志（1 = 已摄入 PTY 输出，0 = 空闲）；位 33..42 = **保留，必须为 0**（历史光标行
-/// 位形：该字段已无消费方，随输入法位移改按内容下沿裁剪而删除）；位 43..52 = 视口最后
+/// 标志（1 = 已摄入 PTY 输出，0 = 空闲）；位 33..42 = 本帧光标的视口相对行
+/// （0x3FF = 光标不可见/落在视口外/无缓存帧）；位 43..52 = 视口最后
 /// 一个有内容的行（0x3FF = 视口全空）；位 53 = surface 已判死（缓存的 `ANativeWindow`
 /// 对应被遗弃的 BufferQueue，需宿主换新的 `ANativeWindow` 才能恢复；重建成功即回落
 /// 为 0）；位 54 = 备用屏激活（全屏 TUI）。
@@ -120,9 +143,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_renderW
             .as_ref()
             .and_then(|render_state| render_state.last_frame.as_ref())
             .filter(|(.., cached_session)| *cached_session == session_id as u64);
-        let content_row_bits = match last_frame {
-            Some((cells, _, rows, _, _)) => last_content_row_bits_for_frame(cells, *rows),
-            None => LAST_CONTENT_ROW_NONE_BITS,
+        let (cursor_row_bits, content_row_bits) = match last_frame {
+            Some((cells, cursor_info, rows, _, _)) => (
+                cursor_row_bits_for_frame(cursor_info),
+                last_content_row_bits_for_frame(cells, *rows),
+            ),
+            None => (CURSOR_ROW_NONE_BITS, LAST_CONTENT_ROW_NONE_BITS),
         };
         let surface_invalidated = i64::from(
             // 设备丢失与「surface 判死」对宿主是同一个动作：换新窗口重新挂载。
@@ -154,6 +180,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_renderW
         pack_render_sample(
             i64::from(count) & 0xFFFF_FFFF,
             new_output,
+            cursor_row_bits,
             content_row_bits,
             surface_invalidated,
             alt_screen_active,
