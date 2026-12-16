@@ -612,6 +612,13 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                 runtime.lastContentRowFlowInternal.value = lastContentRow
             }
         }
+        val cursorRow = renderResult.cursorRow
+        if (cursorRow != entry.cursorRow) {
+            entry.cursorRow = cursorRow
+            if (entry.sessionId == runtime.sessionRegistry.activeSessionId) {
+                runtime.cursorRowFlowInternal.value = cursorRow
+            }
+        }
         // 备用屏同样只随每帧上报：输入法弹出动画期间它会翻转
         // （启动 helix 的同时键盘正收起），另发查询得到的缓存
         // 必然滞后于当帧的位移计算，表现为顶部被推出屏幕。

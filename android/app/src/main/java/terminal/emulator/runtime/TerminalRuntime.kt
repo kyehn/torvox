@@ -363,6 +363,14 @@ constructor(
     val lastContentRowFlow: StateFlow<Int> = lastContentRowFlowInternal.asStateFlow()
 
     /**
+     * 活动会话的本帧光标视口行（0 起，[Bridge.CURSOR_ROW_NONE] = 光标不可见）。
+     * 仅在变化时由渲染线程发布；输入法跟随位移订阅它，与内容下沿一起决定平移量。
+     * 与 [state] 分开，使光标/内容变化不触发 state 订阅者重组。
+     */
+    internal val cursorRowFlowInternal = MutableStateFlow(Bridge.CURSOR_ROW_NONE)
+    val cursorRowFlow: StateFlow<Int> = cursorRowFlowInternal.asStateFlow()
+
+    /**
      * 活动会话的备用屏激活状态。仅在变化时由渲染线程发布（随每帧渲染结果一并上报）。
      * 与 [state] 分开，使备用屏切换不触发 state 订阅者重组。
      */
@@ -2810,6 +2818,7 @@ constructor(
         // 会话的标记会让 imeGridReserve 继续扣着一份早已撤走的键盘高度，并把据此
         // 算出的幻影网格写进 runtimeState，随后由 alignGridOnSwitch 套到下一个会话上。
         lastContentRowFlowInternal.value = entry?.lastContentRow ?: Bridge.LAST_CONTENT_ROW_NONE
+        cursorRowFlowInternal.value = entry?.cursorRow ?: Bridge.CURSOR_ROW_NONE
         altScreenActiveFlowInternal.value = entry?.altScreenActive ?: false
         // 选区同样必须复位：它是**进程级**的单一快照（渲染循环逐帧转发给活动会话），
         // 而新会话的渲染线程把 lastSelection 初始化成空选区，首帧就会把上一个会话

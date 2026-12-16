@@ -10,15 +10,17 @@ import org.junit.Test
  *
  * 断言一律用字面量位形而非 `Bridge` 的常量：两侧同步改名的常量会恒真，
  * 测不到解码路径。位形与 Rust `renderWithNewOutput` 的打包一一对应：
- * 计数 0..31、`new_output` 32、内容下沿 43..52、失效位 53、备用屏 54。
+ * 计数 0..31、`new_output` 32、光标行 33..42、内容下沿 43..52、失效位 53、备用屏 54。
  *
- * 33..42 是光标行的历史位形：输入法位移改按内容下沿裁剪后该字段已无消费方，
- * 随之从原生打包与本解码一并删除。**必须留空**——一旦有人挪动内容下沿的偏移，
+ * 光标行与内容下沿各占 10 位且以同一哨兵（0x3FF）表示未知：回车把光标移到下一
+ * 空行时内容下沿不变，只有光标行变，故它必须有独立字段——挪动任一字段的偏移，
  * 下面按字面量写的断言会立刻判红。
  */
 class RenderResultPackingTest {
 
     private fun decode(packed: Long) = decodeRenderResult(packed)
+
+    private fun cursorBits(row: Int) = row.toLong() shl 33
 
     private fun contentBits(row: Int) = row.toLong() shl 43
 
@@ -56,6 +58,33 @@ class RenderResultPackingTest {
     @Test
     fun `content row decodes from its own field`() {
         assertEquals(5, decode(contentBits(5)).lastContentRow)
+    }
+
+    @Test
+    fun `cursor row decodes from its own field`() {
+        assertEquals(9, decode(cursorBits(9)).cursorRow)
+    }
+
+    @Test
+    fun `hidden cursor sentinel decodes to unknown`() {
+        // 原生在光标不可见/落在视口外时写入的正是哨兵（0x3FF），解码须映射为 -1
+        // 而非行号 1023：位移公式对负值退化为只看内容下沿。
+        val result = decode(cursorBits(0x3FF))
+        assertEquals(Bridge.CURSOR_ROW_NONE, result.cursorRow)
+        assertFalse(result.newOutput)
+    }
+
+    @Test
+    fun `cursor row never reads the neighbouring fields`() {
+        // 光标行用 10 位掩码：输出位（32）在它下方、内容下沿（43..）在它上方，
+        // 两者右移 33 后分别落在掩码外与第 10 位起，均不得读成行号；
+        // 反过来光标行也不得污染输出标志与内容下沿（空闲闭锁依赖输出标志）。
+        val result = decode((1L shl 32) or cursorBits(0x2A) or contentBits(7))
+        assertTrue(result.newOutput)
+        assertEquals(0x2A, result.cursorRow)
+        assertEquals(7, result.lastContentRow)
+        assertFalse(decode(cursorBits(0x2A)).newOutput)
+        assertEquals(0x2A, decode(cursorBits(0x2A) or (1L shl 53) or (1L shl 54)).cursorRow)
     }
 
     @Test

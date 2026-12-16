@@ -77,9 +77,10 @@ internal fun computeImeSurfaceShift(
  */
 internal class ImeShiftController(private val surface: TerminalSurface) {
     /**
-     * 订阅决定平移量与网格的输入：内容下沿（按内容裁剪平移量）、单元格度量
-     * （字号与捏合缩放改行高）、备用屏状态（平移恒 0 且需要一次网格重排）。
-     * 前两者由渲染线程逐帧发布，故平移量随内容增长即时跟进。
+     * 订阅决定平移量与网格的输入：内容下沿（按内容裁剪平移量）、光标行
+     * （回车移到下一空行时内容下沿不变，只有它变；不订阅它就少算一行位移）、
+     * 单元格度量（字号与捏合缩放改行高）、备用屏状态（平移恒 0 且需要一次网格重排）。
+     * 前三者由渲染线程逐帧发布，故平移量随内容与光标变化即时跟进。
      *
      * 必须在每次 attach 时重建（见 [TerminalSurface.onAttachedToWindow]）：detach 会停掉它们，
      * 而视图复用不重走 [TerminalSurface.attachViewModel]。
@@ -88,10 +89,12 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         imeShiftJob?.cancel()
         imeShiftJob =
             host.viewModelScope.launch {
-                // 三个输入各自足以改变平移量或网格：内容下沿（按内容裁剪）、单元格
+                // 四个输入各自足以改变平移量或网格：内容下沿（按内容裁剪）、光标行
+                // （回车移到下一空行时内容下沿不变，只有它变）、单元格
                 // 行列尺寸（字号/捏合；行高变了但行号没变时内容下沿不会发射）、
                 // 备用屏（位移恒 0 且需要一次网格重排）。
                 launch { host.runtime.lastContentRowFlow.collect { applyImeShift() } }
+                launch { host.runtime.cursorRowFlow.collect { applyImeShift() } }
                 launch { host.runtime.cellMetricsFlow.collect { applyImeShift() } }
                 launch {
                     host.runtime.altScreenActiveFlow.collect {
@@ -356,8 +359,8 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
      * 组合往返。
      *
      * 位移量仍是 [computeImeSurfaceShift] 的判定结果（按内容下沿裁剪、备用屏恒 0），
-     * 口径与单测一致。六个触发点各自覆盖它的一个输入：输入法遮挡（insets 派发）、
-     * 内容下沿、单元格度量、备用屏状态（后三者由 [observeInputs] 订阅）、
+     * 口径与单测一致。七个触发点各自覆盖它的一个输入：输入法遮挡（insets 派发）、
+     * 内容下沿、光标行、单元格度量、备用屏状态（后四者由 [observeInputs] 订阅）、
      * 视口尺寸（[TerminalSurface.onSizeChanged]，旋转时 Activity 不重建）、滚动位置
      * （[TerminalSurface.applyScrollOffset]，见 [imeShiftRevealPx]）。
      */
@@ -368,17 +371,13 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         val capacity =
             computeImeSurfaceShift(
                 contentBottomPx = computeContentBottomPx(runtime.lastContentRowFlow.value, cellHeight),
-                // 光标行单独算：它常落在最后一个有字行的下一行（提示符整行占满时），
-                // 只报内容末行会让位移差一行，光标留在键盘后面且用户看不到任何线索。
-                // 取不到光标（负值）时传 -1，此时该参数为 0，退化为只看内容末行。
+                // 光标行单独算：它常落在最后一个有字行的下一行（提示符整行占满、回车
+                // 后移到空行时），只报内容末行会让位移差一行，光标留在键盘后面且用户
+                // 看不到任何线索。取渲染线程随帧发布的光标行而非另发查询：发布与绘制
+                // 同源，且光标单独移动时它会独立发射、触发本次重算。
+                // 取不到光标（-1）时该参数为 0，退化为只看内容末行。
                 cursorBottomPx =
-                computeContentBottomPx(
-                    runtime.bridge()?.renderedCursorPacked()
-                        ?.takeIf { it >= 0 }
-                        ?.let { (it shr 32).toInt() }
-                        ?: -1,
-                    cellHeight,
-                ),
+                computeContentBottomPx(runtime.cursorRowFlow.value, cellHeight),
                 surfaceHeightPx = surface.height,
                 modifierBarHeightPx = runtime.modifierBarHeightPx,
                 imeBottomPx = imeInsetPx,

@@ -256,10 +256,13 @@ class Bridge(private val config: TerminalConfig) {
 
     /**
      * 渲染与 new_output 读取合并为单次 JNI 穿越（比两次单独调用每帧省约 0.1-0.3ms）。
-     * 返回渲染计数、输出标志、视口最后一个有内容的行（视口全空时为 -1）、
+     * 返回渲染计数、输出标志、本帧光标的视口相对行（光标不可见或落在视口外时为 -1）、
+     * 视口最后一个有内容的行（视口全空时为 -1）、
      * surface 失效标志（true = 缓存的原生窗口已被遗弃，宿主须换新的原生窗口才能恢复
      * 渲染）与备用屏激活标志。
      *
+     * 光标行与内容下沿随帧上报而非另发查询：回车把光标移到下一空行时内容下沿不变，
+     * 只看内容下沿会漏掉这一行位移（光标留在键盘后面）。
      * 备用屏随每帧上报而非另发阻塞查询：输入法弹出动画期间它会翻转（用户启动
      * helix 的同时键盘正收起），查询得到的缓存必然滞后于该帧的位移计算。
      */
@@ -268,6 +271,7 @@ class Bridge(private val config: TerminalConfig) {
         RenderResult(
             RENDER_IDLE,
             false,
+            CURSOR_ROW_NONE,
             LAST_CONTENT_ROW_NONE,
             false,
             false,
@@ -281,6 +285,8 @@ class Bridge(private val config: TerminalConfig) {
     data class RenderResult(
         val count: Int,
         val newOutput: Boolean,
+        /** 本帧光标的视口相对行（0 起，[CURSOR_ROW_NONE] = 光标不可见或落在视口外）。 */
+        val cursorRow: Int,
         val lastContentRow: Int,
         val surfaceInvalidated: Boolean,
         /** 备用屏（helix/vim 等全屏 TUI）激活：输入法跟随位移须为 0，否则应用顶部被推出屏幕。 */
@@ -907,6 +913,9 @@ class Bridge(private val config: TerminalConfig) {
             KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD)
         }
 
+        /** renderWithNewOutput 打包：光标行占 bit 33..42，该值表示光标不可见。 */
+        const val CURSOR_ROW_NONE_BITS = 0x3FF
+
         /** renderWithNewOutput 打包：内容下沿行占 bit 43..52，该值表示视口全空。 */
         const val LAST_CONTENT_ROW_NONE_BITS = 0x3FF
 
@@ -918,6 +927,9 @@ class Bridge(private val config: TerminalConfig) {
 
         /** getCellSizePacked 打包：低 32 位是单元格宽度的 `f32` 位。 */
         internal const val LOW_32_BITS = 0xFFFFFFFFL
+
+        /** 光标不可见（或无会话）时解码出的光标行。 */
+        const val CURSOR_ROW_NONE = -1
 
         /** 视口全空（或无会话）时解码出的内容下沿行。 */
         const val LAST_CONTENT_ROW_NONE = -1
@@ -943,9 +955,13 @@ class Bridge(private val config: TerminalConfig) {
  */
 internal fun decodeRenderResult(packed: Long): Bridge.RenderResult {
     val count = packed.toInt()
-    // 仅屏蔽第 32 位：第 33..54 位承载内容下沿/失效位/备用屏位，
+    // 仅屏蔽第 32 位：第 33..54 位承载光标行/内容下沿/失效位/备用屏位，
     // 不得泄漏到输出标志（空闲闭锁依赖该标志）。
     val newOutput = ((packed shr 32) and 0x1L) != 0L
+    val cursorRow =
+        ((packed shr 33) and Bridge.CURSOR_ROW_NONE_BITS.toLong()).toInt().let { raw ->
+            if (raw == Bridge.CURSOR_ROW_NONE_BITS) Bridge.CURSOR_ROW_NONE else raw
+        }
     val lastContentRow =
         ((packed shr 43) and Bridge.LAST_CONTENT_ROW_NONE_BITS.toLong()).toInt().let { raw ->
             if (raw == Bridge.LAST_CONTENT_ROW_NONE_BITS) Bridge.LAST_CONTENT_ROW_NONE else raw
@@ -953,6 +969,7 @@ internal fun decodeRenderResult(packed: Long): Bridge.RenderResult {
     return Bridge.RenderResult(
         count,
         newOutput,
+        cursorRow,
         lastContentRow,
         (packed and Bridge.SURFACE_INVALIDATED_BIT) != 0L,
         (packed and Bridge.ALT_SCREEN_ACTIVE_BIT) != 0L,

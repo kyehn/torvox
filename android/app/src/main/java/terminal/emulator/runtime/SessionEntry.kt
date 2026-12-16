@@ -187,6 +187,14 @@ internal data class SessionEntry(
     @Volatile var lastContentRow: Int = Bridge.LAST_CONTENT_ROW_NONE
 
     /**
+     * 本会话渲染线程最后见到的本帧光标视口行（0 起，[Bridge.CURSOR_ROW_NONE] = 光标
+     * 不可见）。回车把光标移到下一空行时内容下沿不变，只有它变：输入法跟随位移须
+     * 订阅它，否则位移少算一行、光标留在键盘后面。与活动会话的
+     * [TerminalRuntime.cursorRowFlow] 对应，会话切换时随之重新初始化。
+     */
+    @Volatile var cursorRow: Int = Bridge.CURSOR_ROW_NONE
+
+    /**
      * 本会话渲染线程最后见到的备用屏激活状态（helix/vim 等全屏 TUI）。
      * 备用屏恒占满视口，输入法跟随位移必须为 0，否则应用顶部被推出屏幕。
      * 与活动会话的 [TerminalRuntime.altScreenActiveFlow] 对应，会话切换时随之重新初始化。
