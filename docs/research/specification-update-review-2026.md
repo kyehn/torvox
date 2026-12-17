@@ -50,7 +50,7 @@
 
 - 目标提交（2026-12-16 `docs: 更新文档`）只改动 2 个文件：`DESIGN.md` 与新增的 `remote-control.md`（共 +57/-2），没有代码、测试或 `openspec/` 改动。这是“规范先声明、实现未跟进”的直接原因，本次审计重点即核对每项声明与现状的差距。
 - 后续整理提交修改 7 份规范并重命名 `remote-control.md` 为 `REMOTE-CONTROL.md`；`--word-diff=plain` 复核确认改动集中于标点、列表格式、错别字与语句通顺度，未新增能力或改变旧规范语义。
-- 整理仍漏掉一处格式问题：`BUILD.md` 第 13 行 `## 构建` 与第 1 行 `# 构建` 标题重名；markdownlint 未检出，应改为不重名的标题（如 `## 构建配置`），属格式修正而非语义修改。
+- 整理仍漏掉一处标题问题：`BUILD.md` 第 13 行 `## 构建` 与第 1 行 `# 构建` 同名（层级不同）；markdownlint 未检出，建议改为不重名的标题（如 `## 构建配置`），属格式修正而非语义修改。
 
 ### 已确认的现状差距
 
@@ -71,7 +71,7 @@
 1. `REMOTE-CONTROL.md`：修正 `get-text` 的 `extent` 字段与完整取值清单；明确是否支持 `async`、`stream` 与 `new-window` 兼容别名；按安全决策改写 socket/访问约束。
 2. `DESIGN.md` / `CONFIG.md`：按问题 1 决定 OSC 7 标题回退（保留则同步修改 `session-list` 规范、`SessionDrawer.kt` 注释与相关测试；否则删除新回退）；按问题 3 明确配置编辑例外、文件创建方与重载规则。
 3. `DESIGN.md` / `osc-coverage`：按问题 4、6 写入 OSC 133 与 OSC 9;4 的开关、状态、清理及支持范围。
-4. `BUILD.md`：修正第 13 行重复标题。
+4. `BUILD.md`：修正第 13 行与一级标题同名的 `## 构建`。
 5. `openspec/specs/`：同步 `session-list`、`osc-coverage`、`code-health` 与新增的 remote-control 能力规范，保持现行规范与 `DESIGN.md` 一致。
 
 ### Phase 2：实现切片（按依赖顺序）
@@ -92,26 +92,48 @@
 - 代码：按 `TESTING.md` 先做针对性单测与必要的仪器化测试，不轻易运行完整 `connectedDebugAndroidTest`；每完成一个切片更新对应 `openspec/specs/` 与测试，不把未裁定内容写成既定约束。
 - 每个切片单独提交并推送，提交前更新本报告与 `openspec/specs/research-ledger/spec.md` 的去向记录。
 
-## 六、必要问题
+## 六、必要问题（决策前沿）
 
-1. **OSC 7 标题回退**：保留 `DESIGN.md` 的新行为并修改 `SessionDrawer.kt`、相关测试与 `openspec/specs/session-list/spec.md`，还是恢复为只使用 OSC 0/2、禁止 OSC 7 的旧约束？
-2. **kitty Remote Control 范围**：首批需要实现哪些命令？`new-window` 是否作为 `launch` 的兼容别名？是否需要 `async`、流式响应、`get-text` 全部 `extent` 取值？是否只支持 Linux abstract socket，还是也要支持路径型 Unix socket？
-3. **配置编辑边界**：通过外部编辑器经 DocumentsProvider 编辑配置文件是否明确作为 `CONFIG.md`「不创建、不写入、不修改」的例外？文件不存在时由谁创建？编辑返回后是否要求立即重新加载配置？
-4. **OSC 133**：是否同时要求上一条/下一条跳转、扩选到用户输入/命令输出、`get-text` 的 `last_cmd_output` 与未开启开关时完全忽略标记？是否以上游 `on_semantic_prompt`、行/单元语义状态与 `semantic_prompt_boundary` 作为唯一数据源？需要确定命令边界识别、首页/末页行为与错误状态处理。
-5. **分享与缓存文件**：分享超长文本保存文件时，是仅在超过上限时保存还是所有分享都保存？文件放在哪个目录、使用什么文件名和 MIME 类型、如何授予 URI 权限、何时清理？拖入图片保存到缓存目录的命名与清理策略是什么？
-6. **OSC 9;4 进度语义**：上游已有 Remove/Set/Error/Indeterminate/Pause 五种状态；UI 如何显示每种状态、百分比与未知进度？是否与 OSC 133 命令状态绑定？无输出、切后台或关闭会话后多久清除进度条？
-7. **远程控制安全边界**：`REMOTE-CONTROL.md` 写明“不设安全机制”并使用 Linux abstract socket。abstract socket 没有文件系统权限，Android 上是否确认 SELinux/应用隔离足以阻止其他应用连接？是否改用应用私有目录下的文件系统 socket 并限制权限，或至少要求用户显式开启且默认不监听？
+以下问题按依赖顺序列出；每项附推荐答案，回答“同意”即采用推荐。未回答前，Phase 2 对应切片不进入实现。
+
+**Q1 · OSC 7 标题回退**
+`DESIGN.md` 要求标题缺失时使用 OSC 7，并替换 home 前缀；这与 `session-list` 的 MUST NOT 及现有 `SessionDrawer.kt` 冲突。应保留新行为并同步修改规范、实现与测试，还是恢复旧约束？
+**推荐答案**：恢复旧约束，标题只来自 OSC 0/2。旧约束是明确的 MUST NOT；OSC 7 表达工作目录，直接映射为标题会扩大信息暴露且语义不等价。若确需目录标题，应单独立项，并同步修改 `session-list` 规范、`SessionDrawer.kt` 注释与测试。
+
+**Q2 · kitty Remote Control 范围**
+首批需要实现哪些命令与协议特性？`new-window` 是否作为 `launch` 的兼容别名？是否需要 `async`、`stream`、`cancel_async`？`get-text` 是否一次支持全部 `extent`？socket 采用 Linux abstract socket 还是文件系统路径？
+**推荐答案**：保留 `REMOTE-CONTROL.md` 已列命令子集；`new-window` 作为 `launch` 的兼容别名；首版支持 `no_response`，暂缓 `async` 与 `stream`，除非 `launch` 的 `wait_for_child_to_exit` 需要（如需要则只对该项支持 async）；`get-text` 先支持不依赖 OSC 133 的 `screen`、`all`、`selection`、`alternate`、`alternate_scrollback`，命令输出类 `extent` 随 Q4 一起上线；传输按 Q7 使用应用私有目录下的文件系统 socket，仅保留 `unix:` 前缀兼容 `kitten`。
+
+**Q3 · 配置编辑边界**
+通过外部编辑器经 DocumentsProvider 编辑配置文件，是否明确作为 `CONFIG.md`「不创建、不写入、不修改」的例外？文件不存在时由谁创建？编辑返回后是否要求立即重新加载配置？
+**推荐答案**：明确为用户主动触发的唯一外部编辑例外；首次编辑时由应用经 `TerminalDocumentsProvider` 创建空文件，内容由外部编辑器写入；设置页不内嵌编辑器；从编辑器返回前台时重新读取并应用配置；外部删除文件后显示未配置状态，不自动重建。
+
+**Q4 · OSC 133**
+是否同时要求上一条/下一条跳转、扩选到用户输入/命令输出、`get-text` 的 `last_cmd_output` 与未开启开关时完全忽略标记？是否以上游回调与语义状态作为唯一数据源？需要确定命令边界识别、首页/末页行为与错误状态处理。
+**推荐答案**：以上游 `on_semantic_prompt`、`RowSemanticPrompt`/`CellSemanticContent` 与 `semantic_prompt_boundary` 为唯一数据源，不自行解析 OSC 133；开关默认关闭且关闭时完全忽略标记；首版包含上一条/下一条跳转（到首尾时停在边界并禁用对应按钮）、扩选到 prompt/input/output、`get-text` 的命令输出类 `extent`；无标记或标记不完整时隐藏相关操作，不猜测边界。
+
+**Q5 · 分享与缓存文件**
+分享超长文本保存文件时，是仅在超过上限时保存还是所有分享都保存？文件放在哪个目录、使用什么文件名和 MIME 类型、如何授予 URI 权限、何时清理？拖入图片保存到缓存目录的命名与清理策略是什么？
+**推荐答案**：仅在超过 `CLIPBOARD_TEXT_MAX_LENGTH` 时保存到缓存目录下的 `text/plain` 文件，通过受权限保护的内容 URI（复用现有 `TerminalDocumentsProvider` 或新增 `FileProvider`）授予一次性 `FLAG_GRANT_READ_URI_PERMISSION`；未超限继续使用 `EXTRA_TEXT`。文件名使用应用前缀加时间戳，启动时清理过期分享文件；拖入与剪贴板图片保存到独立缓存子目录，限制单文件大小与缓存总量，启动或会话结束时清理过期文件。
+
+**Q6 · OSC 9;4 进度语义**
+上游已有 Remove/Set/Error/Indeterminate/Pause 五种状态；UI 如何显示每种状态、百分比与未知进度？是否与 OSC 133 命令状态绑定？无输出、切后台或关闭会话后多久清除进度条？
+**推荐答案**：`Set` 带百分比显示确定进度，`Set` 无百分比与 `Indeterminate` 显示不确定进度，`Error` 与 `Pause` 使用可区分的视觉状态，`Remove` 立即隐藏；不与 OSC 133 绑定；仅由 `Remove`、终端 reset、会话关闭或应用重启清理，不因切后台或普通输出自动清除；UI 更新做节流。
+
+**Q7 · 远程控制安全边界**
+`REMOTE-CONTROL.md` 写明“不设安全机制”并使用 Linux abstract socket。abstract socket 没有文件权限，Android 上是否确认 SELinux/应用隔离足以阻止其他应用连接？是否改用应用私有目录下的文件系统 socket 并限制权限，或至少要求用户显式开启且默认不监听？
+**推荐答案**：不默认使用 abstract socket；改为应用私有目录下的文件系统 Unix socket，目录权限 0700、socket 权限 0600，并保持设置默认关闭、仅在用户显式开启时监听；`KITTY_LISTEN_ON` 使用 `unix:<绝对路径>`。Android 沙箱下其他应用无法访问私有目录，而 abstract socket 仅依赖 SELinux 隔离，不符合最小暴露原则。若必须兼容 abstract socket，应作为明确 opt-in 并单独做威胁评估。
 
 ## 七、实际测试记录
 
 - `nix develop --command markdownlint-cli2 'docs/specification/*.md' 'docs/research/*.md'`：检查全部规范与本报告，0 issues。
 - `openspec validate --specs --no-interactive`：56 项通过、0 项失败；`research-ledger` 存在 1 条既有警告（某 Requirement 文本超过 500 字符），非本次新增。
-- 自定义 Markdown 审计：7 份 `docs/specification/` 文档标题检查发现 1 项重复标题（`BUILD.md` 第 13 行）；空白与行尾检查未发现其他问题。
+- 自定义 Markdown 审计：8 份文档未发现行尾空白或制表符；同一文档内标题文本查重发现 1 项同名标题（`BUILD.md` 的 `# 构建` 与 `## 构建`）；本报告 7 个问题均附推荐答案。
 - `git diff --check`：通过。
 
 ## 八、结论与后续
 
 - 规范文档的命名与文字整理已完成；`docs/specification/` 7 份文档通过 markdownlint。
-- 目标提交中新声明的能力与现有实现之间仍有两类待处理事项：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名、`BUILD.md` 重复标题），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）；远程控制还额外存在安全边界需要决定。
+- 目标提交中新声明的能力与现有实现之间仍有两类待处理事项：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名、`BUILD.md` 同名标题），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）；远程控制还额外存在安全边界需要决定。
 - 上游 `libghostty-vt` 已提供 OSC 7、OSC 133 与 OSC 9;4 所需回调与语义数据，后续实现应优先复用这些能力，而非自建解析器。
 - 在维护者回答上述问题并确认边界后，按 Phase 1 先修正规范，再按 Phase 2 分切片实现；研究阶段不把未裁定的产品选择写成既定约束。
