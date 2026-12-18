@@ -241,3 +241,42 @@ MUST 来自同一时刻，MUST NOT 由两次独立读取拼成。
 
 - **WHEN** 某会话的 shell 上报了 OSC 7 工作目录，但从未通过 OSC 0/2 设置标题
 - **THEN** 该会话条目只显示序号，MUST NOT 用工作目录充当标题
+
+### Requirement: OSC 9;4 进度呈现
+
+会话条目 MUST 在标题下方呈现该会话最近一次 OSC 9;4 上报的进度状态，且 MUST 只消费上游
+`on_progress_report` 回调给出的状态，MUST NOT 自建 OSC 解析。
+
+五种状态 MUST 按可区分度呈现：`remove` 立即隐藏进度行；`set` 为带百分比的确定进度；
+`indeterminate` 为不确定进度；`error` 与 `pause` MUST 用不同文案呈现，MUST NOT 只靠颜色区分。
+不合协议的字段组合 MUST 记日志并丢弃该事件，MUST NOT 猜测取值。
+
+进度 MUST 只由 `remove` 与会话关闭清除：MUST NOT 因会话转入后台或输出停止而自行清除。
+
+实现：Rust 侧映射稳定状态名并随事件队列上报，Kotlin 侧 `decodeSessionProgress` 解码、
+`mergeProgressEvents` 合并、`SessionDrawer` 按状态渲染。
+
+#### Scenario: 确定进度按百分比呈现
+
+- **WHEN** 会话上报 `set` 且百分比为 42
+- **THEN** 该会话条目标题下方显示 42% 的进度条
+
+#### Scenario: 不确定进度不假装有百分比
+
+- **WHEN** 会话上报 `indeterminate`
+- **THEN** 该会话条目显示不确定进度，MUST NOT 显示任何百分比数字
+
+#### Scenario: 错误与暂停可区分
+
+- **WHEN** 会话上报 `error` 或 `pause`
+- **THEN** 该会话条目显示对应文案，两种状态 MUST NOT 只靠颜色区分
+
+#### Scenario: remove 立即隐藏
+
+- **WHEN** 会话上报 `remove`
+- **THEN** 该会话条目的进度行消失
+
+#### Scenario: 已关闭会话的进度更新被丢弃
+
+- **WHEN** 会话已关闭后收到它的进度更新
+- **THEN** 该更新被忽略，MUST NOT 让进度条复活
