@@ -140,4 +140,11 @@
     <string name="shell_entry_activate">Activate</string>
     <string name="shell_entry_active">Active</string>
     <string name="shell_entry_delete">Delete</string>
+    <string name="config_files">Config files</string>
+    <string name="config_files_desc">Edit terminal configuration files with an external editor. Changes apply after restarting the app.</string>
+    <string name="config_termux_properties">termux.properties</string>
+    <string name="config_colors_properties">colors.properties</string>
+    <string name="config_edit">Edit</string>
+    <string name="config_edit_failed">Could not open configuration file: %1$s</string>
+    <string name="config_edit_unavailable">No app available to edit configuration files</string>
 </resources>

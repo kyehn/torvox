@@ -1,0 +1,76 @@
+package terminal.emulator
+
+import android.content.Intent
+import android.provider.DocumentsContract
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+
+@RunWith(RobolectricTestRunner::class)
+class ConfigFileEditorTest {
+    private val context = RuntimeEnvironment.getApplication()
+
+    private fun home() = File(context.filesDir, "home").apply { mkdirs() }
+
+    @Test
+    fun `creates missing files and returns editable document uri`() {
+        val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES)
+        val file = File(home(), ".termux/termux.properties")
+        assertTrue("missing config file must be created", file.isFile)
+        assertEquals("", file.readText())
+        assertEquals(Intent.ACTION_EDIT, intent.action)
+        assertEquals("text/plain", intent.type)
+        assertEquals(
+            DocumentsContract.buildDocumentUri(
+                TerminalDocumentsProvider.AUTHORITY,
+                ".termux/termux.properties",
+            ),
+            intent.data,
+        )
+        assertEquals(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+            intent.flags and
+                (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION),
+        )
+    }
+
+    @Test
+    fun `existing file content is preserved`() {
+        val file = File(home(), ".termux/colors.properties").apply {
+            parentFile!!.mkdirs()
+            writeText("foreground=#ff00ff\n")
+        }
+        val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.COLORS_PROPERTIES)
+        assertEquals("foreground=#ff00ff\n", file.readText())
+        assertEquals(".termux/colors.properties", DocumentsContract.getDocumentId(intent.data!!))
+    }
+
+    @Test
+    fun `rejects non directory config path`() {
+        val blocker = File(home(), ".termux").apply { writeText("not a directory") }
+        assertThrows(IOException::class.java) {
+            ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES)
+        }
+        assertTrue(blocker.isFile)
+    }
+
+    @Test
+    fun `rejects symbolic links`() {
+        val outside = File(context.filesDir, "outside.txt").apply { writeText("secret") }
+        val dir = File(home(), ".termux").apply { mkdirs() }
+        Files.createSymbolicLink(
+            File(dir, "colors.properties").toPath(),
+            outside.toPath(),
+        )
+        assertThrows(IOException::class.java) {
+            ConfigFileEditor.editIntent(context, TerminalConfigFile.COLORS_PROPERTIES)
+        }
+    }
+}
