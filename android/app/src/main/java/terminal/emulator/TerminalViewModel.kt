@@ -613,7 +613,7 @@ constructor(
                         current.copy(
                             isRunning = runtimeState.isRunning,
                             title = title,
-                            sessions = mergeSessions(current.sessions, sortedIds),
+                            sessions = mergeSessions(current.sessions, sortedIds, runtimeState.sessionProgress),
                             activeSessionId = active,
                         )
                     }
@@ -631,7 +631,7 @@ constructor(
                 } else {
                     _state.update { current ->
                         current.copy(
-                            sessions = mergeSessions(current.sessions, sortedIds),
+                            sessions = mergeSessions(current.sessions, sortedIds, runtimeState.sessionProgress),
                             activeSessionId = active,
                         )
                     }
@@ -730,9 +730,20 @@ constructor(
      * `previousById` 就会把其余会话当成新条目、清掉抽屉里已取回的标题；
      * 排序也只在这里发生，避免「谁负责排序」有两处答案。
      */
-    private fun mergeSessions(previous: List<SessionInfo>, ids: List<Long>): List<SessionInfo> {
+    private fun mergeSessions(
+        previous: List<SessionInfo>,
+        ids: List<Long>,
+        progress: Map<Long, SessionProgress>? = null,
+    ): List<SessionInfo> {
         val previousById = previous.associateBy { it.sessionId }
-        return ids.distinct().sorted().map { previousById[it] ?: SessionInfo(sessionId = it) }
+        return ids.distinct().sorted().map { id ->
+            val existing = previousById[id]
+            when {
+                existing == null -> SessionInfo(sessionId = id, progress = progress?.get(id))
+                progress == null -> existing
+                else -> existing.copy(progress = progress[id])
+            }
+        }
     }
 
     /**
