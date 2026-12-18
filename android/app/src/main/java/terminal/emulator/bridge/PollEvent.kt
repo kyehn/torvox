@@ -34,6 +34,15 @@ sealed class PollEvent {
     @SerialName("bell")
     data class Bell(@SerialName("session_id") val sessionId: Long = 0) : PollEvent()
 
+    /** OSC 9;4 进度更新；[state] 缺失或未知都会让解码失败并记日志丢弃。 */
+    @Serializable
+    @SerialName("progress")
+    data class Progress(
+        @SerialName("session_id") val sessionId: Long = 0,
+        val state: String,
+        val progress: Int?,
+    ) : PollEvent()
+
     /**
      * OSC 9 / OSC 777 桌面通知：程序请求弹出一条通知。
      *

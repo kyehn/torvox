@@ -60,4 +60,23 @@ class SessionMetaMergeTest {
             )
         assertEquals("", merged[0].title)
     }
+
+    @Test
+    fun `progress survives a title refresh`() {
+        val merged =
+            mergeSessionMetas(
+                previous =
+                    listOf(
+                        SessionInfo(
+                            sessionId = 1L,
+                            title = "shell",
+                            progress = SessionProgress.Determinate(42),
+                        ),
+                    ),
+                sessionIds = listOf(1L),
+                titles = arrayOf("build"),
+            )
+        assertEquals(SessionProgress.Determinate(42), merged[0].progress)
+        assertEquals("build", merged[0].title)
+    }
 }

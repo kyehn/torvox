@@ -3,7 +3,54 @@ package terminal.emulator
 import terminal.emulator.input.ModifierState
 
 /** 会话抽屉条目：序号按列表位置渲染，[title] 为该会话终端标题（OSC 0/2）。 */
-data class SessionInfo(val sessionId: Long, val title: String = "")
+data class SessionInfo(
+    val sessionId: Long,
+    val title: String = "",
+    /** 最近一次 OSC 9;4 进度状态；null 表示未上报或已被 Remove 清除。 */
+    val progress: SessionProgress? = null,
+)
+
+/** OSC 9;4（ConEmu 进度）在会话抽屉标题下方显示的进度状态。 */
+sealed interface SessionProgress {
+    /** 确定进度，0..=100。 */
+    data class Determinate(val percent: Int) : SessionProgress
+
+    /** 不确定进度（活动指示）。 */
+    data object Indeterminate : SessionProgress
+
+    /** 任务出错；可能携带百分比。 */
+    data class Error(val percent: Int? = null) : SessionProgress
+
+    /** 任务暂停；可能携带百分比。 */
+    data class Paused(val percent: Int? = null) : SessionProgress
+}
+
+/**
+ * 把 Rust 事件里的 OSC 9;4 状态名与百分比解码成领域状态；`remove` 返回 null。
+ *
+ * 未知状态、越界百分比与不合协议的字段组合都会抛 [IllegalArgumentException]，
+ * 由 [terminal.emulator.bridge.Bridge.pollAll] 记日志后丢弃该事件，不静默猜测。
+ */
+internal fun decodeSessionProgress(state: String, progress: Int?): SessionProgress? {
+    fun percent(): Int = requireNotNull(progress) { "state $state 缺少百分比" }.also {
+        require(it in 0..100) { "百分比越界：$it" }
+    }
+
+    return when (state) {
+        "remove" -> {
+            require(progress == null) { "remove 不应携带百分比" }
+            null
+        }
+        "set" -> SessionProgress.Determinate(percent())
+        "indeterminate" -> {
+            require(progress == null) { "indeterminate 不应携带百分比" }
+            SessionProgress.Indeterminate
+        }
+        "error" -> SessionProgress.Error(progress?.also { require(it in 0..100) { "百分比越界：$it" } })
+        "pause" -> SessionProgress.Paused(progress?.also { require(it in 0..100) { "百分比越界：$it" } })
+        else -> throw IllegalArgumentException("未知 OSC 9;4 状态：$state")
+    }
+}
 
 /** 非强制会话元数据刷新节流窗口；抽屉打开、关闭会话的强制刷新不受此限。 */
 internal const val SESSION_META_REFRESH_THROTTLE_MS = 2000L
@@ -32,6 +79,7 @@ internal fun mergeSessionMetas(
                 null -> last?.title.orEmpty()
                 else -> queried
             },
+            progress = last?.progress,
         )
     }
 }
