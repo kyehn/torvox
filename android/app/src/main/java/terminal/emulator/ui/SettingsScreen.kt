@@ -172,6 +172,14 @@ fun SettingsScreen(
                         )
                     }
                     item {
+                        ConfigFilesSection(
+                            textColor = textColor,
+                            secondaryText = secondaryText,
+                            cardBackground = cardBackground,
+                            sectionTitleColor = sectionTitleColor,
+                        )
+                    }
+                    item {
                         BootstrapSectionFromSettings(
                             bootstrapUrl = settings.bootstrapUrl,
                             bootstrapRunning = bootstrapRunning,
