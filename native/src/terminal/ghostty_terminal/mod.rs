@@ -15,6 +15,7 @@ mod commands;
 mod frame_mailbox;
 mod internal;
 mod notification_queue;
+mod progress;
 mod public_api;
 mod types;
 
@@ -86,6 +87,8 @@ pub struct GhosttyTerminal {
     /// 每帧刷新。触摸拖动每个事件都要判断一次是否转发滚轮给远端，读原子量
     /// 才能让 UI 线程完全不碰查询通道。
     pub(crate) mouse_tracking_active: Arc<AtomicBool>,
+    /// OSC 9;4 进度上报的最近值锁存，宿主每帧取走。
+    pub(crate) progress_report: Arc<progress::ProgressReportState>,
     /// 终端响铃（BEL）的无锁镜像：上游 `on_bell` 回调置位，收割方每帧取走复位。
     /// 与 [`Self::mouse_tracking_active`] 同款的无锁镜像——VT 写入路径上的回调
     /// 不得阻塞，原子量恰好满足。

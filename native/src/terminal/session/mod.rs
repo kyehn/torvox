@@ -373,6 +373,8 @@ impl Session {
         // 未送达的 PTY 输出属于重置前的状态：RIS 之后再补投会把旧字节解析进新网格。
         // 有意丢弃——重置的语义就是抛弃旧终端状态。
         self.pending_pty_output = None;
+        // 进度条是清除类状态：会话重置时显式上报 Remove，不依赖上游 RIS 副作用。
+        self.terminal.clear_progress();
         self.terminal.reset();
         // VT 视口已归零：同步清零本会话的滚动记账，否则下一次滚动会按 stale 值算出
         // 错误 delta 误滚视图。

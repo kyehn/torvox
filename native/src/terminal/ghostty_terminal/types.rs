@@ -466,3 +466,40 @@ pub(crate) const DEFAULT_CELL_HEIGHT: u32 = 16;
 /// 该码位在网格里只承载图像 id 与放置 id 的编码，不是有形的字形：
 /// 文本层遇到它必须跳过，否则会画出豆腐块盖住图像。
 pub(crate) const KITTY_PLACEHOLDER: u32 = 0x10_EEEE;
+
+/// OSC 9;4 进度状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProgressState {
+    /// 清除进度（状态码 0）。
+    Remove,
+    /// 明确进度（状态码 1）。
+    Set,
+    /// 出错（状态码 2）。
+    Error,
+    /// 不确定进度（状态码 3）。
+    Indeterminate,
+    /// 暂停（状态码 4）。
+    Pause,
+}
+
+impl ProgressState {
+    /// 线上事件使用的稳定标识。
+    pub const fn wire_name(self) -> &'static str {
+        match self {
+            Self::Remove => "remove",
+            Self::Set => "set",
+            Self::Error => "error",
+            Self::Indeterminate => "indeterminate",
+            Self::Pause => "pause",
+        }
+    }
+}
+
+/// 最近一次 OSC 9;4 进度上报。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgressUpdate {
+    pub state: ProgressState,
+    /// 上游解析并钳制后的 0..=100 百分比；`Remove`/`Indeterminate` 为 `None`，
+    /// `Set` 缺省为 0，`Error`/`Pause` 仅在携带时存在。
+    pub progress: Option<u8>,
+}
