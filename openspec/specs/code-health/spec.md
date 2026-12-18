@@ -397,6 +397,28 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
 - 验证：`scripts/check.nu` 全绿，Rust 1052 条用例通过；强制重跑 `testDebugUnitTest`
   共 1236 条用例通过，0 失败、0 忽略。
 
+**2026-12-18 依赖版本复查**：
+
+- 绑定层：`libghostty-vt` 升到上游 master 最新提交（2026-12-11，Ghostty VT 1.1.0）；上游
+  默认改为链接系统库，本仓在 `native/Cargo.toml` 显式启用 `vendored` 保持源码构建。新增
+  仅绑定层 Win32 键事件字段，本仓消费 API 无破坏性变化。
+- crates.io：`cargo update` 将 `toml_edit` 刷到 0.25.22；`vendored` 构建脚本的下载、校验
+  与解包依赖（`ureq`、`rustls`、`aws-lc-rs`、`tar`、`sha2` 等）写入 `native/Cargo.lock`；
+  `fontdb` 仍受 `cosmic-text` 的 `^0.23` 约束。
+- Nix：`flake.lock` 随 `nix flake update` 刷到最新 `nixpkgs`、`fenix` 与
+  `rust-analyzer-src`，`rustc` 仍为 1.100.1。
+- Gradle/Android：AGP 9.6.0-rc01 升到 9.7.0-alpha01，KSP 2.3.15 升到 2.3.16，
+  benchmark/baselineprofile 1.6.0-alpha03 升到 1.6.0-alpha04（含
+  `benchmark-macro-junit4`），core-ktx 1.20.0-rc01 升到 1.20.0，lifecycle 2.12.0-alpha07
+  升到 2.12.0-rc01；不稳定线按无更高稳定版取最新不稳定版，稳定线保持最新稳定版。
+  Gradle 9.9.4、Kotlin 2.5.0 保持最新稳定；datastore 1.4.0-alpha01 与 Kotlin/coroutines
+  开发分支不替换当前稳定版。
+- 验证：`cargo test --manifest-path native/Cargo.toml` 共 1061 条用例通过；`cargo ndk`
+  release 重建 x86_64 `libnative.so` 成功；Gradle `detekt`、`spotlessCheck`、`lintDebug`、
+  `lintVitalRelease`、`assembleDebug`、`assembleDebugAndroidTest`、`testDebugUnitTest` 及
+  benchmark/baselineprofile 编译全绿，`testDebugUnitTest` 共 1242 条用例通过，0 失败、
+  0 忽略。
+
 #### Scenario: 上游改的是语义而非签名
 
 - **WHEN** 上游改动使既有调用的**含义**改变而签名不变（如回滚字节预算的 `None`
