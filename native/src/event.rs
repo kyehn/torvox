@@ -43,6 +43,15 @@ pub enum Event {
         /// 事件归属的会话 id。
         session_id: u64,
     },
+    /// OSC 9;4 进度更新：`state` 是稳定的线上状态名，`progress` 为上游解析后的百分比。
+    Progress {
+        /// 事件归属的会话 id。
+        session_id: u64,
+        /// 稳定状态名：`remove`/`set`/`error`/`indeterminate`/`pause`。
+        state: &'static str,
+        /// 0..=100 百分比；仅 `set`/`error`/`pause` 可携带。
+        progress: Option<u8>,
+    },
     /// OSC 9 / OSC 777 桌面通知：程序请求弹出一条通知。
     ///
     /// 标题与正文是程序给出的原始字节按替换字符解码的结果；OSC 9 不带标题，
@@ -144,6 +153,7 @@ impl EventQueue {
             Event::Clipboard { session_id, .. } => ("clipboard", *session_id),
             Event::ClipboardRead { session_id, .. } => ("clipboard_read", *session_id),
             Event::Bell { session_id } => ("bell", *session_id),
+            Event::Progress { session_id, .. } => ("progress", *session_id),
             Event::DesktopNotification { session_id, .. } => ("desktop_notification", *session_id),
             Event::Exit { session_id, .. } => ("exit", *session_id),
         };
@@ -485,5 +495,47 @@ mod exit_tests {
         })
         .expect("exit serializes");
         assert_eq!(json, r#"{"event":"exit","session_id":3,"code":null}"#);
+    }
+}
+
+#[cfg(test)]
+mod progress_tests {
+    use super::*;
+
+    #[test]
+    fn progress_serializes_with_snake_case_tag() {
+        // Kotlin `PollEvent.Progress` 的解码契约：`@SerialName("progress")` 匹配事件标签，
+        // `session_id`/`state`/`progress` 匹配字段名；状态名与百分比共同决定进度条显示。
+        let json = serde_json::to_string(&Event::Progress {
+            session_id: 9,
+            state: "set",
+            progress: Some(42),
+        })
+        .expect("progress serializes");
+        assert_eq!(
+            json,
+            r#"{"event":"progress","session_id":9,"state":"set","progress":42}"#
+        );
+        let json = serde_json::to_string(&Event::Progress {
+            session_id: 9,
+            state: "remove",
+            progress: None,
+        })
+        .expect("progress remove serializes");
+        assert_eq!(
+            json,
+            r#"{"event":"progress","session_id":9,"state":"remove","progress":null}"#
+        );
+    }
+
+    #[test]
+    fn progress_is_evictable_when_queue_full() {
+        // 进度是每会话最新状态快照，程序可无界重发；队列满时允许淘汰旧快照，
+        // 但不得挤掉 Exit/ClipboardRead 等不可重发事件。
+        assert!(is_evictable(&Event::Progress {
+            session_id: 1,
+            state: "set",
+            progress: Some(1),
+        }));
     }
 }
