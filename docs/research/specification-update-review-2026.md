@@ -96,6 +96,20 @@
 
 以下问题按依赖顺序列出；每项附推荐答案，回答“同意”即采用推荐。未回答前，Phase 2 对应切片不进入实现。
 
+**裁定结果（2026-12-18）**：七项均按推荐答案裁定，已落到 `docs/specification/`（提交 `docs(specification): 消除规范冲突并明确边界`）：
+
+| 问题 | 裁定 | 规范落点 |
+| --- | --- | --- |
+| Q1 OSC 7 标题回退 | 恢复旧约束：终端标题只来自 OSC 0/2，缺失时保持默认标题，不使用 OSC 7 或工作目录替代 | `DESIGN.md` 会话列表节 |
+| Q2 kitty Remote Control 范围 | 保留已列命令子集；`new-window` 作为 `launch` 兼容别名；支持 `no_response`，不支持 `async`／`stream` | `REMOTE-CONTROL.md` 对象映射节与协议层节 |
+| Q3 配置编辑边界 | 明确为用户主动触发的唯一例外：仅目标文件不存在时创建空文件，内容由外部编辑器写入，返回前台时重新读取并应用 | `CONFIG.md`、`DESIGN.md` 设置节与「不得修改用户文件」条 |
+| Q4 OSC 133 | 以上游 `on_semantic_prompt` 与语义状态为唯一数据源；开关默认关闭且关闭时完全忽略；含上/下一条跳转与扩选 | `DESIGN.md` 设置节 OSC 133 条 |
+| Q5 分享与缓存文件 | 仅超 `CLIPBOARD_TEXT_MAX_LENGTH` 时存缓存文件并一次性授权内容 URI；图片存独立缓存子目录并限制大小与总量 | `DESIGN.md` 文本选择条与拖入文件条 |
+| Q6 OSC 9;4 进度语义 | 五种状态按区分度呈现，`Remove` 立即隐藏；不与 OSC 133 绑定；仅由 `Remove`、终端 reset、会话关闭或应用重启清理 | `DESIGN.md` 会话列表节 |
+| Q7 远程控制安全边界 | 不用 abstract socket；改用应用私有目录下的文件系统 socket，目录 `0700`、socket `0600`，开关默认关闭 | `DESIGN.md` 设置节与 `REMOTE-CONTROL.md` 首节 |
+
+Phase 1 随之完成：`BUILD.md` 同名标题已修（`## 构建` → `## 构建配置`）；`REMOTE-CONTROL.md` 的 `get-text` 已写明字段名为 `extent`。
+
 **Q1 · OSC 7 标题回退**
 `DESIGN.md` 要求标题缺失时使用 OSC 7，并替换 home 前缀；这与 `session-list` 的 MUST NOT 及现有 `SessionDrawer.kt` 冲突。应保留新行为并同步修改规范、实现与测试，还是恢复旧约束？
 **推荐答案**：恢复旧约束，标题只来自 OSC 0/2。旧约束是明确的 MUST NOT；OSC 7 表达工作目录，直接映射为标题会扩大信息暴露且语义不等价。若确需目录标题，应单独立项，并同步修改 `session-list` 规范、`SessionDrawer.kt` 注释与测试。
@@ -134,6 +148,6 @@
 ## 八、结论与后续
 
 - 规范文档的命名与文字整理已完成；`docs/specification/` 7 份文档通过 markdownlint。
-- 目标提交中新声明的能力与现有实现之间仍有两类待处理事项：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）；远程控制还额外存在安全边界需要决定。`BUILD.md` 同名标题一项已按格式修正处理。
-- 上游 `libghostty-vt` 已提供 OSC 7、OSC 133 与 OSC 9;4 所需回调与语义数据，后续实现应优先复用这些能力，而非自建解析器。
-- 在维护者回答上述问题并确认边界后，按 Phase 1 先修正规范，再按 Phase 2 分切片实现；研究阶段不把未裁定的产品选择写成既定约束。
+- 目标提交中新声明的能力与现有实现之间的差距已全部裁定（见第六节裁定结果）：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）。前者的规范侧已随 `docs(specification): 消除规范冲突并明确边界` 修正，`BUILD.md` 同名标题已按格式修正处理；后者的实现按 Phase 2 分切片进行。
+- 上游 `libghostty-vt` 已提供 OSC 133 与 OSC 9;4 所需回调与语义数据，实现应优先复用这些能力，而非自建解析器；OSC 7 经 Q1 裁定不采用（标题只来自 OSC 0/2）。
+- Phase 2 的实现切片按第六节裁定后的边界推进：每片独立测试、提交并推送，并同步 `openspec/specs/` 的现行规范。
