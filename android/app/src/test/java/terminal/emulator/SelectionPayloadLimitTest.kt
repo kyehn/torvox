@@ -5,13 +5,17 @@ import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,12 +32,23 @@ import terminal.emulator.runtime.TerminalRuntime
  * 截断点落在代理对中间时多取一字符保住完整码点：孤立的代理项进剪贴板或
  * Intent 后会被目标应用显示成替换字符，等于在边界处凭空造出一个乱码。
  *
- * 超过上限时仅取后段（`DESIGN.md`「文本选择」节）：选区尾端是最新输出，
- * 复制/分享必须保留的是这一段，而不是最旧的段首。
+ * 复制超过上限时仅取后段（`DESIGN.md`「文本选择」节）：选区尾端是最新输出。
+ * 分享超过上限时完整文本写入应用缓存，只向目标传一次性授权的 `content://` URI。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SelectionPayloadLimitTest {
+    @Before
+    fun resetFileProviderRoots() {
+        // Robolectric 每个用例给独立 cache 根目录，AndroidX 的 provider 路径表却按 authority 静态缓存；
+        // 不清会让同一测试类里第二个分享用例拿上一用例的旧根目录。
+        val field = FileProvider::class.java.getDeclaredField("sCache")
+        field.isAccessible = true
+        val cache = field.get(null)
+        check(cache is MutableMap<*, *>) { "FileProvider.sCache 类型变化，更新此清理" }
+        cache.clear()
+    }
+
     private fun managerWithText(text: String): SelectionManager {
         val application = ApplicationProvider.getApplicationContext<Application>()
         return SelectionManager(
@@ -55,45 +70,65 @@ class SelectionPayloadLimitTest {
         )
     }
 
-    @Test
-    fun `share caps the intent text at the clipboard limit`() {
-        val application = ApplicationProvider.getApplicationContext<Application>()
-        val manager = managerWithText("a".repeat(CLIPBOARD_TEXT_MAX_LENGTH * 3))
-
+    private fun sharedTarget(manager: SelectionManager): Intent {
         manager.shareSelection()
-
+        val application = ApplicationProvider.getApplicationContext<Application>()
         val chooser = shadowOf(application).nextStartedActivity
-        val target = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-        assertEquals(CLIPBOARD_TEXT_MAX_LENGTH, target?.getStringExtra(Intent.EXTRA_TEXT)?.length)
+        return requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+    }
+
+    private fun readSharedFile(target: Intent): String {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val uri = requireNotNull(target.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
+        assertNull("超限分享不得再把完整文本塞进 EXTRA_TEXT", target.getStringExtra(Intent.EXTRA_TEXT))
+        assertTrue(
+            "必须授予目标一次性读权限",
+            target.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
+        )
+        return application.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+    }
+
+    @Test
+    fun `share writes oversized selection to a granted content uri`() {
+        val text = "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH * 3)
+        val target = sharedTarget(managerWithText(text))
+
+        val shared = readSharedFile(target)
+
+        assertEquals(text.length, shared.length)
+        assertEquals(text, shared)
     }
 
     @Test
     fun `share keeps the tail of an oversized selection`() {
-        val application = ApplicationProvider.getApplicationContext<Application>()
-        val manager = managerWithText("a".repeat(CLIPBOARD_TEXT_MAX_LENGTH) + "TAIL")
+        val text = "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH) + "TAIL"
+        val target = sharedTarget(managerWithText(text))
 
-        manager.shareSelection()
+        val shared = readSharedFile(target)
 
-        val chooser = shadowOf(application).nextStartedActivity
-        val target = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-        val shared = target?.getStringExtra(Intent.EXTRA_TEXT)
-        assertEquals(CLIPBOARD_TEXT_MAX_LENGTH, shared?.length)
-        assertTrue("超长选区只取后段", shared?.endsWith("TAIL") == true)
+        assertEquals(text, shared)
+        assertTrue("超限选区文件保留完整内容", shared.endsWith("TAIL"))
     }
 
     @Test
     fun `share keeps the surrogate pair intact at the truncation boundary`() {
-        val application = ApplicationProvider.getApplicationContext<Application>()
-        // 上限恰好切在表情中间：低代理项落在段首，其高代理项落在界外。
-        val manager = managerWithText("😀" + "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH - 1))
+        // 超过上限后走整段文件，不得截断在代理对中间。
+        val text = "😀" + "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH - 1)
+        val target = sharedTarget(managerWithText(text))
 
-        manager.shareSelection()
+        val shared = readSharedFile(target)
 
-        val chooser = shadowOf(application).nextStartedActivity
-        val target = chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
-        val shared = target?.getStringExtra(Intent.EXTRA_TEXT)
-        assertEquals(CLIPBOARD_TEXT_MAX_LENGTH + 1, shared?.length)
-        assertTrue("截断不得留下半个代理项", shared?.startsWith("😀") == true)
+        assertEquals(text, shared)
+        assertTrue("完整文件不留下半个代理项", shared.startsWith("😀"))
+    }
+
+    @Test
+    fun `share keeps text extra when the selection fits the limit`() {
+        val text = "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH)
+        val target = sharedTarget(managerWithText(text))
+
+        assertEquals(text, target.getStringExtra(Intent.EXTRA_TEXT))
+        assertNull(target.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java))
     }
 
     @Test

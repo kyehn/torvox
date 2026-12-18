@@ -92,6 +92,16 @@
              checkUriPermission(本 uri)，持有逐 URI 授权即直接放行，
              MANAGE_DOCUMENTS 只是报错信息的后缀。 -->
         <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <provider
             android:name=".TerminalDocumentsProvider"
             android:authorities="${applicationId}.documents"
             android:exported="true"
