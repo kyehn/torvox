@@ -23,11 +23,11 @@
 - 解决问题前必须通过调试确定原因，修复后需要验证，不做猜测。
 - 不设计应用内权限管理或授权流程，不引入额外隐私策略 UI。
 - 尽量响应式设计和事件触发，减少固定时间轮询和无效空转。
-- 基本不考虑安全性和隐私，不考虑被攻击和恶意软件，效率优先。
+- 基本不考虑安全性和隐私，不考虑被攻击和恶意软件，效率优先；文档另行声明的本地接口访问约束（如 Remote Control socket 权限）除外。
 - 日志无需过滤“密钥”等内容，只输出有必要的日志记录，尽力减少开销。
 - 不得考虑不同版本的兼容性，不考虑历史版本，只有当前版本，没有迁移机制，不合法的设置数据被清除。
 - 面向专业用户，尽量减少“防误操作”机制，避免过度防御，尽量不考虑极端场景。
-- 配置或字体等文件读取后无需监听文件变化。
+- 配置或字体等文件读取后无需监听文件变化；设置页外部编辑返回前台时重新读取例外。
 - 桌面图标、通知图标、启动画面保持和 termux-app 的基本一致，并适配自适应图标。
 
 ## 架构
@@ -122,12 +122,13 @@
   - `postinstall` 等不得运行，不得运行 `termux-bootstrap-second-stage.sh`，不得设计替代或类似流程。一旦运行此类命令如果切换失败选择回滚具有风险。`termux-bootstrap-second-stage.sh` 的运行或失败交给用户处理。
   - 正确处理 SYMLINKS.txt 文件，参考 <https://github.com/termux/termux-docker/blob/7033c7639eb86107a4fdf8b72bd6388c07b1284a/generate.sh#L357> 和 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L30>。
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>。
-- **OSC 133**：开关，默认关闭；开启时监听 OSC 133。
-  - 有标记且有上滑动作时，在右下角（修饰键栏上面）显示上一条/下一条跳转按钮。
-  - 长按文本时，如果位于可识别区域，提供“扩选”按钮以覆盖“用户输入”或“命令输出”。
-- **kitty Remote control**：开关，默认关闭。
-- **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建。
-- **编辑 colors.properties**。
+- **OSC 133**：开关，默认关闭；关闭时完全忽略标记；开启时经 `libghostty-vt` 的 `on_semantic_prompt`、行/单元语义状态与 `semantic_prompt_boundary` 监听 OSC 133，不自行解析；无标记或标记不完整时隐藏相关操作。
+  - 有标记且有上滑动作时，在右下角（修饰键栏上面）显示上一条/下一条跳转按钮；到首尾时停在边界并禁用对应按钮。
+  - 长按文本时，如果位于可识别区域，提供“扩选”按钮，覆盖到“用户输入”或“命令输出”。
+  - `get-text` 的命令输出类 `extent` 以同一语义状态为数据源。
+- **kitty Remote control**：开关，默认关闭；仅开启时监听。经应用私有目录下的文件系统 Unix socket 通信，目录权限 `0700`、socket 权限 `0600`，不使用 Linux abstract socket。
+- **编辑 termux.properties**：点击调用外部文本编辑器，经 DocumentsProvider 修改文件；仅文件不存在时由应用创建空文件，文件内容由外部编辑器写入，外部删除后显示未配置状态且不自动重建；返回前台时重新读取并应用配置。
+- **编辑 colors.properties**：入口、创建与重新读取规则同上。
 - **日志等级**：允许调整日志等级和关闭日志，`INFO` 和 `DEBUG` 等无需语言翻译和转换，显示原始信息。
 - **清除应用数据按钮**：清除设置数据、缓存数据等，不得影响 `/data/data/com.termux/files` 目录。
 
@@ -148,7 +149,7 @@
 - 支持 CJK 字体，比如退格一次一个汉字而不是两次一个汉字。CJK 字体渲染速度应该和英文字体基本一致，退格 CJK 字符的速度应该和英文基本一致，不卡顿。
 - **文本选择**：应该和 Termux 设计一致，终端支持长按文本选择，被长按文本单元格反色，文本左右侧出现可拖动控制柄（可灵活拖动，流畅不卡顿，拖动时菜单隐藏），文本附近显示选项菜单：
   - 长按有内容区域：复制、分享、全选；无可复制文本时不显示复制/分享；选区起点为 OSC 8 超链接时增加打开链接。
-  - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段，如果是“分享”行为时则保存到文件。
+  - 复制内容超过 `CLIPBOARD_TEXT_MAX_LENGTH` 时仅取后段；分享超过该上限时，将完整内容保存为缓存目录下的 `text/plain` 文件，通过一次性 `FLAG_GRANT_READ_URI_PERMISSION` 的内容 URI 分享，未超限仍分享 `EXTRA_TEXT`；启动时清理过期分享文件。
   - 长按无内容区域：仅反色该单元格；剪贴板有文本时显示粘贴，无文本时不显示菜单。
   - 控制柄/菜单等样式遵循 Termux 设计和系统样式。
   - 选区随滚动跟随，支持宽字符吸附、交叉交换归属、拖动时隐藏菜单、下缘拖动逐行滚动。
@@ -167,7 +168,7 @@
 - 支持触摸操作。
 - 支持按像素流畅滚动，参考 ghostty-android-terminal 实现。
 - 输入法弹出时终端（包括使用备用屏情况，如 helix 等 tui 应用）正确匹配窗口大小不溢出，无字体拉伸/压扁情况。
-- 拖入文件或剪贴板图片（图片保存到缓存目录）时转换为输入路径。
+- 拖入文件或剪贴板图片时转换为输入路径；图片保存到独立缓存子目录，限制单文件大小与缓存总量，启动或会话结束时清理过期文件。
 - 支持 OSC 52。
 
 ### Shell
@@ -224,11 +225,11 @@
   ```
 
 - **会话列表**：列表可能超出可显示范围，可滚动列表，参考 termux-app 实现并保持一致。
-  - 每一项包括“会话序号、终端标题”和关闭按钮（点击条目切换会话并关闭面板；斜体显示终端标题，不支持修改终端标题；终端标题通过 OSC 0/2 获得，缺失时使用 OSC 7，并将 `/data/data/com.termux/files/home` 替换为 `~`）。示例：`[1] ~`。
+  - 每一项包括“会话序号、终端标题”和关闭按钮（点击条目切换会话并关闭面板；斜体显示终端标题，UI 不支持修改终端标题；终端标题只来自 OSC 0/2，缺失时保持默认标题，不使用 OSC 7 或工作目录替代）。示例：`[1] ~`。
   - 会话序号从 1 开始递增，序号动态更新。
   - 列表只在打开时刷新，标题由一次批量查询按会话顺序取回。
   - 切换会话时清空上一会话的选区。
-  - 处理 `OSC 9;4`，条目底部显示进度条。
+  - 处理 `OSC 9;4`，条目底部显示进度条：`Set` 带百分比显示确定进度，`Set` 无百分比与 `Indeterminate` 显示不确定进度，`Error` 与 `Pause` 使用可区分的视觉状态，`Remove` 立即隐藏；不与 OSC 133 绑定，仅由 `Remove`、终端 reset、会话关闭或应用重启清理，不因切后台或普通输出自动清除；UI 更新做节流。
 - **添加会话按钮**：支持点击和长按，长按显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
 - “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
 - 文本搜索按钮。
@@ -244,7 +245,7 @@
 - 应用启动时检查应用数据兼容性：无法解析或引用不存在的主题/字体时清除该项并回退默认；不得清除 `/data/data/com.termux/files`。
 - 实现文档提供器，向系统文件选择器暴露 `/data/data/com.termux/files/home`，可读可写，可执行文件被修改后不丢失权限，正确处理链接文件。
 - 参考 termux-app 实现前台通知常驻，显示会话数量，提供“唤醒锁”、“退出”按钮，申请通知权限。
-- **不得修改用户文件**：`/data/data/com.termux/files` 由用户管理，应用自身不得修改 `/data/data/com.termux/files/home`，不得创建 `/data/data/com.termux/files/home/.termux/fonts` `/data/data/com.termux/files/home/storage` `/data/data/com.termux/files/home/storage/shared` 等路径，对于 `/data/data/com.termux/files/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `/data/data/com.termux/files/usr/tmp` 等目录。
+- **不得修改用户文件**：`/data/data/com.termux/files` 由用户管理，应用自身不得修改 `/data/data/com.termux/files/home`，不得创建 `/data/data/com.termux/files/home/.termux/fonts` `/data/data/com.termux/files/home/storage` `/data/data/com.termux/files/home/storage/shared` 等路径，对于 `/data/data/com.termux/files/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `/data/data/com.termux/files/usr/tmp` 等目录。唯一例外是用户主动触发的配置编辑：仅可在设置页所点编辑的文件不存在时，经 DocumentsProvider 创建该空文件，内容交由外部编辑器写入。
 - 适配 Android 软件启动屏动画，启动屏显示直到首帧呈现，超时不死等。
 - 遵循 Material Design 3。
 - 声明文件权限（不提示，允许用户自行授权），支持 `/sdcard` 目录。
