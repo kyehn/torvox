@@ -247,7 +247,7 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 `PROHIBITED` 明禁／仅参照）；同一份的补齐行 MUST 与该份的删除同批提交，
 MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个键、187 行，与当时的
 `tasks.md` 逐份声明的「补齐行 N 条」之和相等；其后 6 份自产研究报告补 81 行，
-现表共 112 个键、275 行。归档变更 `tasks.md` 的逐份声明此后删去
+现表共 112 个键、276 行。归档变更 `tasks.md` 的逐份声明此后删去
 `28-复审循环与残留问题收敛.md` 一项（原 4 条），本表另经去重合并，故两者的键数与
 条数不再逐项相等，以本表为常驻载体。
 
@@ -529,6 +529,7 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `warp-terminal-research-2026.md` | 建议移植 Warp 的 `ref_tests` 测试资产（alacritty harness 移植，40 组 golden：`.recording` 输入 + `grid.json` 期望） | 不采纳（门槛 1）：期望 grid 由实现自身产出，自验证；与本仓「上游 VT 语义不由本仓测试覆盖」口径一致；harness 形态仅作参照 |
 | `warp-terminal-research-2026.md` | 建议移植 Warp 的多平台支持（macOS/Linux/Windows/FreeBSD/Web） | 不适用：本仓仅 Android（`docs/specification/BUILD.md` 仅 arm64-v8a/x86_64）；Web/WASM 形态与本仓无交集 |
 | `specification-update-review-2026.md` | OSC 7 会话标题回退（标题优先 OSC 0/2，缺失时用 OSC 7 并替换 home 为 `~`） | 与 `session-list` 规范「标题只来自 OSC 0/2，MUST NOT 用 OSC 7 替代」及 `SessionDrawer.kt` 注释直接冲突；未实施，待维护者回答报告问题 1 后统一规范、实现与测试 |
+| `specification-update-review-2026.md` | `BUILD.md` 第 13 行 `## 构建` 与第 1 行 `# 构建` 同名 | 已修（2026-12-18）：第 13 行改为 `## 构建配置`，标题层级与语义不变；属格式修正而非语义修改，全仓无指向该锚点的引用 |
 | `specification-update-review-2026.md` | kitty Remote control（默认关闭开关、`KITTY_LISTEN_ON` / `KITTY_WINDOW_ID`、socket 帧格式与命令子集） | 已在 `docs/specification/DESIGN.md` 与 `docs/specification/REMOTE-CONTROL.md` 声明，尚无实现与 openspec 能力规范；`REMOTE-CONTROL.md` 已澄清 socket 传输同样使用 DCS 包裹 JSON；规范中 `get-text` 字段应改为 `extent` 与取值清单；远程控制 abstract socket 的安全边界待决；待回答报告问题 2 与 7 后拆分能力并实现 |
 | `specification-update-review-2026.md` | 点击经外部文本编辑器与 DocumentsProvider 编辑 `termux.properties` / `colors.properties`，文件不存在时创建 | 与 `CONFIG.md`「不创建、不写入、不修改」及启动时单次读取冲突；`TerminalDocumentsProvider` 已支持文件操作但设置页无入口；待回答报告问题 3 后明确例外、创建方与重载语义 |
 | `specification-update-review-2026.md` | 分享超长文本时保存到文件 | 现状 `SelectionManager.shareSelection()` 与复制同口径截断后发送 `text/plain` 的 `EXTRA_TEXT`，没有文件分支；待回答报告问题 5 后确定保存条件、目录、URI 授权与清理策略 |
