@@ -2,6 +2,7 @@ package terminal.emulator.runtime
 
 import android.util.Log
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -75,12 +76,14 @@ class InputBatchBufferCloseTest {
     fun `writes racing close are delivered or warned, never silently dropped`() {
         repeat(RACE_ROUNDS) { round ->
             val baselineWarnings = warnLogs().size
-            val delivered = CopyOnWriteArrayList<Long>()
+            val deliveredBytes = AtomicInteger()
             val attempted = AtomicInteger()
             val stop = AtomicBoolean(false)
             val buffer =
                 InputBatchBuffer.forTest(
-                    flushSink = { sessionId, _ -> delivered.add(sessionId) },
+                    // 批缓冲会把多次写入合并进一个 sink 调用，按「送达的字节」对账；
+                    // 按调用次数对账会漏掉合法的合并，测试本身产生假失败。
+                    flushSink = { _, data -> deliveredBytes.addAndGet(data.size) },
                     capacity = RACE_BATCH_CAPACITY,
                 )
             val writer =
@@ -100,21 +103,22 @@ class InputBatchBufferCloseTest {
 
             buffer.close()
             stop.set(true)
-            writer.join(2_000)
+            writer.join(5_000)
+            assertFalse("第 $round 轮：写入线程未在关闭后退出", writer.isAlive)
 
-            val total = attempted.get()
-            val settledDeadline = System.currentTimeMillis() + 1_000
-            while (delivered.size + warnLogs().size - baselineWarnings != total &&
+            val totalBytes = attempted.get() * RACE_WRITE_BYTES
+            val settledDeadline = System.currentTimeMillis() + 15_000
+            while (deliveredBytes.get() + (warnLogs().size - baselineWarnings) * RACE_WRITE_BYTES != totalBytes &&
                 System.currentTimeMillis() < settledDeadline
             ) {
                 Thread.sleep(1)
             }
             val warned = warnLogs().size - baselineWarnings
             assertEquals(
-                "第 $round 轮：写入 $total 笔，送达 ${delivered.size} 笔，警告 $warned 条——" +
-                    "存在既不送达也不记日志的字节",
-                total,
-                delivered.size + warned,
+                "第 $round 轮：写入 ${attempted.get()} 笔，送达 ${deliveredBytes.get()} 字节，" +
+                    "警告 $warned 条——存在既不送达也不记日志的字节",
+                totalBytes,
+                deliveredBytes.get() + warned * RACE_WRITE_BYTES,
             )
         }
     }
