@@ -10,7 +10,7 @@
 - 如 `nix develop --command env TEST_ENV=1 cargo build` 等手动修改环境的行为仅可用于路径探索，不可用于构建结果，也不可作为验收证据。
 - 绝对禁止复制字体及其他类似资源到项目目录，即使非 git 跟踪目录或构建目录亦不允许。
 
-## 构建
+## 构建配置
 
 - 使用 `cargo ndk` 进行 Android 构建，不使用 `cargo zigbuild`。
 - 构建顺序：先构建 `.so`，再构建 APK。APK 构建阶段要求 `jniLibs/` 已填充。运行时如果 APK 缺少 `jniLibs/`，应用将无法正常工作；代码中不得设计降级或其他尝试兼容的行为。出现相关错误时不做处理，亦无须自定义代码在运行时检查 `jniLibs/`。
