@@ -136,4 +136,15 @@
     <string name="shell_entry_activate">激活</string>
     <string name="shell_entry_active">已激活</string>
     <string name="shell_entry_delete">删除</string>
+    <string name="session_progress_indeterminate">任务进行中</string>
+    <string name="session_progress_percent">任务已完成 %1$d%%</string>
+    <string name="session_progress_error">任务出错</string>
+    <string name="session_progress_paused">任务已暂停</string>
+    <string name="config_files">配置文件</string>
+    <string name="config_files_desc">使用外部编辑器修改终端配置文件。重启应用后生效。</string>
+    <string name="config_termux_properties">termux.properties</string>
+    <string name="config_colors_properties">colors.properties</string>
+    <string name="config_edit">编辑</string>
+    <string name="config_edit_failed">无法打开配置文件：%1$s</string>
+    <string name="config_edit_unavailable">没有可用于编辑配置文件的应用</string>
 </resources>
