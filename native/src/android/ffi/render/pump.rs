@@ -35,6 +35,13 @@ pub(crate) fn pump_sessions() {
             if session.take_bell() {
                 events.push(Event::Bell { session_id });
             }
+            if let Some(update) = session.poll_progress() {
+                events.push(Event::Progress {
+                    session_id,
+                    state: update.state.wire_name(),
+                    progress: update.progress,
+                });
+            }
             if let Some(text) = session.poll_clipboard() {
                 events.push(Event::Clipboard { session_id, text });
             }

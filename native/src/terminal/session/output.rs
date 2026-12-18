@@ -349,6 +349,11 @@ impl Session {
         self.clipboard_text.lock().pop_front()
     }
 
+    /// 取走最近一次 OSC 9;4 进度更新；无更新时为 `None`。
+    pub fn poll_progress(&self) -> Option<crate::terminal::ghostty_terminal::ProgressUpdate> {
+        self.terminal.poll_progress_event()
+    }
+
     /// 取走一条待上报的桌面通知 `(标题, 正文)`；无通知时为 None。
     ///
     /// 通知不入会话队列：它可被程序洪泛，而宿主一次能消费多条，故直接取走终端侧
