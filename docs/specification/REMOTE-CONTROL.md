@@ -1,8 +1,7 @@
 # kitty Remote Control
 
 - 使用官方 `kitten` 客户端验证兼容性。
-- 不设安全机制；仅通过 socket 通信，不接受 TTY 转义序列。
-- 使用 Linux abstract socket。
+- 不设安全机制；仅通过 Linux abstract socket 通信，不处理 TTY 转义序列。
 - 设置以下环境变量：
   - `KITTY_LISTEN_ON=unix:@<socket-name>`
   - `KITTY_WINDOW_ID=<window-id>`
@@ -39,7 +38,7 @@
 
 ## 协议层
 
-- 请求与响应均为 DCS 包裹的 JSON，socket 传输使用相同帧格式；请求顶层字段包括 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。
+- 请求与响应均为 DCS 包裹的 JSON，请求顶层字段包括 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。
 - 处理 socket 半包和单连接多请求。
 - 请求与 `get-text` 响应设大小上限，超限返回明确错误。
 - `match` 至少支持 `id:`、`title:`、`cwd:`、`cmdline:`、`state:focused`。

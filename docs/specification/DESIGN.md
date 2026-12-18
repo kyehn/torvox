@@ -112,7 +112,7 @@
   - 提供 Termux 预设选项，使用 <https://github.com/termux/termux-packages/releases/latest>。
   - 提供 Termux Pacman 选项，使用 <https://github.com/termux-pacman/termux-packages/releases/latest>。
   - 原子化替换 `/data/data/com.termux/files/usr/` 目录，下载/安装前目录 `/data/data/com.termux/files/usr-staging` 如果存在则拒绝执行，原 `usr` 重命名为 `usr.xxxxx`（随机后缀），安装完成后旧目录由用户手动删除，不自动删除。
-  - 使用 `context.cacheDir` 保存临时文件。
+  - 使用 `context.cacheDir` 保存临时文件，不自动清除
   - 不限制安装包大小。
   - 不进行任何 SHA-256 校验或其他类似检查，所有文件中亦不得保存此类数据，不考虑传输安全。
   - 尽量避免非必要的文件复制，不得考虑“安装时文件变动”等用户不会做的事。
@@ -122,11 +122,11 @@
   - `postinstall` 等不得运行，不得运行 `termux-bootstrap-second-stage.sh`，不得设计替代或类似流程。一旦运行此类命令如果切换失败选择回滚具有风险。`termux-bootstrap-second-stage.sh` 的运行或失败交给用户处理。
   - 正确处理 SYMLINKS.txt 文件，参考 <https://github.com/termux/termux-docker/blob/7033c7639eb86107a4fdf8b72bd6388c07b1284a/generate.sh#L357> 和 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L30>。
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>。
-- **OSC 133**：开关，默认关闭；开启时监听 OSC 133。
+- **OSC 133**：开关，默认关闭；仅开启时监听 OSC 133。
   - 有标记且有上滑动作时，在右下角（修饰键栏上面）显示上一条/下一条跳转按钮。
   - 长按文本时，如果位于可识别区域，提供“扩选”按钮以覆盖“用户输入”或“命令输出”。
 - **kitty Remote control**：开关，默认关闭。
-- **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建。
+- **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建空文件。
 - **编辑 colors.properties**。
 - **日志等级**：允许调整日志等级和关闭日志，`INFO` 和 `DEBUG` 等无需语言翻译和转换，显示原始信息。
 - **清除应用数据按钮**：清除设置数据、缓存数据等，不得影响 `/data/data/com.termux/files` 目录。
@@ -148,7 +148,7 @@
 - 支持 CJK 字体，比如退格一次一个汉字而不是两次一个汉字。CJK 字体渲染速度应该和英文字体基本一致，退格 CJK 字符的速度应该和英文基本一致，不卡顿。
 - **文本选择**：应该和 Termux 设计一致，终端支持长按文本选择，被长按文本单元格反色，文本左右侧出现可拖动控制柄（可灵活拖动，流畅不卡顿，拖动时菜单隐藏），文本附近显示选项菜单：
   - 长按有内容区域：复制、分享、全选；无可复制文本时不显示复制/分享；选区起点为 OSC 8 超链接时增加打开链接。
-  - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段，如果是“分享”行为时则保存到文件。
+  - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段，如果是“分享”行为时则保存到文本文件（使用 `context.cacheDir` 目录保存）。
   - 长按无内容区域：仅反色该单元格；剪贴板有文本时显示粘贴，无文本时不显示菜单。
   - 控制柄/菜单等样式遵循 Termux 设计和系统样式。
   - 选区随滚动跟随，支持宽字符吸附、交叉交换归属、拖动时隐藏菜单、下缘拖动逐行滚动。
@@ -167,7 +167,7 @@
 - 支持触摸操作。
 - 支持按像素流畅滚动，参考 ghostty-android-terminal 实现。
 - 输入法弹出时终端（包括使用备用屏情况，如 helix 等 tui 应用）正确匹配窗口大小不溢出，无字体拉伸/压扁情况。
-- 拖入文件或剪贴板图片（图片保存到缓存目录）时转换为输入路径。
+- 拖入文件或剪贴板图片（图片保存到 `context.cacheDir` 目录）时转换为输入路径。
 - 支持 OSC 52。
 
 ### Shell
