@@ -190,14 +190,19 @@ DESIGN 不支持双击/三击/多击选择：多次快速轻击 MUST NOT 触发�
 - **WHEN** 点击复制
 - **THEN** 立即写入剪贴板且无需二次确认
 
-#### Scenario: 分享载荷按复制上限截断
+#### Scenario: 分享超限文本写入缓存文件
 
 - **WHEN** 全选大回滚区（整段选区可达数百万字符）后点击分享
-- **THEN** 分享的 `EXTRA_TEXT` 按与复制相同的上限与截断口径（仅取后段）截断，不因超过 Binder 事务上限而崩溃
+- **THEN** 整段文本写入 `context.cacheDir` 下的 `text/plain` 文件，Intent 只带一次性授权的 `content://` URI（`EXTRA_STREAM` 与 `FLAG_GRANT_READ_URI_PERMISSION`），MUST NOT 再把整段文本塞进 `EXTRA_TEXT`，不因超过 Binder 事务上限而崩溃
+
+#### Scenario: 未超限的分享仍走纯文本
+
+- **WHEN** 选区文本长度不超过 `CLIPBOARD_TEXT_MAX_LENGTH` 时点击分享
+- **THEN** Intent 带 `EXTRA_TEXT` 且内容为选区原文，不产生缓存文件
 
 #### Scenario: 截断点不切断代理对
 
-- **WHEN** 复制或分享的截断点恰落在代理对中间
+- **WHEN** 复制的截断点恰落在代理对中间
 - **THEN** 多取一字符保住完整码点，MUST NOT 产出半个代理项（目标应用会显示成替换字符）
 
 #### Scenario: 选区文本解析为空时不显示复制
@@ -387,7 +392,7 @@ URI 的协议 MUST 限于 `http` 与 `https`：OSC 8 的 URI 由远端程序给�
 
 复制 MUST 按折行感知拼接：软换行处 MUST NOT 注入换行符，行尾空白 MUST 按上游格式化裁剪。
 内容超过 `CLIPBOARD_TEXT_MAX_LENGTH` 时 MUST 仅取后段（末段）：选区尾端是最新输出，
-截掉段首才是用户要保留的部分。分享载荷 MUST 按同一上限与同一截断口径处理。
+截掉段首才是用户要保留的部分。分享不做截断：超限时整段写入缓存文件并以内容 URI 传出。
 
 #### Scenario: 软换行不注入换行
 

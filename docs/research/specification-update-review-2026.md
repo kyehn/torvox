@@ -78,13 +78,13 @@
 
 | 切片 | 主要落点 | 关键点与验收 |
 | --- | --- | --- |
-| S1 OSC 7 标题回退（仅问题 1 选择保留时） | `SessionDrawer.kt`、native 标题/pwd 查询或事件桥接、`session-list` 规范与测试 | `libghostty-vt` 的 `pwd()` 返回 shell 发出的原始字节，OSC 7 为 `file://` URI，需做 URI 解码、host 处理和 home 前缀替换；空值、非法 URI、非 `file` scheme 或非本机 host 的来源需定义回退规则；扩展已有会话标题与抽屉测试 |
+| S1 OSC 7 标题回退 | `SessionDrawer.kt`、native 标题/pwd 查询或事件桥接、`session-list` 规范与测试 | `libghostty-vt` 的 `pwd()` 返回 shell 发出的原始字节，OSC 7 为 `file://` URI，需做 URI 解码、host 处理和 home 前缀替换；空值、非法 URI、非 `file` scheme 或非本机 host 的来源需定义回退规则；扩展已有会话标题与抽屉测试 |
 | S2 配置编辑入口 | 设置页、配置仓库、`TerminalDocumentsProvider`、`CONFIG.md` 相关测试 | 明确文件不存在时创建、外部编辑器取消/保存/删除后的行为、返回应用后是否重载；用已有 `TermuxPropertiesRepositoryTest`、`SettingsScreenTest` 覆盖 |
 | S3 分享超长文本保存文件 | `SelectionManager.kt`、缓存目录、分享 URI 授权与清理、`SelectionPayloadLimitTest` | 按问题 5 决定保存条件、文件名、MIME 类型与目录；授予 URI 权限并及时清理；不破坏未超限时的 `text/plain` 分享 |
 | S4 拖入文件与剪贴板图片 | 终端页面拖放/输入桥接、剪贴板读取、缓存目录与测试 | 图片保存到缓存并转换为可输入路径；覆盖拖入文件、非图片、剪贴板为空、权限失败与缓存清理 |
 | S5 OSC 133 | native `run.rs`/效果回调、事件桥接、Kotlin 会话状态与 UI、`get-text` 的 `last_cmd_output`、`osc-coverage` | 使用上游 `on_semantic_prompt`、`RowSemanticPrompt`/`CellSemanticContent` 与选区 `semantic_prompt_boundary`；实现开关默认关闭、上/下一条命令跳转、扩选、无可识别区域与重复事件处理；用 OSC 133 序列做针对性测试 |
 | S6 OSC 9;4 进度条 | native `on_progress_report` 事件桥接、Kotlin 会话状态、`SessionDrawer` 进度条与测试 | 映射 Remove/Set/Error/Indeterminate/Pause 五种状态；明确百分比缺省、会话关闭、切后台、输出结束后的清理；补充进度状态渲染测试 |
-| S7 kitty Remote control | 新增 native socket server/协议解析、会话映射与控制命令、Kotlin 开关与测试 | 先完成安全问题 7 的决定；实现 DCS JSON 请求/响应、半包与单连接多请求、大小上限、错误响应、`match`、`KITTY_LISTEN_ON`/`KITTY_WINDOW_ID`；按问题 2 裁剪命令；用协议帧夹具与真实 `kitten` 客户端互通验证兼容性 |
+| S7 kitty Remote control | 新增 native socket server/协议解析、会话映射与控制命令、Kotlin 开关与测试 | 按现行规范用 Linux abstract socket 与 `KITTY_LISTEN_ON=unix:@<socket-name>`；实现 DCS JSON 请求/响应、半包与单连接多请求、大小上限、错误响应、`match`、`KITTY_WINDOW_ID`；用协议帧夹具与真实 `kitten` 客户端互通验证兼容性 |
 
 ### Phase 3：验证与收尾
 
@@ -109,6 +109,15 @@
 | Q7 远程控制安全边界 | 不用 abstract socket；改用应用私有目录下的文件系统 socket，目录 `0700`、socket `0600`，开关默认关闭 | `DESIGN.md` 设置节与 `REMOTE-CONTROL.md` 首节 |
 
 Phase 1 随之完成：`BUILD.md` 同名标题已修（`## 构建` → `## 构建配置`）；`REMOTE-CONTROL.md` 的 `get-text` 已写明字段名为 `extent`。
+
+### 裁定回退与现行口径（2026-12-18）
+
+`docs(specification): 消除规范冲突并明确边界`（提交 `d33f6d1f`）已被 `c6a50082` 整体回退，随后 `86a2ee85` 按目标提交措辞补回 `CONFIG.md` 的总约束、`DESIGN.md` 的 OSC 133/配置编辑/分享与拖入文件条，以及 `REMOTE-CONTROL.md` 的 abstract socket 表述。`docs/specification/` 是现行行为的唯一准绳，故实现按回退后的口径：
+
+- OSC 7 标题回退保留：标题优先 OSC 0/2，缺失时用 OSC 7 并把 home 换成 `~`；`openspec/specs/session-list/` 的「不得使用 OSC 7」随之作废（切片 S1）。
+- kitty Remote Control 使用 Linux abstract socket，`KITTY_LISTEN_ON=unix:@<socket-name>`；文件系统 socket 方案随回退失效（切片 S7）。
+- 拖入文件与剪贴板图片按现行条落地：图片保存到 `context.cacheDir` 目录并转换为输入路径（切片 S4）；单文件大小上限、缓存总量与过期清理未在现行规范中声明，不额外实现。
+- OSC 133 与 OSC 9;4 的现行条只声明开关与交互，实现复用上游 `on_semantic_prompt` 与 `on_progress_report`，不重复实现 Ghostty 已有功能。
 
 **Q1 · OSC 7 标题回退**
 `DESIGN.md` 要求标题缺失时使用 OSC 7，并替换 home 前缀；这与 `session-list` 的 MUST NOT 及现有 `SessionDrawer.kt` 冲突。应保留新行为并同步修改规范、实现与测试，还是恢复旧约束？
@@ -148,6 +157,7 @@ Phase 1 随之完成：`BUILD.md` 同名标题已修（`## 构建` → `## 构�
 ## 八、结论与后续
 
 - 规范文档的命名与文字整理已完成；`docs/specification/` 7 份文档通过 markdownlint。
-- 目标提交中新声明的能力与现有实现之间的差距已全部裁定（见第六节裁定结果）：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）。前者的规范侧已随 `docs(specification): 消除规范冲突并明确边界` 修正，`BUILD.md` 同名标题已按格式修正处理；后者的实现按 Phase 2 分切片进行。
-- 上游 `libghostty-vt` 已提供 OSC 133 与 OSC 9;4 所需回调与语义数据，实现应优先复用这些能力，而非自建解析器；OSC 7 经 Q1 裁定不采用（标题只来自 OSC 0/2）。
-- Phase 2 的实现切片按第六节裁定后的边界推进：每片独立测试、提交并推送，并同步 `openspec/specs/` 的现行规范。
+- 目标提交中新声明的能力与现有实现之间的差距已全部裁定（见第六节裁定结果）：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）。裁定的规范侧改动已被 `c6a50082` 回退，现行口径见第六节「裁定回退与现行口径」；`BUILD.md` 同名标题已按格式修正处理。
+- 已落地切片：S2 配置编辑入口（外部编辑器经 DocumentsProvider 修改配置文件）、S3 分享超长文本写入缓存文件并授予一次性内容 URI、S6 OSC 9;4 进度条；未落地切片：S1 OSC 7 标题回退、S4 拖入文件与剪贴板图片、S5 OSC 133、S7 kitty Remote control。
+- 上游 `libghostty-vt` 已提供 OSC 133 与 OSC 9;4 所需回调与语义数据，实现应优先复用这些能力，而非自建解析器；OSC 7 标题回退按现行规范实现（标题优先 OSC 0/2，缺失时用 OSC 7）。
+- Phase 2 的实现切片按现行规范推进：每片独立测试、提交并推送，并同步 `openspec/specs/` 的现行规范。
