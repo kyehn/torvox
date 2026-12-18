@@ -15,7 +15,7 @@
 - `launch`、`new-window` 均新建会话，不支持分屏和新建 OS window。
 - `focus-window` / `focus-tab` 均切换会话。
 - `close-window` / `close-tab` 均关闭会话。
-- `set-window-title` / `set-tab-title` 均设置会话标题。
+- `set-window-title` / `set-tab-title` 等不支持。
 - tab/window ID 在应用生命周期内不复用。
 
 ## 支持的命令子集
