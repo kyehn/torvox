@@ -336,6 +336,8 @@ pub(crate) struct RunConfig {
     /// 响铃是「发生过」语义——帧内连响多次只报一次，单原子量即足够，
     /// 不需要像剪贴板那样保序保量的通道。
     pub(crate) bell_flag: Arc<AtomicBool>,
+    /// OSC 9;4 进度上报的最近值锁存，宿主每帧取走。
+    pub(crate) progress_report: Arc<super::progress::ProgressReportState>,
     /// VT 线程置位表示 `Terminal::resize` 失败（网格未真正改尺寸）。
     pub(crate) resize_failed: Arc<AtomicBool>,
     /// VT 线程忙标记：存「自忙起时刻」的单调纳秒读数，0 = 空闲等待。

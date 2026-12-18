@@ -18,6 +18,7 @@ struct EffectHandlers {
     clipboard_tx: flume::Sender<(String, String)>,
     notification_queue: Arc<NotificationQueue>,
     bell_flag: Arc<std::sync::atomic::AtomicBool>,
+    progress_report: Arc<super::super::progress::ProgressReportState>,
     cell_size_px: Arc<(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32)>,
     truncation_log: crate::slow_log::CountedLogThrottle,
     drop_log: crate::slow_log::CountedLogThrottle,
@@ -34,6 +35,42 @@ impl libghostty_vt::effect::OnBell for EffectHandlers {
     /// 响铃只置无锁标志，收割方每帧取走复位；原子量恰好满足无阻塞要求。
     fn on_bell(&mut self, _terminal: &Terminal<'_>) {
         self.bell_flag.store(true, Ordering::Release);
+    }
+}
+
+impl libghostty_vt::effect::OnProgressReport for EffectHandlers {
+    /// OSC 9;4 进度：只保留最近值，宿主每帧取走；上游省略百分比的 set 视为不确定。
+    fn on_progress_report<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        report: libghostty_vt::effect::ProgressReport<'t>,
+    ) {
+        let Ok(reported) = report.state() else {
+            log::warn!("ghostty_terminal: OSC 9;4 progress reported an unknown state");
+            return;
+        };
+        let state = match reported {
+            libghostty_vt::effect::ProgressState::Remove => super::super::ProgressState::Remove,
+            libghostty_vt::effect::ProgressState::Set => super::super::ProgressState::Set,
+            libghostty_vt::effect::ProgressState::Error => super::super::ProgressState::Error,
+            libghostty_vt::effect::ProgressState::Indeterminate => {
+                super::super::ProgressState::Indeterminate
+            }
+            libghostty_vt::effect::ProgressState::Pause => super::super::ProgressState::Pause,
+            _ => {
+                log::warn!("ghostty_terminal: OSC 9;4 progress state missing from this binding");
+                return;
+            }
+        };
+        // 上游已把百分比钳制到 0..=100；Remove/Indeterminate 不携带数值。
+        let progress = match state {
+            super::super::ProgressState::Remove | super::super::ProgressState::Indeterminate => {
+                None
+            }
+            _ => report.progress(),
+        };
+        let update = super::super::ProgressUpdate { state, progress };
+        self.progress_report.record(update);
     }
 }
 
@@ -394,6 +431,7 @@ impl super::GhosttyTerminal {
             clipboard_tx: config.clipboard_tx.clone(),
             notification_queue: Arc::clone(&config.notification_queue),
             bell_flag: Arc::clone(&config.bell_flag),
+            progress_report: Arc::clone(&config.progress_report),
             cell_size_px: Arc::clone(&config.cell_size_px),
             // 两类诊断各持一把带计数的闸门：它们是不同的事（负载被截断、写入被丢弃），
             // 共用一把会让先到的诊断吞掉后到的次数。两者都在可被程序洪泛的路径上，
@@ -406,6 +444,7 @@ impl super::GhosttyTerminal {
         effects
             .with_on_pty_write()?
             .with_on_bell()?
+            .with_on_progress_report()?
             .with_on_clipboard_write()?
             .with_on_desktop_notification()?
             .with_on_size()?;

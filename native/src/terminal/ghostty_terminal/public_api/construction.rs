@@ -94,6 +94,8 @@ impl GhosttyTerminal {
         let mouse_tracking_active_for_run = Arc::clone(&mouse_tracking_active);
         let bell_flag = Arc::new(AtomicBool::new(false));
         let bell_flag_for_run = Arc::clone(&bell_flag);
+        let progress_report = Arc::new(super::super::progress::ProgressReportState::default());
+        let progress_report_for_run = Arc::clone(&progress_report);
         let resize_failed = Arc::new(AtomicBool::new(false));
         let resize_failed_for_run = Arc::clone(&resize_failed);
         let vt_busy_since_nanos = Arc::new(AtomicU64::new(0));
@@ -137,6 +139,7 @@ impl GhosttyTerminal {
                         alt_screen_active: alt_screen_active_for_run,
                         mouse_tracking_active: mouse_tracking_active_for_run,
                         bell_flag: bell_flag_for_run,
+                        progress_report: progress_report_for_run,
                         resize_failed: resize_failed_for_run,
                         vt_busy_since_nanos: vt_busy_since_nanos_for_run,
                         cell_size_px: cell_size_px_for_run,
@@ -184,6 +187,7 @@ impl GhosttyTerminal {
             alt_screen_active,
             mouse_tracking_active,
             bell_flag,
+            progress_report,
             resize_failed,
             vt_busy_since_nanos,
             latest_scroll_request_id: AtomicU64::new(0),

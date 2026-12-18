@@ -21,6 +21,19 @@ impl GhosttyTerminal {
         self.notification_queue.pop()
     }
 
+    /// 取走最近一次 OSC 9;4 进度上报；无待处理更新时为 None。
+    pub fn poll_progress_event(&self) -> Option<super::super::ProgressUpdate> {
+        self.progress_report.take()
+    }
+
+    /// 清除进度锁存并排入一条 Remove 上报（会话 reset 用）。
+    pub(crate) fn clear_progress(&self) {
+        self.progress_report.record(super::super::ProgressUpdate {
+            state: super::super::ProgressState::Remove,
+            progress: None,
+        });
+    }
+
     /// 取走响铃标志：自上次取走后终端收到过 BEL 返回 `true`，同时复位。
     /// 收割方每帧调用一次，取走即消费——重复取不会重放。
     pub(crate) fn take_bell(&self) -> bool {
