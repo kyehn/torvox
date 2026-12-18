@@ -44,6 +44,33 @@ class PollEventTest {
     }
 
     @Test
+    fun `progress event decodes with state and optional percent`() {
+        val set: PollEvent =
+            pollEventJson.decodeFromString(
+                """{"event":"progress","session_id":4,"state":"set","progress":42}""",
+            )
+        assertEquals(PollEvent.Progress(sessionId = 4L, state = "set", progress = 42), set)
+        val remove: PollEvent =
+            pollEventJson.decodeFromString(
+                """{"event":"progress","session_id":4,"state":"remove","progress":null}""",
+            )
+        assertEquals(PollEvent.Progress(sessionId = 4L, state = "remove", progress = null), remove)
+    }
+
+    @Test
+    fun `progress event missing state is rejected`() {
+        try {
+            val decoded =
+                pollEventJson.decodeFromString<PollEvent>(
+                    """{"event":"progress","session_id":4,"progress":42}""",
+                )
+            throw AssertionError("missing state must throw, decoded $decoded")
+        } catch (_: kotlinx.serialization.SerializationException) {
+            // State is required: defaulting to remove would silently hide a task bar.
+        }
+    }
+
+    @Test
     fun `unknown fields are ignored`() {
         val event: PollEvent =
             pollEventJson.decodeFromString("""{"event":"clipboard","session_id":1,"text":"x","future_field":42}""")
@@ -67,6 +94,7 @@ class PollEventTest {
                 """{"event":"bell","session_id":1}""",
                 """{"event":"clipboard_read","session_id":1,"request_id":2,"selection":"x"}""",
                 """{"event":"desktop_notification","session_id":1,"title":"","body":"x"}""",
+                """{"event":"progress","session_id":1,"state":"set","progress":10}""",
             )
         samples.forEach { sample ->
             // Decoding succeeding is the assertion: a missing/renamed

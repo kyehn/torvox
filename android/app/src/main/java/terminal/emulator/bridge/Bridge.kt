@@ -5,6 +5,8 @@ import android.view.KeyEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import terminal.emulator.SessionProgress
+import terminal.emulator.decodeSessionProgress
 import terminal.emulator.input.KeyModifiers
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.settings.TermuxProperties
@@ -388,6 +390,8 @@ class Bridge(private val config: TerminalConfig) {
         val sessionId: Long = 0L,
         /** 本帧有会话收到 BEL（终端响铃）。 */
         val bell: Boolean = false,
+        /** 本帧收到的 OSC 9;4 进度更新，按序；[ProgressEvent.progress] 为 null 表示清除。 */
+        val progressEvents: List<ProgressEvent> = emptyList(),
         val clipboardReads: List<ClipboardRequest> = emptyList(),
         // 本帧见到的全部退出事件，按序。上方单槽字段只描述首个退出；
         // 同帧多余退出必须从该列表回收，否则会泄漏（原生 exit_reported 在推送时置位且不重发）。
@@ -407,6 +411,8 @@ class Bridge(private val config: TerminalConfig) {
             sessionId = if (later.exit && !exit) later.sessionId else sessionId,
             // 响铃是「本帧发生过」的标记：任一事件带响铃即成立。
             bell = bell || later.bell,
+            // 进度按到达顺序累加，后到的值覆盖先到的值。
+            progressEvents = progressEvents + later.progressEvents,
             // 请求事件累加：每个都带不同的 request_id，必须且只能分发一次。
             clipboardReads = clipboardReads + later.clipboardReads,
             exits = exits + later.exits,
@@ -420,6 +426,9 @@ class Bridge(private val config: TerminalConfig) {
     )
 
     data class ClipboardRequest(val sessionId: Long, val requestId: Long, val selection: String = "")
+
+    /** 一条已解码的 OSC 9;4 进度更新；[progress] 为 null 时清除该会话进度。 */
+    data class ProgressEvent(val sessionId: Long, val progress: SessionProgress?)
 
     fun pollAll(): PollResult {
         // 每帧最多排空 MAX_EVENTS_PER_POLL 个事件，使积压在几帧内消化而非每帧只取一个。
@@ -483,6 +492,18 @@ class Bridge(private val config: TerminalConfig) {
         is PollEvent.Bell -> {
             // sessionId 不参与：响铃无归属语义（不回收会话），只标记「这一帧响过」。
             PollResult(bell = true)
+        }
+
+        is PollEvent.Progress -> {
+            PollResult(
+                progressEvents =
+                listOf(
+                    ProgressEvent(
+                        sessionId = event.sessionId,
+                        progress = decodeSessionProgress(event.state, event.progress),
+                    ),
+                ),
+            )
         }
 
         is PollEvent.ClipboardRead -> {
