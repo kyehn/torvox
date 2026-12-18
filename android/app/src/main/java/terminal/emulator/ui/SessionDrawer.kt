@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -46,6 +47,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -57,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import terminal.emulator.R
 import terminal.emulator.SessionInfo
+import terminal.emulator.SessionProgress
 import terminal.emulator.settings.ShellEntry
 
 /** 抽屉里每个会话的关闭按钮 testTag 前缀：测试据此关闭指定会话，无需按位置猜节点。 */
@@ -132,6 +136,7 @@ fun SessionDrawer(
                     )
                 SessionItem(
                     label = label,
+                    progress = session.progress,
                     isActive = session.sessionId == activeSessionId,
                     closeTestTag = "$CLOSE_SESSION_TAG_PREFIX${session.sessionId}",
                     onClick = {
@@ -312,6 +317,7 @@ internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedStrin
 @Composable
 private fun SessionItem(
     label: AnnotatedString,
+    progress: SessionProgress?,
     isActive: Boolean,
     closeTestTag: String,
     onClick: () -> Unit,
@@ -343,14 +349,19 @@ private fun SessionItem(
                 .background(if (isActive) accent else textColor.copy(alpha = 0.4f)),
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = label,
-            color = labelColor,
-            fontSize = 14.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = labelColor,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (progress != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                SessionItemProgress(progress = progress, accent = accent, textColor = textColor)
+            }
+        }
         Icon(
             imageVector = Icons.Default.Close,
             contentDescription = stringResource(R.string.cd_close_session),
@@ -364,6 +375,64 @@ private fun SessionItem(
                 .padding(2.dp),
         )
     }
+}
+
+/**
+ * 会话条目底部的 OSC 9;4 进度呈现。
+ *
+ * 确定/不确定进度使用 [LinearProgressIndicator]（不确定态自带动画，不只靠颜色）；
+ * Error/Pause 显示不同文案，避免仅靠颜色区分。进度百分比与状态由语义描述提供给读屏。
+ */
+@Composable
+private fun SessionItemProgress(progress: SessionProgress, accent: Color, textColor: Color) {
+    when (progress) {
+        is SessionProgress.Determinate -> {
+            val description = stringResource(R.string.session_progress_percent, progress.percent)
+            LinearProgressIndicator(
+                progress = { progress.percent / 100f },
+                modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .semantics { contentDescription = description },
+                color = accent,
+                trackColor = textColor.copy(alpha = 0.2f),
+            )
+        }
+        SessionProgress.Indeterminate -> {
+            val description = stringResource(R.string.session_progress_indeterminate)
+            LinearProgressIndicator(
+                modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .height(3.dp)
+                    .semantics { contentDescription = description },
+                color = accent,
+                trackColor = textColor.copy(alpha = 0.2f),
+            )
+        }
+        is SessionProgress.Error ->
+            SessionProgressStatusText(
+                text = stringResource(R.string.session_progress_error),
+                color = textColor,
+            )
+        is SessionProgress.Paused ->
+            SessionProgressStatusText(
+                text = stringResource(R.string.session_progress_paused),
+                color = textColor,
+            )
+    }
+}
+
+@Composable
+private fun SessionProgressStatusText(text: String, color: Color) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 11.sp,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 @Composable
