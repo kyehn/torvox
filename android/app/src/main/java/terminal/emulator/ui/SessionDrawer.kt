@@ -399,6 +399,7 @@ private fun SessionItemProgress(progress: SessionProgress, accent: Color, textCo
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
+
         SessionProgress.Indeterminate -> {
             val description = stringResource(R.string.session_progress_indeterminate)
             LinearProgressIndicator(
@@ -411,11 +412,13 @@ private fun SessionItemProgress(progress: SessionProgress, accent: Color, textCo
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
+
         is SessionProgress.Error ->
             SessionProgressStatusText(
                 text = stringResource(R.string.session_progress_error),
                 color = textColor,
             )
+
         is SessionProgress.Paused ->
             SessionProgressStatusText(
                 text = stringResource(R.string.session_progress_paused),

@@ -66,13 +66,13 @@ class SessionMetaMergeTest {
         val merged =
             mergeSessionMetas(
                 previous =
-                    listOf(
-                        SessionInfo(
-                            sessionId = 1L,
-                            title = "shell",
-                            progress = SessionProgress.Determinate(42),
-                        ),
+                listOf(
+                    SessionInfo(
+                        sessionId = 1L,
+                        title = "shell",
+                        progress = SessionProgress.Determinate(42),
                     ),
+                ),
                 sessionIds = listOf(1L),
                 titles = arrayOf("build"),
             )

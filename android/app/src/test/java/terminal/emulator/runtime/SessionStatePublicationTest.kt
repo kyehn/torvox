@@ -72,9 +72,15 @@ class SessionStatePublicationTest {
         val state =
             RuntimeState(sessionIds = listOf(1L, 2L)).mergeProgressEvents(
                 listOf(
-                    terminal.emulator.bridge.Bridge.ProgressEvent(1L, terminal.emulator.SessionProgress.Determinate(10)),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(
+                        1L,
+                        terminal.emulator.SessionProgress.Determinate(10),
+                    ),
                     terminal.emulator.bridge.Bridge.ProgressEvent(2L, terminal.emulator.SessionProgress.Indeterminate),
-                    terminal.emulator.bridge.Bridge.ProgressEvent(1L, terminal.emulator.SessionProgress.Determinate(80)),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(
+                        1L,
+                        terminal.emulator.SessionProgress.Determinate(80),
+                    ),
                     terminal.emulator.bridge.Bridge.ProgressEvent(2L, null),
                     terminal.emulator.bridge.Bridge.ProgressEvent(9L, terminal.emulator.SessionProgress.Paused(50)),
                 ),
