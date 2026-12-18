@@ -51,7 +51,7 @@ Android 构建机上不存在预装的 Ghostty 系统库，因此本仓必须显
 
 ### 2.4 锁文件影响
 
-新增 31 个锁项，全部来自 `vendored` 的构建期依赖链：`ureq`／`ureq-proto`／`rustls`／`aws-lc-rs`／`ring`／`webpki-roots`（下载）、`sha2`／`digest`（校验）、`tar`／`flate2`／`xattr`／`filetime`（解包）、`cmake`／`jobserver`／`cc`（`aws-lc-sys` 原生构建）。这些是 `libghostty-vt-sys` 的 `build-dependencies`，不进入本仓产物的运行时依赖面。无条目被移除。
+锁文件新增 30 个条目（290 → 320），全部来自 `vendored` 的构建期依赖链：`ureq`／`ureq-proto`／`rustls`／`aws-lc-rs`／`ring`／`webpki-roots`（下载与 TLS）、`sha2`／`digest`（哈希校验）、`tar`／`xattr`／`filetime`（解包）、`cmake`／`jobserver`／`aws-lc-sys`（`aws-lc-rs` 原生构建）及其传递依赖。`flate2` 与 `cc` 在本仓锁文件中原本已有（由其它依赖引入），本次只是被 `vendored` 复用，无新增条目。这些都是 `libghostty-vt-sys` 的 `build-dependencies`，不进入本仓产物的运行时依赖面。无条目被移除。
 
 ## 三、VT 语义面变化与本仓消费面
 
