@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import terminal.emulator.BuildConfig
 import terminal.emulator.R
+import terminal.emulator.SessionProgress
 import terminal.emulator.TransientMessageChannel
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.NativeBridge
@@ -110,7 +111,27 @@ data class RuntimeState(
      */
     val sessionIds: List<Long> = emptyList(),
     val scrollResetEpoch: Long = 0L,
+    /** 各会话最近一次 OSC 9;4 进度状态；会话不在 [sessionIds] 时同步回收。 */
+    val sessionProgress: Map<Long, SessionProgress> = emptyMap(),
 )
+
+/**
+ * 把一帧事件里的进度更新按到达顺序应用到运行期状态，只保留仍在 [sessionIds] 的会话。
+ *
+ * 已关闭会话的进度更新直接忽略（关闭后不应复活进度条）；[Bridge.ProgressEvent.progress]
+ * 为 null 表示清除该会话条目。
+ */
+internal fun RuntimeState.mergeProgressEvents(events: List<Bridge.ProgressEvent>): RuntimeState {
+    if (events.isEmpty()) return this
+    val known = sessionIds.toSet()
+    val relevant = events.filter { it.sessionId in known }
+    if (relevant.isEmpty()) return this
+    val updated = sessionProgress.toMutableMap()
+    for (event in relevant) {
+        if (event.progress == null) updated.remove(event.sessionId) else updated[event.sessionId] = event.progress
+    }
+    return copy(sessionProgress = updated)
+}
 
 /**
  * 会话状态的**同源快照**。
@@ -142,6 +163,8 @@ internal fun publishSessionState(
             isRunning = taken.isRunning,
             activeSessionId = taken.activeSessionId,
             sessionIds = taken.sessionIds,
+            // 关闭或 reset 后不再保留这些会话的进度状态；仍在的会话由后续事件更新。
+            sessionProgress = current.sessionProgress.filterKeys { it in taken.sessionIds },
             // 标题是**某个**会话的属性：活动会话换了（或一个都不剩）就清掉旧标题，
             // 真实标题由随后的异步刷新填回（见 TerminalRuntime.scheduleActiveSessionTitleRefresh）。
             title = if (taken.activeSessionId != current.activeSessionId || taken.activeSessionId == 0L) {
@@ -1115,6 +1138,9 @@ constructor(
          * 此处的异常绝不能跳过循环的逐帧簿记（调用方把我们包在外层 try 中）。
          */
         fun handle(poll: Bridge.PollResult) {
+            if (poll.progressEvents.isNotEmpty()) {
+                runtimeState.update { it.mergeProgressEvents(poll.progressEvents) }
+            }
             if (poll.bell) {
                 // 帧内多次响铃已折叠成一个布尔，执行器再按 `bell-character` 限频。
                 bellPlayer.ring(termuxProperties.configuration.value.properties.bellCharacter)

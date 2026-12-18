@@ -67,6 +67,46 @@ class SessionStatePublicationTest {
         assertTrue(!published.isRunning)
     }
 
+    @Test
+    fun `progress events update known sessions in order and remove hides the bar`() {
+        val state =
+            RuntimeState(sessionIds = listOf(1L, 2L)).mergeProgressEvents(
+                listOf(
+                    terminal.emulator.bridge.Bridge.ProgressEvent(1L, terminal.emulator.SessionProgress.Determinate(10)),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(2L, terminal.emulator.SessionProgress.Indeterminate),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(1L, terminal.emulator.SessionProgress.Determinate(80)),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(2L, null),
+                    terminal.emulator.bridge.Bridge.ProgressEvent(9L, terminal.emulator.SessionProgress.Paused(50)),
+                ),
+            )
+        org.junit.Assert.assertEquals(
+            mapOf(1L to terminal.emulator.SessionProgress.Determinate(80)),
+            state.sessionProgress,
+        )
+    }
+
+    @Test
+    fun `publishing session list prunes progress of closed sessions`() {
+        val state =
+            MutableStateFlow(
+                RuntimeState(
+                    sessionIds = listOf(1L, 2L),
+                    sessionProgress =
+                    mapOf(
+                        1L to terminal.emulator.SessionProgress.Determinate(20),
+                        2L to terminal.emulator.SessionProgress.Error(50),
+                    ),
+                ),
+            )
+        publishSessionState(state, Any()) {
+            SessionStateSnapshot(isRunning = true, activeSessionId = 1L, sessionIds = listOf(1L))
+        }
+        org.junit.Assert.assertEquals(
+            mapOf(1L to terminal.emulator.SessionProgress.Determinate(20)),
+            state.value.sessionProgress,
+        )
+    }
+
     /**
      * 并发改写会话集合时，发布出去的活动会话 MUST 始终是发布出去的列表的一员。
      *
