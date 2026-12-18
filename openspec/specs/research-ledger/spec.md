@@ -6,7 +6,7 @@
 位置）与逐份处置中补齐的可执行句去向都逐条留档，使「读全一份报告 → 判入去向 →
 补规范或代码 → 删除该份」的过程可脱离总体叙述独立复核。落点可以指向其它能力
 
-原 `docs/research/` 下已退役的 118 份研究文档已整体删除，下列索引行是这批研究结论的唯一常驻载体；另有一份在库报告 `docs/research/specification-update-review-2026.md` 按索引协议登记。
+原 `docs/research/` 下已退役的 118 份研究文档已整体删除，下列索引行是这批研究结论的唯一常驻载体；另有两份在库报告 `docs/research/specification-update-review-2026.md` 与 `docs/research/libghostty-vt-1.1.0-upgrade-review-2026.md` 按索引协议登记。
 
 ## Requirements
 
@@ -32,9 +32,10 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 `rex-protocol-support-2026.md`、`rust-dependency-survey-2026.md`、
 `terminal-performance-comparison-2026.md`、`verification-tooling-2026.md` 与
 `warp-terminal-research-2026.md`）同批删除并登记，合计 118 份；
-索引表是这批研究的**唯一常驻载体**。上述 118 份之外另有 1 份在库报告
-`docs/research/specification-update-review-2026.md`（2026-12-16 入库），在库报告须先在
-索引表与补齐行台账登记；其日后删除仍须满足索引完整前置条件。
+索引表是这批研究的**唯一常驻载体**。上述 118 份之外另有 2 份在库报告——
+`docs/research/specification-update-review-2026.md`（2026-12-16 入库）与
+`docs/research/libghostty-vt-1.1.0-upgrade-review-2026.md`（2026-12-18 入库）——
+在库报告须先在索引表与补齐行台账登记；其日后删除仍须满足索引完整前置条件。
 
 #### Scenario: 索引外的补充事实
 
@@ -93,7 +94,7 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 
 - **WHEN** 研究报告以文件形式入库
 - **THEN** 该报告 MUST 在同批改动内补上以文件名为键的索引行与补齐行，索引完整 MUST 仍是其日后删除的前置条件
-- **AND** 计数 MUST 分列已退役与在库两份：已退役 118 份，其索引表仍是那批研究的唯一常驻载体（最后入库的 6 份——`extensibility-and-remote-backends-2026.md`、`rex-protocol-support-2026.md`、`rust-dependency-survey-2026.md`、`terminal-performance-comparison-2026.md`、`verification-tooling-2026.md` 与 `warp-terminal-research-2026.md`——已随该目录整体删除，其结论由同键索引行与补齐行承接）；在库 1 份——`specification-update-review-2026.md`（2026-12-16 入库），已按下条补齐索引行与补齐行
+- **AND** 计数 MUST 分列已退役与在库两份：已退役 118 份，其索引表仍是那批研究的唯一常驻载体（最后入库的 6 份——`extensibility-and-remote-backends-2026.md`、`rex-protocol-support-2026.md`、`rust-dependency-survey-2026.md`、`terminal-performance-comparison-2026.md`、`verification-tooling-2026.md` 与 `warp-terminal-research-2026.md`——已随该目录整体删除，其结论由同键索引行与补齐行承接）；在库 2 份——`specification-update-review-2026.md`（2026-12-16 入库）与 `libghostty-vt-1.1.0-upgrade-review-2026.md`（2026-12-18 入库），已按下条补齐索引行与补齐行
 
 索引表如下。
 
@@ -219,6 +220,7 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 | `终端模拟器生态深度研究报告.md` | 生态深度报告：S/A/B/C 评级、五条 VT 路线、跨仓扫描 | 已处置：评级语义归本条「生态参照面组行」定义；路线与扫描结论归本条「生态内其余仍需对照的结论」段 | 本条「生态扫描中仍作为判断依据保留的事实」段与「原 `ecosystem.md` 的 S/A/B/C 参照面评级」段；本表各行 |
 | `ecosystem.md` | 生态参考与测试边界（参照面评级、禁止项、测试边界） | 内容已并入：参照面评级 → 本表「实质」列（评级语义与「生态参照面组行」定义见本条正文）；禁止项 → 本条「禁止项三条保留」段；测试边界 → `terminal-state-regression`「上游 VT 语义不由本仓测试覆盖」；参照面表的可落地项按名落点（`pty-lifecycle` 收 `IUTF8`／像素 winsize／前台组收尾，`text-search` 收搜索上限与两层高亮，`settings-propagation` 收 live／spawn-time，`render-stability` 收键盘动画期不暂停，通知常驻归 `docs/specification/DESIGN.md` 软件节），其余 → 「参照面与反面做法收敛补齐行」 | 本表；`pty-lifecycle`；`text-search`；`settings-propagation`；`render-stability`；「参照面与反面做法收敛补齐行」；`terminal-state-regression` |
 | `specification-update-review-2026.md` | 2026-12-16 规范更新审查：`docs/specification/` 文件名大小写判定与 7 份规范文字整理；目标提交新增的 OSC 133、kitty Remote control、配置编辑、分享文件、拖入文件与剪贴板图片、OSC 52、OSC 7 标题回退、OSC 9;4 进度条逐项核对现状；kitty Remote Control 协议一手核对（含 `get-text` 字段修正、`libghostty-vt` 上游回调能力与安全边界） | 文件名统一为全大写 `REMOTE-CONTROL.md`，规范文字整理完成且语义保留；OSC 7 标题回退与 `session-list` 规范及实现直接冲突；OSC 133、Remote control、分享文件、拖入图片、OSC 9;4 进度条已在 `DESIGN.md` 声明但实现与能力规范未落地；另发现 `REMOTE-CONTROL.md` 的 `get-text` 字段名错误、`BUILD.md` 同名标题与远程控制 abstract socket 安全边界待决；提出 7 项必要问题（均附推荐答案）待维护者裁定 | `docs/specification/` 全部 7 份文档；`openspec/specs/session-list/spec.md`；`openspec/specs/osc-coverage/spec.md`；`openspec/specs/documents-provider/spec.md`；`android/app/src/main/java/terminal/emulator/TerminalDocumentsProvider.kt`；`SelectionManager.kt`；`SessionDrawer.kt`；`native/src/terminal/output_processor.rs`；本报告正文 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 2026-12-18 依赖升级研究：`libghostty-vt` rev 由 `89a9fb1f` 升到 `67595247`（Ghostty VT 1.0.2 → 1.1.0）的构建路径、VT 语义面与破坏性变更核对 | 已核结，结论为「该变更成立且必要」：上游把 `libghostty-vt-sys` 的默认 feature 从 `["vendored"]` 改为空、默认路径改走 pkg-config 查找已安装的系统库，而 Android 构建机上不存在该库，故必须显式启用 `vendored`；启用后取得源码的路径由「整仓 `git clone`」改为「下载官方发布包并校验固定 SHA-256」，在体积、确定性与失败可诊断性上均优于旧路径。本仓既有调用面无破坏性变更，构建、静态检查、1061 条 Rust 测试与 arm64-v8a／x86_64 release 交叉编译全绿 | `native/Cargo.toml` 的 `libghostty-vt` 依赖行；上游 `crates/libghostty-vt-sys/Cargo.toml` 与 `build.rs` 的两个 rev 对照；`openspec/specs/code-health/spec.md`「上游 API 取用判定登记」；本报告正文 |
 
 上表首 6 行键为曾现役、后随 `docs/research/` 整体删除的 6 份综合研究报告，
 其结论由同键索引行承接；其余各行为更早退役报告的索引。
@@ -245,7 +247,7 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 `PROHIBITED` 明禁／仅参照）；同一份的补齐行 MUST 与该份的删除同批提交，
 MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个键、187 行，与当时的
 `tasks.md` 逐份声明的「补齐行 N 条」之和相等；其后 6 份自产研究报告补 81 行，
-现表共 111 个键、269 行。归档变更 `tasks.md` 的逐份声明此后删去
+现表共 112 个键、275 行。归档变更 `tasks.md` 的逐份声明此后删去
 `28-复审循环与残留问题收敛.md` 一项（原 4 条），本表另经去重合并，故两者的键数与
 条数不再逐项相等，以本表为常驻载体。
 
@@ -533,6 +535,12 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `specification-update-review-2026.md` | 拖入文件与剪贴板图片转换为输入路径，图片保存到缓存目录 | 未发现拖放监听、剪贴板图片读取或缓存文件实现；待回答报告问题 5 后补实现与测试 |
 | `specification-update-review-2026.md` | OSC 133 标记、上一条/下一条跳转、扩选与 `get-text` 的 `last_cmd_output` | 默认关闭开关已写入 `DESIGN.md`；未发现原生事件桥接或交互实现，`libghostty-vt` 已提供 `on_semantic_prompt`、行/单元语义状态与选区 `semantic_prompt_boundary` 但本仓未消费；待回答报告问题 4 后补原生事件与手势/选择交互 |
 | `specification-update-review-2026.md` | OSC 9;4 进度条显示 | 会话列表无进度条实现；`libghostty-vt` 已提供 `on_progress_report` 与 Remove/Set/Error/Indeterminate/Pause 五种状态但本仓未接线；待回答报告问题 6 后补状态语义与界面 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | `libghostty-vt-sys` 的默认 feature 由 `["vendored"]` 改为空，默认路径改走 pkg-config 查找已安装的系统库 | 已落地：`native/Cargo.toml` 显式写出 `features = ["vendored"]`，Android 构建机上不存在预装 Ghostty 系统库，不显式启用则构建脚本必然 panic；依据登记于 `code-health`「上游 API 取用判定登记」 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | `vendored` 取得源码的路径由「整仓 `git clone`」改为「下载官方发布包并校验固定 SHA-256」 | 已落地并留档：上游 `build.rs` 固定 SHA-256 `e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570`，实测构建缓存中的发布包哈希与该值一致；解包目录写 `.complete` stamp，命中即跳过下载 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 冷构建需要访问上游发布服务，构建期强制网络 | 登记为构建环境前提：不引入镜像、缓存代理或静默降级（上游构建脚本在下载或校验失败时直接 panic，不切换到别的库或源码）；可达性实测为 `HTTP/2 200`、`content-length: 4648103`；风险面写入本报告第二节 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | `LIBGHOSTTY_VT_SYS_CPU` 默认 `baseline`，`arm64-v8a` 不可改为 `native`；`LIBGHOSTTY_VT_SYS_OPTIMIZE` 按 Cargo profile 推导，release 的 `opt-level = 3` 对应 `ReleaseFast` | 已落地：`native/Cargo.toml` 的 `release` profile 注释已写明该键同时决定 Zig 优化档；本仓不设置这两个环境变量，沿用上游默认值 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 新 rev 暴露的 `on_pwd_changed`／`on_semantic_prompt`／`on_progress_report` 回调与 `screen::semantic_prompt`／`with_semantic_prompt_boundary` 查询面未被本仓消费 | 登记为待办：`code-health`「上游 API 取用判定登记」把这三项由「不采用」改为「待办」并给出阻塞点；本仓不自建 OSC 7／9;4／133 解析（`output_processor.rs` 模块文档确立不自建 OSC 解析器）；范围裁定与实现计划见 `specification-update-review-2026.md` 问题 1、4、6 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 锁文件新增 31 项全部来自 `libghostty-vt-sys` 的构建期依赖链（下载、校验、解包与 `aws-lc-sys` 原生构建） | 已核：均为上游 `build-dependencies`，不进入本仓产物的运行时依赖面；`cargo machete --with-metadata` 报告无未使用依赖 |
 
 ### Requirement: 已复查结论台账
 
