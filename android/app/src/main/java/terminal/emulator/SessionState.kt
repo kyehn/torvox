@@ -41,13 +41,18 @@ internal fun decodeSessionProgress(state: String, progress: Int?): SessionProgre
             require(progress == null) { "remove 不应携带百分比" }
             null
         }
+
         "set" -> SessionProgress.Determinate(percent())
+
         "indeterminate" -> {
             require(progress == null) { "indeterminate 不应携带百分比" }
             SessionProgress.Indeterminate
         }
+
         "error" -> SessionProgress.Error(progress?.also { require(it in 0..100) { "百分比越界：$it" } })
+
         "pause" -> SessionProgress.Paused(progress?.also { require(it in 0..100) { "百分比越界：$it" } })
+
         else -> throw IllegalArgumentException("未知 OSC 9;4 状态：$state")
     }
 }
