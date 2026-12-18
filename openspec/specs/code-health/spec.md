@@ -469,7 +469,10 @@ MUST NOT 留空使后来者重复调研或把合规分叉移植回来。每项 M
 | `search::Search` 全文搜索 | 采用（2026 改判） | 自研 `regex` 搜索曾被判定合规，实为重复实现：软换行跨行、随输出增量同步、命中总数与导航滚动上游全已提供。现 VT 线程持有 `search::Search`（同生命周期的局部变量，非自引用结构），needle/总数/导航/视口命中均走上游，本仓只做「上游选区 → 按物理行网格区间」转换。代价：上游仅 ASCII 折叠、无区分大小写开关，`docs/specification/DESIGN.md` 修饰键栏节原「大小写匹配」与「使用库（如 `regex`）实现文本搜索」两条**已由维护者改写**（删去大小写匹配按钮、改写为使用 libghostty-vt Search，与上游口径一致）；`regex` 依赖随之删除。软换行/宽字符/CJK/真实空格的用例语义按上游口径重写，见 `text-search` 规约 |
 | `selection/gesture` 手势、`select_line`/`select_output`、`format_selection_*` | 不采用 | 连击语义与 DESIGN.md 终端页面节的「不得支持 双击 三击 多击选择」「不得支持 双击 三击 多击选择」正面冲突，该族主体（拖动手势 + 边缘自动滚动）另有两条理由：其自动滚动按定时器在边缘区持续滚动，与 `text-selection` 的 Scenario「下缘拖动逐行滚动」（每次触点移动视口滚动 1 行）与「手指静止不滚动」相反；其手势状态若由 VT 线程持有，则每个触摸帧一次跨线程往返，使拖动快路径的无跨语言调用优势尽失，并与视图侧手势所有权形成双状态机。四项上游优势的覆盖情况：词派生、跟踪选区、随滚动跟随、复制格式化已走上游；宽字符吸附的事实取自上游网格单元宽度；边缘滚动节奏不采纳；单一来源已由 `terminal.rs` 承担。 |
 | termlib `trimDetectedUrl`/括号计数/跨行拼接 | 不采用 | DESIGN「链接识别通过 `libghostty-vt` 查询，没有额外检查」即禁止移植；仅保留空白 trim 与协议白名单（属安全检查） |
-| `on_title_changed`/`on_pwd_changed`/`on_render_hold`/`on_progress_report` 等回调 | 不采用 | Kotlin 侧零消费者；DESIGN「不做不必要功能」，有消费者时再注册。`on_bell` 曾被 7 处注释误记为已接线（`ghostty_terminal/commands.rs` 的 `RunConfig` 悬空附着于 `cell_size_px`、`types.rs` 的 `EVENT_CHANNEL_CAPACITY`、以及 `session/` 的 5 处收割路径文档），实际该通道只承载 OSC 52 剪贴板写入；注释已删除。`on_bell` 与 `on_desktop_notification` 现已单独接线，见下两行 |
+| `on_pwd_changed`（OSC 7 回调） | 待办（阻塞：报告问题 1） | 上游位置 `crates/libghostty-vt/src/effect.rs` 的 `OnPwdChanged`。`docs/specification/DESIGN.md` 会话列表节已声明「终端标题通过 OSC 0/2 获得，缺失时使用 OSC 7」，故 OSC 7 已有声明的消费者；但该声明与 `session-list` 规范「标题只来自 OSC 0/2，MUST NOT 使用 OSC 7 工作目录或其他信息代替」直接冲突，须先由维护者裁定（`docs/research/specification-update-review-2026.md` 问题 1）再接线。裁定前本仓不注册该回调、不自建 OSC 7 解析（`output_processor.rs` 模块文档） |
+| `on_semantic_prompt`（OSC 133 回调）与 `screen::semantic_prompt`／`selection::with_semantic_prompt_boundary` | 待办（阻塞：报告问题 4） | 上游位置 `crates/libghostty-vt/src/effect.rs` 的 `OnSemanticPrompt`、`crates/libghostty-vt/src/screen.rs` 的 `RowSemanticPrompt`、`crates/libghostty-vt/src/selection.rs` 的 `with_semantic_prompt_boundary`。`docs/specification/DESIGN.md` 设置节已声明「OSC 133：开关，默认关闭；开启时监听 OSC 133」并要求上/下一条跳转与扩选；上游已提供所需回调与行/单元语义面，本仓未接线。范围裁定与实现计划见 `docs/research/specification-update-review-2026.md` 问题 4 |
+| `on_progress_report`（OSC 9;4 回调） | 待办（阻塞：报告问题 6） | 上游位置 `crates/libghostty-vt/src/effect.rs` 的 `OnProgressReport`（Remove/Set/Error/Indeterminate/Pause 五种状态）。`docs/specification/DESIGN.md` 会话列表节已声明「处理 `OSC 9;4`，条目底部显示进度条」；本仓未接线，待维护者裁定呈现与清理语义（`docs/research/specification-update-review-2026.md` 问题 6） |
+| `on_title_changed`／`on_render_hold` 等其余回调 | 不采用 | Kotlin 侧零消费者，且 `docs/specification/DESIGN.md` 未声明对应能力（标题经 `Query::Title` 观察，渲染挂起无消费者要求），按「不做不必要功能」不注册。`on_bell` 曾被 7 处注释误记为已接线（`ghostty_terminal/commands.rs` 的 `RunConfig` 悬空附着于 `cell_size_px`、`types.rs` 的 `EVENT_CHANNEL_CAPACITY`、以及 `session/` 的 5 处收割路径文档），实际该通道只承载 OSC 52 剪贴板写入；注释已删除。`on_bell` 与 `on_desktop_notification` 现已单独接线，见下两行 |
 | `Terminal::on_bell`（BEL 回调） | 采用（2026-11-03 改判） | `docs/specification/DESIGN.md` Shell 节要求 `bell-character` 三态与 termux-app 一致，响铃事件必须有来源。回调只置无锁标志（`ghostty_terminal/internal/run.rs` 的 `on_bell` 注册），每帧收割为 `Event::Bell { session_id }`（`native/src/android/ffi/render/pump.rs`），Kotlin 按 `bell-character` 三态限频执行（`runtime/BellPlayer.kt`），限频窗口内的重复响铃静默丢弃 |
 | `Terminal::on_desktop_notification`（OSC 9/777 回调） | 采用（2026-11-05 改判） | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 等通知（前台 Toast、后台系统通知、点击切换会话），通知必须有来源。回调注册在 `ghostty_terminal/internal/run.rs`；负载是程序给出的原始字节（上游文档写明不保证 UTF-8），按替换字符口径解码后按会话归属投递；Kotlin 侧按应用前后台状态分派（`runtime/DesktopNotificationPlayer.kt`），规约见 `desktop-notification` |
 | `track_grid_ref`、`width_px`/`height_px`、光标色实时查询、`set_mode`、`vt_write_until_ground` | 不采用 | 按需取用；现有轮询与原子镜像满足当前消费者，DESIGN 要求最小实现 |
@@ -497,7 +500,8 @@ MUST NOT 留空使后来者重复调研或把合规分叉移植回来。每项 M
 判定为不采用的上游回调 MUST NOT 在代码注释、结构体字段文档或常量说明中以「事件通道」
 「每次振铃一个空消息」等形态描述为已存在的实现。若某回调已判定不采用而代码中仍见其
 通道描述，MUST 删除该描述，MUST NOT 顺手接线回调——接线需先有 `docs/specification/DESIGN.md` 声明与
-消费者，缺一即属未声明功能。
+消费者，缺一即属未声明功能。登记为「待办」但尚未接线的回调同理 MUST NOT 留有通道描述；
+其接线 MUST 待阻塞点裁定后按该次变更实施，MUST NOT 以「上游已提供」为由提前接线。
 
 本仓的 OSC 回调通道有两条：剪贴板通道承载 OSC 52 剪贴板写入，通知通道承载 OSC 9/777
 桌面通知。两条通道的容量常量与字段文档 MUST 只描述各自承载的回调。
