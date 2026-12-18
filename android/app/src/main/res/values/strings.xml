@@ -124,6 +124,10 @@
     <string name="open_session_drawer">Open session drawer</string>
     <string name="session_index">[%1$d]</string>
     <string name="session_number">Session %1$d</string>
+    <string name="session_progress_indeterminate">Task in progress</string>
+    <string name="session_progress_percent">Task %1$d%% complete</string>
+    <string name="session_progress_error">Task error</string>
+    <string name="session_progress_paused">Task paused</string>
     <string name="soft_keyboard_disabled">Soft keyboard disabled; tap the terminal to show it</string>
     <string name="soft_keyboard_enabled">Soft keyboard enabled; tap the terminal to type</string>
     <string name="toggle_keyboard">Show/hide keyboard</string>

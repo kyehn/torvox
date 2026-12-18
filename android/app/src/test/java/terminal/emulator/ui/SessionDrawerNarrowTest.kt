@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,6 +28,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import terminal.emulator.R
 import terminal.emulator.SessionInfo
+import terminal.emulator.SessionProgress
 import terminal.emulator.settings.ShellEntry
 import kotlin.math.abs
 
@@ -202,6 +204,26 @@ class SessionDrawerNarrowTest {
             "会话列表区必须留出足够高度（标题下沿 $titleBottom，新建会话上沿 $addTop）",
             addTop - titleBottom >= DRAWER_HEIGHT * SESSION_LIST_MIN_FRACTION,
         )
+    }
+
+    @Test
+    fun session_item_renders_each_osc_9_4_progress_state() {
+        setDrawer(
+            sessions =
+            listOf(
+                SessionInfo(1L, "determinate", SessionProgress.Determinate(42)),
+                SessionInfo(2L, "indeterminate", SessionProgress.Indeterminate),
+                SessionInfo(3L, "error", SessionProgress.Error(30)),
+                SessionInfo(4L, "paused", SessionProgress.Paused(70)),
+                SessionInfo(5L, "idle", null),
+            ),
+            activeSessionId = 1L,
+        )
+        composeRule.onNodeWithContentDescription("Task 42% complete").assertExists()
+        composeRule.onNodeWithContentDescription("Task in progress").assertExists()
+        composeRule.onNodeWithText("Task error").assertExists()
+        composeRule.onNodeWithText("Task paused").assertExists()
+        composeRule.onNodeWithText("[5] idle").assertExists()
     }
 
     @Test
