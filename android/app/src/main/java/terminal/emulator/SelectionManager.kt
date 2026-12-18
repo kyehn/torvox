@@ -1,8 +1,10 @@
 package terminal.emulator
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
@@ -15,6 +17,8 @@ import terminal.emulator.runtime.pasteByteChunks
 import terminal.emulator.runtime.truncatePasteText
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.truncateTextKeepingTail
+import java.io.File
+import java.io.IOException
 
 /** 剪贴板与分享文本上限：超出部分截断，避免一次性搬运超大文本（分享还受 Binder 事务上限约束）。 */
 internal const val CLIPBOARD_TEXT_MAX_LENGTH = 100_000
@@ -293,22 +297,53 @@ internal class SelectionManager(
             LogUtil.warn("SelectionManager", "分享跳过: 选区文本为空 ${selectionBoundsForLog()}")
             return
         }
-        // 与复制同一上限与同一截断口径（仅取后段）：整段选区可达数百万字符（大回滚区全选），
-        // 而 Intent 的 extra 要经 Binder 传进目标应用，超过事务上限时 startActivity 直接抛
-        // TransactionTooLargeException——分享按钮变成崩溃入口。
-        val sharedText = truncateTextKeepingTail(rawText, CLIPBOARD_TEXT_MAX_LENGTH)
-        val shareIntent =
-            Intent.createChooser(
-                Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, sharedText)
-                },
-                null,
-            )
+        // 超限文本不进入 Intent extra：整段选区可达数百万字符，经 Binder 传给目标应用会超过
+        // 事务上限，startActivity 直接抛 TransactionTooLargeException。改为写入私有缓存后
+        // 只传受一次性授权的内容 URI（DESIGN「文本选择」节）。
+        val send =
+            Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                if (rawText.length <= CLIPBOARD_TEXT_MAX_LENGTH) {
+                    putExtra(Intent.EXTRA_TEXT, rawText)
+                } else {
+                    val file = writeSharedSelectionFile(rawText) ?: return
+                    val uri =
+                        FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file,
+                        )
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    clipData = ClipData.newUri(context.contentResolver, "selection", uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        val shareIntent = Intent.createChooser(send, null)
         shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(shareIntent)
+        try {
+            context.startActivity(shareIntent)
+        } catch (error: android.content.ActivityNotFoundException) {
+            LogUtil.error("SelectionManager", "shareSelection: no activity for chooser", error)
+            return
+        }
         // 动作完成后关闭浮动菜单。
         terminalState.update { it.copy(selection = it.selection.copy(menuDismissed = true)) }
+    }
+
+    private fun writeSharedSelectionFile(text: String): File? {
+        val dir = File(context.cacheDir, SHARE_DIR)
+        if (!dir.exists() && !dir.mkdirs()) {
+            LogUtil.error("SelectionManager", "writeSharedSelectionFile: cannot create $SHARE_DIR")
+            return null
+        }
+        val file = File(dir, SHARE_FILE_NAME)
+        return try {
+            file.writeText(text, Charsets.UTF_8)
+            file
+        } catch (error: IOException) {
+            LogUtil.error("SelectionManager", "writeSharedSelectionFile: write failed", error)
+            null
+        }
     }
 
     fun selectAll() {
@@ -485,6 +520,9 @@ internal class SelectionManager(
     }
 
     companion object {
+        private const val SHARE_DIR = "share"
+        private const val SHARE_FILE_NAME = "selection.txt"
+
         // 手柄拖动期间两次原生推送之间的最小间隔：一帧（60Hz），即高亮最多落后
         // 手指一帧。更长（原先 50ms≈3 帧）在快速拖动时可被看出「不跟手」，
         // 更短不会更快——notifyRender 会立刻让渲染线程做一次整屏重绘，
