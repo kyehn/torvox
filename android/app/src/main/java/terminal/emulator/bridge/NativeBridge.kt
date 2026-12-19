@@ -408,6 +408,14 @@ object NativeBridge {
     /** 上游 select_all：全部内容派生并安装（界限不含尾部空行/空列），回传与失败语义同 [selectWordAt]。 */
     @JvmStatic external fun selectAll(sessionId: Long): IntArray?
 
+    /** 回滚区与活动区中全部语义提示主行（OSC 133）的绝对行号，升序；备用屏恒为空。 */
+    @JvmStatic external fun semanticPromptRows(sessionId: Long): IntArray?
+
+    /**
+     * 从长按落点扩展到同一 cell 级语义区段并安装选区，回传与失败语义同 [selectWordAt]。
+     */
+    @JvmStatic external fun expandSemanticSelection(sessionId: Long, row: Int, col: Int): IntArray?
+
     /** 网格单元格处的 OSC 8 超链接 URI（row 0 = 回滚顶部），无则返回 null。 */
     @JvmStatic external fun hyperlinkAt(sessionId: Long, row: Int, col: Int): String?
 

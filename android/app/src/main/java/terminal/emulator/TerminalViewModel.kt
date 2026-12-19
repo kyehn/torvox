@@ -843,6 +843,11 @@ constructor(
         settingsWriteQueue.submit { settingsRepository.setKittyRemoteControl(enabled) }
     }
 
+    /** OSC 133 语义提示开关：新会话创建时读取，已有会话不重建。 */
+    fun setOsc133SemanticPrompt(enabled: Boolean) {
+        settingsWriteQueue.submit { settingsRepository.setOsc133SemanticPrompt(enabled) }
+    }
+
     /**
      * 本进程强制日志等级，覆盖持久化设置；不写回设置。
      *

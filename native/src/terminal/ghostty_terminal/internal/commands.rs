@@ -316,6 +316,9 @@ impl super::GhosttyTerminal {
         let upstream = match target {
             ViewportTarget::Bottom => libghostty_vt::terminal::ScrollViewport::Bottom,
             ViewportTarget::Delta(delta) => libghostty_vt::terminal::ScrollViewport::Delta(delta),
+            ViewportTarget::PromptDelta(delta) => {
+                libghostty_vt::terminal::ScrollViewport::DeltaPrompt(delta)
+            }
         };
         if let Err(error) = terminal.scroll_viewport(upstream) {
             log::warn!("ghostty_terminal: scroll_viewport failed: {error}");

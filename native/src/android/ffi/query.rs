@@ -386,6 +386,45 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_hyperli
     })
 }
 
+/// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+) -> jintArray {
+    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        let Some(query_tx) = session_query_channel(session_id as u64) else {
+            return Ok(std::ptr::null_mut());
+        };
+        let rows =
+            crate::terminal::ghostty_terminal::GhosttyTerminal::semantic_prompt_rows_on(&query_tx);
+        u32_vec_to_int_array(env, &rows)
+    })
+}
+
+/// 从长按落点扩展语义选区并安装，回传与失败语义同 selectWordAt。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_expandSemanticSelection<
+    'local,
+>(
+    unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    row: jint,
+    col: jint,
+) -> jintArray {
+    select_bounds_export(unowned_env, session_id, |query_tx| {
+        GhosttyTerminal::expand_semantic_selection_on(
+            query_tx,
+            row.max(0) as u32,
+            col.max(0) as u32,
+        )
+    })
+}
+
 // ── 搜索与选择 ──────────────────────────────────────────────────
 /// 设置搜索 needle 并同步跑完搜索，返回命中总数。会话不存在、查询超时或断连时返回 0。
 #[unsafe(no_mangle)]

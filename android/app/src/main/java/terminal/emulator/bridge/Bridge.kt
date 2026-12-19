@@ -39,6 +39,8 @@ data class TerminalConfig(
     // 回滚行的唯一真源是 termux 配置项（DESIGN：与 termux-app 一致），此处只给测试
     // 一个省略入口，避免第二份数字各自漂移。
     val scrollbackLines: Int = TermuxProperties.DEFAULT_TRANSCRIPT_ROWS,
+    /** OSC 133 语义提示开关；会话创建时固定，默认关闭。 */
+    val osc133SemanticPrompt: Boolean = false,
 )
 
 /**
@@ -51,6 +53,10 @@ data class TerminalConfig(
  * 集中在本模块的调用点，而不是散在两层同名方法之间。
  */
 class Bridge(private val config: TerminalConfig) {
+    /** 本会话创建时固定的 OSC 133 语义提示开关。 */
+    val osc133SemanticPrompt: Boolean
+        get() = config.osc133SemanticPrompt
+
     @Volatile private var sessionId: Long = 0L
 
     @Volatile private var lastSurfaceWidth: Int = 0
@@ -901,6 +907,17 @@ class Bridge(private val config: TerminalConfig) {
     }
 
     fun selectAll(): IntArray? = onQuery("selectAll", null) { NativeBridge.selectAll(sessionId) }
+
+    /** 回滚区与活动区中全部语义提示主行的绝对行号，升序。 */
+    fun semanticPromptRows(): IntArray? = onQuery("semanticPromptRows", null) {
+        NativeBridge.semanticPromptRows(sessionId)
+    }
+
+    /** 从长按落点扩展语义选区并安装；native 侧已安装并回传界限，不可扩选时 null。 */
+    fun expandSemanticSelection(row: Int, col: Int): IntArray? =
+        onQuery("expandSemanticSelection", null) {
+            NativeBridge.expandSemanticSelection(sessionId, row, col)
+        }
 
     fun wideCharTailCols(row: Int): IntArray = onQuery("wideCharTailCols", IntArray(0)) {
         NativeBridge.wideCharTailCols(sessionId, row)

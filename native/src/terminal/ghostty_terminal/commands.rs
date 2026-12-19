@@ -23,6 +23,8 @@ pub enum ViewportTarget {
     Bottom,
     /// 按增量滚动（向上为负）。
     Delta(isize),
+    /// 相对当前视口按语义提示行数滚动（负向历史、正向活动区）。
+    PromptDelta(isize),
 }
 
 /// 调用方发往 VT 线程的命令，按序处理。
@@ -140,6 +142,20 @@ pub enum Query {
     ModeGet(libghostty_vt::mode::Mode, Sender<bool>),
     /// 查询回滚区行数。
     ScrollbackLength(Sender<u32>),
+    /// 回滚区与活动区中全部语义提示主行（OSC 133）的绝对行号，升序。
+    SemanticPromptRows {
+        /// 提示行号回传通道；备用屏恒为空。
+        tx: Sender<Vec<u32>>,
+    },
+    /// 从长按单元格扩展到同一语义内容区段的绝对行区间，并安装选区。
+    ExpandSemanticSelection {
+        /// 长按落点网格行。
+        row: u32,
+        /// 长按落点网格列。
+        col: u32,
+        /// 安装后的有序边界；落点不在可扩选区域时为 None。
+        tx: Sender<Option<((u32, u32), (u32, u32))>>,
+    },
     /// 读取指定行的文本。
     ReadLineText {
         /// 目标行号（绝对行）。

@@ -34,9 +34,11 @@ internal class SessionConfigBuilder(
         val configReads = coroutineScope {
             val shellDeferred = async { settingsRepository.shell.first() }
             val fontDeferred = async { fontSizeTenths() }
+            val osc133Deferred = async { settingsRepository.osc133SemanticPrompt.first() }
             ConfigReads(
                 shellPath = shellDeferred.await(),
                 fontSizeTenths = fontDeferred.await(),
+                osc133SemanticPrompt = osc133Deferred.await(),
             )
         }
         val configuredShell = resolveShell(shell ?: configReads.shellPath)
@@ -69,6 +71,7 @@ internal class SessionConfigBuilder(
                 workingDirectory = workingDirectory,
                 prefix = "",
                 scrollbackLines = termuxProperties.configuration.value.properties.terminalTranscriptRows,
+                osc133SemanticPrompt = configReads.osc133SemanticPrompt,
             )
         }
         // 默认入口依次探测（DESIGN.md Shell 节「文件存在即启动，不检查权限」）。
@@ -87,6 +90,7 @@ internal class SessionConfigBuilder(
             workingDirectory = workingDirectory,
             prefix = effectivePrefix,
             scrollbackLines = termuxProperties.configuration.value.properties.terminalTranscriptRows,
+            osc133SemanticPrompt = configReads.osc133SemanticPrompt,
         )
     }
 
@@ -125,7 +129,11 @@ internal class SessionConfigBuilder(
             DEFAULT_SHELL_CANDIDATES.firstOrNull { candidate -> File("$prefixDir/$candidate").isFile }
     }
 
-    private data class ConfigReads(val shellPath: String, val fontSizeTenths: Int)
+    private data class ConfigReads(
+        val shellPath: String,
+        val fontSizeTenths: Int,
+        val osc133SemanticPrompt: Boolean,
+    )
 
     /** 空即默认入口（DESIGN.md 设置节「未设置时为空」），其余原样透传，不特殊处理。 */
     private fun resolveShell(shellPath: String): Shell = if (shellPath.isEmpty()) {

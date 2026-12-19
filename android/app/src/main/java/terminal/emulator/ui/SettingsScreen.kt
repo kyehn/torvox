@@ -196,6 +196,15 @@ fun SettingsScreen(
                         )
                     }
                     item {
+                        Osc133SemanticPromptSection(
+                            enabled = settings.osc133SemanticPrompt,
+                            onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
+                            textColor = textColor,
+                            cardBackground = cardBackground,
+                            sectionTitleColor = sectionTitleColor,
+                        )
+                    }
+                    item {
                         KittyRemoteSection(
                             enabled = settings.kittyRemoteControl,
                             onEnabledChange = { viewModel.setKittyRemoteControl(it) },
