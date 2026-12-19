@@ -17,6 +17,7 @@ fn entry_shares_session_flags_for_lock_free_sampling() {
     let entry = SessionEntry::new(
         Arc::new(Mutex::new(session)),
         Arc::new(RenderWake::default()),
+        crate::terminal::ShellEnv::default().home,
     );
     assert!(Arc::ptr_eq(&entry.new_output, &new_output));
     assert!(Arc::ptr_eq(&entry.alt_screen_active, &alt_screen));

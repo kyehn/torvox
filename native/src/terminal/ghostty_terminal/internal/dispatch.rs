@@ -59,11 +59,12 @@ impl super::GhosttyTerminal {
                 );
             }
             Query::Title(tx) => {
-                try_send(
-                    &tx,
-                    String::from_utf8_lossy(terminal.title().unwrap_or_default()).into_owned(),
-                    "query channel send failed",
-                );
+                // pwd 是 OSC 7（也可能是 OSC 9/1337）的原始字节，不做 URI 解析——
+                // 解析与回退判定属于 JNI 会话标题层，见 `session_display_title`。
+                let title =
+                    String::from_utf8_lossy(terminal.title().unwrap_or_default()).into_owned();
+                let pwd = String::from_utf8_lossy(terminal.pwd().unwrap_or_default()).into_owned();
+                try_send(&tx, (title, pwd), "query channel send failed");
             }
             Query::ModeGet(mode, tx) => {
                 // 模式查询失败按「未启用」作答，但必须出声：静默 false 会让调用方

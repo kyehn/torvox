@@ -112,7 +112,11 @@ pub(super) fn register_mock_session(
     with_registry_mut(|registry| {
         registry.insert(
             session_id,
-            SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default())),
+            SessionEntry::new(
+                Arc::clone(&session),
+                Arc::new(RenderWake::default()),
+                crate::terminal::ShellEnv::default().home,
+            ),
         );
     });
     (session, pty_handle)

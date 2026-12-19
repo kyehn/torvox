@@ -43,6 +43,7 @@ fn entry_shares_session_busy_markers() {
     let entry = SessionEntry::new(
         Arc::new(Mutex::new(session)),
         Arc::new(RenderWake::default()),
+        crate::terminal::ShellEnv::default().home,
     );
     assert!(Arc::ptr_eq(&entry.vt_busy_since_nanos, &vt_busy));
     assert!(Arc::ptr_eq(&entry.pty_send_since_nanos, &pty_send));

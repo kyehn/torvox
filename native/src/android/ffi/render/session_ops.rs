@@ -1,4 +1,4 @@
-use super::super::query::{session_query_channel, u64_vec_to_long_array};
+use super::super::query::{session_title_inputs, u64_vec_to_long_array};
 use super::super::registry::session_ids;
 use super::super::{
     Env, EnvUnowned, JClass, JLongArray, JObject, ThrowRuntimeExAndFailure, jlong, jlongArray,
@@ -147,6 +147,138 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTitl
 /// 会话标题的查询通道外置（理由同 `wideCharTailCols`：标题随每次状态更新拉取）。
 /// 会话未知返回 `None`，与 `getTitle` 的抛错契约区分开。
 pub(super) fn session_title(session_id: u64) -> Option<String> {
-    let query_tx = session_query_channel(session_id)?;
-    Some(crate::terminal::ghostty_terminal::GhosttyTerminal::title_on(&query_tx))
+    let (query_tx, home) = session_title_inputs(session_id)?;
+    let (title, pwd) =
+        crate::terminal::ghostty_terminal::GhosttyTerminal::title_and_pwd_on(&query_tx);
+    Some(session_display_title(&title, &pwd, &home))
+}
+
+/// 会话显示标题：OSC 0/2 标题优先；缺失时用 OSC 7 的 `file://` pwd 回退，
+/// 并把会话 home 前缀折叠为 `~`。两者都不可用时为空串。
+///
+/// title 非空时原样返回（不 trim）：空白标题是程序自己的选择。pwd 不是
+/// `file://` 形式（裸路径与其他 scheme）时不回退——「未上报 OSC 7」是正常
+/// 状态，不编造标题也不刷日志。
+fn session_display_title(title: &str, pwd: &str, home: &str) -> String {
+    if !title.is_empty() {
+        return title.to_string();
+    }
+    osc7_path(pwd).map_or_else(String::new, |path| tilde_home(&path, home).unwrap_or(path))
+}
+
+/// OSC 7 `file://` URI → 本地路径；非 `file` scheme（大小写不敏感）或无路径
+/// （authority 后没有 `/`）时返回 `None`。
+///
+/// 路径取 authority 结束后的第一个 `/` 起：`file:///p`（空 authority）、
+/// `file://localhost/p` 与带主机名的形式共用同一条规则。
+fn osc7_path(pwd: &str) -> Option<String> {
+    let (scheme, rest) = pwd.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    let authority_and_path = rest.strip_prefix("//")?;
+    let path = authority_and_path.get(authority_and_path.find('/')?..)?;
+    Some(
+        percent_encoding::percent_decode_str(path)
+            .decode_utf8_lossy()
+            .into_owned(),
+    )
+}
+
+/// 会话 home 前缀 → `~`（home 本身）或 `~/…`（子目录）；不在 home 下时原样返回。
+///
+/// 用 [`std::path::Path::strip_prefix`] 做组件级匹配：仅字符串前缀相同但不是
+/// 同一目录的路径（`/home/user` 与 `/home/userx`）不会误替换。home 为空或
+/// `/`（failsafe 默认，无真实 home）时不折叠。
+fn tilde_home(path: &str, home: &str) -> Option<String> {
+    if home.is_empty() || home == "/" {
+        return None;
+    }
+    let relative = std::path::Path::new(path).strip_prefix(home).ok()?;
+    if relative.as_os_str().is_empty() {
+        Some("~".to_string())
+    } else {
+        Some(format!("~/{}", relative.to_string_lossy()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn empty_title_falls_back_to_osc7_home() {
+        assert_eq!(
+            session_display_title(
+                "",
+                "file:///data/data/app/files/home",
+                "/data/data/app/files/home"
+            ),
+            "~"
+        );
+    }
+
+    #[test]
+    fn osc7_subdirectory_tilde() {
+        assert_eq!(
+            session_display_title("", "file:///data/home/projects", "/data/home"),
+            "~/projects"
+        );
+    }
+
+    #[test]
+    fn osc7_percent_decoding() {
+        assert_eq!(
+            session_display_title("", "file:///home/u/my%20docs", "/home/u"),
+            "~/my docs"
+        );
+    }
+
+    #[test]
+    fn prefix_collision_does_not_tilde() {
+        assert_eq!(
+            session_display_title("", "file:///home/userx/docs", "/home/user"),
+            "/home/userx/docs"
+        );
+    }
+
+    #[test]
+    fn non_file_scheme_and_bare_path_are_ignored() {
+        assert_eq!(session_display_title("", "ssh://host/path", "/home/u"), "");
+        assert_eq!(session_display_title("", "/bare/osc9/path", "/home/u"), "");
+    }
+
+    #[test]
+    fn uri_without_path_is_ignored() {
+        assert_eq!(session_display_title("", "file://localhost", "/home/u"), "");
+    }
+
+    #[test]
+    fn host_authority_path_is_extracted() {
+        assert_eq!(
+            session_display_title("", "file://localhost/home/u/docs", "/home/u"),
+            "~/docs"
+        );
+    }
+
+    #[test]
+    fn osc0_title_wins_over_pwd() {
+        assert_eq!(
+            session_display_title("vim", "file:///home/u/x", "/home/u"),
+            "vim"
+        );
+    }
+
+    #[test]
+    fn outside_home_stays_absolute() {
+        assert_eq!(session_display_title("", "file:///etc", "/home/u"), "/etc");
+    }
+
+    #[test]
+    fn root_home_is_not_tilde() {
+        assert_eq!(
+            session_display_title("", "file:///usr/bin", "/"),
+            "/usr/bin"
+        );
+    }
 }

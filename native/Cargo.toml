@@ -42,6 +42,9 @@ nix = { version = "0.32", features = [
   "poll",
 ] }
 parking_lot = "0.13"
+# OSC 7 会话标题回退的百分号解码；已在锁文件（url 的传递依赖），升为直接依赖
+# 不引入新的第三方源码包。
+percent-encoding = "2.3"
 raw-window-handle = "0.6"
 roxmltree = "0.21"
 serde = { version = "1", default-features = false, features = [

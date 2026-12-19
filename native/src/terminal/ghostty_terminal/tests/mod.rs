@@ -250,6 +250,7 @@ mod lifecycle;
 mod mouse_osc;
 mod osc_notification;
 mod osc_progress;
+mod osc_pwd;
 mod osc_state;
 mod render_cache;
 mod selection_search;

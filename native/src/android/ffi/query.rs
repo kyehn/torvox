@@ -1,5 +1,5 @@
 use super::registry::{
-    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, session_handle,
+    presented_frame_seq, rendered_cursor_packed, rendered_scrollback, session_handle, with_entry,
 };
 use super::render::string_to_jstring;
 use super::session::read_jni_string;
@@ -445,6 +445,20 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
             selected.matched.end_col.min(jint::MAX as u32) as jint,
         ];
         jint_slice_to_int_array(env, &values)
+    })
+}
+
+/// 会话标题回退所需的输入：查询通道与本会话 home；会话未登记时返回 `None`。
+///
+/// 一把读锁同时取两项：`session_title` 两者都要，拆开取会拿两次锁。
+pub(super) fn session_title_inputs(
+    session_id: u64,
+) -> Option<(
+    flume::Sender<crate::terminal::ghostty_terminal::Query>,
+    String,
+)> {
+    with_entry(session_id, |entry| {
+        (entry.query_tx.clone(), entry.home.clone())
     })
 }
 

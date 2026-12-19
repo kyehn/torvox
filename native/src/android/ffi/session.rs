@@ -154,7 +154,8 @@ pub(super) fn init_session_inner(
     ) {
         Ok(session) => {
             let id = next_session_id();
-            let entry = SessionEntry::new(Arc::new(Mutex::new(session)), render_wake);
+            let entry =
+                SessionEntry::new(Arc::new(Mutex::new(session)), render_wake, shell_env.home);
 
             // 原子检查并写入：并发的 `initSession` 调用（`start()` 与在 Kotlin 锁外的
             // `createSession` spawn）不得重复写入活跃 id。

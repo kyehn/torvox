@@ -115,6 +115,32 @@ class NativeBridgeSmokeTest {
     }
 
     @Test
+    fun `getTitle falls back to OSC 7 path with home folded to tilde`() {
+        withSession { sessionId ->
+            val home = System.getenv("HOME")
+            assertNotNull("test host must export HOME", home)
+            // 标题缺失时 OSC 7 file:// pwd 回退，home 前缀折叠为 ~；随后到达的
+            // OSC 2 标题必须盖过该回退。
+            NativeBridge.feedTerminal(
+                sessionId,
+                "\u001b]7;file://$home/projects/kudzu\u0007".toByteArray(),
+            )
+            val fallbackApplied =
+                awaitTrue("osc7 fallback applied") {
+                    NativeBridge.getTitle(sessionId) == "~/projects/kudzu"
+                }
+            assertTrue("OSC 7 must back the missing title as a ~ path", fallbackApplied)
+
+            NativeBridge.feedTerminal(sessionId, "\u001b]2;JNI-TITLE\u0007".toByteArray())
+            val titleWins =
+                awaitTrue("osc2 title applied") {
+                    NativeBridge.getTitle(sessionId) == "JNI-TITLE"
+                }
+            assertTrue("OSC 0/2 title must take precedence over the OSC 7 fallback", titleWins)
+        }
+    }
+
+    @Test
     fun `getSessionTitles returns titles in the requested order`() {
         withSession { firstId ->
             withSession { secondId ->
