@@ -37,8 +37,11 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
                 }
 
                 "title" -> textMatch(expression, "title") { it.title }
+
                 "cwd" -> textMatch(expression, "cwd") { it.cwd }
+
                 "cmdline" -> textMatch(expression, "cmdline") { it.cmdline.joinToString(" ") }
+
                 "state" -> when (query.trim().lowercase()) {
                     "focused" -> KittyMatch { sessions -> sessions.filter { it.isFocused } }
                     else -> throw KittyRemoteException("match state 仅支持 focused: $query")

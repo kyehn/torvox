@@ -1,6 +1,6 @@
 package terminal.emulator.remote
 
-/** kitty Remote Control 相关的公共类型与错误。 */
+// kitty Remote Control 相关的公共类型与错误。
 
 /** 请求/响应处理中的可预告错误：消息面向用户（kitten 会原样打印）。 */
 internal class KittyRemoteException(message: String) : Exception(message)

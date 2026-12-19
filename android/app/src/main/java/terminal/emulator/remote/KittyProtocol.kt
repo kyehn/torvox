@@ -105,7 +105,9 @@ internal object KittyProtocol {
 
         private companion object {
             /** 帧起始标记的前缀最大长度（不含完整前缀本身）。 */
-            private const val PREFIX_KEEP = FRAME_START.size - 1
+            // FRAME_START 是运行时构造的 val（byteArrayOf + 拼接），Kotlin 不允许
+            // const val 引用非编译期常量，故这里只能是普通 val。
+            private val PREFIX_KEEP = FRAME_START.size - 1
         }
     }
 }
