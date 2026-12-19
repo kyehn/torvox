@@ -173,6 +173,44 @@ impl GhosttyTerminal {
         )
     }
 
+    /// 回滚区与活动区中全部语义提示主行的绝对行号，升序。
+    pub fn semantic_prompt_rows(&self) -> Vec<u32> {
+        Self::semantic_prompt_rows_on(&self.query_tx)
+    }
+
+    /// [`Self::semantic_prompt_rows`] 的通道外置版。
+    pub(crate) fn semantic_prompt_rows_on(query_tx: &Sender<Query>) -> Vec<u32> {
+        Self::query_on(
+            query_tx,
+            |tx| Query::SemanticPromptRows { tx },
+            Vec::new(),
+            "semantic_prompt_rows",
+        )
+    }
+
+    /// 从长按单元格扩展到同一语义区段，安装选区并返回有序边界；不可扩选时 None。
+    pub fn expand_semantic_selection(
+        &self,
+        row: u32,
+        col: u32,
+    ) -> Option<((u32, u32), (u32, u32))> {
+        Self::expand_semantic_selection_on(&self.query_tx, row, col)
+    }
+
+    /// [`Self::expand_semantic_selection`] 的通道外置版。
+    pub(crate) fn expand_semantic_selection_on(
+        query_tx: &Sender<Query>,
+        row: u32,
+        col: u32,
+    ) -> Option<((u32, u32), (u32, u32))> {
+        Self::query_on(
+            query_tx,
+            |tx| Query::ExpandSemanticSelection { row, col, tx },
+            None,
+            "expand_semantic_selection",
+        )
+    }
+
     /// 读取指定行的文本；该行不存在时为 None。
     pub fn read_line_text(&self, row: u32) -> Option<String> {
         Self::read_line_text_on(&self.query_tx, row)

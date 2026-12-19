@@ -185,6 +185,114 @@ impl super::GhosttyTerminal {
         }
     }
 
+    /// 扫描整个网格（回滚 + 活动区），返回全部语义提示主行的绝对行号。
+    ///
+    /// 标记随行存在，被回滚淘汰后自然不再出现；每次查询现扫，不缓存陈旧行号。
+    /// 备用屏不记录语义提示，恒为空。
+    pub(crate) fn semantic_prompt_rows_impl(terminal: &Terminal<'_>) -> Vec<u32> {
+        if !matches!(terminal.active_screen(), Ok(screen) if screen == libghostty_vt::screen::Screen::Primary)
+        {
+            return Vec::new();
+        }
+        let total_rows = match terminal.total_rows() {
+            Ok(rows) => rows as u32,
+            Err(error) => {
+                log::warn!(
+                    "ghostty_terminal: total_rows failed during semantic prompt scan: {error}"
+                );
+                return Vec::new();
+            }
+        };
+        let mut rows = Vec::new();
+        for row in 0..total_rows {
+            let prompt = Self::grid_ref_at(terminal, row, 0)
+                .and_then(|grid_ref| grid_ref.row().ok())
+                .and_then(|row| row.semantic_prompt().ok());
+            match prompt {
+                Some(libghostty_vt::screen::RowSemanticPrompt::Prompt) => rows.push(row),
+                Some(_) => {}
+                None => log::warn!("ghostty_terminal: semantic prompt read failed at row {row}"),
+            }
+        }
+        rows
+    }
+
+    /// 单元格级语义角色：Prompt 优先于 Input，其余归 Output。
+    fn semantic_role_at(
+        terminal: &Terminal<'_>,
+        row: u32,
+        col: u32,
+    ) -> Option<libghostty_vt::screen::CellSemanticContent> {
+        Self::grid_ref_at(terminal, row, col)?
+            .cell()
+            .ok()?
+            .semantic_content()
+            .ok()
+    }
+
+    /// 行内是否含有指定语义内容的单元格。
+    fn row_has_semantic(
+        terminal: &Terminal<'_>,
+        row: u32,
+        want: libghostty_vt::screen::CellSemanticContent,
+    ) -> bool {
+        (0..grid_cols(terminal)).any(|col| Self::semantic_role_at(terminal, row, col) == Some(want))
+    }
+
+    /// 从落点扩展到同一 cell 级语义区段，安装选区并返回有序绝对边界。
+    ///
+    /// 输入区覆盖落在 Input 上的行及相邻含 Input 的行；输出区覆盖不含 Prompt/Input
+    /// 的连续行。Prompt 单元格不在可扩选范围内，备用屏恒无结果。
+    pub(crate) fn expand_semantic_selection_impl(
+        terminal: &Terminal<'_>,
+        row: u32,
+        col: u32,
+    ) -> Option<((u32, u32), (u32, u32))> {
+        use libghostty_vt::screen::{CellSemanticContent, Screen};
+        if !matches!(terminal.active_screen(), Ok(screen) if screen == Screen::Primary) {
+            return None;
+        }
+        let total_rows = terminal.total_rows().ok()? as u32;
+        if row >= total_rows || col >= grid_cols(terminal) {
+            return None;
+        }
+        let role = Self::semantic_role_at(terminal, row, col)?;
+        let expand_input = match role {
+            CellSemanticContent::Prompt => return None,
+            CellSemanticContent::Input => true,
+            CellSemanticContent::Output => {
+                // 同一提示行上输入后的空白仍按 Output 默认值存储，不能把整行提示误当输出区。
+                if Self::row_has_semantic(terminal, row, CellSemanticContent::Prompt)
+                    || Self::row_has_semantic(terminal, row, CellSemanticContent::Input)
+                {
+                    return None;
+                }
+                false
+            }
+        };
+        let same_region = |candidate: u32| {
+            if expand_input {
+                Self::row_has_semantic(terminal, candidate, CellSemanticContent::Input)
+            } else {
+                !Self::row_has_semantic(terminal, candidate, CellSemanticContent::Prompt)
+                    && !Self::row_has_semantic(terminal, candidate, CellSemanticContent::Input)
+            }
+        };
+        let mut top = row;
+        while top > 0 && same_region(top - 1) {
+            top -= 1;
+        }
+        let mut bottom = row;
+        while bottom + 1 < total_rows && same_region(bottom + 1) {
+            bottom += 1;
+        }
+        let cols = grid_cols(terminal);
+        let start_gref = Self::grid_ref_at(terminal, top, 0)?;
+        let end_gref = Self::grid_ref_at(terminal, bottom, cols.saturating_sub(1))?;
+        let selection = Selection::new(terminal, start_gref, end_gref, SELECTION_RECTANGLE);
+        Self::installed_bounds(terminal, selection)
+    }
+
     /// 查询某网格单元处的 OSC 8 超链接 URI（等价 termux `TerminalView` 的
     /// openLinkAt；ghostty 侧用 `cell.has_hyperlink` + `hyperlink_uri`）。
     pub(crate) fn hyperlink_at_impl(terminal: &Terminal<'_>, row: u32, col: u32) -> Option<String> {

@@ -61,6 +61,7 @@ constructor(
         val BOOTSTRAP_URL = stringPreferencesKey("bootstrap_url")
         val LOG_LEVEL = intPreferencesKey("log_level")
         val KITTY_REMOTE_CONTROL = booleanPreferencesKey("kitty_remote_control")
+        val OSC133_SEMANTIC_PROMPT = booleanPreferencesKey("osc133_semantic_prompt")
     }
 
     companion object {
@@ -271,6 +272,8 @@ constructor(
         val logLevel: Int = LogLevel.DEFAULT.ordinal,
         /** kitty Remote Control 开关，默认关闭。 */
         val kittyRemoteControl: Boolean = false,
+        /** OSC 133 语义提示开关，默认关闭；仅在新会话创建时读取。 */
+        val osc133SemanticPrompt: Boolean = false,
     )
 
     val settings: Flow<SettingsState> =
@@ -290,6 +293,7 @@ constructor(
                 bootstrapUrl = prefs[Keys.BOOTSTRAP_URL] ?: "",
                 logLevel = LogLevel.fromOrdinal(prefs[Keys.LOG_LEVEL] ?: LogLevel.DEFAULT.ordinal).ordinal,
                 kittyRemoteControl = prefs[Keys.KITTY_REMOTE_CONTROL] ?: false,
+                osc133SemanticPrompt = prefs[Keys.OSC133_SEMANTIC_PROMPT] ?: false,
             )
         }
 
@@ -329,6 +333,9 @@ constructor(
 
     /** kitty Remote Control 开关；关闭时应用不监听 socket，会话环境也不带 `KITTY_*`。 */
     val kittyRemoteControl: Flow<Boolean> = settings.map { it.kittyRemoteControl }.distinctUntilChanged()
+
+    /** OSC 133 语义提示开关；新会话创建时读取，关闭时不做语义查询也不展示相关 UI。 */
+    val osc133SemanticPrompt: Flow<Boolean> = settings.map { it.osc133SemanticPrompt }.distinctUntilChanged()
 
     suspend fun setFontSize(size: Float) = put(Keys.FONT_SIZE, size)
 
@@ -472,6 +479,9 @@ constructor(
 
     /** 设置 kitty Remote Control 开关。 */
     suspend fun setKittyRemoteControl(enabled: Boolean) = put(Keys.KITTY_REMOTE_CONTROL, enabled)
+
+    /** 设置 OSC 133 语义提示开关。 */
+    suspend fun setOsc133SemanticPrompt(enabled: Boolean) = put(Keys.OSC133_SEMANTIC_PROMPT, enabled)
 
     /**
      * 记录一次引导 URL 编辑，由本单例的防抖写入落盘。

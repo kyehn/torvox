@@ -131,6 +131,8 @@
     <string name="log_level_desc">同时作用于应用与原生日志。等级低于所选值的日志不写入 logcat。</string>
     <string name="kitty_remote_control">kitty Remote control</string>
     <string name="kitty_remote_control_desc">通过抽象 Unix socket 向本机 kitten 客户端暴露终端，可列举、新建、聚焦、关闭会话，可发送文本、读取输出。默认关闭。</string>
+    <string name="osc133_semantic_prompt">OSC 133 语义提示</string>
+    <string name="osc133_semantic_prompt_desc">在新会话中识别 Shell 语义提示标记。开启后，上滑浏览回滚内容时显示上一条/下一条提示跳转按钮，长按输入或命令输出文本时可提供扩选按钮。默认关闭。</string>
     <string name="shell_entries_empty">未配置启动入口，使用默认入口</string>
     <string name="shell_entry_name">名称</string>
     <string name="shell_entry_command">Shell 启动入口命令行</string>

@@ -96,6 +96,22 @@ impl super::GhosttyTerminal {
                     "query channel send failed",
                 );
             }
+            Query::SemanticPromptRows { tx } => {
+                try_send(
+                    &tx,
+                    Self::semantic_prompt_rows_impl(terminal),
+                    "semantic prompt rows response send failed",
+                );
+            }
+            Query::ExpandSemanticSelection { row, col, tx } => {
+                let bounds = Self::expand_semantic_selection_impl(terminal, row, col);
+                selection_installed = bounds.is_some();
+                try_send(
+                    &tx,
+                    bounds,
+                    "expand semantic selection response send failed",
+                );
+            }
             Query::RenderCursor(tx) => {
                 // 只更新快照取光标视口，**不**走 build_cell_data：本查询要的只是
                 // (row, col) 与可见性，而 build_cell_data 会把整张网格逐行抽一遍、
