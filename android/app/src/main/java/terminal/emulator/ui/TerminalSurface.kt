@@ -9,6 +9,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.RectF
 import android.util.AttributeSet
+import android.view.DragEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PointerIcon
@@ -32,6 +33,7 @@ import terminal.emulator.runtime.DEFAULT_ACCENT_COLOR
 import terminal.emulator.runtime.DEFAULT_GRID_COLS
 import terminal.emulator.runtime.DEFAULT_GRID_ROWS
 import terminal.emulator.runtime.InputBatchBuffer
+import terminal.emulator.runtime.InputMedia
 import terminal.emulator.runtime.LogUtil
 import java.nio.ByteBuffer
 import kotlin.math.roundToInt
@@ -1024,6 +1026,29 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     /** 滚轮语义见 [SurfaceInput.onGenericMotionEvent]。 */
     override fun onGenericMotionEvent(event: MotionEvent): Boolean =
         input.onGenericMotionEvent(event) ?: super.onGenericMotionEvent(event)
+
+    /**
+     * 拖放：把拖入的文件或图片转成输入路径（DESIGN「拖入文件或剪贴板图片」）。
+     *
+     * 只有 URI 列表与图片载荷被接收：`ACTION_DRAG_STARTED` 返回 false 时框架不再派发
+     * 后续事件，纯文本拖放因此不会进入终端。路径解析与写入在 IO 线程完成（见
+     * [SelectionManager.pasteDroppedUris]），拖放手势本身不被阻塞。
+     */
+    override fun onDragEvent(event: DragEvent): Boolean = when (event.action) {
+        DragEvent.ACTION_DRAG_STARTED -> InputMedia.acceptsDrop(event.clipDescription)
+
+        DragEvent.ACTION_DROP -> {
+            val host = viewModel
+            if (host == null) {
+                LogUtil.warn(TAG, "拖放忽略: 终端未绑定会话")
+            } else {
+                host.pasteDroppedUris(InputMedia.droppedUris(event.clipData))
+            }
+            true
+        }
+
+        else -> true
+    }
 
     // ── Surface 生命周期（SurfaceHolder.Callback；原生渲染器绘制到 Surface
     // ── —— 用 SurfaceView 而非 TextureView，因为 TextureView 的 SurfaceTexture

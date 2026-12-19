@@ -235,6 +235,9 @@ constructor(
 
     fun pasteFromClipboard() = selectionManager.pasteFromClipboard()
 
+    /** 拖入的文件或图片转成输入路径写入终端。 */
+    fun pasteDroppedUris(uris: List<Uri>) = selectionManager.pasteDroppedUris(uris)
+
     /**
      * 共用的输入驱动滚动处理：任何用户输入都清除 SCROLL 锁；
      * 提交性输入（CR/LF 或硬件回车）还会把视口立即贴到实时屏幕，不等 PTY 输出。

@@ -1,0 +1,98 @@
+package terminal.emulator.runtime
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+
+/**
+ * 拖入文件与剪贴板图片的输入路径。
+ *
+ * `file://` 直接用其路径；`content://` 先复制到 `context.cacheDir` 的私有子目录再取缓存路径——
+ * 外部 URI 的读权限只在复制期间有效，终端里必须留下一个真实路径可用。
+ *
+ * 缓存文件名由来源 URI 决定：同一 URI 重复拖入覆盖同一文件，不随操作次数膨胀。
+ */
+internal object InputMedia {
+    private const val DROPPED_DIR = "dropped"
+    private const val CLIPBOARD_IMAGE_DIR = "clipboard-images"
+
+    /** 拖放载荷是否可转成输入路径：URI 列表或图片。 */
+    fun acceptsDrop(clipDescription: ClipDescription?): Boolean {
+        if (clipDescription == null) return false
+        if (clipDescription.hasMimeType(ClipDescription.MIMETYPE_TEXT_URILIST)) return true
+        return (0 until clipDescription.mimeTypeCount).any {
+            clipDescription.getMimeType(it).startsWith("image/")
+        }
+    }
+
+    /** 拖放载荷中的 URI 项；没有 URI 的项（纯文本）不参与。 */
+    fun droppedUris(clipData: ClipData?): List<Uri> {
+        if (clipData == null) return emptyList()
+        return (0 until clipData.itemCount).mapNotNull { clipData.getItemAt(it).uri }
+    }
+
+    /** POSIX shell 单引号包裹：空格、引号与 shell 元字符都作为字面路径传入。 */
+    fun shellQuote(path: String): String = "'" + path.replace("'", "'\\''") + "'"
+
+    /** 拖入 URI 对应的可读路径；读取或复制失败抛异常，由调用方逐项记日志。 */
+    fun resolveDroppedUri(context: Context, uri: Uri): String = when (uri.scheme?.lowercase()) {
+        "file" -> {
+            val path = uri.path ?: throw IOException("file URI 没有路径")
+            val file = File(path)
+            if (!file.isFile) throw IOException("file URI 不存在")
+            file.absolutePath
+        }
+
+        "content" -> {
+            val extension = extensionFor(mimeTypeOf(context, uri), "bin")
+            val name = "dropped-${digest(uri.toString()).take(16)}.$extension"
+            cacheContent(context, uri, DROPPED_DIR, name).absolutePath
+        }
+
+        else -> throw IOException("不支持的 URI scheme: ${uri.scheme}")
+    }
+
+    /** 剪贴板图片保存到缓存目录；非图片或读取失败抛异常。 */
+    fun cacheClipboardImage(context: Context, uri: Uri): File {
+        val mime = mimeTypeOf(context, uri)
+        if (mime == null || !mime.startsWith("image/")) {
+            throw IOException("剪贴板 URI 不是图片: $mime")
+        }
+        return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, "clipboard-image.${extensionFor(mime, "png")}")
+    }
+
+    private fun mimeTypeOf(context: Context, uri: Uri): String? =
+        runCatching { context.contentResolver.getType(uri) }.getOrNull()
+
+    private fun cacheContent(context: Context, uri: Uri, dirName: String, name: String): File {
+        val dir = File(context.cacheDir, dirName)
+        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
+            throw IOException("无法创建缓存目录")
+        }
+        val temp = File.createTempFile("incoming-", ".tmp", dir)
+        try {
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("provider 未返回数据流")
+            input.use { source -> temp.outputStream().use { sink -> source.copyTo(sink) } }
+            val dest = File(dir, name)
+            if (dest.exists() && !dest.delete()) throw IOException("无法替换缓存文件")
+            if (!temp.renameTo(dest)) throw IOException("无法发布缓存文件")
+            return dest
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun extensionFor(mime: String?, fallback: String): String {
+        val extension = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.lowercase()
+        return if (extension != null && extension.matches(Regex("[a-z0-9]{1,8}"))) extension else fallback
+    }
+
+    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
+}

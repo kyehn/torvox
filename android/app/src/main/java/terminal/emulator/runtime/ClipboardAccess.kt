@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import terminal.emulator.util.runCatchingCancellable
 
 /**
@@ -78,5 +79,30 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
             LogUtil.error(tag, "剪贴板描述读取失败: ${failure.javaClass.simpleName}")
         }.getOrDefault(false)
         return hasText && !clipboardText().getOrNull().isNullOrEmpty()
+    }
+
+    /**
+     * 剪贴板里的图片 URI；仅在用户明确执行粘贴后读取。
+     *
+     * 逐项按内容解析器判类型：剪贴板可同时持有文本与图片项，只有图片项能转成
+     * 输入路径，读描述里的 MIME 不足以定位具体是哪一项。
+     */
+    @SuppressLint("DeprecatedCall")
+    fun clipboardImageUri(): Uri? {
+        val clipboard = manager() ?: return null
+        val clip =
+            runCatchingCancellable { clipboard.primaryClip }
+                .onFailure { failure -> LogUtil.error(tag, "剪贴板读取失败: ${failure.javaClass.simpleName}") }
+                .getOrNull() ?: return null
+        for (index in 0 until clip.itemCount) {
+            val uri = clip.getItemAt(index).uri ?: continue
+            val mime =
+                runCatchingCancellable { context.contentResolver.getType(uri) }
+                    .onFailure { failure ->
+                        LogUtil.error(tag, "剪贴板图片类型读取失败: ${failure.javaClass.simpleName}")
+                    }.getOrNull()
+            if (mime != null && mime.startsWith("image/")) return uri
+        }
+        return null
     }
 }
