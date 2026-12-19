@@ -838,6 +838,11 @@ constructor(
         settingsWriteQueue.submit { settingsRepository.setLogLevel(level.ordinal) }
     }
 
+    /** kitty Remote Control 开关：启用后应用经 abstract socket 接受 kitten 客户端连接。 */
+    fun setKittyRemoteControl(enabled: Boolean) {
+        settingsWriteQueue.submit { settingsRepository.setKittyRemoteControl(enabled) }
+    }
+
     /**
      * 本进程强制日志等级，覆盖持久化设置；不写回设置。
      *
