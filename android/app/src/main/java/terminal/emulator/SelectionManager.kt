@@ -3,6 +3,7 @@ package terminal.emulator
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import terminal.emulator.bridge.NativeBridge
 import terminal.emulator.runtime.ClipboardAccess
+import terminal.emulator.runtime.InputMedia
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.runtime.pasteByteChunks
@@ -417,15 +419,53 @@ internal class SelectionManager(
      */
     fun pasteFromClipboard() {
         scope.launch(TerminalDispatchers.inputOutput) {
-            // 空剪贴板与读取失败都不许无声：失败已由 ClipboardAccess 记日志，
-            // 这里补的是「点粘贴却什么都不发生」的空剪贴板。
-            val text =
-                clipboardAccess.clipboardText().getOrNull()
-                    ?: run {
-                        LogUtil.warn("SelectionManager", "粘贴跳过: 剪贴板无文本")
-                        return@launch
-                    }
-            executePaste(text)
+            val text = clipboardAccess.clipboardText().getOrNull()
+            if (text != null) {
+                executePaste(text)
+                return@launch
+            }
+            val imageUri = clipboardAccess.clipboardImageUri()
+            if (imageUri == null) {
+                // 空剪贴板与读取失败都不许无声：失败已由 ClipboardAccess 记日志，
+                // 这里补的是「点粘贴却什么都不发生」的空剪贴板/非文本非图片项。
+                LogUtil.warn("SelectionManager", "粘贴跳过: 剪贴板无文本或图片")
+                return@launch
+            }
+            val image =
+                try {
+                    InputMedia.cacheClipboardImage(context, imageUri)
+                } catch (error: IOException) {
+                    LogUtil.warn("SelectionManager", "剪贴板图片缓存失败: ${error.javaClass.simpleName}")
+                    null
+                } catch (error: SecurityException) {
+                    LogUtil.warn("SelectionManager", "剪贴板图片读取被拒: ${error.javaClass.simpleName}")
+                    null
+                }
+            if (image == null) return@launch
+            executePaste(InputMedia.shellQuote(image.absolutePath))
+        }
+    }
+
+    /** 拖入的 URI 转为可读路径后按 shell 参数形式输入（DESIGN「拖入文件或剪贴板图片」）。 */
+    fun pasteDroppedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        scope.launch(TerminalDispatchers.inputOutput) {
+            val paths = uris.mapNotNull { uri ->
+                try {
+                    InputMedia.resolveDroppedUri(context, uri)
+                } catch (error: IOException) {
+                    LogUtil.warn("SelectionManager", "拖入路径解析失败: ${error.javaClass.simpleName}")
+                    null
+                } catch (error: SecurityException) {
+                    LogUtil.warn("SelectionManager", "拖入内容读取被拒: ${error.javaClass.simpleName}")
+                    null
+                }
+            }
+            if (paths.isEmpty()) {
+                LogUtil.warn("SelectionManager", "拖放跳过: 无可用路径")
+                return@launch
+            }
+            executePaste(paths.joinToString(" ") { InputMedia.shellQuote(it) })
         }
     }
 

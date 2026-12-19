@@ -1,0 +1,187 @@
+package terminal.emulator.runtime
+
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
+
+/**
+ * 拖入文件与剪贴板图片的路径转换。
+ *
+ * 外部 `content://` URI 的读权限只在复制期间有效，终端里必须留下真实路径：
+ * 复制目标固定在 `context.cacheDir` 的私有子目录，文件名由来源 URI 决定，
+ * 同一 URI 重复拖入覆盖同一文件而不是每次新增一份。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class InputMediaTest {
+    private lateinit var context: Context
+    private lateinit var provider: BytesProvider
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        provider = Robolectric.setupContentProvider(BytesProvider::class.java, AUTHORITY)
+    }
+
+    @Test
+    fun `file uri resolves to the existing path`() {
+        val file = File(context.cacheDir, "sample.txt").apply { writeText("payload") }
+
+        val resolved = InputMedia.resolveDroppedUri(context, Uri.fromFile(file))
+
+        assertEquals(file.absolutePath, resolved)
+    }
+
+    @Test
+    fun `missing file uri is rejected`() {
+        val missing = Uri.fromFile(File(context.cacheDir, "absent.txt"))
+
+        assertThrows(IOException::class.java) {
+            InputMedia.resolveDroppedUri(context, missing)
+        }
+    }
+
+    @Test
+    fun `content uri is copied into the cache directory`() {
+        provider.bytes = "image-bytes".toByteArray()
+        provider.mimeType = "image/png"
+
+        val resolved = InputMedia.resolveDroppedUri(context, contentUri("item/1"))
+
+        val cached = File(resolved)
+        assertTrue("复制结果必须在缓存目录内", cached.absolutePath.startsWith(context.cacheDir.absolutePath))
+        assertEquals("image-bytes", cached.readText())
+        assertEquals("png", cached.extension)
+    }
+
+    @Test
+    fun `same content uri overwrites the same cached file`() {
+        provider.bytes = "first".toByteArray()
+        provider.mimeType = "image/png"
+        val first = InputMedia.resolveDroppedUri(context, contentUri("item/1"))
+
+        provider.bytes = "second".toByteArray()
+        val second = InputMedia.resolveDroppedUri(context, contentUri("item/1"))
+
+        assertEquals("同一 URI 不得每次新增缓存文件", first, second)
+        assertEquals("second", File(second).readText())
+    }
+
+    @Test
+    fun `unsupported scheme is rejected`() {
+        val http = Uri.parse("https://example.com/image.png")
+
+        assertThrows(IOException::class.java) {
+            InputMedia.resolveDroppedUri(context, http)
+        }
+    }
+
+    @Test
+    fun `clipboard image is cached as an image file`() {
+        provider.bytes = byteArrayOf(1, 2, 3)
+        provider.mimeType = "image/jpeg"
+
+        val cached = InputMedia.cacheClipboardImage(context, contentUri("clip/1"))
+
+        assertTrue(cached.absolutePath.startsWith(context.cacheDir.absolutePath))
+        assertEquals("jpg", cached.extension)
+        assertEquals(3, cached.readBytes().size)
+    }
+
+    @Test
+    fun `clipboard non image is rejected`() {
+        provider.bytes = "text".toByteArray()
+        provider.mimeType = "text/plain"
+
+        assertThrows(IOException::class.java) {
+            InputMedia.cacheClipboardImage(context, contentUri("clip/1"))
+        }
+    }
+
+    @Test
+    fun `shell quote keeps spaces and quotes literal`() {
+        assertEquals("'/tmp/a b'", InputMedia.shellQuote("/tmp/a b"))
+        assertEquals("'/tmp/it'\\''s'", InputMedia.shellQuote("/tmp/it's"))
+        assertEquals("'/tmp/\$(rm -rf /)'", InputMedia.shellQuote("/tmp/\$(rm -rf /)"))
+    }
+
+    @Test
+    fun `drop accepts uri list and image payloads only`() {
+        assertTrue(InputMedia.acceptsDrop(description(ClipDescription.MIMETYPE_TEXT_URILIST)))
+        assertTrue(InputMedia.acceptsDrop(description("image/png")))
+        assertFalse(InputMedia.acceptsDrop(description(ClipDescription.MIMETYPE_TEXT_PLAIN)))
+        assertFalse(InputMedia.acceptsDrop(null))
+    }
+
+    @Test
+    fun `dropped uris skip items without uri`() {
+        val clipData = ClipData.newUri(context.contentResolver, "file", contentUri("item/1"))
+        clipData.addItem(ClipData.Item("plain text"))
+
+        val uris = InputMedia.droppedUris(clipData)
+
+        assertEquals(listOf(contentUri("item/1")), uris)
+        assertEquals(emptyList<Uri>(), InputMedia.droppedUris(null))
+    }
+
+    private fun contentUri(path: String): Uri = Uri.parse("content://$AUTHORITY/$path")
+
+    private fun description(vararg mimeTypes: String): ClipDescription = ClipDescription("drag", mimeTypes)
+
+    /** 只提供字节与 MIME 的最小内容提供者：拖放路径只读这两项。 */
+    private class BytesProvider : ContentProvider() {
+        var bytes: ByteArray = ByteArray(0)
+        var mimeType: String? = null
+
+        override fun onCreate(): Boolean = true
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor? = null
+
+        override fun getType(uri: Uri): String? = mimeType
+
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val file = File.createTempFile("input-media", ".bin")
+            file.writeBytes(bytes)
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+
+        override fun update(
+            uri: Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+        ): Int = 0
+    }
+
+    private companion object {
+        private const val AUTHORITY = "test.input-media"
+    }
+}
