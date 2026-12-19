@@ -120,6 +120,9 @@ object NativeBridge {
     /**
      * 按传入顺序返回各会话的终端标题；未知会话对应元素为 null。
      *
+     * 标题来自 OSC 0/2，缺失时以 OSC 7 的 `file://` pwd 回退并把会话 home 前缀
+     * 折叠为 `~`（与 [getTitle] 同一原生实现）。
+     *
      * 会话列表刷新原本逐会话各发一次 [getTitle]：N 个会话就是 N 次同步往返。
      */
     @JvmStatic external fun getSessionTitles(sessionIds: LongArray): Array<String?>?
@@ -341,7 +344,9 @@ object NativeBridge {
     // ── 原生查询导出 ──
 
     /**
-     * 会话的终端标题（OSC 0/2）。
+     * 会话的终端标题：OSC 0/2 优先；缺失时用 OSC 7 的 `file://` pwd 回退，
+     * 并把会话 home 前缀折叠为 `~`（home 取创建会话时解析的值）。pwd 不是
+     * `file://` URI 时保留空标题，不编造回退值。
      *
      * 会话未知时抛 `IllegalStateException`（会话竞态），不返回 null——调用方要能区分
      * 「没有标题」与「会话没了」。会话列表按批量查询 [getSessionTitles] 取回全部标题，

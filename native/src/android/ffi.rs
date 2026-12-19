@@ -285,10 +285,15 @@ struct SessionEntry {
     /// 通道），故注册表持一份即可。取查询通道走 UI 线程（标题刷新与击键同级、
     /// 搜索逐键），取会话锁会把它按在 PTY 收割与 VT 解析上。
     query_tx: flume::Sender<Query>,
+    /// 会话 home（创建时经 `ShellEnv` 解析好的值）。
+    ///
+    /// 会话标题的 OSC 7 回退把路径前缀折叠为 `~`，匹配对象必须是**本会话**的
+    /// home：它随 Nix 变种与调用方配置变化，不是全局常量，故随条目存注册表。
+    home: String,
 }
 
 impl SessionEntry {
-    fn new(session: Arc<Mutex<Session>>, render_wake: Arc<RenderWake>) -> Self {
+    fn new(session: Arc<Mutex<Session>>, render_wake: Arc<RenderWake>, home: String) -> Self {
         let (
             new_output,
             alt_screen_active,
@@ -323,6 +328,7 @@ impl SessionEntry {
             pty_send_since_nanos,
             grid_size_packed,
             query_tx,
+            home,
         }
     }
 }

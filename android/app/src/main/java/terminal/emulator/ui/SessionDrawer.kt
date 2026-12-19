@@ -304,8 +304,9 @@ private class DrawerAction(
  * `numberPart + sessionTitlePart`）：termux 只在有会话名时才换行，本应用没有会话名，
  * 因此标题始终跟在序号后。标题为空时只剩序号，不占第二行。
  *
- * 标题只来自 OSC 0/2；MUST NOT 用 OSC 7 工作目录或其他信息替代——会话列表不消费
- * 工作目录。
+ * 标题来自 OSC 0/2，缺失时原生层以 OSC 7 的 `file://` pwd 回退并把会话 home
+ * 前缀折叠为 `~`（见 `NativeBridge.getTitle`）；本函数只消费回退结果，不做
+ * 二次派生。
  */
 internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedString = buildAnnotatedString {
     withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append("$indexLabel ") }

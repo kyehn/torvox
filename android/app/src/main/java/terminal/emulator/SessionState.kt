@@ -2,7 +2,7 @@ package terminal.emulator
 
 import terminal.emulator.input.ModifierState
 
-/** 会话抽屉条目：序号按列表位置渲染，[title] 为该会话终端标题（OSC 0/2）。 */
+/** 会话抽屉条目：序号按列表位置渲染，[title] 为该会话终端标题（OSC 0/2，缺失时原生层以 OSC 7 回退）。 */
 data class SessionInfo(
     val sessionId: Long,
     val title: String = "",

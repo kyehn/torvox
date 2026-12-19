@@ -41,7 +41,11 @@ fn grid_size_query_reads_the_session_cache_itself() {
     const SESSION_ID: u64 = 0x6D15_5A11_C0DF;
 
     let (session, _handle) = crate::terminal::mock_pty::mock_arc_session();
-    let entry = SessionEntry::new(Arc::clone(&session), Arc::new(RenderWake::default()));
+    let entry = SessionEntry::new(
+        Arc::clone(&session),
+        Arc::new(RenderWake::default()),
+        crate::terminal::ShellEnv::default().home,
+    );
     assert!(
         Arc::ptr_eq(&entry.grid_size_packed, &session.lock().grid_size_mirror()),
         "注册表项必须持有会话那一份网格尺寸原子量"

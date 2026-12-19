@@ -1169,6 +1169,7 @@ dependencies = [
  "lru",
  "nix",
  "parking_lot 0.13.0",
+ "percent-encoding",
  "pollster",
  "proptest",
  "raw-window-handle",

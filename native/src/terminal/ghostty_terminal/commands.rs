@@ -129,8 +129,13 @@ pub enum Query {
     CursorY(Sender<u32>),
     /// 查询光标是否可见。
     CursorVisible(Sender<bool>),
-    /// 查询终端标题。
-    Title(Sender<String>),
+    /// 查询终端标题与 pwd：`(title, pwd)`，分别是 OSC 0/2 与 OSC 7 原文
+    /// （pwd 不解析，可能携带非 `file://` 的其他 OSC 负载）。
+    ///
+    /// 同次取回两项而非只取 title：会话标题在 title 缺失时用 pwd 的 `file://`
+    /// URI 回退，拆成两次查询会让每个无标题会话每次刷新都多一次 VT 往返，
+    /// 也无法区分「标题是 `file://...`」与「标题缺失、pwd 是 `file://...`」。
+    Title(Sender<(String, String)>),
     /// 查询某个终端模式是否开启。
     ModeGet(libghostty_vt::mode::Mode, Sender<bool>),
     /// 查询回滚区行数。

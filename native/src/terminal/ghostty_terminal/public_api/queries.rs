@@ -6,8 +6,8 @@ use super::super::GhosttyTerminal;
 use super::super::commands::Query;
 use super::super::types::{
     DISCONNECTED_COLS, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
-    DISCONNECTED_ROWS, DISCONNECTED_SCROLLBACK, DISCONNECTED_TITLE, DumpedGrid, QUERY_TIMEOUT_MS,
-    SearchSelection, SearchViewportHighlights,
+    DISCONNECTED_ROWS, DISCONNECTED_SCROLLBACK, DumpedGrid, QUERY_TIMEOUT_MS, SearchSelection,
+    SearchViewportHighlights,
 };
 
 impl GhosttyTerminal {
@@ -139,18 +139,21 @@ impl GhosttyTerminal {
         self.query_tx.clone()
     }
 
-    /// 当前终端标题；查询失败时回退为空串。
+    /// 当前终端标题（OSC 0/2）；查询失败时回退为空串。
     pub fn title(&self) -> String {
-        Self::title_on(&self.query_tx)
+        Self::title_and_pwd_on(&self.query_tx).0
     }
 
     /// [`Self::title`] 的通道外置版，理由同 [`Self::encode_key_event_on`]。
     /// 标题随每次状态更新从 Kotlin 侧拉取，频率与击键同级。
-    pub(crate) fn title_on(query_tx: &Sender<Query>) -> String {
+    ///
+    /// 同时取回 OSC 7 pwd：会话标题在 title 缺失时用其 `file://` URI 回退，
+    /// 一次往返同时取回两项，避免无标题会话每次刷新都发第二次查询。
+    pub(crate) fn title_and_pwd_on(query_tx: &Sender<Query>) -> (String, String) {
         Self::query_on(
             query_tx,
             Query::Title,
-            DISCONNECTED_TITLE.to_string(),
+            (String::new(), String::new()),
             "title",
         )
     }

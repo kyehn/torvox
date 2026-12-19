@@ -35,10 +35,10 @@ OSC 段的处理归属与核对表：每个常见 OSC 段在本仓的行为归�
 
 | OSC 段 | 本仓行为 | 依据 |
 | --- | --- | --- |
-| 0 / 2（图标名 / 窗口标题） | 上游解析；标题经 `Query::Title` 与快照 `title` 观察 | `internal/dispatch.rs` 的 `Query::Title` 与快照 `title`；`tests/grid_text.rs`、`tests/osc_notification.rs`、`tests/selection_search.rs` 的 OSC 0/2 标题可读用例（含跨分块重组） |
+| 0 / 2（图标名 / 窗口标题） | 上游解析；标题经 `Query::Title`（返回 `(title, pwd)`）与快照 `title` 观察 | `internal/dispatch.rs` 的 `Query::Title` 与快照 `title`；`tests/grid_text.rs`、`tests/osc_notification.rs`、`tests/selection_search.rs` 的 OSC 0/2 标题可读用例（含跨分块重组）；`tests/osc_pwd.rs` 的同次取回用例 |
 | 1（图标名查询） | 上游解析；本仓无消费者，不另设查询 | 标题查询已承载用途；`on_title_changed` 类回调不采用见「上游 API 取用判定登记」 |
 | 4（调色板覆盖） | 上游处理且有测试钉住生效路径 | `internal/run.rs` 初始主题注释；`internal/tests.rs` 的 `osc4_palette_override_reaches_dumped_grid` |
-| 7（工作目录） | 上游解析，本仓不消费；透传行为有测试 | `output_processor.rs` 模块文档与 `osc7_and_osc8_pass_through`；`docs/specification/DESIGN.md` 会话列表节按裁定明确「终端标题只来自 OSC 0/2，缺失时保持默认标题，不使用 OSC 7 或工作目录替代」，故本仓无 OSC 7 消费者；`on_pwd_changed` 不采用见「上游 API 取用判定登记」 |
+| 7（工作目录） | 上游解析；会话标题回退消费：标题缺失时取 `Terminal::pwd()` 的 `file://` URI，百分号解码并把会话 home 前缀折叠为 `~`；透传行为有测试 | `docs/specification/DESIGN.md` 会话列表节「终端标题通过 OSC 0/2 获得，缺失时使用 OSC 7，并将 home 替换为 `~`」；`internal/dispatch.rs` 的 `Query::Title` 双项应答、`android/ffi/render/session_ops.rs` 的 `session_display_title`；`tests/osc_pwd.rs` 与 JNI 冒烟测试的回退用例；`on_pwd_changed` 不采用见「上游 API 取用判定登记」 |
 | 8（超链接） | 上游解析；本仓经 `hyperlink_at` 查询网格单元 URI | `internal/selection.rs` 的 `hyperlink_at_impl`（4KiB 内联缓冲 + 越界精确重读） |
 | 9（iTerm2 通知） | 上游解析并观察：本仓注册 `on_desktop_notification` 回调，通知按会话归属投递 | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 通知（前台 Toast、后台系统通知、点击切换会话）；回调注册见 `ghostty_terminal/internal/run.rs`，分派见 `runtime/DesktopNotificationPlayer.kt`，规约见 `desktop-notification` |
 | 9;4（ConEmu 进度上报） | 上游解析，本仓待消费 | `docs/specification/DESIGN.md` 会话列表节已按裁定写明五种状态的呈现与清理语义（`docs/research/specification-update-review-2026.md` 问题 6）；上游 `Terminal::on_progress_report` 回调（`effect.rs`）提供 Remove/Set/Error/Indeterminate/Pause 五种状态，本仓尚未接线，实现按该裁定进行；取用判定见「上游 API 取用判定登记」（`code-health`） |
