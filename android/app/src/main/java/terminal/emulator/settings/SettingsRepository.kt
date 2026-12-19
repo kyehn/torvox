@@ -3,6 +3,7 @@ package terminal.emulator.settings
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,7 @@ constructor(
         val APP_THEME_MODE = stringPreferencesKey("app_theme_mode")
         val BOOTSTRAP_URL = stringPreferencesKey("bootstrap_url")
         val LOG_LEVEL = intPreferencesKey("log_level")
+        val KITTY_REMOTE_CONTROL = booleanPreferencesKey("kitty_remote_control")
     }
 
     companion object {
@@ -267,6 +269,8 @@ constructor(
         val bootstrapUrl: String = "",
         /** 日志等级，见 `terminal.emulator.runtime.LogLevel`。 */
         val logLevel: Int = LogLevel.DEFAULT.ordinal,
+        /** kitty Remote Control 开关，默认关闭。 */
+        val kittyRemoteControl: Boolean = false,
     )
 
     val settings: Flow<SettingsState> =
@@ -285,6 +289,7 @@ constructor(
                 shellEntries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES]),
                 bootstrapUrl = prefs[Keys.BOOTSTRAP_URL] ?: "",
                 logLevel = LogLevel.fromOrdinal(prefs[Keys.LOG_LEVEL] ?: LogLevel.DEFAULT.ordinal).ordinal,
+                kittyRemoteControl = prefs[Keys.KITTY_REMOTE_CONTROL] ?: false,
             )
         }
 
@@ -321,6 +326,9 @@ constructor(
      * 也会把同一等级重新应用到两侧并逐次记日志。
      */
     val logLevel: Flow<Int> = settings.map { it.logLevel }.distinctUntilChanged()
+
+    /** kitty Remote Control 开关；关闭时应用不监听 socket，会话环境也不带 `KITTY_*`。 */
+    val kittyRemoteControl: Flow<Boolean> = settings.map { it.kittyRemoteControl }.distinctUntilChanged()
 
     suspend fun setFontSize(size: Float) = put(Keys.FONT_SIZE, size)
 
@@ -461,6 +469,9 @@ constructor(
 
     /** 设置日志等级（`LogLevel` 的序号）。 */
     suspend fun setLogLevel(level: Int) = put(Keys.LOG_LEVEL, level)
+
+    /** 设置 kitty Remote Control 开关。 */
+    suspend fun setKittyRemoteControl(enabled: Boolean) = put(Keys.KITTY_REMOTE_CONTROL, enabled)
 
     /**
      * 记录一次引导 URL 编辑，由本单例的防抖写入落盘。

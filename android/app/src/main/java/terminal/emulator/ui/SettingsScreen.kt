@@ -196,6 +196,15 @@ fun SettingsScreen(
                         )
                     }
                     item {
+                        KittyRemoteSection(
+                            enabled = settings.kittyRemoteControl,
+                            onEnabledChange = { viewModel.setKittyRemoteControl(it) },
+                            textColor = textColor,
+                            cardBackground = cardBackground,
+                            sectionTitleColor = sectionTitleColor,
+                        )
+                    }
+                    item {
                         LogLevelSection(
                             logLevel = settings.logLevel,
                             onLogLevelSelected = { viewModel.setLogLevel(it) },

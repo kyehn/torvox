@@ -35,7 +35,8 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 索引表是这批研究的**唯一常驻载体**。上述 118 份之外另有 3 份在库报告——
 `docs/research/specification-update-review-2026.md`（2026-12-16 入库）、
 `docs/research/libghostty-vt-1.1.0-upgrade-review-2026.md`（2026-12-18 入库）与
-`docs/research/osc7-title-fallback-2026.md`（2026-12-18 入库）——
+`docs/research/osc7-title-fallback-2026.md`（2026-12-18 入库）、
+`docs/research/osc133-semantic-prompt-2026.md`（2026-12-19 入库）——
 在库报告须先在索引表与补齐行台账登记；其日后删除仍须满足索引完整前置条件。
 
 #### Scenario: 索引外的补充事实
@@ -222,6 +223,7 @@ MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删
 | `ecosystem.md` | 生态参考与测试边界（参照面评级、禁止项、测试边界） | 内容已并入：参照面评级 → 本表「实质」列（评级语义与「生态参照面组行」定义见本条正文）；禁止项 → 本条「禁止项三条保留」段；测试边界 → `terminal-state-regression`「上游 VT 语义不由本仓测试覆盖」；参照面表的可落地项按名落点（`pty-lifecycle` 收 `IUTF8`／像素 winsize／前台组收尾，`text-search` 收搜索上限与两层高亮，`settings-propagation` 收 live／spawn-time，`render-stability` 收键盘动画期不暂停，通知常驻归 `docs/specification/DESIGN.md` 软件节），其余 → 「参照面与反面做法收敛补齐行」 | 本表；`pty-lifecycle`；`text-search`；`settings-propagation`；`render-stability`；「参照面与反面做法收敛补齐行」；`terminal-state-regression` |
 | `specification-update-review-2026.md` | 2026-12-16 规范更新审查：`docs/specification/` 文件名大小写判定与 7 份规范文字整理；目标提交新增的 OSC 133、kitty Remote control、配置编辑、分享文件、拖入文件与剪贴板图片、OSC 52、OSC 7 标题回退、OSC 9;4 进度条逐项核对现状；kitty Remote Control 协议一手核对（含 `get-text` 字段修正、`libghostty-vt` 上游回调能力与安全边界） | 文件名统一为全大写 `REMOTE-CONTROL.md`，规范文字整理完成且语义保留；OSC 7 标题回退与 `session-list` 规范及实现直接冲突；OSC 133、Remote control、分享文件、拖入图片、OSC 9;4 进度条已在 `DESIGN.md` 声明但实现与能力规范未落地；另发现 `REMOTE-CONTROL.md` 的 `get-text` 字段名错误、`BUILD.md` 同名标题与远程控制 abstract socket 安全边界待决；提出 7 项必要问题（均附推荐答案）待维护者裁定 | `docs/specification/` 全部 7 份文档；`openspec/specs/session-list/spec.md`；`openspec/specs/osc-coverage/spec.md`；`openspec/specs/documents-provider/spec.md`；`android/app/src/main/java/terminal/emulator/TerminalDocumentsProvider.kt`；`SelectionManager.kt`；`SessionDrawer.kt`；`native/src/terminal/output_processor.rs`；本报告正文 |
 | `osc7-title-fallback-2026.md` | OSC 7 会话标题回退的上游数据源、单次查询契约、file URI 解码、home 替换与跨 JNI 边界研究 | 已核结：直接在上游 `Terminal::title()` 与 `Terminal::pwd()` 的同一次 VT 查询中取两项，不新增 `on_pwd_changed` 回调或事件通道；仅 `file://` URI 可作为 OSC 7 回退，title 非空时始终优先；home 来自会话创建时的 `ShellEnv.home`，按路径组件替换为 `~`，不硬编码。批量 JNI 形状与刷新时机不变 | `docs/specification/DESIGN.md` 会话列表节；上游 `crates/libghostty-vt/src/terminal.rs`；`native/src/terminal/ghostty_terminal/internal/dispatch.rs`；`native/src/android/ffi/render/session_ops.rs`；本报告正文 |
+| `osc133-semantic-prompt-2026.md` | OSC 133 shell 集成的上游 API 表面（事件回调、行级与 cell 级语义状态、`DeltaPrompt` 滚动、行选语义边界）与接线设计 | 已核结：跳转经上游 `ScrollViewport::DeltaPrompt` 直通既有 `Command::ScrollViewport` 链；标记探测与扩选走 `Row::semantic_prompt`／`Cell::semantic_content` 查询，均为查询能力而无事件流消费者，故不注册 `on_semantic_prompt` 回调；开关关闭时零查询零 UI；扩选用「扩到完整输入/输出区段」语义而非 `select_line` 的行选截断语义 | `docs/specification/DESIGN.md` 设置节；上游 `crates/libghostty-vt/src/effect.rs`、`screen.rs`、`selection.rs`、`terminal.rs`（`scroll_viewport`）；本报告正文 |
 | `libghostty-vt-1.1.0-upgrade-review-2026.md` | 2026-12-18 依赖升级研究：`libghostty-vt` rev 由 `89a9fb1f` 升到 `67595247`（Ghostty VT 1.0.2 → 1.1.0）的构建路径、VT 语义面与破坏性变更核对 | 已核结，结论为「该变更成立且必要」：上游把 `libghostty-vt-sys` 的默认 feature 从 `["vendored"]` 改为空、默认路径改走 pkg-config 查找已安装的系统库，而 Android 构建机上不存在该库，故必须显式启用 `vendored`；启用后取得源码的路径由「整仓 `git clone`」改为「下载官方发布包并校验固定 SHA-256」，在体积、确定性与失败可诊断性上均优于旧路径。本仓既有调用面无破坏性变更，构建、静态检查、1061 条 Rust 测试与 arm64-v8a／x86_64 release 交叉编译全绿 | `native/Cargo.toml` 的 `libghostty-vt` 依赖行；上游 `crates/libghostty-vt-sys/Cargo.toml` 与 `build.rs` 的两个 rev 对照；`openspec/specs/code-health/spec.md`「上游 API 取用判定登记」；本报告正文 |
 
 上表首 6 行键为曾现役、后随 `docs/research/` 整体删除的 6 份综合研究报告，
@@ -542,12 +544,12 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `libghostty-vt-1.1.0-upgrade-review-2026.md` | `vendored` 取得源码的路径由「整仓 `git clone`」改为「下载官方发布包并校验固定 SHA-256」 | 已落地并留档：上游 `build.rs` 固定 SHA-256 `e6bc7f1299b57c74c61fbf8d8a05cc102974d0a848731dae568bb7a362eee570`，实测构建缓存中的发布包哈希与该值一致；解包目录写 `.complete` stamp，命中即跳过下载 |
 | `libghostty-vt-1.1.0-upgrade-review-2026.md` | 冷构建需要访问上游发布服务，构建期强制网络 | 登记为构建环境前提：不引入镜像、缓存代理或静默降级（上游构建脚本在下载或校验失败时直接 panic，不切换到别的库或源码）；可达性实测为 `HTTP/2 200`、`content-length: 4648103`；风险面写入本报告第二节 |
 | `libghostty-vt-1.1.0-upgrade-review-2026.md` | `LIBGHOSTTY_VT_SYS_CPU` 默认 `baseline`，`arm64-v8a` 不可改为 `native`；`LIBGHOSTTY_VT_SYS_OPTIMIZE` 按 Cargo profile 推导，release 的 `opt-level = 3` 对应 `ReleaseFast` | 已落地：`native/Cargo.toml` 的 `release` profile 注释已写明该键同时决定 Zig 优化档；本仓不设置这两个环境变量，沿用上游默认值 |
-| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 新 rev 暴露的 `on_pwd_changed`／`on_semantic_prompt`／`on_progress_report` 回调与 `screen::semantic_prompt`／`with_semantic_prompt_boundary` 查询面未被本仓消费 | 登记为待办：`code-health`「上游 API 取用判定登记」把这三项由「不采用」改为「待办」并给出阻塞点；本仓不自建 OSC 7／9;4／133 解析（`output_processor.rs` 模块文档确立不自建 OSC 解析器）；范围裁定与实现计划见 `specification-update-review-2026.md` 问题 1、4、6 |
+| `libghostty-vt-1.1.0-upgrade-review-2026.md` | 新 rev 暴露的 `on_pwd_changed`／`on_semantic_prompt`／`on_progress_report` 回调与 `screen::semantic_prompt`／`with_semantic_prompt_boundary` 查询面未被本仓消费 | OSC 7 与 OSC 9;4 已落地（见 `osc7-title-fallback-2026.md` 与本表 OSC 9;4 行）；OSC 133 仍未接线，研究已入库（`osc133-semantic-prompt-2026.md`）：跳转与扩选走查询路径，回调无消费者不注册；本仓不自建 OSC 133 解析（`output_processor.rs` 模块文档） |
 | `libghostty-vt-1.1.0-upgrade-review-2026.md` | 锁文件新增 31 项全部来自 `libghostty-vt-sys` 的构建期依赖链（下载、校验、解包与 `aws-lc-sys` 原生构建） | 已核：均为上游 `build-dependencies`，不进入本仓产物的运行时依赖面；`cargo machete --with-metadata` 报告无未使用依赖 |
-| `osc7-title-fallback-2026.md` | title 与 pwd 必须在同一次 VT 查询中返回 | 待实现：`Query::Title` 的应答改为两项，避免 title 本身为 file URI 时与回退混淆，也避免无标题会话每次刷新发第二次 VT 查询；批量 JNI 仍只调用一次 `getSessionTitles` |
+| `osc7-title-fallback-2026.md` | title 与 pwd 必须在同一次 VT 查询中返回 | 已落地：`Query::Title` 应答改为 `(title, pwd)` 两项（`internal/dispatch.rs`、`public_api/queries.rs` 的 `title_and_pwd_on`），`GhosttyTerminal::title()` 语义不变；批量 JNI 仍只调用一次 `getSessionTitles` |
 | `osc7-title-fallback-2026.md` | 不需要注册 `on_pwd_changed` 回调或新增事件通道 | 已判定：会话元数据本就有批量刷新查询，上游 `Terminal::pwd()` 已提供所需数据；只扩展现有查询，不增加 Kotlin 状态副本或轮询 |
-| `osc7-title-fallback-2026.md` | OSC 7 的 file URI 需要百分号解码，不能用字符串替换自行实现完整解码 | 待实现：直接使用 `percent-encoding` crate；它已在锁文件中，新增为直接依赖不会引入新的第三方源码包 |
-| `osc7-title-fallback-2026.md` | home 替换必须按会话与路径组件处理 | 待实现：`SessionEntry` 保存创建时的 `ShellEnv.home`；`Path::strip_prefix` 只在 home 本身或其子路径上替换，字符串前缀碰撞保持不变 |
+| `osc7-title-fallback-2026.md` | OSC 7 的 file URI 需要百分号解码，不能用字符串替换自行实现完整解码 | 已落地：`percent-encoding` 已升为直接依赖（锁文件无新增第三方源码包），解码在 `session_ops.rs` 的 `osc7_path` |
+| `osc7-title-fallback-2026.md` | home 替换必须按会话与路径组件处理 | 已落地：`SessionEntry` 保存创建时的 `ShellEnv.home`（经 `registry::session_title_inputs` 一锁取通道与 home）；`session_ops.rs` 的 `tilde_home` 按 `Path::strip_prefix` 组件替换，前缀碰撞与根 home 不折叠 |
 
 ### Requirement: 已复查结论台账
 

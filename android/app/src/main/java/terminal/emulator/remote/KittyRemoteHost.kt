@@ -1,0 +1,71 @@
+package terminal.emulator.remote
+
+/** kitty Remote Control 相关的公共类型与错误。 */
+
+/** 请求/响应处理中的可预告错误：消息面向用户（kitten 会原样打印）。 */
+internal class KittyRemoteException(message: String) : Exception(message)
+
+/** 一个会话（kitty 里的「window」与「tab」）在 ls 中的快照。 */
+internal data class KittySession(
+    val id: Long,
+    val title: String,
+    val cmdline: List<String>,
+    val cwd: String,
+    val pid: Long,
+    val isFocused: Boolean,
+)
+
+/**
+ * 监听端依赖的后端能力。
+ *
+ * 生产实现由 `TerminalViewModel` 提供；测试注入假实现。所有实现必须可在任意线程调用。
+ */
+internal interface KittyRemoteHost {
+    /** 当前全部会话（tab 序即会话列表序）。 */
+    fun sessions(): List<KittySession>
+
+    /** 当前活动会话 id；无活动会话时返回 null。 */
+    fun activeSessionId(): Long?
+
+    /** 聚焦会话；激活失败返回 false。 */
+    fun focus(ids: List<Long>): Boolean
+
+    /** 关闭会话；返回成功关闭的数量。 */
+    fun close(ids: List<Long>): Int
+
+    /**
+     * 新建会话（`launch` / `new-window`）。
+     *
+     * @return 新会话 id；失败抛 [KittyRemoteException]
+     */
+    fun launch(
+        args: List<String>,
+        cwd: String?,
+        env: Map<String, String>,
+        windowTitle: String?,
+        tabTitle: String?,
+        keepFocus: Boolean,
+    ): Long
+
+    /** 向会话写入文本/按键字节；[bracketedPaste] 为 true 时包裹为 bracketed paste。 */
+    fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean
+
+    /** 发送按键（如 `ctrl+a`）；返回是否有会话被处理。 */
+    fun sendKeys(sessionId: Long, keys: List<String>): Boolean
+
+    /** 按行数滚动视口（正数向下、负数向上）。 */
+    fun scrollLines(sessionId: Long, lines: Int): Boolean
+
+    /** 滚动到顶/底。 */
+    fun scrollToStart(sessionId: Long): Boolean
+    fun scrollToEnd(sessionId: Long): Boolean
+
+    /** 向会话子进程组发送信号；返回成功发送的数量。 */
+    fun signal(sessionId: Long, signal: Int): Boolean
+
+    /** 取文本（`get-text`）；`extent` 为 `screen|all|selection|alternate|alternate_scrollback`。 */
+    fun text(sessionId: Long, extent: String): String
+
+    /** 当前主题颜色，按 kitty `get-colors` 的输出格式（`key #rrggbb` 行）。 */
+    fun colors(configured: Boolean): String
+}

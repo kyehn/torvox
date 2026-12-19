@@ -138,6 +138,15 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `kitty remote control defaults off and round-trips`() = runTest {
+        repository.kittyRemoteControl.test {
+            assertFalse(awaitItem())
+            repository.setKittyRemoteControl(true)
+            assertTrue(awaitItem())
+        }
+    }
+
+    @Test
     fun `bootstrap url round-trips`() = runTest {
         repository.bootstrapUrl.test {
             assertEquals("", awaitItem())
