@@ -1,6 +1,7 @@
 package terminal.emulator.remote
 
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -39,7 +40,13 @@ class KittyRemoteCommandsTest {
         val response = dispatch("ls")
 
         assertTrue(response.ok())
-        val osWindow = response.getValue("data").jsonArray.single().jsonObject
+        // 与 kitty 一致：data 是 JSON 字符串，客户端自行解析。
+        val osWindow =
+            Json
+                .parseToJsonElement(response.getValue("data").jsonPrimitive.content)
+                .jsonArray
+                .single()
+                .jsonObject
         assertEquals(1L, osWindow.getValue("id").jsonPrimitive.long)
         val tabs = osWindow.getValue("tabs").jsonArray.map { it.jsonObject }
         assertEquals(listOf(5L, 9L), tabs.map { it.getValue("id").jsonPrimitive.long })

@@ -132,7 +132,9 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         }
         return buildJsonObject {
             put("ok", true)
-            put("data", JsonArray(listOf(osWindow)))
+            // kitty 协议里 ls 的 data 是 JSON **字符串**（上游 `json.dumps` 后再放进 data），
+            // 不是数组：严格解析的客户端按字符串取。
+            put("data", JsonArray(listOf(osWindow)).toString())
         }
     }
 
