@@ -186,6 +186,17 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `launch accepts the kitty list form of env`() = runTest {
+        val accepted = dispatch("launch", payload = """{"env":["A=1","B=x=y"]}""")
+        assertTrue(accepted.ok())
+        assertEquals(mapOf("A" to "1", "B" to "x=y"), host.launchedEnv)
+
+        val missingEquals = dispatch("launch", payload = """{"env":["NOVALUE"]}""")
+        assertFalse(missingEquals.ok())
+        assertTrue(missingEquals.error().contains("NAME=VALUE"))
+    }
+
+    @Test
     fun `request without cmd or with invalid json is rejected`() = runTest {
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("""{"payload":{}}""".toByteArray()) }
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("not json".toByteArray()) }

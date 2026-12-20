@@ -95,7 +95,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
 
-`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env` MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键；空键、含 `=` 的键或含换行的键值 MUST 明确拒绝。`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。标题字段、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
+`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键，含 `=` 的键或含换行的键值 MUST 明确拒绝。`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。标题字段、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
 
 #### Scenario: 设置标题被拒绝
 

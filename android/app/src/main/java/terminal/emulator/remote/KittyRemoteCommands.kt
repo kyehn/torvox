@@ -56,10 +56,26 @@ private fun JsonObject.stringList(key: String): List<String>? = (this[key] as? J
     (element as? JsonPrimitive)?.takeIf { it.isString }?.content
 }
 
-private fun JsonObject.stringMap(key: String): Map<String, String>? =
-    (this[key] as? JsonObject)?.mapNotNull { (name, value) ->
-        ((value as? JsonPrimitive)?.takeIf { it.isString }?.content)?.let { name to it }
-    }?.toMap()
+/**
+ * `env` 载荷：kitty 客户端发 `NAME=VALUE` 字符串列表，这里也接受对象映射形式。
+ * 列表项缺少 `=` 或键为空时抛错——静默丢掉一个变量比拒绝更糟。
+ */
+private fun JsonObject.envMap(key: String): Map<String, String>? {
+    val element = this[key] ?: return null
+    (element as? JsonObject)?.let { map ->
+        return map.mapNotNull { (name, value) ->
+            ((value as? JsonPrimitive)?.takeIf { it.isString }?.content)?.let { name to it }
+        }.toMap()
+    }
+    val items = element as? JsonArray ?: throw KittyRemoteException("$key 必须是字符串列表或对象")
+    return items.associate { item ->
+        val entry = (item as? JsonPrimitive)?.takeIf { it.isString }?.content
+            ?: throw KittyRemoteException("$key 的项必须是字符串")
+        val separator = entry.indexOf('=')
+        if (separator <= 0) throw KittyRemoteException("$key 的项必须是 NAME=VALUE: $entry")
+        entry.substring(0, separator) to entry.substring(separator + 1)
+    }
+}
 
 /**
  * kitty Remote Control 命令分发：把一条 [KittyRequest] 映射到 [KittyRemoteHost] 能力。
@@ -269,7 +285,7 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
             host.launch(
                 args = request.payload.stringList("args") ?: emptyList(),
                 cwd = request.payload.string("cwd"),
-                env = request.payload.stringMap("env") ?: emptyMap(),
+                env = request.payload.envMap("env") ?: emptyMap(),
                 windowTitle = request.payload.string("window_title"),
                 tabTitle = request.payload.string("tab_title"),
                 keepFocus = request.payload.boolean("keep_focus") ?: false,
