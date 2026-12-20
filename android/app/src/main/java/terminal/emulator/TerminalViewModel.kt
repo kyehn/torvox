@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Process
 import android.os.SystemClock
+import android.system.OsConstants
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -1427,8 +1428,11 @@ constructor(
 
         override fun scrollToEnd(sessionId: Long): Boolean = scrollActive(sessionId) { _ -> 0 }
 
-        override fun signal(sessionId: Long, signal: Int): Boolean =
-            throw KittyRemoteException("signal-child 暂不支持：原生侧缺少信号接口")
+        override fun signal(sessionId: Long, signalName: String): Boolean {
+            val target = runtime.kittySessionId(sessionId) ?: return false
+            val signal = signalNumber(signalName) ?: throw KittyRemoteException("不支持的信号: $signalName")
+            return NativeBridge.sessionSignal(target, signal)
+        }
 
         override fun text(sessionId: Long, extent: String): String {
             val target = runtime.kittySessionId(sessionId) ?: throw KittyRemoteException("会话不存在: $sessionId")
@@ -1472,6 +1476,33 @@ constructor(
         val max = runtime.bridge()?.scrollbackLength() ?: 0
         runtime.setScrollOffset(offsetFor(max))
         return true
+    }
+
+    /** kitty 信号名（`SIGINT` 或 `INT`）→ 平台常量；未知名为 null。 */
+    private fun signalNumber(name: String): Int? = when (name.uppercase().removePrefix("SIG")) {
+        "HUP" -> OsConstants.SIGHUP
+        "INT" -> OsConstants.SIGINT
+        "QUIT" -> OsConstants.SIGQUIT
+        "ILL" -> OsConstants.SIGILL
+        "TRAP" -> OsConstants.SIGTRAP
+        "ABRT" -> OsConstants.SIGABRT
+        "BUS" -> OsConstants.SIGBUS
+        "FPE" -> OsConstants.SIGFPE
+        "KILL" -> OsConstants.SIGKILL
+        "USR1" -> OsConstants.SIGUSR1
+        "SEGV" -> OsConstants.SIGSEGV
+        "USR2" -> OsConstants.SIGUSR2
+        "PIPE" -> OsConstants.SIGPIPE
+        "ALRM" -> OsConstants.SIGALRM
+        "TERM" -> OsConstants.SIGTERM
+        "CHLD" -> OsConstants.SIGCHLD
+        "CONT" -> OsConstants.SIGCONT
+        "STOP" -> OsConstants.SIGSTOP
+        "TSTP" -> OsConstants.SIGTSTP
+        "TTIN" -> OsConstants.SIGTTIN
+        "TTOU" -> OsConstants.SIGTTOU
+        "WINCH" -> OsConstants.SIGWINCH
+        else -> null
     }
 
     private fun sessionChildPid(sessionId: Long): Long = try {

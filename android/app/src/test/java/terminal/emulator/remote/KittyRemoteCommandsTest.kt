@@ -111,6 +111,16 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `signal-child defaults to SIGINT and forwards each name`() = runTest {
+        val response = dispatch("signal-child", payload = """{"match":"id:5","signals":["SIGTERM","SIGCONT"]}""")
+        assertTrue(response.ok())
+        assertEquals(listOf(5L to "SIGTERM", 5L to "SIGCONT"), host.signals)
+
+        dispatch("signal-child", payload = """{"match":"id:5"}""")
+        assertEquals(5L to "SIGINT", host.signals.last())
+    }
+
+    @Test
     fun `get-text rejects an unknown extent`() = runTest {
         val response = dispatch("get-text", payload = """{"extent":"everything"}""")
 
@@ -246,7 +256,12 @@ internal class FakeKittyHost : KittyRemoteHost {
         return true
     }
 
-    override fun signal(sessionId: Long, signal: Int): Boolean = true
+    val signals = mutableListOf<Pair<Long, String>>()
+
+    override fun signal(sessionId: Long, signalName: String): Boolean {
+        signals += sessionId to signalName
+        return true
+    }
 
     override fun text(sessionId: Long, extent: String): String = "text:$sessionId:$extent"
 

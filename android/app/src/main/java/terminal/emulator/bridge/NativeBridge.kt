@@ -116,6 +116,9 @@ object NativeBridge {
     /** 会话 shell 子进程的 pid；未知会话抛 `IllegalStateException`。 */
     @JvmStatic external fun sessionChildPid(sessionId: Long): Long
 
+    /** 向会话 shell 进程组发送信号；未知会话抛 `IllegalStateException`，返回是否送达。 */
+    @JvmStatic external fun sessionSignal(sessionId: Long, signal: Int): Boolean
+
     /** 按 ID 销毁会话，成功返回 true。 */
     @JvmStatic external fun destroySession(sessionId: Long): Boolean
 

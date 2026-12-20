@@ -60,8 +60,8 @@ internal interface KittyRemoteHost {
     fun scrollToStart(sessionId: Long): Boolean
     fun scrollToEnd(sessionId: Long): Boolean
 
-    /** 向会话子进程组发送信号；返回成功发送的数量。 */
-    fun signal(sessionId: Long, signal: Int): Boolean
+    /** 向会话子进程组发送信号（名称如 `SIGINT`）；返回是否送达。 */
+    fun signal(sessionId: Long, signalName: String): Boolean
 
     /** 取文本（`get-text`）；`extent` 为 `screen|all|selection|alternate|alternate_scrollback`。 */
     fun text(sessionId: Long, extent: String): String

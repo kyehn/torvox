@@ -93,8 +93,8 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
             "set-window-title", "set-tab-title" ->
                 throw KittyRemoteException("${request.cmd} 不受支持：终端标题由程序经 OSC 0/2 设置")
 
-            // 原生侧尚无向会话子进程组发送信号的接口；先明确拒绝，不静默忽略。
-            "signal-child" -> throw KittyRemoteException("signal-child 暂不支持：原生侧缺少信号接口")
+            // 信号名由宿主解析为平台常量并送达会话进程组；未知名由宿主明确拒绝。
+            "signal-child" -> signalChild(request)
 
             else -> throw KittyRemoteException("不支持的远程控制命令: ${request.cmd}")
         }
@@ -191,6 +191,20 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         for (session in targetSessions(request)) {
             if (!host.sendKeys(session.id, keys)) {
                 throw KittyRemoteException("会话 ${session.id} 的按键发送失败")
+            }
+        }
+        return kittyOkResponse()
+    }
+
+    /** `signal-child`：缺省 `SIGINT`（kitty 客户端语义），逐个目标、逐个信号送达。 */
+    private fun signalChild(request: KittyRequest): JsonObject {
+        val signalNames = request.payload.stringList("signals") ?: listOf("SIGINT")
+        if (signalNames.isEmpty()) throw KittyRemoteException("signal-child 的 signals 为空")
+        for (session in targetSessions(request)) {
+            for (signalName in signalNames) {
+                if (!host.signal(session.id, signalName)) {
+                    throw KittyRemoteException("会话 ${session.id} 的信号 $signalName 发送失败")
+                }
             }
         }
         return kittyOkResponse()

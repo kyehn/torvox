@@ -105,7 +105,7 @@ class KittyRemoteServerInstrumentedTest {
 
         override fun scrollToEnd(sessionId: Long): Boolean = true
 
-        override fun signal(sessionId: Long, signal: Int): Boolean = true
+        override fun signal(sessionId: Long, signalName: String): Boolean = true
 
         override fun text(sessionId: Long, extent: String): String = "screen text"
 

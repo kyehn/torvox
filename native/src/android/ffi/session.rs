@@ -211,6 +211,31 @@ pub(super) fn init_session_inner(
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+// JNI 导出：sessionSignal
+// ══════════════════════════════════════════════════════════════════════════
+
+/// 向会话 shell 进程组发送信号（kitty `signal-child`）；会话不存在时抛错。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_sessionSignal(
+    mut unowned_env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    session_id: jlong,
+    signal: jint,
+) -> jboolean {
+    jni_export_guard!(&mut unowned_env, JNI_FALSE, |env| {
+        let Some(session) = session_handle(session_id as u64) else {
+            throw_session_missing(env, "sessionSignal");
+            return Ok(JNI_FALSE);
+        };
+        if session.lock().signal_child(signal) {
+            JNI_TRUE
+        } else {
+            JNI_FALSE
+        }
+    })
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 // JNI 导出：destroySession
 // ══════════════════════════════════════════════════════════════════════════
 

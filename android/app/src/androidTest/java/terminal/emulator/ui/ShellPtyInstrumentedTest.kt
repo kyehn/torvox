@@ -1,6 +1,7 @@
 package terminal.emulator.ui
 
 import android.os.SystemClock
+import android.system.OsConstants
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -245,6 +246,28 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
                 "关闭时不得出现任何 KITTY_* 值, 实际: ${text.takeLast(200)}",
                 text.contains("KITTY_ENV::"),
             )
+        }
+    }
+
+    /** kitty `signal-child` 的原生路径：信号必须真正到达 shell 进程组。 */
+    @Test
+    fun sessionSignalReachesTheShell() {
+        withShellSession { sessionId, _ ->
+            NativeBridge.feedPty(sessionId, "trap 'echo GOT_USR1' USR1\n".toByteArray(Charsets.UTF_8))
+            val echoed =
+                UxTestUtils.pollUntilTrue(timeoutMs = OUTPUT_TIMEOUT_MS, intervalMs = 100) {
+                    pumpAndText(sessionId)?.contains("trap 'echo GOT_USR1' USR1") == true
+                }
+            assertNotNull("trap 命令必须回显", echoed)
+            // 静默窗口确保 trap 已安装、提示符已回来，再发信号。
+            settledText(sessionId)
+            assertTrue("信号必须送达", NativeBridge.sessionSignal(sessionId, OsConstants.SIGUSR1))
+            val seen =
+                UxTestUtils.pollUntilTrue(timeoutMs = OUTPUT_TIMEOUT_MS, intervalMs = 100) {
+                    pumpAndText(sessionId)?.contains("GOT_USR1") == true
+                }
+            val text = pumpAndText(sessionId).orEmpty()
+            assertNotNull("shell 必须收到 SIGUSR1, 实际尾部: ${text.takeLast(200)}", seen)
         }
     }
 }
