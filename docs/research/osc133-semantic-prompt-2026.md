@@ -76,5 +76,6 @@
   disabled；在最新提示处「下一条」为 disabled。
 - 文本搜索与该覆盖层共存：搜索 `out1` 命中 2 处、`filler-60` 命中 1 处，跳转后按钮仍正确刷新。
 - 长按「扩选」未能在设备上脚本化验证：adb 注入的长按在终端单元格上不稳定（偶发只出现 Paste
-  菜单，多数无菜单）。扩选边界的 native 查询已由 Rust 测试覆盖（输入区、输出区、备用屏），
-  菜单项只是 `semanticExpansionBounds() != null` 时的条件挂载。
+  菜单，多数无菜单），且共享模拟器会被并行任务反复卸载应用。扩选边界的 native 查询已由 Rust
+  测试覆盖（输入区、输出区、备用屏）；菜单层「有边界才挂出扩选项」由
+  `SelectionMenuExpandActionTest` 覆盖。
