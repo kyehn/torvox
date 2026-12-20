@@ -78,6 +78,8 @@ class NativeBridgeSmokeTest {
                 workingDirectory = System.getProperty("user.dir") ?: "",
                 prefix = "",
                 scrollbackLines = 2000,
+                kittyListenOn = "",
+                kittyWindowId = 0L,
             )
         assertTrue("initSession must return a positive session id, got $sessionId", sessionId > 0)
         try {

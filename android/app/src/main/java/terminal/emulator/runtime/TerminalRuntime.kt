@@ -57,6 +57,7 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -289,6 +290,16 @@ constructor(
 
     internal val runtimeState = MutableStateFlow(RuntimeState())
     val state: StateFlow<RuntimeState> = runtimeState.asStateFlow()
+
+    /**
+     * kitty Remote Control 的监听地址（`unix:@...`）。由 TerminalViewModel 在开关开启时设置，
+     * 空串表示关闭；新会话在 spawn 时读取它，把 `KITTY_LISTEN_ON`/`KITTY_WINDOW_ID` 注入 shell。
+     * 开关只在会话创建时生效，已有会话的环境不变。
+     */
+    @Volatile var kittyListenOn: String = ""
+
+    /** kitty 窗口 id 序列：应用生命周期内不复用（REMOTE-CONTROL.md 的对象映射）。 */
+    private val nextKittyWindowId = AtomicLong(1L)
 
     /**
      * 各会话最近一次 OSC 9;4 进度。
@@ -1570,6 +1581,7 @@ constructor(
                         SessionEntry(
                             sessionId = finalSessionId,
                             bridge = bridge,
+                            kittyWindowId = spawned.config.kittyWindowId,
                             renderThreadRef = null,
                             running = true,
                             onSessionActive = { vsyncChain.ensureRunning() },
@@ -1783,6 +1795,7 @@ constructor(
                         SessionEntry(
                             sessionId = nextId,
                             bridge = bridge,
+                            kittyWindowId = spawned.config.kittyWindowId,
                             renderThreadRef = null,
                             running = false,
                             onSessionActive = { vsyncChain.ensureRunning() },
@@ -2498,6 +2511,29 @@ constructor(
 
     fun bridge(): Bridge? = sessionRegistry.activeEntry()?.bridge
 
+    /** 指定会话的 bridge；会话不存在或正在关闭时为 null。 */
+    fun bridgeFor(sessionId: Long): Bridge? = sessionRegistry.entry(sessionId)?.takeUnless { it.closing }?.bridge
+
+    /** kitty 远程控制可见的会话：窗口 id、会话 id 与是否活动（按会话 id 升序）。 */
+    data class KittyWindow(val windowId: Long, val sessionId: Long, val isActive: Boolean)
+
+    /**
+     * kitty 窗口快照：窗口 id 在会话 spawn 时分配，开关关闭的会话没有窗口 id，不在其中。
+     * 与 [kittySessionId] 同源，供远程控制宿主枚举与 `self` 匹配。
+     */
+    fun kittyWindows(): List<KittyWindow> = sessionRegistry.ids().mapNotNull { sessionId ->
+        val entry = sessionRegistry.entry(sessionId) ?: return@mapNotNull null
+        val windowId = entry.kittyWindowId
+        if (windowId == 0L || entry.closing) {
+            null
+        } else {
+            KittyWindow(windowId, sessionId, isActive = sessionId == sessionRegistry.activeSessionId)
+        }
+    }
+
+    /** kitty 窗口 id → 存活会话 id；未知、已关闭或开关关闭时 null。 */
+    fun kittySessionId(windowId: Long): Long? = kittyWindows().firstOrNull { it.windowId == windowId }?.sessionId
+
     @Volatile private var lastWindowFocus: Boolean = false
 
     /**
@@ -3041,7 +3077,15 @@ constructor(
         syncGrid: Boolean,
     ): SpawnedSession {
         val configStartNs = System.nanoTime()
-        val config = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
+        val builtConfig = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
+        // kitty Remote Control：监听地址非空（开关开启且监听端已就位）时为会话分配不复用的
+        // 窗口 id，两项环境变量随 spawn 注入 shell；关闭时保持空串/0，子进程环境不带 KITTY_*。
+        val listenOn = kittyListenOn
+        val config =
+            builtConfig.copy(
+                kittyListenOn = listenOn,
+                kittyWindowId = if (listenOn.isEmpty()) 0L else nextKittyWindowId.getAndIncrement(),
+            )
         LogUtil.debug(
             "Runtime",
             "$caller buildConfig: fontSizeTenths=${config.fontSizeTenths} elapsed=${(System.nanoTime() - configStartNs) / 1_000_000}ms",

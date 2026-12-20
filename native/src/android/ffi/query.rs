@@ -386,6 +386,24 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_hyperli
     })
 }
 
+/// 返回会话 shell 子进程的 pid；会话不存在时抛错。进程组在 spawn 后不再改变，
+/// 读取不取 PTY 写锁。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_sessionChildPid(
+    mut unowned_env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    session_id: jlong,
+) -> jlong {
+    jni_export_guard!(&mut unowned_env, -1, |env| {
+        let Some(session) = session_handle(session_id as u64) else {
+            throw_session_missing(env, "sessionChildPid");
+            return Ok(-1);
+        };
+        let pid = session.lock().child_pid();
+        jlong::from(pid)
+    })
+}
+
 /// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<

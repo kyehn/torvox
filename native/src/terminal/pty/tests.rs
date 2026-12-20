@@ -296,7 +296,7 @@ fn test_env() -> ShellEnv {
     ShellEnv {
         home: "/tmp/test_home".to_string(),
         working_directory: "/tmp/test_home".to_string(),
-        prefix: None,
+        ..ShellEnv::default()
     }
 }
 
@@ -460,6 +460,31 @@ fn base_env_includes_xterm_256color() {
         env.iter()
             .any(|(key, value)| key == "TERM" && value == "xterm-256color")
     );
+}
+
+#[test]
+fn build_env_adds_kitty_vars_only_when_enabled() {
+    let mut env = ShellEnv::default();
+    let has_kitty = |env: &ShellEnv| {
+        super::env::build_env(env)
+            .iter()
+            .any(|(key, _)| key.starts_with("KITTY_"))
+    };
+    assert!(!has_kitty(&env), "开关关闭时不得出现任何 KITTY_* 变量");
+
+    env.kitty_listen_on = Some("unix:@terminal-1".to_string());
+    env.kitty_window_id = Some(7);
+    let values: std::collections::HashMap<String, String> =
+        super::env::build_env(&env).into_iter().collect();
+    assert_eq!(
+        values.get("KITTY_LISTEN_ON").map(String::as_str),
+        Some("unix:@terminal-1")
+    );
+    assert_eq!(values.get("KITTY_WINDOW_ID").map(String::as_str), Some("7"));
+
+    // 半开状态（只有地址没有 id）不得下发任何 KITTY_*：两项必须成对。
+    env.kitty_window_id = None;
+    assert!(!has_kitty(&env));
 }
 
 #[test]

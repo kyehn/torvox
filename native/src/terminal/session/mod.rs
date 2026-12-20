@@ -402,6 +402,10 @@ impl Session {
     pub fn grid_size_mirror(&self) -> Arc<AtomicU64> {
         Arc::clone(&self.grid_size_packed)
     }
+    /// 子进程（shell）的 pid；进程组在 spawn 后不再改变。
+    pub fn child_pid(&self) -> i32 {
+        self.pty.child_pid().as_raw()
+    }
     /// VT 引擎句柄（只读）。
     pub fn terminal(&self) -> &GhosttyTerminal {
         &self.terminal

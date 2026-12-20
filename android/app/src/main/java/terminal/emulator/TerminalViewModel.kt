@@ -2,6 +2,7 @@ package terminal.emulator
 
 import android.content.Context
 import android.net.Uri
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyCharacterMap
@@ -30,6 +31,11 @@ import terminal.emulator.input.KeyModifiers
 import terminal.emulator.input.ModifierState
 import terminal.emulator.input.toggled
 import terminal.emulator.installer.BootstrapProgress
+import terminal.emulator.remote.KittyCommandDispatcher
+import terminal.emulator.remote.KittyRemoteException
+import terminal.emulator.remote.KittyRemoteHost
+import terminal.emulator.remote.KittyRemoteServer
+import terminal.emulator.remote.KittySession
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
@@ -46,6 +52,7 @@ import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import javax.inject.Inject
 
 /**
@@ -647,6 +654,12 @@ constructor(
                 }
                 refreshSessionMetas()
             }
+        }
+        // kitty Remote Control：开关默认关闭；开启时监听 abstract socket，
+        // 并把地址交给运行期，使此后新建的会话在环境里带上 KITTY_LISTEN_ON/KITTY_WINDOW_ID。
+        // 收集走 settingsScope（IO）：设置读取不得由主线程发起。
+        settingsScope.launch {
+            settingsRepository.kittyRemoteControl.collect { enabled -> applyKittyRemoteSetting(enabled) }
         }
     }
 
@@ -1298,5 +1311,160 @@ constructor(
             runtime.bridge()?.clearSearchHighlights()
             runtime.forceRender()
         }
+    }
+
+    // ── kitty Remote Control ──────────────────────────────────────────────
+
+    /**
+     * abstract socket 名：进程内唯一（一个进程只有一个监听端），随进程消亡回收。
+     * 注入 shell 的 `KITTY_LISTEN_ON` 与监听端同源，客户端据此找到本应用。
+     */
+    private val kittySocketName = "torvox-${Process.myPid()}"
+
+    /** kitty 的地址形式：`unix:@<abstract name>`（REMOTE-CONTROL.md）。 */
+    private val kittyListenOn = "unix:@$kittySocketName"
+
+    private var kittyRemoteServer: KittyRemoteServer? = null
+
+    /**
+     * 远程控制的宿主实现：接入已有能力，未接入的在分发层返回明确错误。
+     *
+     * 方法可能从 socket 线程调用：只读线程安全的运行期接口与不可变快照，
+     * 切换/关闭会话沿用其既有的异步入场口（结果由界面状态自洽，不在此同步等待）。
+     */
+    private val kittyHost = object : KittyRemoteHost {
+        override fun sessions(): List<KittySession> {
+            val titles = _state.value.sessions.associate { it.sessionId to it.title }
+            return runtime.kittyWindows().map { window ->
+                val pid = sessionChildPid(window.sessionId)
+                KittySession(
+                    id = window.windowId,
+                    title = titles[window.sessionId].orEmpty(),
+                    cmdline = processCmdline(pid),
+                    cwd = processCwd(pid),
+                    pid = pid,
+                    isFocused = window.isActive,
+                )
+            }
+        }
+
+        override fun activeSessionId(): Long? = runtime.kittyWindows().firstOrNull { it.isActive }?.windowId
+
+        override fun focus(ids: List<Long>): Boolean = ids.all { windowId ->
+            val sessionId = runtime.kittySessionId(windowId) ?: return@all false
+            switchSession(sessionId)
+            true
+        }
+
+        override fun close(ids: List<Long>): Int = ids.count { windowId ->
+            val sessionId = runtime.kittySessionId(windowId) ?: return@count false
+            closeSession(sessionId)
+            true
+        }
+
+        override fun launch(
+            args: List<String>,
+            cwd: String?,
+            env: Map<String, String>,
+            windowTitle: String?,
+            tabTitle: String?,
+            keepFocus: Boolean,
+        ): Long = throw KittyRemoteException("launch 暂不支持：尚无返回新会话 id 的同步入口")
+
+        override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {
+            val target = runtime.kittySessionId(sessionId) ?: return false
+            val payload = if (bracketedPaste) NativeBridge.encodePaste(target, bytes) ?: return false else bytes
+            return runtime.writeToPty(target, payload)
+        }
+
+        override fun sendKeys(sessionId: Long, keys: List<String>): Boolean =
+            throw KittyRemoteException("send-key 暂不支持：按键表达式解析尚未接入")
+
+        override fun scrollLines(sessionId: Long, lines: Int): Boolean = scrollActive(sessionId) { max ->
+            (runtime.activeSessionScrollOffset() + lines).coerceIn(0, max)
+        }
+
+        override fun scrollToStart(sessionId: Long): Boolean = scrollActive(sessionId) { max -> max }
+
+        override fun scrollToEnd(sessionId: Long): Boolean = scrollActive(sessionId) { _ -> 0 }
+
+        override fun signal(sessionId: Long, signal: Int): Boolean =
+            throw KittyRemoteException("signal-child 暂不支持：原生侧缺少信号接口")
+
+        override fun text(sessionId: Long, extent: String): String {
+            val target = runtime.kittySessionId(sessionId) ?: throw KittyRemoteException("会话不存在: $sessionId")
+            val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("会话没有可用的终端桥: $target")
+            return when (extent) {
+                "screen" -> bridge.getVisibleText()
+                "all" -> bridge.getTerminalText().orEmpty()
+                "selection" -> _state.value.selection.takeIf { it.active }?.selectedText.orEmpty()
+                else -> throw KittyRemoteException("extent 暂不支持: $extent")
+            }
+        }
+
+        override fun colors(configured: Boolean): String = throw KittyRemoteException("get-colors 暂不支持：主题颜色尚未暴露给远程控制")
+    }
+
+    /** 按开关启停监听端；地址只在监听成功时交给运行期，避免会话拿到连不上的 socket。 */
+    @Synchronized
+    private fun applyKittyRemoteSetting(enabled: Boolean) {
+        if (enabled) {
+            if (kittyRemoteServer?.isRunning == true) return
+            val server = KittyRemoteServer(kittySocketName, KittyCommandDispatcher(kittyHost))
+            try {
+                server.start(viewModelScope)
+            } catch (error: Exception) {
+                LogUtil.error("TerminalViewModel", "kitty remote control 启动失败", error)
+                return
+            }
+            kittyRemoteServer = server
+            runtime.kittyListenOn = kittyListenOn
+        } else {
+            kittyRemoteServer?.stop()
+            kittyRemoteServer = null
+            runtime.kittyListenOn = ""
+        }
+    }
+
+    /** 只有活动会话有视口；后台会话滚动无意义，明确返回失败。 */
+    private fun scrollActive(sessionId: Long, offsetFor: (max: Int) -> Int): Boolean {
+        val target = runtime.kittySessionId(sessionId) ?: return false
+        if (target != runtime.state.value.activeSessionId) return false
+        val max = runtime.bridge()?.scrollbackLength() ?: 0
+        runtime.setScrollOffset(offsetFor(max))
+        return true
+    }
+
+    private fun sessionChildPid(sessionId: Long): Long = try {
+        NativeBridge.sessionChildPid(sessionId)
+    } catch (error: IllegalStateException) {
+        LogUtil.warn("TerminalViewModel", "kitty ls: 会话 $sessionId 已销毁")
+        0L
+    }
+
+    /** `/proc/<pid>/cwd`：shell 与本应用同 uid；进程已退出或读取受限时为空。 */
+    private fun processCwd(pid: Long): String {
+        if (pid <= 0L) return ""
+        return try {
+            File("/proc/$pid/cwd").canonicalPath
+        } catch (error: IOException) {
+            ""
+        }
+    }
+
+    /** `/proc/<pid>/cmdline`：NUL 分隔的 argv。 */
+    private fun processCmdline(pid: Long): List<String> {
+        if (pid <= 0L) return emptyList()
+        return try {
+            File("/proc/$pid/cmdline").readBytes().decodeToString().split('\u0000').filter { it.isNotEmpty() }
+        } catch (error: IOException) {
+            emptyList()
+        }
+    }
+
+    override fun onCleared() {
+        // 监听 socket 不会随作用域取消自动关闭：显式停止，避免进程内残留监听端。
+        applyKittyRemoteSetting(false)
+        super.onCleared()
     }
 }

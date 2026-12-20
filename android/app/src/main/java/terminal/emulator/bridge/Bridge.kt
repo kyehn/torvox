@@ -41,6 +41,10 @@ data class TerminalConfig(
     val scrollbackLines: Int = TermuxProperties.DEFAULT_TRANSCRIPT_ROWS,
     /** OSC 133 语义提示开关；会话创建时固定，默认关闭。 */
     val osc133SemanticPrompt: Boolean = false,
+    /** kitty Remote Control 监听地址（`unix:@...`）；空串表示开关关闭。 */
+    val kittyListenOn: String = "",
+    /** kitty Remote Control 窗口 id；0 表示开关关闭。 */
+    val kittyWindowId: Long = 0L,
 )
 
 /**
@@ -165,6 +169,8 @@ class Bridge(private val config: TerminalConfig) {
                 config.workingDirectory,
                 config.prefix,
                 config.scrollbackLines,
+                config.kittyListenOn,
+                config.kittyWindowId,
             )
         return sessionId
     }

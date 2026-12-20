@@ -109,7 +109,12 @@ object NativeBridge {
         workingDirectory: String,
         prefix: String,
         scrollbackLines: Int,
+        kittyListenOn: String,
+        kittyWindowId: Long,
     ): Long
+
+    /** 会话 shell 子进程的 pid；未知会话抛 `IllegalStateException`。 */
+    @JvmStatic external fun sessionChildPid(sessionId: Long): Long
 
     /** 按 ID 销毁会话，成功返回 true。 */
     @JvmStatic external fun destroySession(sessionId: Long): Boolean

@@ -21,6 +21,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_initSes
     working_directory: JString<'_>,
     prefix: JString<'_>,
     scrollback_lines: jint,
+    kitty_listen_on: JString<'_>,
+    kitty_window_id: jlong,
 ) -> jlong {
     jni_export_guard!(&mut unowned_env, 0, |env| {
         init_session_inner(
@@ -32,6 +34,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_initSes
             working_directory,
             prefix,
             scrollback_lines,
+            kitty_listen_on,
+            kitty_window_id,
         )
     })
 }
@@ -71,6 +75,8 @@ pub(super) fn init_session_inner(
     working_directory: JString<'_>,
     prefix: JString<'_>,
     scrollback_lines: jint,
+    kitty_listen_on: JString<'_>,
+    kitty_window_id: jlong,
 ) -> jlong {
     let Ok(rows) = u32::try_from(rows) else {
         let _ = env.throw_new(
@@ -116,6 +122,26 @@ pub(super) fn init_session_inner(
     let Some(prefix) = read_jni_string(env, &prefix, "initSession", "prefix") else {
         return 0;
     };
+    let Some(kitty_listen_on) =
+        read_jni_string(env, &kitty_listen_on, "initSession", "kittyListenOn")
+    else {
+        return 0;
+    };
+    // kitty Remote Control 的两项必须成对：地址为空或窗口 id 非正即开关关闭，
+    // 半开状态是 Kotlin 侧的编程错误，记警告并整体关闭（不让子进程拿到半套变量）。
+    let mut kitty_listen_on = if kitty_listen_on.is_empty() {
+        None
+    } else {
+        Some(kitty_listen_on)
+    };
+    let mut kitty_window_id = u64::try_from(kitty_window_id).ok().filter(|id| *id > 0);
+    if kitty_listen_on.is_some() != kitty_window_id.is_some() {
+        log::warn!(
+            "initSession: kitty listen address and window id must be set together; disabling both"
+        );
+        kitty_listen_on = None;
+        kitty_window_id = None;
+    }
     let default = ShellEnv::default();
     let home = if home.is_empty() { default.home } else { home };
     let working_directory = if working_directory.is_empty() {
@@ -131,6 +157,8 @@ pub(super) fn init_session_inner(
         } else {
             Some(prefix)
         },
+        kitty_listen_on,
+        kitty_window_id,
     };
 
     // 回滚行数来自 `termux.properties` 的 `terminal-transcript-rows`（Kotlin 侧已按

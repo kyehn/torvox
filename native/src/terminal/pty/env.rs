@@ -99,5 +99,10 @@ pub(super) fn build_env(env: &ShellEnv) -> Vec<(String, String)> {
         ));
     }
     result.push(("TERMUX_VERSION".to_string(), TERMUX_VERSION.to_string()));
+    // kitty Remote Control：开关开启时两项成对下发；关闭时不出现任何 KITTY_* 变量。
+    if let (Some(listen_on), Some(window_id)) = (&env.kitty_listen_on, env.kitty_window_id) {
+        result.push(("KITTY_LISTEN_ON".to_string(), listen_on.clone()));
+        result.push(("KITTY_WINDOW_ID".to_string(), window_id.to_string()));
+    }
     result
 }

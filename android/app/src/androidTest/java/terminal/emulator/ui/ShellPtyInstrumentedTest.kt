@@ -37,7 +37,7 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
     private fun appContext() = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** 会话的工作目录（home）随回调传出：断言工作目录的用例需要它，不各自重算。 */
-    private fun withShellSession(body: (Long, String) -> Unit) {
+    private fun withShellSession(kittyListenOn: String = "", kittyWindowId: Long = 0L, body: (Long, String) -> Unit) {
         val context = appContext()
         val home =
             context.filesDir
@@ -45,7 +45,17 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
                 .apply { mkdirs() }
                 .absolutePath
         val sessionId =
-            NativeBridge.initSession(24, 80, "/system/bin/sh", home, home, "", 2000)
+            NativeBridge.initSession(
+                24,
+                80,
+                "/system/bin/sh",
+                home,
+                home,
+                "",
+                2000,
+                kittyListenOn,
+                kittyWindowId,
+            )
         assertTrue("原生会话创建失败", sessionId != 0L)
         // 输出泵：PTY→VT 由 pollEvent 驱动且仅泵活跃会话；切为活跃并在轮询中持续泵送。
         NativeBridge.switchSession(sessionId)
@@ -217,5 +227,24 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
             }
         assertNotNull("会话退出事件必须上报: $sessionId", seen)
         return exit
+    }
+
+    /** REMOTE-CONTROL.md：开关开启时会话环境带 KITTY_LISTEN_ON/KITTY_WINDOW_ID，关闭时一项都不带。 */
+    @Test
+    fun kittyEnvironmentIsInjectedOnlyWhenConfigured() {
+        withShellSession(kittyListenOn = "unix:@torvox-shell-test", kittyWindowId = 42L) { sessionId, _ ->
+            val text = shellLines(sessionId, "echo KITTY_ENV:\$KITTY_LISTEN_ON:\$KITTY_WINDOW_ID")
+            assertTrue(
+                "开启时必须注入两项变量, 实际: ${text.takeLast(200)}",
+                text.contains("KITTY_ENV:unix:@torvox-shell-test:42"),
+            )
+        }
+        withShellSession { sessionId, _ ->
+            val text = shellLines(sessionId, "echo KITTY_ENV:\$KITTY_LISTEN_ON:\$KITTY_WINDOW_ID")
+            assertTrue(
+                "关闭时不得出现任何 KITTY_* 值, 实际: ${text.takeLast(200)}",
+                text.contains("KITTY_ENV::"),
+            )
+        }
     }
 }

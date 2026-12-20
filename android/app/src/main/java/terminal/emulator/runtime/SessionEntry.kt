@@ -16,6 +16,9 @@ internal data class SessionEntry(
     // 构造时即绑定、此后不再重新赋值：非空类型让「会话已建而 bridge 未就绪」这一
     // 假想状态在类型上不可表达，故不存在恒假的 null 检查。
     val bridge: Bridge,
+    // kitty Remote Control 的窗口 id（随 KITTY_WINDOW_ID 注入 shell）；0 = 开关关闭或未分配。
+    // 应用生命周期内不复用，远程控制按它寻址会话。
+    val kittyWindowId: Long = 0L,
     // 无锁读取（notifyRender/pokeVsync 在锁外解引用唤醒），与相邻字段同为易变。
     @Volatile var renderThreadRef: Thread?,
     @Volatile var running: Boolean,

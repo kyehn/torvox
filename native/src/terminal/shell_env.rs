@@ -1,11 +1,12 @@
 //! Shell 环境设置：子进程 pre-exec 的环境配置。
 //!
 //! 只保留规范白名单所需的输入：home（HOME 与 `TERMUX_HOME_DIR_PATH`）、
-//! `working_directory`（子进程 chdir 目标，非环境变量）与 prefix（PREFIX 相关变量）。
+//! `working_directory`（子进程 chdir 目标，非环境变量）、prefix（PREFIX 相关变量）
+//! 与 kitty 远程控制的两项（`KITTY_LISTEN_ON` / `KITTY_WINDOW_ID`）。
 //! 用户名/路径/自定义变量已按规范删除，不再经环境变量接收或传递数据。
 
 #[derive(Debug, Clone)]
-/// 子进程启动所需的环境输入：家目录、工作目录与引导前缀。
+/// 子进程启动所需的环境输入：家目录、工作目录、引导前缀与 kitty 远程控制变量。
 pub struct ShellEnv {
     /// 家目录：写入 `HOME` 与 `TERMUX_HOME_DIR_PATH`。
     pub home: String,
@@ -13,6 +14,11 @@ pub struct ShellEnv {
     pub working_directory: String,
     /// 引导前缀路径：决定 `PREFIX` 相关变量与临时目录。
     pub prefix: Option<String>,
+    /// kitty Remote Control 的监听地址（写入 `KITTY_LISTEN_ON`，形如 `unix:@name`）。
+    /// 与 [`Self::kitty_window_id`] 同时为 `Some` 或同时为 `None`（开关整体开/关）。
+    pub kitty_listen_on: Option<String>,
+    /// kitty Remote Control 的窗口 id（写入 `KITTY_WINDOW_ID`）。
+    pub kitty_window_id: Option<u64>,
 }
 
 impl ShellEnv {
@@ -36,6 +42,8 @@ impl Default for ShellEnv {
             home: "/".to_string(),
             working_directory: "/".to_string(),
             prefix: None,
+            kitty_listen_on: None,
+            kitty_window_id: None,
         }
     }
 }
@@ -87,9 +95,13 @@ mod tests {
             home: "/custom/home".to_string(),
             working_directory: "/custom/work".to_string(),
             prefix: Some("/custom/prefix".to_string()),
+            kitty_listen_on: Some("unix:@terminal-1".to_string()),
+            kitty_window_id: Some(7),
         };
         assert_eq!(env.home, "/custom/home");
         assert_eq!(env.working_directory, "/custom/work");
         assert_eq!(env.prefix, Some("/custom/prefix".to_string()));
+        assert_eq!(env.kitty_listen_on.as_deref(), Some("unix:@terminal-1"));
+        assert_eq!(env.kitty_window_id, Some(7));
     }
 }
