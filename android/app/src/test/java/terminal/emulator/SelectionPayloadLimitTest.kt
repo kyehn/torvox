@@ -85,7 +85,7 @@ class SelectionPayloadLimitTest {
             "必须授予目标一次性读权限",
             target.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0,
         )
-        return application.contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+        return requireNotNull(application.contentResolver.openInputStream(uri)).bufferedReader().use { it.readText() }
     }
 
     @Test

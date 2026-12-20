@@ -44,12 +44,12 @@ class ConfigFileEditorTest {
     @Test
     fun `existing file content is preserved`() {
         val file = File(home(), ".termux/colors.properties").apply {
-            parentFile!!.mkdirs()
+            checkNotNull(parentFile).mkdirs()
             writeText("foreground=#ff00ff\n")
         }
         val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.COLORS_PROPERTIES)
         assertEquals("foreground=#ff00ff\n", file.readText())
-        assertEquals(".termux/colors.properties", DocumentsContract.getDocumentId(intent.data!!))
+        assertEquals(".termux/colors.properties", DocumentsContract.getDocumentId(requireNotNull(intent.data)))
     }
 
     @Test

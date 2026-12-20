@@ -1032,7 +1032,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
      *
      * 只有 URI 列表与图片载荷被接收：`ACTION_DRAG_STARTED` 返回 false 时框架不再派发
      * 后续事件，纯文本拖放因此不会进入终端。路径解析与写入在 IO 线程完成（见
-     * [SelectionManager.pasteDroppedUris]），拖放手势本身不被阻塞。
+     * [terminal.emulator.SelectionManager.pasteDroppedUris]），拖放手势本身不被阻塞。
      */
     override fun onDragEvent(event: DragEvent): Boolean = when (event.action) {
         DragEvent.ACTION_DRAG_STARTED -> InputMedia.acceptsDrop(event.clipDescription)
