@@ -715,10 +715,10 @@ fn upstream_responses(sequence: &[u8]) -> Vec<Vec<u8>> {
         .set_kitty_image_storage_limit(Some(1024 * 1024))
         .expect("kitty 存储上限");
     terminal
-        .set_kitty_image_from_file_allowed(true)
+        .allow_kitty_image_from_file(true)
         .expect("文件介质");
     terminal
-        .set_kitty_image_from_shared_mem_allowed(true)
+        .allow_kitty_image_from_shared_mem(true)
         .expect("共享内存介质");
     let responses = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Vec<u8>>::new()));
     terminal

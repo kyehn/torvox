@@ -96,3 +96,7 @@ Android 构建机上不存在预装的 Ghostty 系统库，因此本仓必须显
 2. 本仓的既有调用面无破坏性变更，构建、静态检查、测试与两架构交叉编译全绿。
 3. 新 rev 暴露的 OSC 7／OSC 133／OSC 9;4 上游能力面是 DESIGN 新声明能力的数据源，本仓尚未消费；取用裁定与实现计划不在本报告范围内，阻塞在 `specification-update-review-2026.md` 的问题 1、4、6。
 4. 唯一需要持续关注的环境面：冷构建需要访问上游发布服务。该路径无静默降级，属上游构建脚本的既定取舍；本仓不额外引入缓存代理或镜像。
+
+## 后续 rev 跟进（2026-12-20）
+
+依赖随后跟到上游 master 的更新 rev（具体 rev 以 `native/Cargo.toml` 依赖钉为准），含大规模 value API 重构（`crates/libghostty-vt/src/value.rs` 等）。对本仓的影响只有两处 setter 改名：`set_kitty_image_from_file_allowed` → `allow_kitty_image_from_file`、`set_kitty_image_from_shared_mem_allowed` → `allow_kitty_image_from_shared_mem`（`internal/run.rs` 与 `internal/input_filter/tests.rs`）。适配后 `scripts/check.nu` 全绿：Rust 1074 条单测加集成测试与 doctest、benchmark、release 构建、semgrep、markdownlint、openspec strict 校验、Kotlin 单测与全部构建变体，行为面无回归。

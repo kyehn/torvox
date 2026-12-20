@@ -480,13 +480,11 @@ impl super::GhosttyTerminal {
         }
         // 默认仅启用 direct 介质；kitten icat / yazi 等客户端会使用 file / shared memory /
         // temp file 介质传输大图，不启用会导致 "EINVAL: unsupported medium"，图像无法显示。
-        if let Err(error) = terminal.set_kitty_image_from_file_allowed(true) {
-            log::error!("ghostty_terminal: set_kitty_image_from_file_allowed failed: {error}");
+        if let Err(error) = terminal.allow_kitty_image_from_file(true) {
+            log::error!("ghostty_terminal: allow_kitty_image_from_file failed: {error}");
         }
-        if let Err(error) = terminal.set_kitty_image_from_shared_mem_allowed(true) {
-            log::error!(
-                "ghostty_terminal: set_kitty_image_from_shared_mem_allowed failed: {error}"
-            );
+        if let Err(error) = terminal.allow_kitty_image_from_shared_mem(true) {
+            log::error!("ghostty_terminal: allow_kitty_image_from_shared_mem failed: {error}");
         }
         if let Err(error) = terminal.set_kitty_image_temp_file_dir(config.kitty_temp_dir.as_deref())
         {
