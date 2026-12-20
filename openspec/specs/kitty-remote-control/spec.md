@@ -61,7 +61,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 只读命令 MUST 支持：`ls`（OS window → tabs → windows）、`get-text`（`screen`、`all`、`selection`、`alternate`、`alternate_scrollback`）、`get-colors`。
 
-`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行）。
+`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行）。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
 
 #### Scenario: 列出会话
 

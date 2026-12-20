@@ -233,9 +233,15 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         val session =
             targetSessions(request).singleOrNull()
                 ?: throw KittyRemoteException("get-text 只能作用于一个会话")
+        val text = host.text(session.id, extent)
+        // REMOTE-CONTROL.md：get-text 响应同样设大小上限，超限返回明确错误而不是把
+        // 巨大 JSON 压进一条连接。
+        if (text.toByteArray(Charsets.UTF_8).size > KittyProtocol.MAX_FRAME_BYTES) {
+            throw KittyRemoteException("get-text 响应超过大小上限: $extent")
+        }
         return buildJsonObject {
             put("ok", true)
-            put("data", host.text(session.id, extent))
+            put("data", text)
         }
     }
 

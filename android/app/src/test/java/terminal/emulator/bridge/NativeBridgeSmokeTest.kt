@@ -154,6 +154,25 @@ class NativeBridgeSmokeTest {
     }
 
     @Test
+    fun `getAlternateText is only readable while the alternate screen is active`() {
+        withSession { sessionId ->
+            assertNull("主屏没有备用屏文本", NativeBridge.getAlternateText(sessionId, false))
+            NativeBridge.feedTerminal(sessionId, "\u001b[?1049hALT-SMOKE".toByteArray())
+            val visible =
+                awaitTrue("alternate text available") {
+                    NativeBridge.getAlternateText(sessionId, false)?.contains("ALT-SMOKE") == true
+                }
+            assertTrue("备用屏激活后必须可读", visible)
+            NativeBridge.feedTerminal(sessionId, "\u001b[?1049l".toByteArray())
+            val gone =
+                awaitTrue("alternate text gone") {
+                    NativeBridge.getAlternateText(sessionId, false) == null
+                }
+            assertTrue("退出备用屏后必须不可读", gone)
+        }
+    }
+
+    @Test
     fun `getSessionTitles returns titles in the requested order`() {
         withSession { firstId ->
             withSession { secondId ->

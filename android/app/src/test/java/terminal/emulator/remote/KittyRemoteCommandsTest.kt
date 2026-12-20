@@ -145,6 +145,16 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `get-text rejects a response over the size limit`() = runTest {
+        host.textOverride = "x".repeat(KittyProtocol.MAX_FRAME_BYTES + 1)
+
+        val response = dispatch("get-text", payload = """{"match":"id:5","extent":"all"}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("大小上限"))
+    }
+
+    @Test
     fun `get-colors turns host lines into a colors object`() = runTest {
         host.colorLines = "background #101010\nforeground #f0f0f0"
 
@@ -209,6 +219,7 @@ internal class FakeKittyHost : KittyRemoteHost {
     var launchedCwd: String? = null
     var launchedEnv: Map<String, String> = emptyMap()
     var launchedKeepFocus = false
+    var textOverride: String? = null
 
     override fun sessions(): List<KittySession> = sessions
 
@@ -271,7 +282,7 @@ internal class FakeKittyHost : KittyRemoteHost {
         return true
     }
 
-    override fun text(sessionId: Long, extent: String): String = "text:$sessionId:$extent"
+    override fun text(sessionId: Long, extent: String): String = textOverride ?: "text:$sessionId:$extent"
 
     override fun colors(configured: Boolean): String {
         colorRequests += configured
