@@ -15,6 +15,7 @@
     <string name="copy">Copy</string>
     <string name="paste">Paste</string>
     <string name="select_all">Select all</string>
+    <string name="expand_selection">Expand</string>
     <string name="share">Share</string>
     <string name="open_link">Open link</string>
     <string name="cancel">Cancel</string>
@@ -135,6 +136,8 @@
     <string name="log_level_desc">Applies to both app and native logs. Entries below the selected level are not written to logcat.</string>
     <string name="kitty_remote_control">kitty Remote control</string>
     <string name="kitty_remote_control_desc">Expose the terminal over an abstract Unix socket so local clients (kitten @) can list, create, focus and close sessions, send text, and read output. Off by default.</string>
+    <string name="semantic_prompt_previous">Previous prompt</string>
+    <string name="semantic_prompt_next">Next prompt</string>
     <string name="osc133_semantic_prompt">OSC 133 semantic prompts</string>
     <string name="osc133_semantic_prompt_desc">Recognize shell semantic prompt markers in new sessions. When enabled, show previous/next prompt navigation while scrolled back and offer expanding a long-press selection to the containing input or output region. Off by default.</string>
     <string name="shell_entries_empty">No startup entry configured; using the default entry</string>

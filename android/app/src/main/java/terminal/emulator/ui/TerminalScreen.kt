@@ -102,6 +102,13 @@ private const val IME_TOGGLE_DELAY_MS = 50L
 private const val SURFACE_READY_RETRY_DELAY_MS = 200L
 
 /**
+ * 滚动静默后重查 OSC 133 提示行的防抖间隔（ms）。
+ *
+ * 回滚修剪会让提示行号失效，故每次滚动静默都重查；防抖把连续滚动合成一次查询。
+ */
+private const val SEMANTIC_PROMPT_REFRESH_DELAY_MS = 120L
+
+/**
  * 搜索查询串长度上限：向原生取真实值（原生为唯一真源，不在此处自带副本）。
  * 超长查询在 UI 侧直接判为无命中，不送原生（见 [coerceSearchQuery]）。
  */
@@ -473,6 +480,21 @@ fun TerminalScreen(
             // 合并的文本搜索状态
             var searchState by remember { mutableStateOf(SearchState()) }
 
+            // OSC 133 语义提示：滚动静默后重查提示行，驱动右下角跳转按钮。
+            var semanticPromptRows by remember { mutableStateOf(emptyList<Int>()) }
+            var semanticNavigation by remember { mutableStateOf(SemanticPromptNavigationState()) }
+            var semanticPromptRefreshEpoch by remember { mutableIntStateOf(0) }
+            val semanticPromptDebouncer =
+                remember {
+                    SearchDebouncer(
+                        debounceMillis = SEMANTIC_PROMPT_REFRESH_DELAY_MS,
+                        scheduler = HandlerDebounceScheduler(Handler(Looper.getMainLooper())),
+                    )
+                }
+            DisposableEffect(semanticPromptDebouncer) {
+                onDispose { semanticPromptDebouncer.cancel() }
+            }
+
             // 视口滚动偏移的 Compose 可观察镜像：搜索高亮按绝对行→视口行换算绘制，
             // 换算依赖滚动偏移。直接读 Surface 的普通方法拿不到重组通知，滚动后
             // 高亮会整体停在旧行；此处由所有改变可见偏移的路径（手势、程序化滚动、
@@ -501,6 +523,61 @@ fun TerminalScreen(
             fun resyncSurfaceScrollOffset() {
                 surfaceRef.value?.resetScrollOffset()
                 viewportScrollOffset.intValue = viewModel.runtime.activeSessionScrollOffset()
+            }
+
+            fun recomputeSemanticNavigation() {
+                val surface = surfaceRef.value
+                val bridge = viewModel.runtime.bridge()
+                val navigation =
+                    if (surface == null || bridge == null || !bridge.osc133SemanticPrompt) {
+                        SemanticPromptNavigationState()
+                    } else {
+                        semanticPromptNavigationState(
+                            rows = semanticPromptRows,
+                            viewportTop = surface.currentViewportTopGrid(),
+                            scrollOffset = surface.getScrollOffset(),
+                        )
+                    }
+                if (semanticNavigation != navigation) semanticNavigation = navigation
+            }
+
+            fun scheduleSemanticPromptRefresh() {
+                semanticPromptDebouncer.submit { semanticPromptRefreshEpoch += 1 }
+            }
+
+            fun jumpToSemanticPrompt(previous: Boolean) {
+                val surface = surfaceRef.value ?: return
+                val viewportTop = surface.currentViewportTopGrid()
+                val target =
+                    if (previous) {
+                        previousSemanticPromptRow(semanticPromptRows, viewportTop)
+                    } else {
+                        nextSemanticPromptRow(semanticPromptRows, viewportTop)
+                    } ?: return
+                surface.scrollToRow(target)
+            }
+
+            LaunchedEffect(
+                semanticPromptRefreshEpoch,
+                state.activeSessionId,
+                state.scrollEpoch,
+                runtimeState.scrollResetEpoch,
+                runtimeState.rows,
+                runtimeState.cols,
+                surfaceRef.value,
+            ) {
+                val surface = surfaceRef.value
+                val bridge = viewModel.runtime.bridge()
+                if (surface == null || bridge == null || !bridge.osc133SemanticPrompt) {
+                    semanticPromptRows = emptyList()
+                    recomputeSemanticNavigation()
+                    return@LaunchedEffect
+                }
+                semanticPromptRows =
+                    withContext(TerminalDispatchers.inputOutput) {
+                        bridge.semanticPromptRows()?.toList().orEmpty()
+                    }
+                recomputeSemanticNavigation()
             }
 
             LaunchedEffect(state.activeSessionId) {
@@ -687,6 +764,8 @@ fun TerminalScreen(
                                                 viewportScrollOffset.intValue = offset
                                             }
                                             viewModel.runtime.setScrollOffset(offset)
+                                            recomputeSemanticNavigation()
+                                            scheduleSemanticPromptRefresh()
                                         }
                                         surface.onScrollingStateChanged = { isScrolling ->
                                             viewModel.runtime.setScrollGestureActive(isScrolling)
@@ -974,6 +1053,19 @@ fun TerminalScreen(
                             )
                         }
                     }
+                }
+                if (semanticNavigation.visible) {
+                    SemanticPromptJumpButtons(
+                        navigation = semanticNavigation,
+                        onPrevious = { jumpToSemanticPrompt(previous = true) },
+                        onNext = { jumpToSemanticPrompt(previous = false) },
+                        modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .imeLift(imeInsetPx, density)
+                            .padding(end = 12.dp, bottom = modifierBarHeight + 12.dp)
+                            .testTag("SemanticPromptJumpButtons"),
+                    )
                 }
                 // 应用内瞬时提示：贴在键栏之上，不遮挡按键，也不推移终端内容。
                 SnackbarHost(

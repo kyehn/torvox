@@ -91,8 +91,14 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         // → SelectionManager.resolvedSelectionText）。空文本的选区不再挂出「复制/分享」：
         // 点下去只会静默返回，用户看到的是「按钮无效」，而这与「按不动」无法区分。
         val hasCopyableText = surface.viewModel?.selectionTextForAction()?.isNotEmpty() == true
+        val semanticExpansionBounds = if (pasteOnly) null else surface.viewModel?.semanticExpansionBounds()
         val actions =
-            menuActionsForSelection(pasteOnly, surface.clipboardAccess.hasClipboardText(), hasCopyableText)
+            menuActionsForSelection(
+                pasteOnly,
+                surface.clipboardAccess.hasClipboardText(),
+                hasCopyableText,
+                semanticExpansionBounds,
+            )
         if (actions.isEmpty()) {
             LogUtil.debug(TerminalSurface.TAG, "菜单跳过：无动作")
             return
@@ -195,6 +201,7 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         pasteOnly: Boolean,
         pasteEnabled: Boolean,
         hasCopyableText: Boolean = true,
+        semanticExpansionBounds: IntArray? = null,
     ): List<Pair<String, () -> Unit>> = buildList {
         if (pasteOnly) {
             if (pasteEnabled) {
@@ -232,6 +239,16 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                         showSelectionMenuForCurrentSelection()
                     },
             )
+            if (semanticExpansionBounds != null) {
+                add(
+                    surface.context.getString(R.string.expand_selection) to
+                        {
+                            surface.viewModel?.expandSelectionToSemanticRegion(semanticExpansionBounds)
+                            // 与全选同理：扩选后菜单按新选区界限重锚并保留。
+                            showSelectionMenuForCurrentSelection()
+                        },
+                )
+            }
             // 打开链接项：仅 OSC 8 超链接（libghostty-vt 不识别纯文本裸 URL）。
             // 显示判定与动作解析共用同一输入，绝不出现“项显示却无目标”。
             val selectionHyperlinkUri = selectionHyperlinkUri()
