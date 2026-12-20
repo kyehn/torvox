@@ -414,9 +414,12 @@ fun TerminalScreen(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
+            // 进度在这里收集而非顶层：它可每帧更新，放进 TerminalState 会让整屏重组；
+            // 抽屉内容的重组范围只覆盖会话列表。
+            val sessionProgress by viewModel.runtime.sessionProgress.collectAsStateWithLifecycle()
             DrawerSheet(statusBarTop = statusBarTop) {
                 SessionDrawer(
-                    sessions = state.sessions,
+                    sessions = state.sessions.map { it.copy(progress = sessionProgress[it.sessionId]) },
                     activeSessionId = state.activeSessionId,
                     onSwitchSession = { viewModel.switchSession(it) },
                     onCloseSession = { viewModel.closeSession(it) },

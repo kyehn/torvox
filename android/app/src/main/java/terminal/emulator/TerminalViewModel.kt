@@ -622,7 +622,7 @@ constructor(
                         current.copy(
                             isRunning = runtimeState.isRunning,
                             title = title,
-                            sessions = mergeSessions(current.sessions, sortedIds, runtime.sessionProgress.value),
+                            sessions = mergeSessions(current.sessions, sortedIds),
                             activeSessionId = active,
                         )
                     }
@@ -640,26 +640,12 @@ constructor(
                 } else {
                     _state.update { current ->
                         current.copy(
-                            sessions = mergeSessions(current.sessions, sortedIds, runtime.sessionProgress.value),
+                            sessions = mergeSessions(current.sessions, sortedIds),
                             activeSessionId = active,
                         )
                     }
                 }
                 refreshSessionMetas()
-            }
-        }
-        // OSC 9;4 进度单独收集：它可每帧更新，并入 runtime.state 会让订阅整份运行期
-        // 状态的终端界面跟着重组。这里只改会话列表条目的进度字段。
-        viewModelScope.launch {
-            runtime.sessionProgress.collect { progress ->
-                _state.update { current ->
-                    current.copy(
-                        sessions = current.sessions.map { session ->
-                            val latest = progress[session.sessionId]
-                            if (session.progress == latest) session else session.copy(progress = latest)
-                        },
-                    )
-                }
             }
         }
     }
@@ -753,21 +739,9 @@ constructor(
      * `previousById` 就会把其余会话当成新条目、清掉抽屉里已取回的标题；
      * 排序也只在这里发生，避免「谁负责排序」有两处答案。
      */
-    private fun mergeSessions(
-        previous: List<SessionInfo>,
-        ids: List<Long>,
-        progress: Map<Long, SessionProgress> = emptyMap(),
-    ): List<SessionInfo> {
+    private fun mergeSessions(previous: List<SessionInfo>, ids: List<Long>): List<SessionInfo> {
         val previousById = previous.associateBy { it.sessionId }
-        return ids.distinct().sorted().map { id ->
-            val existing = previousById[id]
-            val latestProgress = progress[id]
-            when {
-                existing == null -> SessionInfo(sessionId = id, progress = latestProgress)
-                existing.progress == latestProgress -> existing
-                else -> existing.copy(progress = latestProgress)
-            }
-        }
+        return ids.distinct().sorted().map { previousById[it] ?: SessionInfo(sessionId = it) }
     }
 
     /**

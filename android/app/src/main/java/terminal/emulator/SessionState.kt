@@ -84,7 +84,6 @@ internal fun mergeSessionMetas(
                 null -> last?.title.orEmpty()
                 else -> queried
             },
-            progress = last?.progress,
         )
     }
 }
