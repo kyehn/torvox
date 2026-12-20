@@ -71,7 +71,9 @@ internal object InputMedia {
             throw IOException("剪贴板 URI 不是图片: $mime")
         }
         // 每次粘贴都是新内容：固定文件名会让上一次粘贴的路径悄悄变成新图片。
-        val name = "clipboard-image-${System.currentTimeMillis()}-${clipboardImageSequence.incrementAndGet()}.${extensionFor(mime, "png")}"
+        val name =
+            "clipboard-image-${System.currentTimeMillis()}-${clipboardImageSequence.incrementAndGet()}." +
+                extensionFor(mime, "png")
         return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, name)
     }
 

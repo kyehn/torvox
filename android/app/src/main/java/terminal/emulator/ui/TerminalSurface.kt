@@ -2,6 +2,7 @@ package terminal.emulator.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -1047,7 +1048,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             if (host == null) {
                 LogUtil.warn(TAG, "拖放忽略: 终端未绑定会话")
             } else {
-                val permissions = (context as? Activity)?.requestDragAndDropPermissions(event)
+                val permissions = context.findActivity()?.requestDragAndDropPermissions(event)
                 host.pasteDroppedUris(InputMedia.droppedUris(event.clipData)) {
                     // release 与请求同在主线程语义下：回到视图线程再释放。
                     if (permissions != null) post { permissions.release() }
@@ -1384,3 +1385,10 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 /** 启动键盘等待焦点的重试节奏与上限。 */
 private const val STARTUP_KEYBOARD_RETRY_INTERVAL_MS = 100L
 private const val STARTUP_KEYBOARD_ATTEMPTS = 20
+
+/** 从视图 Context（可能是 ContextThemeWrapper）取宿主 Activity；没有时为 null。 */
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
