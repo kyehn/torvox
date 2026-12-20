@@ -16,20 +16,26 @@ enum class TerminalConfigFile(val fileName: String) {
 /**
  * 为设置页生成打开配置文件的 [Intent.ACTION_EDIT]。
  *
- * 读取配置本身不创建文件；仅用户点击编辑且目标不存在时，由本应用创建空文件（仅限家目录
- * `.termux` 内），内容只交给外部编辑器写入。应用不写入配置内容，也不在返回前台时重新加载。
+ * [existingPath] 是配置读取方实际使用的那份文件（可能位于次路径 `~/.config/termux/`）：
+ * 编辑 MUST 打开它，否则在主路径创建一个空文件会把用户原有配置永久遮蔽。为 null 时
+ * 使用主路径，目标不存在则由本应用创建空文件（仅限家目录 `.termux` 内），内容只交给
+ * 外部编辑器写入。应用不写入配置内容，也不在返回前台时重新加载。
  * 符号链接不在允许范围内，避免外部编辑器经 SAF 跟随到根外。
  */
 object ConfigFileEditor {
     private const val CONFIG_DIR = ".termux"
 
-    fun editIntent(context: Context, config: TerminalConfigFile): Intent {
+    fun editIntent(context: Context, config: TerminalConfigFile, existingPath: String? = null): Intent {
         val homePath = File(context.filesDir, "home")
         if (Files.isSymbolicLink(homePath.toPath())) {
             throw IOException("home must not be a symbolic link")
         }
         val home = homePath.canonicalFile
-        val dir = File(home, CONFIG_DIR)
+        val file = existingPath?.let { File(it) } ?: File(File(home, CONFIG_DIR), config.fileName)
+        if (!file.canonicalFile.toPath().startsWith(home.toPath())) {
+            throw IOException("${config.fileName} must be inside the home directory")
+        }
+        val dir = file.parentFile ?: throw IOException("${config.fileName} has no parent directory")
         if (Files.isSymbolicLink(dir.toPath())) {
             throw IOException("$CONFIG_DIR must not be a symbolic link")
         }
@@ -39,7 +45,6 @@ object ConfigFileEditor {
         if (!dir.isDirectory) {
             throw IOException("$CONFIG_DIR is not a directory")
         }
-        val file = File(dir, config.fileName)
         if (Files.isSymbolicLink(file.toPath())) {
             throw IOException("${config.fileName} must not be a symbolic link")
         }

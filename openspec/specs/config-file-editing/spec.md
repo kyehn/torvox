@@ -14,6 +14,11 @@
 
 应用 MUST NOT 内嵌编辑器，MUST NOT 自己写入配置内容——配置内容只由外部编辑器写入。
 
+编辑入口 MUST 打开配置读取方实际使用的那一份文件：`termux.properties` 主路径
+`~/.termux/` 存在即编辑主路径，否则编辑次路径 `~/.config/termux/` 中的那一份；
+`colors.properties` 只有主路径。两份都不存在时才在主路径创建空文件。
+MUST NOT 在已有次路径配置时创建空的主路径文件把它遮蔽。
+
 #### Scenario: 打开外部编辑器
 
 - **WHEN** 用户点击 `termux.properties` 的编辑入口
@@ -21,8 +26,13 @@
 
 #### Scenario: 文件不存在时创建空文件
 
-- **WHEN** 目标配置文件不存在且用户点击编辑入口
-- **THEN** 应用先创建空文件再打开编辑器；创建失败 MUST 报错并终止，MUST NOT 静默跳过
+- **WHEN** 主路径与次路径都不存在目标配置文件且用户点击编辑入口
+- **THEN** 应用先在主路径创建空文件再打开编辑器；创建失败 MUST 报错并终止，MUST NOT 静默跳过
+
+#### Scenario: 只有次路径有配置
+
+- **WHEN** 用户只在 `~/.config/termux/termux.properties` 写了配置并点击编辑入口
+- **THEN** 编辑器打开的是那一份文件，MUST NOT 在主路径创建空文件
 
 #### Scenario: 没有可用编辑器
 
@@ -31,8 +41,9 @@
 
 ### Requirement: 编辑不得越出家目录
 
-编辑入口 MUST 只操作家目录 `.termux` 下的两个配置文件。家目录、`.termux` 目录或目标文件任一为
-符号链接时 MUST 拒绝并报错，MUST NOT 跟随链接编辑家目录外的文件。
+编辑入口 MUST 只操作家目录下的两个配置文件（`.termux/` 或 `termux.properties` 的次路径
+`.config/termux/`）。家目录、目标目录或目标文件任一为符号链接、或解析后落在家的目录之外时
+MUST 拒绝并报错，MUST NOT 跟随链接编辑家目录外的文件。
 
 #### Scenario: 符号链接被拒绝
 

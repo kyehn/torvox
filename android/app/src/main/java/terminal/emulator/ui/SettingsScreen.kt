@@ -70,6 +70,7 @@ fun SettingsScreen(
     val bootstrapRunning by viewModel.bootstrapRunning.collectAsStateWithLifecycle()
     val bootstrapResult by viewModel.bootstrapResult.collectAsStateWithLifecycle()
     val bootstrapProgress: BootstrapProgress? by viewModel.bootstrapProgress.collectAsStateWithLifecycle()
+    val termuxConfiguration by viewModel.termuxConfiguration.collectAsStateWithLifecycle()
     // 应用内瞬时提示：订阅 ViewModel 持有的通道并以 Snackbar 呈现。
     // 设置页只在覆盖层打开时在场，故与终端页不会同时呈现同一条消息。
     val snackbarHostState = remember { SnackbarHostState() }
@@ -177,6 +178,8 @@ fun SettingsScreen(
                             secondaryText = secondaryText,
                             cardBackground = cardBackground,
                             sectionTitleColor = sectionTitleColor,
+                            termuxPropertiesPath = termuxConfiguration.propertiesPath,
+                            colorsPropertiesPath = termuxConfiguration.colorsPath,
                         )
                     }
                     item {

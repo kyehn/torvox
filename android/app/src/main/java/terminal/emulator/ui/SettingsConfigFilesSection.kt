@@ -28,13 +28,21 @@ internal fun ConfigFilesSection(
     secondaryText: Color,
     cardBackground: Color,
     sectionTitleColor: Color,
+    termuxPropertiesPath: String? = null,
+    colorsPropertiesPath: String? = null,
 ) {
     val context = LocalContext.current
     val failureTemplate = stringResource(R.string.config_edit_failed)
     val unavailable = stringResource(R.string.config_edit_unavailable)
     val open: (TerminalConfigFile) -> Unit = { config ->
+        // 编辑实际生效的那一份（可能在家目录的次路径），否则空的主路径会遮蔽原配置。
+        val existingPath =
+            when (config) {
+                TerminalConfigFile.TERMUX_PROPERTIES -> termuxPropertiesPath
+                TerminalConfigFile.COLORS_PROPERTIES -> colorsPropertiesPath
+            }
         try {
-            context.startActivity(ConfigFileEditor.editIntent(context, config))
+            context.startActivity(ConfigFileEditor.editIntent(context, config, existingPath))
         } catch (error: ActivityNotFoundException) {
             Toast.makeText(context, unavailable, Toast.LENGTH_LONG).show()
         } catch (error: Exception) {

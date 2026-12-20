@@ -53,6 +53,44 @@ class ConfigFileEditorTest {
     }
 
     @Test
+    fun `edits the secondary config file instead of shadowing it with an empty primary`() {
+        val secondary = File(home(), ".config/termux/termux.properties").apply {
+            checkNotNull(parentFile).mkdirs()
+            writeText("extra-keys = [['CTRL']]\n")
+        }
+
+        val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES, secondary.path)
+
+        assertEquals("extra-keys = [['CTRL']]\n", secondary.readText())
+        assertEquals(".config/termux/termux.properties", DocumentsContract.getDocumentId(requireNotNull(intent.data)))
+        assertTrue(
+            "不得在主路径创建空文件遮蔽次路径配置",
+            !File(home(), ".termux/termux.properties").exists(),
+        )
+    }
+
+    @Test
+    fun `edits the primary config file when it is the one in use`() {
+        val primary = File(home(), ".termux/termux.properties").apply {
+            checkNotNull(parentFile).mkdirs()
+            writeText("bell-character = ignore\n")
+        }
+
+        val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES, primary.path)
+
+        assertEquals(".termux/termux.properties", DocumentsContract.getDocumentId(requireNotNull(intent.data)))
+    }
+
+    @Test
+    fun `rejects a config path outside the home directory`() {
+        val outside = File(context.filesDir, "outside.properties").apply { writeText("x") }
+
+        assertThrows(IOException::class.java) {
+            ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES, outside.path)
+        }
+    }
+
+    @Test
     fun `rejects non directory config path`() {
         val blocker = File(home(), ".termux").apply { writeText("not a directory") }
         assertThrows(IOException::class.java) {
