@@ -69,11 +69,15 @@ internal const val SESSION_META_REFRESH_THROTTLE_MS = 2000L
  *   已知的值抹成空——那会让还能用的名字凭空消失。
  * - 元素为 null：该会话已不在注册表。同上保留上一次已知的值：该行随后会随会话表
  *   一并消失，抹空只会让一个正在退场的会话闪一下空标题。
+ *
+ * [initialTitles] 是 `launch` / `new-window` 请求的窗口/标签标题：它只在终端自身还没
+ * 有标题（OSC 0/2 未上报）时作为回退显示，一旦程序命名了自己就以终端标题为准。
  */
 internal fun mergeSessionMetas(
     previous: List<SessionInfo>,
     sessionIds: List<Long>,
     titles: Array<String?>?,
+    initialTitles: Map<Long, String> = emptyMap(),
 ): List<SessionInfo> {
     val known = previous.associateBy { it.sessionId }
     return sessionIds.mapIndexed { index, sessionId ->
@@ -82,7 +86,7 @@ internal fun mergeSessionMetas(
             sessionId = sessionId,
             title = when (val queried = titles?.getOrNull(index)) {
                 null -> last?.title.orEmpty()
-                else -> queried
+                else -> queried.ifEmpty { initialTitles[sessionId].orEmpty() }
             },
         )
     }

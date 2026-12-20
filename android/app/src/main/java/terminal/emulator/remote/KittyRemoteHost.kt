@@ -13,6 +13,8 @@ internal data class KittySession(
     val cwd: String,
     val pid: Long,
     val isFocused: Boolean,
+    /** 视口行数：`scroll-window` 的页数单位按它折成行。 */
+    val rows: Int,
 )
 
 /**

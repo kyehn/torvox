@@ -77,7 +77,15 @@ class KittyRemoteServerInstrumentedTest {
     /** 只覆盖被测命令用到的能力。 */
     private class FakeHost : KittyRemoteHost {
         override fun sessions(): List<KittySession> = listOf(
-            KittySession(id = 1L, title = "shell", cmdline = listOf("sh"), cwd = "/", pid = 1L, isFocused = true),
+            KittySession(
+                id = 1L,
+                title = "shell",
+                cmdline = listOf("sh"),
+                cwd = "/",
+                pid = 1L,
+                isFocused = true,
+                rows = 24,
+            ),
         )
 
         override fun activeSessionId(): Long? = 1L

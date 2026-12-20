@@ -56,6 +56,7 @@ import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 /**
@@ -801,7 +802,7 @@ constructor(
                         current
                     } else {
                         current.copy(
-                            sessions = mergeSessionMetas(current.sessions, sessionIds, titles),
+                            sessions = mergeSessionMetas(current.sessions, sessionIds, titles, initialSessionTitles),
                         )
                     }
                 }
@@ -1279,6 +1280,7 @@ constructor(
             return false
         }
         withContext(TerminalDispatchers.main) {
+            initialSessionTitles.remove(sessionId)
             _state.update { current ->
                 val remaining = current.sessions.filter { it.sessionId != sessionId }.sortedBy { it.sessionId }
                 if (remaining.isEmpty()) {
@@ -1363,6 +1365,14 @@ constructor(
     private var kittyRemoteServer: KittyRemoteServer? = null
 
     /**
+     * `launch` / `new-window` 请求的窗口/标签标题，按会话 id 记录。
+     *
+     * 只是终端尚未上报标题时的回退（见 [mergeSessionMetas]）：终端标题一旦非空即优先。
+     * 由 IO 线程的 launch 写入、主线程的元数据刷新读取，故用并发映射。
+     */
+    private val initialSessionTitles = ConcurrentHashMap<Long, String>()
+
+    /**
      * 远程控制的宿主实现：接入已有能力，未接入的在分发层返回明确错误。
      *
      * 方法可能从 socket 线程调用：只读线程安全的运行期接口与不可变快照，
@@ -1380,6 +1390,7 @@ constructor(
                     cwd = processCwd(pid),
                     pid = pid,
                     isFocused = window.isActive,
+                    rows = runtime.state.value.rows,
                 )
             }
         }
@@ -1419,15 +1430,17 @@ constructor(
                     throw KittyRemoteException("launch 的 env 键值非法: $key")
                 }
             }
-            if (windowTitle != null || tabTitle != null) {
-                throw KittyRemoteException("launch 的标题字段不受支持：终端标题由程序经 OSC 0/2 设置")
-            }
+            // window_title / tab_title 是窗口与标签的标题；本应用每个会话就是一个
+            // tab 且只有一个 window，故二者都落到该会话的初始标题上（window 优先）。
+            // 终端经 OSC 0/2 命名自己后，终端标题优先（见 mergeSessionMetas）。
+            val initialTitle = windowTitle ?: tabTitle
             // args 是 argv：逐项按 shell 规则引用后交给既有的启动入口解析，
             // 语义与直接 exec 一致（不经中间 shell 解释）。空 args 用默认入口。
             val shellCommand = args.takeIf { it.isNotEmpty() }?.joinToString(" ") { InputMedia.shellQuote(it) }
             val previousActive = runtime.state.value.activeSessionId
             val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env)
                 ?: throw KittyRemoteException("新建会话失败")
+            if (initialTitle != null) initialSessionTitles[newSessionId] = initialTitle
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
             if (keepFocus && previousActive != 0L && previousActive != newSessionId) {
                 switchSessionAwait(previousActive)

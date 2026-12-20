@@ -93,13 +93,33 @@ class KittyRemoteCommandsTest {
     @Test
     fun `send-text writes raw bytes to every matched session`() = runTest {
         val response =
-            dispatch("send-text", payload = """{"all":true,"text":"echo hi","bracketed_paste":true}""")
+            dispatch("send-text", payload = """{"all":true,"text":"echo hi","bracketed_paste":"enable"}""")
 
         assertTrue(response.ok())
         assertEquals(
             listOf(Triple(5L, "echo hi", true), Triple(9L, "echo hi", true)),
             host.written,
         )
+    }
+
+    @Test
+    fun `send-text accepts the official data encodings`() = runTest {
+        dispatch("send-text", payload = """{"match":"id:5","data":"text:hi","bracketed_paste":"auto"}""")
+        dispatch("send-text", payload = """{"match":"id:5","data":"base64:aGk="}""")
+
+        assertEquals(
+            listOf(Triple(5L, "hi", true), Triple(5L, "hi", false)),
+            host.written,
+        )
+    }
+
+    @Test
+    fun `send-text rejects invalid base64 instead of sending garbage`() = runTest {
+        val response = dispatch("send-text", payload = """{"match":"id:5","data":"base64:!!"}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("base64"))
+        assertTrue(host.written.isEmpty())
     }
 
     @Test
@@ -111,12 +131,25 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `scroll-window maps start end and line counts`() = runTest {
+    fun `scroll-window maps start end and the official amount lists`() = runTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"start"}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"end"}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":-3}""")
+        dispatch("scroll-window", payload = """{"match":"id:5","amount":[2,"l"]}""")
+        dispatch("scroll-window", payload = """{"match":"id:5","amount":[-1,"p"]}""")
+        dispatch("scroll-window", payload = """{"match":"id:5","amount":[3,"u"]}""")
 
-        assertEquals(listOf("start", "end", -3), host.scrolled)
+        // 会话视口为 24 行：-1 页 = 向上 24 行，3u = 反向 3 行。
+        assertEquals(listOf("start", "end", -3, 2, -24, -3), host.scrolled)
+    }
+
+    @Test
+    fun `scroll-window rejects the prompt unit it cannot honour`() = runTest {
+        val response = dispatch("scroll-window", payload = """{"match":"id:5","amount":[1,"r"]}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("r"))
+        assertTrue(host.scrolled.isEmpty())
     }
 
     @Test
@@ -156,40 +189,39 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `get-colors turns host lines into a colors object`() = runTest {
+    fun `get-colors returns the host lines as response data`() = runTest {
         host.colorLines = "background #101010\nforeground #f0f0f0"
 
         val response = dispatch("get-colors", payload = """{"configured":true}""")
 
-        val colors = response.getValue("colors").jsonObject
-        assertEquals("#101010", colors.getValue("background").jsonPrimitive.content)
-        assertEquals("#f0f0f0", colors.getValue("foreground").jsonPrimitive.content)
+        assertEquals(host.colorLines, response.getValue("data").jsonPrimitive.content)
         assertEquals(listOf(true), host.colorRequests)
     }
 
     @Test
-    fun `launch forwards its fields and returns the created window id`() = runTest {
+    fun `launch forwards its fields and returns the created window id as data`() = runTest {
         val accepted =
             dispatch(
                 "launch",
                 payload =
-                """{"args":["bash","-l"],"cwd":"/tmp","env":{"A":"1"},"window_title":"w","keep_focus":true}""",
+                """{"args":["bash","-l"],"cwd":"/tmp","env":{"A":"1"},"window_title":"w","tab_title":"t","keep_focus":true}""",
             )
         assertTrue(accepted.ok())
-        assertEquals(77L, accepted.getValue("created_window_id").jsonPrimitive.long)
+        assertEquals("77", accepted.getValue("data").jsonPrimitive.content)
         assertEquals(listOf("bash", "-l"), host.launchedArgs)
         assertEquals("/tmp", host.launchedCwd)
         assertEquals(mapOf("A" to "1"), host.launchedEnv)
+        assertEquals("w", host.launchedWindowTitle)
+        assertEquals("t", host.launchedTabTitle)
         assertTrue(host.launchedKeepFocus)
     }
 
     @Test
-    fun `launch with wait_for_child_to_exit returns the exit code instead of the window id`() = runTest {
+    fun `launch with wait_for_child_to_exit returns the exit code as data`() = runTest {
         val response = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
 
         assertTrue(response.ok())
-        assertEquals(3, response.getValue("exit_code").jsonPrimitive.int)
-        assertFalse(response.containsKey("created_window_id"))
+        assertEquals("3", response.getValue("data").jsonPrimitive.content)
         assertEquals(listOf(77L), host.awaitedWindowIds)
 
         host.exitCode = null
@@ -228,8 +260,17 @@ internal class FakeKittyHost : KittyRemoteHost {
                 cwd = "/",
                 pid = 42L,
                 isFocused = true,
+                rows = 24,
             ),
-            KittySession(id = 9L, title = "", cmdline = listOf("bash"), cwd = "/home", pid = 43L, isFocused = false),
+            KittySession(
+                id = 9L,
+                title = "",
+                cmdline = listOf("bash"),
+                cwd = "/home",
+                pid = 43L,
+                isFocused = false,
+                rows = 24,
+            ),
         )
     private val active: Long? = 5L
     val focused = mutableListOf<List<Long>>()
@@ -242,6 +283,8 @@ internal class FakeKittyHost : KittyRemoteHost {
     var launchedArgs: List<String> = emptyList()
     var launchedCwd: String? = null
     var launchedEnv: Map<String, String> = emptyMap()
+    var launchedWindowTitle: String? = null
+    var launchedTabTitle: String? = null
     var launchedKeepFocus = false
     var exitCode: Int? = 3
     val awaitedWindowIds = mutableListOf<Long>()
@@ -272,6 +315,8 @@ internal class FakeKittyHost : KittyRemoteHost {
         launchedArgs = args
         launchedCwd = cwd
         launchedEnv = env
+        launchedWindowTitle = windowTitle
+        launchedTabTitle = tabTitle
         launchedKeepFocus = keepFocus
         return 77L
     }

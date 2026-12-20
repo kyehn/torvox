@@ -10,6 +10,8 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import java.util.Base64
+import kotlin.math.roundToInt
 
 /** 一条远程控制请求的顶层字段（kitty rc 协议）。 */
 internal data class KittyRequest(
@@ -190,15 +192,31 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private fun sendText(request: KittyRequest): JsonObject {
-        val text = request.payload.string("text") ?: throw KittyRemoteException("send-text 缺少 text")
-        val bracketedPaste = request.payload.boolean("bracketed_paste") ?: false
-        val bytes = text.toByteArray(Charsets.UTF_8)
+        // 官方客户端把文本放在 `data`，带 `text:` / `base64:` 编码前缀；
+        // 纯 `text` 字段是旧式兼容形式。
+        val raw = request.payload.string("data") ?: request.payload.string("text")
+            ?: throw KittyRemoteException("send-text 缺少 data")
+        val bytes =
+            when {
+                raw.startsWith("text:") -> raw.removePrefix("text:").toByteArray(Charsets.UTF_8)
+                raw.startsWith("base64:") -> decodeBase64(raw.removePrefix("base64:"))
+                else -> raw.toByteArray(Charsets.UTF_8)
+            }
+        // `auto` / `enable` 都交给上游 paste 编码器：是否真正包裹取自终端模式 2004 的
+        // 活体状态，不在这里维护第二份模式判断。
+        val bracketedPaste = request.payload.string("bracketed_paste") in setOf("auto", "enable")
         for (session in targetSessions(request)) {
             if (!host.writeBytes(session.id, bytes, bracketedPaste)) {
                 throw KittyRemoteException("写入会话 ${session.id} 失败")
             }
         }
         return kittyOkResponse()
+    }
+
+    private fun decodeBase64(encoded: String): ByteArray = try {
+        Base64.getDecoder().decode(encoded)
+    } catch (error: IllegalArgumentException) {
+        throw KittyRemoteException("send-text 的 base64 数据非法: ${error.message}")
     }
 
     private fun sendKey(request: KittyRequest): JsonObject {
@@ -228,19 +246,45 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
 
     private fun scroll(request: KittyRequest): JsonObject {
         val amount = request.payload["amount"] ?: throw KittyRemoteException("scroll-window 缺少 amount")
-        val target = (amount as? JsonPrimitive) ?: throw KittyRemoteException("scroll-window 的 amount 必须是数字或 start/end")
-        val sessions = targetSessions(request)
-        for (session in sessions) {
+        for (session in targetSessions(request)) {
             val handled =
                 when {
-                    target.isString && target.content == "start" -> host.scrollToStart(session.id)
-                    target.isString && target.content == "end" -> host.scrollToEnd(session.id)
-                    target.intOrNull != null -> host.scrollLines(session.id, target.intOrNull ?: 0)
-                    else -> throw KittyRemoteException("scroll-window 的 amount 必须是数字或 start/end")
+                    amount is JsonArray -> scrollByAmount(session, amount)
+
+                    amount is JsonPrimitive && amount.isString && amount.content == "start" ->
+                        host.scrollToStart(session.id)
+
+                    amount is JsonPrimitive && amount.isString && amount.content == "end" ->
+                        host.scrollToEnd(session.id)
+
+                    (amount as? JsonPrimitive)?.intOrNull != null -> host.scrollLines(session.id, amount.intOrNull ?: 0)
+
+                    else -> throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位] 或 start/end")
                 }
             if (!handled) throw KittyRemoteException("会话 ${session.id} 滚动失败")
         }
         return kittyOkResponse()
+    }
+
+    /**
+     * 官方客户端的 `[数量, 单位]`：`l` 行、`p` 页（按视口行数折算）、`u` 反向行。
+     * `r`（滚动到提示）需要 OSC 133 定位，宿主没有该能力，明确拒绝而不是当行数处理。
+     */
+    private fun scrollByAmount(session: KittySession, amount: JsonArray): Boolean {
+        if (amount.size != 2) throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位]")
+        val value = (amount[0] as? JsonPrimitive)?.content
+        val number = value?.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
+        val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it.isString })?.content
+            ?: throw KittyRemoteException("scroll-window 的单位必须是字符串")
+        val lines =
+            when (unit) {
+                "l" -> number
+                "p" -> number * session.rows
+                "u" -> -number
+                "r" -> throw KittyRemoteException("scroll-window 的 r（滚动到提示）暂不支持")
+                else -> throw KittyRemoteException("scroll-window 的单位不受支持: $unit")
+            }.roundToInt()
+        return lines == 0 || host.scrollLines(session.id, lines)
     }
 
     private fun getText(request: KittyRequest): JsonObject {
@@ -263,17 +307,10 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
 
     private fun getColors(request: KittyRequest): JsonObject {
         val configured = request.payload.boolean("configured") ?: false
-        val lines = host.colors(configured)
-        val colors = buildJsonObject {
-            for (line in lines.lineSequence()) {
-                val key = line.substringBefore(' ', "").trim()
-                val value = line.substringAfter(' ', "").trim()
-                if (key.isNotEmpty() && value.isNotEmpty()) put(key, value)
-            }
-        }
+        // 官方客户端的 get-colors 响应把整段 `key #rrggbb` 文本放在 `data` 里原样打印。
         return buildJsonObject {
             put("ok", true)
-            put("colors", colors)
+            put("data", host.colors(configured))
         }
     }
 
@@ -287,19 +324,20 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
                 tabTitle = request.payload.string("tab_title"),
                 keepFocus = request.payload.boolean("keep_focus") ?: false,
             )
-        // kitty 语义：`wait_for_child_to_exit` 时响应里给的是退出码而不是窗口 id。
+        // kitty 语义：`wait_for_child_to_exit` 时响应里给的是退出码而不是窗口 id；
+        // 官方客户端打印 `data`。
         if (request.payload.boolean("wait_for_child_to_exit") == true) {
             val exitCode =
                 host.awaitChildExit(createdId)
                     ?: throw KittyRemoteException("$cmd: 无法取得子进程退出状态")
             return buildJsonObject {
                 put("ok", true)
-                put("exit_code", exitCode)
+                put("data", exitCode.toString())
             }
         }
         return buildJsonObject {
             put("ok", true)
-            put("created_window_id", createdId)
+            put("data", createdId.toString())
         }
     }
 

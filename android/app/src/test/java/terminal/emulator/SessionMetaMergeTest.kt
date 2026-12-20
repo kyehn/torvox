@@ -60,4 +60,27 @@ class SessionMetaMergeTest {
             )
         assertEquals("", merged[0].title)
     }
+
+    @Test
+    fun `the launch title shows only while the terminal has no title of its own`() {
+        val initial = mapOf(1L to "launch-title")
+
+        val beforeTerminalTitle =
+            mergeSessionMetas(
+                previous = emptyList(),
+                sessionIds = listOf(1L),
+                titles = arrayOf(""),
+                initialTitles = initial,
+            )
+        assertEquals("launch-title", beforeTerminalTitle[0].title)
+
+        val afterTerminalTitle =
+            mergeSessionMetas(
+                previous = beforeTerminalTitle,
+                sessionIds = listOf(1L),
+                titles = arrayOf("vim"),
+                initialTitles = initial,
+            )
+        assertEquals("vim", afterTerminalTitle[0].title)
+    }
 }

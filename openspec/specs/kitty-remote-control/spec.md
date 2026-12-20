@@ -63,7 +63,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `last_cmd_output` MUST 由 OSC 133 语义标记界定最后一条命令的输出，没有标记时 MUST 返回明确错误。
 
-`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行）。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
+`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行），且 MUST 放在响应的 `data` 字段里（官方 `kitten` 客户端原样打印 `data`）。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
 
 #### Scenario: 列出会话
 
@@ -73,13 +73,19 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 #### Scenario: 取调色板
 
 - **WHEN** 客户端请求 `get-colors`
-- **THEN** 响应含 `background`、`foreground`、`cursor` 与 `color0`..`color255`，值与终端实际渲染的调色板一致
+- **THEN** 响应的 `data` 文本含 `background`、`foreground`、`cursor` 与 `color0`..`color255`，值与终端实际渲染的调色板一致
 
 ### Requirement: 写入与控制命令
 
-写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env`、`keep_focus` 与 `wait_for_child_to_exit` 字段。
+写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env`、`window_title`、`tab_title`、`keep_focus` 与 `wait_for_child_to_exit` 字段。
 
 `send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
+
+`send-text` MUST 接受官方客户端的 `data` 字段（`text:` 前缀为 UTF-8 文本、`base64:` 前缀为标准 base64，非法 base64 MUST 报错）；`bracketed_paste` 为 `auto` 或 `enable` 时 MUST 交给上游粘贴编码器，由其按终端模式 2004 的活体状态决定是否包裹。
+
+`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。`start`／`end` MUST 滚到顶/底。
+
+`launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
 
 #### Scenario: 发送按键
 
@@ -99,7 +105,9 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。
 
-`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且以 `exit_code` 取代 `created_window_id`；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。
+`window_title`／`tab_title` MUST 作为新会话的初始标题：终端自身尚未上报标题（OSC 0/2）时显示它，终端一旦有标题即让位（两者都有时 `window_title` 优先）。
+
+`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且 `data` MUST 为退出码；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。
 
 #### Scenario: launch 的 cwd 与 env
 
@@ -114,23 +122,21 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 #### Scenario: launch 等待子进程退出
 
 - **WHEN** 客户端请求 `launch` 且 `wait_for_child_to_exit` 为真
-- **THEN** 子进程退出后响应为 `ok=true` 且含 `exit_code`，不含 `created_window_id`
+- **THEN** 子进程退出后响应为 `ok=true` 且 `data` 为退出码
+
+#### Scenario: launch 的初始标题
+
+- **WHEN** 客户端请求 `launch` 且带 `window_title`
+- **THEN** 新会话在终端上报自己的标题之前显示该标题，之后显示终端标题
 
 ### Requirement: 不受支持的命令与字段必须明确拒绝
 
 `set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
 
-`launch` 的标题字段（`window_title`、`tab_title`）同理由 MUST 明确拒绝，MUST NOT 假装成功。
-
 #### Scenario: 设置标题被拒绝
 
 - **WHEN** 客户端请求 `set-window-title`
 - **THEN** 响应为 `ok=false`，错误说明标题由程序经 OSC 0/2 设置
-
-#### Scenario: launch 的未接入字段
-
-- **WHEN** 客户端请求 `launch` 且带 `window_title`
-- **THEN** 响应为 `ok=false`，错误说明该字段暂不支持，且不新建会话
 
 ### Requirement: 备用屏文本的可得性
 
