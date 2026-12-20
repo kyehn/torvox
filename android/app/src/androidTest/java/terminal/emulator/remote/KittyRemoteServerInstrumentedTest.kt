@@ -60,6 +60,34 @@ class KittyRemoteServerInstrumentedTest {
         assertFalse(server.isRunning)
     }
 
+    @Test
+    fun `no_response request is executed even when the client closes immediately`() {
+        val host = FakeHost()
+        val server = KittyRemoteServer(socketName, KittyCommandDispatcher(host))
+        server.start(scope)
+        try {
+            LocalSocket().use { client ->
+                client.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
+                val output = client.outputStream
+                output.write(
+                    KittyProtocol.encodeFrame(
+                        """{"cmd":"focus-window","no_response":true,"payload":{"match":"id:1"}}""",
+                    ),
+                )
+                output.flush()
+                // 官方客户端对 no_response 请求写完即关闭，不等响应。
+                client.shutdownOutput()
+            }
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            while (host.focusCount.get() == 0 && System.currentTimeMillis() < deadline) {
+                Thread.sleep(20)
+            }
+            assertEquals(1, host.focusCount.get())
+        } finally {
+            server.stop()
+        }
+    }
+
     private fun readResponses(client: LocalSocket, expected: Int): List<JsonObject> {
         val decoder = KittyProtocol.Decoder()
         val responses = mutableListOf<JsonObject>()
@@ -76,6 +104,7 @@ class KittyRemoteServerInstrumentedTest {
 
     /** 只覆盖被测命令用到的能力。 */
     private class FakeHost : KittyRemoteHost {
+        val focusCount = java.util.concurrent.atomic.AtomicInteger()
         override fun sessions(): List<KittySession> = listOf(
             KittySession(
                 id = 1L,
@@ -90,7 +119,10 @@ class KittyRemoteServerInstrumentedTest {
 
         override fun activeSessionId(): Long? = 1L
 
-        override suspend fun focus(ids: List<Long>): Boolean = true
+        override suspend fun focus(ids: List<Long>): Boolean {
+            focusCount.incrementAndGet()
+            return true
+        }
 
         override suspend fun close(ids: List<Long>): Int = ids.size
 
