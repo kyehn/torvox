@@ -419,6 +419,23 @@ master rev，MUST NOT 长期停在某个旧 rev 上——DESIGN 已要求「跟�
   benchmark/baselineprofile 编译全绿，`testDebugUnitTest` 共 1242 条用例通过，0 失败、
   0 忽略。
 
+**2026-12-20 依赖版本复查**：
+
+- 绑定层：`libghostty-vt` 升到上游 master 最新提交（2026-12-19）。上游这批提交把键与
+  KGP 设置迁到 value API；本仓消费面仅两处 KGP 介质 setter 改名——`allow_kitty_image_from_file`
+  与 `allow_kitty_image_from_shared_mem`（原 `set_kitty_image_from_*_allowed`），已随改名
+  更新，语义不变。其余签名兼容，行为由既有用例覆盖。
+- crates.io：`cargo update` 将 `cc`、`libc`、`rangemap`、`smallvec` 刷到最新补丁；直接
+  依赖声明逐项核对后均为各自口径的最新版本，`fontdb` 仍受 `cosmic-text` 的 `^0.23`
+  约束（见依赖活跃度表）。
+- Nix：`nix flake update` 刷新 `fenix` 与 `rust-analyzer-src`；`nixpkgs` 已是最新。
+  `rustc` 仍为 1.100.1，`zig` 仍为 0.17.1。
+- Gradle/Android：`dependencyUpdates` 逐项核对后无可改项；Gradle wrapper 9.9.4、Kotlin
+  2.5.0、AGP 9.7.0-alpha01、detekt 2.0.0-alpha.8、ktlint 1.8.0 等均为当前线最新。datastore
+  1.4.0-alpha01 与 Kotlin/coroutines 开发分支不替换当前稳定版。
+- 验证：`scripts/check.nu` 全绿，Rust 1082 条用例通过；`cargo ndk` release 重建 x86_64 与
+  arm64-v8a 的 `libnative.so` 成功；`assembleRelease`（含 R8 与调试日志剥离校验）成功。
+
 #### Scenario: 上游改的是语义而非签名
 
 - **WHEN** 上游改动使既有调用的**含义**改变而签名不变（如回滚字节预算的 `None`
