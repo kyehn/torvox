@@ -156,6 +156,15 @@ class SelectionPayloadLimitTest {
     }
 
     @Test
+    fun `each share writes a new file instead of rewriting the last one`() {
+        val oversized = "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH * 3)
+        val first = sharedTarget(managerWithText(oversized)).getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        val second = sharedTarget(managerWithText(oversized)).getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+
+        assertTrue("在途 URI 的内容不得被下一次分享改写", first != second)
+    }
+
+    @Test
     fun `share keeps text extra when the selection fits the limit`() {
         val text = "a".repeat(CLIPBOARD_TEXT_MAX_LENGTH)
         val target = sharedTarget(managerWithText(text))

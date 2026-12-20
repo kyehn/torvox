@@ -86,6 +86,32 @@ class InputMediaTest {
     }
 
     @Test
+    fun `the cache directory is bounded to the newest files`() {
+        provider.bytes = "x".toByteArray()
+        provider.mimeType = "image/png"
+        repeat(InputMedia.CACHE_RETENTION + 5) { index ->
+            InputMedia.resolveDroppedUri(context, contentUri("item/retention-$index"))
+        }
+
+        val cached = File(context.cacheDir, "dropped").listFiles()?.count { it.isFile } ?: 0
+        assertTrue("缓存必须有上限（实际 $cached）", cached <= InputMedia.CACHE_RETENTION)
+    }
+
+    @Test
+    fun `clipboard images do not overwrite an earlier paste`() {
+        provider.bytes = byteArrayOf(1, 2, 3)
+        provider.mimeType = "image/png"
+        val first = InputMedia.cacheClipboardImage(context, contentUri("clip/1"))
+
+        provider.bytes = byteArrayOf(4, 5)
+        val second = InputMedia.cacheClipboardImage(context, contentUri("clip/1"))
+
+        assertTrue("每次粘贴必须是新文件", first != second)
+        assertEquals(3, first.readBytes().size)
+        assertEquals(2, second.readBytes().size)
+    }
+
+    @Test
     fun `unsupported scheme is rejected`() {
         val http = Uri.parse("https://example.com/image.png")
 

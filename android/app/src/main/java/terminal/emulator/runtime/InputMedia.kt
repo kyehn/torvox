@@ -9,6 +9,7 @@ import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 拖入文件与剪贴板图片的输入路径。
@@ -21,6 +22,11 @@ import java.security.MessageDigest
 internal object InputMedia {
     private const val DROPPED_DIR = "dropped"
     private const val CLIPBOARD_IMAGE_DIR = "clipboard-images"
+
+    /** 每个缓存目录保留的最新文件数：缓存无上限会被每次拖入/粘贴永久占用磁盘。 */
+    internal const val CACHE_RETENTION = 32
+
+    private val clipboardImageSequence = AtomicLong()
 
     /** 拖放载荷是否可转成输入路径：URI 列表或图片。 */
     fun acceptsDrop(clipDescription: ClipDescription?): Boolean {
@@ -64,7 +70,18 @@ internal object InputMedia {
         if (mime == null || !mime.startsWith("image/")) {
             throw IOException("剪贴板 URI 不是图片: $mime")
         }
-        return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, "clipboard-image.${extensionFor(mime, "png")}")
+        // 每次粘贴都是新内容：固定文件名会让上一次粘贴的路径悄悄变成新图片。
+        val name = "clipboard-image-${System.currentTimeMillis()}-${clipboardImageSequence.incrementAndGet()}.${extensionFor(mime, "png")}"
+        return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, name)
+    }
+
+    /** 只保留目录中最新的 [keep] 个文件；其余删除。 */
+    internal fun pruneCacheDir(dir: File, keep: Int) {
+        val files = dir.listFiles()?.filter { it.isFile } ?: return
+        if (files.size <= keep) return
+        files.sortedByDescending { it.lastModified() }
+            .drop(keep)
+            .forEach { it.delete() }
     }
 
     private fun mimeTypeOf(context: Context, uri: Uri): String? =
@@ -82,6 +99,7 @@ internal object InputMedia {
             val dest = File(dir, name)
             if (dest.exists() && !dest.delete()) throw IOException("无法替换缓存文件")
             if (!temp.renameTo(dest)) throw IOException("无法发布缓存文件")
+            pruneCacheDir(dir, CACHE_RETENTION)
             return dest
         } finally {
             temp.delete()
