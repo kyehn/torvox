@@ -162,3 +162,65 @@ fn last_command_output_uses_semantic_marks() {
     terminal_under_test.flush();
     assert_eq!(terminal_under_test.last_command_output(), None);
 }
+
+#[test]
+fn last_command_output_ignores_the_startup_banner() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    terminal_under_test.vt_write(b"banner line\r\n\x1b]133;A\x07$ \x1b]133;B\x07");
+    terminal_under_test.flush();
+
+    assert_eq!(
+        terminal_under_test.last_command_output(),
+        None,
+        "首个提示符之上是启动 banner，不是任何命令的输出"
+    );
+}
+
+#[test]
+fn last_command_output_is_empty_while_a_command_runs_without_output() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    terminal_under_test.vt_write(
+        b"\x1b]133;A\x07$ \x1b]133;B\x07echo first\r\n\x1b]133;C\x07FIRST_OUT\r\n\
+          \x1b]133;A\x07$ \x1b]133;B\x07sleep 1\r\n\x1b]133;C\x07",
+    );
+    terminal_under_test.flush();
+
+    assert_eq!(
+        terminal_under_test.last_command_output().as_deref(),
+        Some(""),
+        "运行中且尚无输出时不得返回上一条命令的输出"
+    );
+}
+
+#[test]
+fn an_empty_command_output_does_not_fall_back_to_the_previous_command() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    terminal_under_test.vt_write(
+        b"\x1b]133;A\x07$ \x1b]133;B\x07echo first\r\n\x1b]133;C\x07FIRST_OUT\r\n\
+          \x1b]133;A\x07$ \x1b]133;B\x07true\r\n\x1b]133;C\x07\x1b]133;A\x07$ \x1b]133;B\x07",
+    );
+    terminal_under_test.flush();
+
+    assert_eq!(
+        terminal_under_test.last_command_output().as_deref(),
+        Some(""),
+        "空输出仍然是最后一条命令的答案，不得回退到 FIRST_OUT"
+    );
+}
+
+#[test]
+fn a_multiline_input_continuation_is_not_mixed_into_output() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    terminal_under_test.vt_write(
+        b"\x1b]133;A\x07$ \x1b]133;B\x07echo \\\r\n  CONT_MARK\r\n\x1b]133;C\x07DONE_MARK\r\n\
+          \x1b]133;A\x07$ \x1b]133;B\x07",
+    );
+    terminal_under_test.flush();
+
+    let output = terminal_under_test.last_command_output().expect("output");
+    assert!(output.contains("DONE_MARK"), "{output:?}");
+    assert!(
+        !output.contains("CONT_MARK"),
+        "续行属于输入区，不得混入输出: {output:?}"
+    );
+}

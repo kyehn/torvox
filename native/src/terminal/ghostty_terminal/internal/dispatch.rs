@@ -462,10 +462,13 @@ impl super::GhosttyTerminal {
     ///
     /// 最后一条命令的输出（OSC 133 语义标记）。
     ///
-    /// 先取最下方的 Prompt 行：其下若已有输出（命令仍在运行）即取那一段；否则取它
-    /// 上方连续的输出区（命令已结束、新提示符已出现）。区段边界是含 Prompt/Continuation
-    /// 标记的行，尾部空行裁掉。没有任何标记（未启用 shell 集成）或处于备用屏时返回
-    /// None，调用方据此明确报错，而不是把整屏文本当成命令输出。
+    /// 光标不在提示/输入区说明命令仍在运行：输出是提示行以下那一段（可能尚为空）。
+    /// 光标已回到提示符说明命令已结束：输出是提示行上方连续的输出区，止于上一条
+    /// Prompt/Continuation 行。
+    ///
+    /// 首个提示符之上是启动 banner 而不是任何命令的输出，返回 None；没有任何标记
+    /// （未启用 shell 集成）或处于备用屏时同样返回 None，调用方据此明确报错，
+    /// 而不是把整屏文本当成命令输出。
     fn last_command_output_impl(terminal: &Terminal<'_>) -> Option<String> {
         if !matches!(
             terminal.active_screen(),
@@ -477,13 +480,16 @@ impl super::GhosttyTerminal {
         let prompt_row = (0..total_rows)
             .rev()
             .find(|&row| Self::row_is_prompt(terminal, row))?;
-        let below = Self::rows_text(terminal, prompt_row + 1, total_rows);
-        if !below.is_empty() {
-            return Some(below);
+        // 输入区里光标停在提示行上（用户正在输入）；命令运行时则停在输出里。
+        if !terminal.is_cursor_at_prompt().ok()? {
+            return Some(Self::rows_text(terminal, prompt_row + 1, total_rows));
         }
         let mut top = prompt_row;
         while top > 0 && !Self::row_is_prompt(terminal, top - 1) {
             top -= 1;
+        }
+        if top == 0 {
+            return None;
         }
         Some(Self::rows_text(terminal, top, prompt_row))
     }
