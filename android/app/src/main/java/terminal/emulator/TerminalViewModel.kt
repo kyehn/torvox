@@ -36,6 +36,7 @@ import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
 import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.remote.KittySession
+import terminal.emulator.runtime.InputMedia
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
@@ -1008,13 +1009,23 @@ constructor(
 
     /** [shellCommand] 仅在长按未激活入口时使用：新建该入口的会话，不改变激活项。 */
     fun createSession(shellCommand: String? = null) {
+        viewModelScope.launch(TerminalDispatchers.inputOutput) { createSessionAwait(shellCommand) }
+    }
+
+    /**
+     * 建会话并挂起直到它入库并发布；返回新会话 id，失败返回 null。
+     *
+     * 与 [createSession] 是同一实现：界面入口只需发起，远程控制（kitty `launch`）
+     * 必须拿到真实结果才能回响应。
+     */
+    internal suspend fun createSessionAwait(shellCommand: String?): Long? {
         val surface = currentSurface
         if (surface == null || !surface.isValid) {
             LogUtil.error(
                 "TerminalViewModel",
                 "createSession: surface null or invalid, currentSurface=$currentSurface",
             )
-            return
+            return null
         }
         val surfaceWidthPixels = surfaceWidth
         val surfaceHeightPixels = surfaceHeight
@@ -1023,116 +1034,124 @@ constructor(
                 "TerminalViewModel",
                 "createSession: invalid dimensions ${surfaceWidthPixels}x$surfaceHeightPixels",
             )
-            return
+            return null
         }
-
-        viewModelScope.launch(TerminalDispatchers.inputOutput) {
-            val currentSurfaceNow = currentSurface
-            if (currentSurfaceNow == null || !currentSurfaceNow.isValid) {
-                LogUtil.error(
-                    "TerminalViewModel",
-                    "createSession: surface became invalid before launch",
-                )
-                return@launch
-            }
-            try {
-                val newId =
-                    runtime.createSession(currentSurfaceNow, surfaceWidthPixels, surfaceHeightPixels, shellCommand)
-                if (newId > 0) {
-                    // 运行期的会话表是唯一真源（契约见 [RuntimeState.sessionIds]）。
-                    // 界面层列表由运行期状态流在主线程合并，而本段在 IO 线程直接改状态：
-                    // 运行期刚发布的会话表此刻可能还没被合并进界面层列表——按界面层
-                    // 列表换算序号会偏小，按它合并还会把运行期已有而界面未合并的会话
-                    // 整个丢掉（抽屉里凭空少一个会话，编号也跟着错位）。
-                    // 运行期在返回前已发布新的会话表（见 TerminalRuntime.createSession），
-                    // 这里仍补上 newId：运行期若尚未发布，列表也不得缺这一项。
-                    val runtimeSessionIds = (runtime.state.value.sessionIds + newId).distinct().sorted()
-                    _state.update { current ->
-                        // mergeSessions 去重使列表不含重复 id（否则 LazyColumn 键冲突：
-                        // "Key N was already used"）。
-                        val sessions = mergeSessions(current.sessions, runtimeSessionIds)
-                        current.copy(
-                            isRunning = true,
-                            title =
-                            context.getString(
-                                R.string.session_number,
-                                sessionNumber(runtimeSessionIds, newId, runtimeSessionIds.size),
-                            ),
-                            selection = SelectionState(),
-                            sessions = sessions,
-                            activeSessionId = newId,
-                        )
-                    }
-                } else {
-                    LogUtil.error(
-                        "TerminalViewModel",
-                        "createSession: runtime returned invalid id=$newId",
+        val currentSurfaceNow = currentSurface
+        if (currentSurfaceNow == null || !currentSurfaceNow.isValid) {
+            LogUtil.error(
+                "TerminalViewModel",
+                "createSession: surface became invalid before launch",
+            )
+            return null
+        }
+        return try {
+            val newId =
+                runtime.createSession(currentSurfaceNow, surfaceWidthPixels, surfaceHeightPixels, shellCommand)
+            if (newId > 0) {
+                // 运行期的会话表是唯一真源（契约见 [RuntimeState.sessionIds]）。
+                // 界面层列表由运行期状态流在主线程合并，而本段在 IO 线程直接改状态：
+                // 运行期刚发布的会话表此刻可能还没被合并进界面层列表——按界面层
+                // 列表换算序号会偏小，按它合并还会把运行期已有而界面未合并的会话
+                // 整个丢掉（抽屉里凭空少一个会话，编号也跟着错位）。
+                // 运行期在返回前已发布新的会话表（见 TerminalRuntime.createSession），
+                // 这里仍补上 newId：运行期若尚未发布，列表也不得缺这一项。
+                val runtimeSessionIds = (runtime.state.value.sessionIds + newId).distinct().sorted()
+                _state.update { current ->
+                    // mergeSessions 去重使列表不含重复 id（否则 LazyColumn 键冲突：
+                    // "Key N was already used"）。
+                    val sessions = mergeSessions(current.sessions, runtimeSessionIds)
+                    current.copy(
+                        isRunning = true,
+                        title =
+                        context.getString(
+                            R.string.session_number,
+                            sessionNumber(runtimeSessionIds, newId, runtimeSessionIds.size),
+                        ),
+                        selection = SelectionState(),
+                        sessions = sessions,
+                        activeSessionId = newId,
                     )
                 }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (exception: Exception) {
-                LogUtil.error("TerminalViewModel", "createSession failed", exception)
+                newId
+            } else {
+                LogUtil.error(
+                    "TerminalViewModel",
+                    "createSession: runtime returned invalid id=$newId",
+                )
+                null
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            LogUtil.error("TerminalViewModel", "createSession failed", exception)
+            null
         }
     }
 
     fun switchSession(sessionId: Long) {
-        viewModelScope.launch(TerminalDispatchers.inputOutput) {
-            // 协程内重读（同 createSession）：锁外捕获的 surface 在派发到 IO 调度器
-            // 期间可能已失效或被换掉。
-            val surface = currentSurface
-            if (surface == null || !surface.isValid) {
-                LogUtil.error(
-                    "TerminalViewModel",
-                    "switchSession: surface null or invalid, currentSurface=$currentSurface",
-                )
-                return@launch
-            }
-            val surfaceWidthPixels = surfaceWidth
-            val surfaceHeightPixels = surfaceHeight
-            if (surfaceWidthPixels == 0 || surfaceHeightPixels == 0) {
-                LogUtil.error(
-                    "TerminalViewModel",
-                    "switchSession: invalid dimensions ${surfaceWidthPixels}x$surfaceHeightPixels",
-                )
-                return@launch
-            }
-            val switched =
-                try {
-                    runtime.switchSession(sessionId, surface, surfaceWidthPixels, surfaceHeightPixels)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (exception: Exception) {
-                    LogUtil.error("TerminalViewModel", "switchSession failed for id=$sessionId", exception)
-                    return@launch
-                }
-            // 运行期中止了切换（会话已关、surface 失效、渲染线程起不来）：
-            // 此时活动会话仍是别的 id，发布 activeSessionId=id 会让 UI 状态与
-            // runtime.state/inputTargetSessionId 分裂，敲键将送往未显示的会话。
-            if (!switched) {
-                LogUtil.warn("TerminalViewModel", "switchSession aborted by runtime for id=$sessionId")
-                return@launch
-            }
-            // 运行期快照取一次：标题与序号都出自同一份状态，两次读之间会话可能已换。
-            val runtimeState = runtime.state.value
-            _state.update { current ->
-                current.copy(
-                    isRunning = true,
-                    title =
-                    runtimeState.title.ifEmpty {
-                        // 序号按运行期会话表的既定顺序换算（契约见 [RuntimeState.sessionIds]）：
-                        // 界面层的会话列表可能尚未合并该会话，用它算序号会得到「会话 0」。
-                        context.getString(
-                            R.string.session_number,
-                            sessionNumber(runtimeState.sessionIds, sessionId, runtimeState.sessionIds.size + 1),
-                        )
-                    },
-                    activeSessionId = sessionId,
-                    selection = SelectionState(),
-                )
-            }
+        viewModelScope.launch(TerminalDispatchers.inputOutput) { switchSessionAwait(sessionId) }
+    }
+
+    /**
+     * 切换会话并挂起直到运行期完成；返回是否真的切过去了。
+     *
+     * 与 [switchSession] 是同一实现：远程控制需要真实结果而不是「已派发」。
+     */
+    internal suspend fun switchSessionAwait(sessionId: Long): Boolean {
+        // 协程内重读（同 createSession）：锁外捕获的 surface 在派发到 IO 调度器
+        // 期间可能已失效或被换掉。
+        val surface = currentSurface
+        if (surface == null || !surface.isValid) {
+            LogUtil.error(
+                "TerminalViewModel",
+                "switchSession: surface null or invalid, currentSurface=$currentSurface",
+            )
+            return false
         }
+        val surfaceWidthPixels = surfaceWidth
+        val surfaceHeightPixels = surfaceHeight
+        if (surfaceWidthPixels == 0 || surfaceHeightPixels == 0) {
+            LogUtil.error(
+                "TerminalViewModel",
+                "switchSession: invalid dimensions ${surfaceWidthPixels}x$surfaceHeightPixels",
+            )
+            return false
+        }
+        val switched =
+            try {
+                runtime.switchSession(sessionId, surface, surfaceWidthPixels, surfaceHeightPixels)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                LogUtil.error("TerminalViewModel", "switchSession failed for id=$sessionId", exception)
+                return false
+            }
+        // 运行期中止了切换（会话已关、surface 失效、渲染线程起不来）：
+        // 此时活动会话仍是别的 id，发布 activeSessionId=id 会让 UI 状态与
+        // runtime.state/inputTargetSessionId 分裂，敲键将送往未显示的会话。
+        if (!switched) {
+            LogUtil.warn("TerminalViewModel", "switchSession aborted by runtime for id=$sessionId")
+            return false
+        }
+        // 运行期快照取一次：标题与序号都出自同一份状态，两次读之间会话可能已换。
+        val runtimeState = runtime.state.value
+        _state.update { current ->
+            current.copy(
+                isRunning = true,
+                title =
+                runtimeState.title.ifEmpty {
+                    // 序号按运行期会话表的既定顺序换算（契约见 [RuntimeState.sessionIds]）：
+                    // 界面层的会话列表可能尚未合并该会话，用它算序号会得到「会话 0」。
+                    context.getString(
+                        R.string.session_number,
+                        sessionNumber(runtimeState.sessionIds, sessionId, runtimeState.sessionIds.size + 1),
+                    )
+                },
+                activeSessionId = sessionId,
+                selection = SelectionState(),
+            )
+        }
+        return true
     }
 
     /**
@@ -1224,67 +1243,71 @@ constructor(
         closeSession(_state.value.activeSessionId)
     }
     fun closeSession(sessionId: Long) {
-        viewModelScope.launch(TerminalDispatchers.inputOutput) {
-            // 关闭资格必须在 closeSession **之前**捕获：runtime 在关掉活动会话时会切到
-            // 接替会话并推 runtime.state，而该 state 的收集器跑在主线程、其 runnable
-            // 先于下面的 withContext(main) 入队，会先把 _state.activeSessionId 改成接替
-            // id。若在块内再读，closedActive 恒为 false——清选区分支永不执行，屏幕上
-            // 留下无手柄、无菜单的幽灵反色（复制还会取到不相干区域）。
-            val closedActive = _state.value.activeSessionId == sessionId
-            try {
-                runtime.closeSession(sessionId)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (exception: Exception) {
-                // closeSession 绝不能逃逸到主线程的未捕获处理器：
-                // 崩溃会让整个会话进程不可用。
-                // 原生侧能容忍未知/已死的会话。
-                LogUtil.error("TerminalViewModel", "closeSession failed for id=$sessionId", exception)
-                return@launch
-            }
-            withContext(TerminalDispatchers.main) {
-                _state.update { current ->
-                    val remaining = current.sessions.filter { it.sessionId != sessionId }.sortedBy { it.sessionId }
-                    if (remaining.isEmpty()) {
-                        current.copy(
-                            isRunning = false,
-                            sessions = emptyList(),
-                            activeSessionId = 0L,
-                            selection = SelectionState(),
-                        )
-                    } else {
-                        val newActive =
-                            if (current.activeSessionId == sessionId) {
-                                // 与运行期同一条规则（`remaining.keys.sorted().last()`）：
-                                // 接替的是最大 id。两侧各选各的会让 UI 高亮的会话与真正
-                                // 接收输入的会话分叉，敲键就发往未显示的会话。
-                                remaining.last().sessionId
-                            } else {
-                                current.activeSessionId
-                            }
-                        val newActiveIndex = remaining.indexOfFirst { it.sessionId == newActive }
-                        current.copy(
-                            sessions = remaining,
-                            activeSessionId = newActive,
-                            title =
-                            runtime.state.value.title.ifEmpty {
-                                context.getString(R.string.session_number, newActiveIndex + 1)
-                            },
-                            // 只在关掉的就是活动会话时才清选区：此前无条件清空，
-                            // 于是「关掉一个后台会话」会顺手抹掉**活动**会话的选区状态，
-                            // 而原生侧的 setSelection 仍在——屏幕上留下无手柄、无菜单
-                            // 的幽灵反色，复制还会取到不相干的区域。清选区必须与
-                            // 原生同步，否则同一条路径也会留下幽灵反色。
-                            selection = if (closedActive) SelectionState() else current.selection,
-                        )
-                    }
-                }
-                if (closedActive) {
-                    selectionManager.clearSelection()
-                }
-                refreshSessionMetas(force = true)
-            }
+        viewModelScope.launch(TerminalDispatchers.inputOutput) { closeSessionAwait(sessionId) }
+    }
+
+    /** 关闭会话并挂起直到界面状态更新；返回是否成功关闭。 */
+    internal suspend fun closeSessionAwait(sessionId: Long): Boolean {
+        // 关闭资格必须在 closeSession **之前**捕获：runtime 在关掉活动会话时会切到
+        // 接替会话并推 runtime.state，而该 state 的收集器跑在主线程、其 runnable
+        // 先于下面的 withContext(main) 入队，会先把 _state.activeSessionId 改成接替
+        // id。若在块内再读，closedActive 恒为 false——清选区分支永不执行，屏幕上
+        // 留下无手柄、无菜单的幽灵反色（复制还会取到不相干区域）。
+        val closedActive = _state.value.activeSessionId == sessionId
+        try {
+            runtime.closeSession(sessionId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (exception: Exception) {
+            // closeSession 绝不能逃逸到主线程的未捕获处理器：
+            // 崩溃会让整个会话进程不可用。
+            // 原生侧能容忍未知/已死的会话。
+            LogUtil.error("TerminalViewModel", "closeSession failed for id=$sessionId", exception)
+            return false
         }
+        withContext(TerminalDispatchers.main) {
+            _state.update { current ->
+                val remaining = current.sessions.filter { it.sessionId != sessionId }.sortedBy { it.sessionId }
+                if (remaining.isEmpty()) {
+                    current.copy(
+                        isRunning = false,
+                        sessions = emptyList(),
+                        activeSessionId = 0L,
+                        selection = SelectionState(),
+                    )
+                } else {
+                    val newActive =
+                        if (current.activeSessionId == sessionId) {
+                            // 与运行期同一条规则（`remaining.keys.sorted().last()`）：
+                            // 接替的是最大 id。两侧各选各的会让 UI 高亮的会话与真正
+                            // 接收输入的会话分叉，敲键就发往未显示的会话。
+                            remaining.last().sessionId
+                        } else {
+                            current.activeSessionId
+                        }
+                    val newActiveIndex = remaining.indexOfFirst { it.sessionId == newActive }
+                    current.copy(
+                        sessions = remaining,
+                        activeSessionId = newActive,
+                        title =
+                        runtime.state.value.title.ifEmpty {
+                            context.getString(R.string.session_number, newActiveIndex + 1)
+                        },
+                        // 只在关掉的就是活动会话时才清选区：此前无条件清空，
+                        // 于是「关掉一个后台会话」会顺手抹掉**活动**会话的选区状态，
+                        // 而原生侧的 setSelection 仍在——屏幕上留下无手柄、无菜单
+                        // 的幽灵反色，复制还会取到不相干的区域。清选区必须与
+                        // 原生同步，否则同一条路径也会留下幽灵反色。
+                        selection = if (closedActive) SelectionState() else current.selection,
+                    )
+                }
+            }
+            if (closedActive) {
+                selectionManager.clearSelection()
+            }
+            refreshSessionMetas(force = true)
+        }
+        return true
     }
 
     /** RIS 全重置当前会话：恢复终端初始状态并清空回滚，同时清除已选区（端点已失效）。 */
@@ -1350,26 +1373,42 @@ constructor(
 
         override fun activeSessionId(): Long? = runtime.kittyWindows().firstOrNull { it.isActive }?.windowId
 
-        override fun focus(ids: List<Long>): Boolean = ids.all { windowId ->
+        override suspend fun focus(ids: List<Long>): Boolean = ids.all { windowId ->
             val sessionId = runtime.kittySessionId(windowId) ?: return@all false
-            switchSession(sessionId)
-            true
+            switchSessionAwait(sessionId)
         }
 
-        override fun close(ids: List<Long>): Int = ids.count { windowId ->
-            val sessionId = runtime.kittySessionId(windowId) ?: return@count false
-            closeSession(sessionId)
-            true
+        override suspend fun close(ids: List<Long>): Int {
+            var closed = 0
+            for (windowId in ids) {
+                val sessionId = runtime.kittySessionId(windowId) ?: continue
+                if (closeSessionAwait(sessionId)) closed++
+            }
+            return closed
         }
 
-        override fun launch(
+        override suspend fun launch(
             args: List<String>,
             cwd: String?,
             env: Map<String, String>,
             windowTitle: String?,
             tabTitle: String?,
             keepFocus: Boolean,
-        ): Long = throw KittyRemoteException("launch 暂不支持：尚无返回新会话 id 的同步入口")
+        ): Long {
+            if (cwd != null) throw KittyRemoteException("launch 的 cwd 暂不支持")
+            if (env.isNotEmpty()) throw KittyRemoteException("launch 的 env 暂不支持")
+            if (windowTitle != null || tabTitle != null) {
+                throw KittyRemoteException("launch 的标题字段不受支持：终端标题由程序经 OSC 0/2 设置")
+            }
+            if (keepFocus) throw KittyRemoteException("launch 的 keep_focus 暂不支持")
+            // args 是 argv：逐项按 shell 规则引用后交给既有的启动入口解析，
+            // 语义与直接 exec 一致（不经中间 shell 解释）。空 args 用默认入口。
+            val shellCommand = args.takeIf { it.isNotEmpty() }?.joinToString(" ") { InputMedia.shellQuote(it) }
+            val newSessionId = createSessionAwait(shellCommand)
+                ?: throw KittyRemoteException("新建会话失败")
+            return runtime.kittyWindows().firstOrNull { it.sessionId == newSessionId }?.windowId
+                ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")
+        }
 
         override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {
             val target = runtime.kittySessionId(sessionId) ?: return false

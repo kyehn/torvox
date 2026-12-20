@@ -27,18 +27,18 @@ internal interface KittyRemoteHost {
     /** 当前活动会话 id；无活动会话时返回 null。 */
     fun activeSessionId(): Long?
 
-    /** 聚焦会话；激活失败返回 false。 */
-    fun focus(ids: List<Long>): Boolean
+    /** 聚焦会话并等待切换完成；激活失败返回 false。 */
+    suspend fun focus(ids: List<Long>): Boolean
 
-    /** 关闭会话；返回成功关闭的数量。 */
-    fun close(ids: List<Long>): Int
+    /** 关闭会话并等待结果；返回成功关闭的数量。 */
+    suspend fun close(ids: List<Long>): Int
 
     /**
-     * 新建会话（`launch` / `new-window`）。
+     * 新建会话（`launch` / `new-window`），等待其入库。
      *
      * @return 新会话 id；失败抛 [KittyRemoteException]
      */
-    fun launch(
+    suspend fun launch(
         args: List<String>,
         cwd: String?,
         env: Map<String, String>,

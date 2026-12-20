@@ -14,7 +14,7 @@ import java.io.OutputStream
  * 同一连接按到达顺序逐条处理（不并发），响应顺序与请求一致。
  */
 internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispatcher) {
-    fun serve(input: InputStream, output: OutputStream) {
+    suspend fun serve(input: InputStream, output: OutputStream) {
         val decoder = KittyProtocol.Decoder()
         val buffer = ByteArray(READ_BUFFER_SIZE)
         while (true) {
@@ -36,7 +36,7 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         }
     }
 
-    private fun handleFrame(frame: ByteArray, output: OutputStream) {
+    private suspend fun handleFrame(frame: ByteArray, output: OutputStream) {
         val request =
             try {
                 parseKittyRequest(frame)

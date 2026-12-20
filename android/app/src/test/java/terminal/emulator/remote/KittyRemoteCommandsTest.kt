@@ -1,5 +1,6 @@
 package terminal.emulator.remote
 
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -17,7 +18,7 @@ class KittyRemoteCommandsTest {
     private val host = FakeKittyHost()
     private val dispatcher = KittyCommandDispatcher(host)
 
-    private fun dispatch(cmd: String, payload: String = "{}", windowId: Long? = null): JsonObject {
+    private suspend fun dispatch(cmd: String, payload: String = "{}", windowId: Long? = null): JsonObject {
         val request =
             parseKittyRequest(
                 (
@@ -33,7 +34,7 @@ class KittyRemoteCommandsTest {
     private fun JsonObject.error(): String = getValue("error").jsonPrimitive.content
 
     @Test
-    fun `ls reports one tab per session and marks the active one focused`() {
+    fun `ls reports one tab per session and marks the active one focused`() = runTest {
         val response = dispatch("ls")
 
         assertTrue(response.ok())
@@ -48,7 +49,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `match selects sessions by id`() {
+    fun `match selects sessions by id`() = runTest {
         val response = dispatch("send-text", payload = """{"match":"id:9","text":"hello"}""")
 
         assertTrue(response.ok())
@@ -56,7 +57,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `self uses the calling window id and falls back to the active session`() {
+    fun `self uses the calling window id and falls back to the active session`() = runTest {
         dispatch("focus-window", windowId = 9L)
         dispatch("focus-window")
 
@@ -64,7 +65,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `unknown match field returns an explicit error`() {
+    fun `unknown match field returns an explicit error`() = runTest {
         val response = dispatch("focus-window", payload = """{"match":"env:FOO"}""")
 
         assertFalse(response.ok())
@@ -73,7 +74,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `unsupported command returns an explicit error`() {
+    fun `unsupported command returns an explicit error`() = runTest {
         val response = dispatch("resize-window")
 
         assertFalse(response.ok())
@@ -81,7 +82,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `set-window-title is rejected because titles come from OSC 0 or 2`() {
+    fun `set-window-title is rejected because titles come from OSC 0 or 2`() = runTest {
         val response = dispatch("set-window-title", payload = """{"title":"x"}""")
 
         assertFalse(response.ok())
@@ -89,7 +90,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `send-text writes raw bytes to every matched session`() {
+    fun `send-text writes raw bytes to every matched session`() = runTest {
         val response =
             dispatch("send-text", payload = """{"all":true,"text":"echo hi","bracketed_paste":true}""")
 
@@ -101,7 +102,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `scroll-window maps start end and line counts`() {
+    fun `scroll-window maps start end and line counts`() = runTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"start"}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"end"}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":-3}""")
@@ -110,7 +111,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `get-text rejects an unknown extent`() {
+    fun `get-text rejects an unknown extent`() = runTest {
         val response = dispatch("get-text", payload = """{"extent":"everything"}""")
 
         assertFalse(response.ok())
@@ -118,7 +119,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `get-text returns the host text for the target`() {
+    fun `get-text returns the host text for the target`() = runTest {
         val response = dispatch("get-text", payload = """{"match":"id:5","extent":"all"}""")
 
         assertTrue(response.ok())
@@ -126,7 +127,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `get-colors turns host lines into a colors object`() {
+    fun `get-colors turns host lines into a colors object`() = runTest {
         host.colorLines = "background #101010\nforeground #f0f0f0"
 
         val response = dispatch("get-colors", payload = """{"configured":true}""")
@@ -138,7 +139,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `launch rejects the unsupported wait field and forwards the rest`() {
+    fun `launch rejects the unsupported wait field and forwards the rest`() = runTest {
         val rejected = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
         assertFalse(rejected.ok())
 
@@ -157,7 +158,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `request without cmd or with invalid json is rejected`() {
+    fun `request without cmd or with invalid json is rejected`() = runTest {
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("""{"payload":{}}""".toByteArray()) }
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("not json".toByteArray()) }
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("[]".toByteArray()) }
@@ -195,17 +196,17 @@ internal class FakeKittyHost : KittyRemoteHost {
 
     override fun activeSessionId(): Long? = active
 
-    override fun focus(ids: List<Long>): Boolean {
+    override suspend fun focus(ids: List<Long>): Boolean {
         focused += ids
         return true
     }
 
-    override fun close(ids: List<Long>): Int {
+    override suspend fun close(ids: List<Long>): Int {
         closed += ids
         return ids.size
     }
 
-    override fun launch(
+    override suspend fun launch(
         args: List<String>,
         cwd: String?,
         env: Map<String, String>,

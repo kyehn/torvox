@@ -82,11 +82,11 @@ class KittyRemoteServerInstrumentedTest {
 
         override fun activeSessionId(): Long? = 1L
 
-        override fun focus(ids: List<Long>): Boolean = true
+        override suspend fun focus(ids: List<Long>): Boolean = true
 
-        override fun close(ids: List<Long>): Int = ids.size
+        override suspend fun close(ids: List<Long>): Int = ids.size
 
-        override fun launch(
+        override suspend fun launch(
             args: List<String>,
             cwd: String?,
             env: Map<String, String>,

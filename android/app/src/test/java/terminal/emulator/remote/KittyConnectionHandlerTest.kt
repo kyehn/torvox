@@ -1,5 +1,6 @@
 package terminal.emulator.remote
 
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -20,7 +21,7 @@ class KittyConnectionHandlerTest {
 
     private fun frame(json: String): ByteArray = KittyProtocol.encodeFrame(json)
 
-    private fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {
+    private suspend fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {
         val output = ByteArrayOutputStream()
         handler.serve(ChunkedInputStream(input, chunk), output)
         return KittyProtocol.Decoder()
@@ -31,7 +32,7 @@ class KittyConnectionHandlerTest {
     private fun JsonObject.ok(): Boolean = getValue("ok").jsonPrimitive.boolean
 
     @Test
-    fun `two frames in one chunk produce two ordered responses`() {
+    fun `two frames in one chunk produce two ordered responses`() = runTest {
         val responses =
             run(
                 frame("""{"cmd":"focus-window","payload":{"match":"id:9"}}""") +
@@ -45,7 +46,7 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `a frame split across reads is reassembled`() {
+    fun `a frame split across reads is reassembled`() = runTest {
         val responses = run(frame("""{"cmd":"ls"}"""), chunk = 3)
 
         assertEquals(1, responses.size)
@@ -53,7 +54,7 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `bytes outside frames are ignored`() {
+    fun `bytes outside frames are ignored`() = runTest {
         val responses = run("junk".toByteArray() + frame("""{"cmd":"ls"}""") + "tail".toByteArray())
 
         assertEquals(1, responses.size)
@@ -61,7 +62,7 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `invalid json gets an error response and the next frame still runs`() {
+    fun `invalid json gets an error response and the next frame still runs`() = runTest {
         val responses = run(frame("{not json") + frame("""{"cmd":"ls"}"""))
 
         assertEquals(2, responses.size)
@@ -70,7 +71,7 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `oversized request closes the connection after an error response`() {
+    fun `oversized request closes the connection after an error response`() = runTest {
         val oversized = "x".repeat(KittyProtocol.MAX_FRAME_BYTES + 1)
         val responses = run(frame(oversized) + frame("""{"cmd":"ls"}"""))
 
@@ -80,7 +81,7 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `no_response suppresses the reply but still dispatches`() {
+    fun `no_response suppresses the reply but still dispatches`() = runTest {
         val responses =
             run(frame("""{"cmd":"focus-window","payload":{"match":"id:9"},"no_response":true}"""))
 
@@ -89,10 +90,10 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
-    fun `an escaping host exception becomes an error response`() {
+    fun `an escaping host exception becomes an error response`() = runTest {
         val failingHost =
             object : KittyRemoteHost by host {
-                override fun focus(ids: List<Long>): Boolean = throw IllegalStateException("host exploded")
+                override suspend fun focus(ids: List<Long>): Boolean = throw IllegalStateException("host exploded")
             }
         val output = ByteArrayOutputStream()
         KittyConnectionHandler(KittyCommandDispatcher(failingHost))

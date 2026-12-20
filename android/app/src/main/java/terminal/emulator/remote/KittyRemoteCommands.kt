@@ -68,7 +68,7 @@ private fun JsonObject.stringMap(key: String): Map<String, String>? =
  * `ok=false` 的明确错误，不静默忽略。`no_response` 由连接层处理，本类始终产出响应。
  */
 internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
-    fun dispatch(request: KittyRequest): JsonObject = try {
+    suspend fun dispatch(request: KittyRequest): JsonObject = try {
         when (request.cmd) {
             "ls" -> ls()
 
@@ -160,13 +160,13 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         return listOf(session)
     }
 
-    private fun focus(request: KittyRequest): JsonObject {
+    private suspend fun focus(request: KittyRequest): JsonObject {
         val ids = targetSessions(request).map { it.id }
         if (!host.focus(ids)) throw KittyRemoteException("无法聚焦会话: $ids")
         return kittyOkResponse()
     }
 
-    private fun close(request: KittyRequest): JsonObject {
+    private suspend fun close(request: KittyRequest): JsonObject {
         val ids = targetSessions(request).map { it.id }
         val closed = host.close(ids)
         if (closed != ids.size) throw KittyRemoteException("只关闭了 $closed/${ids.size} 个会话")
@@ -241,7 +241,7 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         }
     }
 
-    private fun launch(request: KittyRequest, cmd: String): JsonObject {
+    private suspend fun launch(request: KittyRequest, cmd: String): JsonObject {
         if (request.payload.boolean("wait_for_child_to_exit") == true) {
             throw KittyRemoteException("$cmd 的 wait_for_child_to_exit 字段暂不支持")
         }
