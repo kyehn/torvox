@@ -26,18 +26,12 @@
 
 索引完整是本仓删除研究文档的**前置条件**：任取一份报告，其全部可执行项的去向
 MUST 已在索引行内可读到；满足该条件后报告本体 MUST 可被删除而不丢失任何仍需遵守的结论。
-全部 111 份报告（编号文档集 31 份 + 逐仓报告 73 份 + `ecosystem.md` + 6 份综合研究报告）
-已整体删除，本仓自产的 `extensibility-research.md` 亦按同一协议登记后删除（第 112 份）；
-其后入库的 6 份自产研究报告（`extensibility-and-remote-backends-2026.md`、
-`rex-protocol-support-2026.md`、`rust-dependency-survey-2026.md`、
-`terminal-performance-comparison-2026.md`、`verification-tooling-2026.md` 与
-`warp-terminal-research-2026.md`）同批删除并登记，合计 118 份；
-索引表是这批研究的**唯一常驻载体**。上述 118 份之外另有 3 份在库报告——
-`docs/research/specification-update-review-2026.md`（2026-12-16 入库）、
-`docs/research/libghostty-vt-1.1.0-upgrade-review-2026.md`（2026-12-18 入库）与
-`docs/research/osc7-title-fallback-2026.md`（2026-12-18 入库）、
-`docs/research/osc133-semantic-prompt-2026.md`（2026-12-19 入库）——
-在库报告须先在索引表与补齐行台账登记；其日后删除仍须满足索引完整前置条件。
+
+#### Scenario: 已删除与在库报告的台账
+
+- **WHEN** 核对研究目录的删除范围与在库报告
+- **THEN** 已整体删除 118 份：111 份（编号文档集 31 份 + 逐仓报告 73 份 + `ecosystem.md` + 6 份综合研究报告）、本仓自产的 `extensibility-research.md`（第 112 份）与同批登记的 6 份自产研究报告（`extensibility-and-remote-backends-2026.md`、`rex-protocol-support-2026.md`、`rust-dependency-survey-2026.md`、`terminal-performance-comparison-2026.md`、`verification-tooling-2026.md` 与 `warp-terminal-research-2026.md`）；索引表是这批研究的**唯一常驻载体**
+- **AND** 在库报告为 `docs/research/specification-update-review-2026.md`（2026-12-16 入库）、`docs/research/libghostty-vt-1.1.0-upgrade-review-2026.md`（2026-12-18 入库）、`docs/research/osc7-title-fallback-2026.md`（2026-12-18 入库）与 `docs/research/osc133-semantic-prompt-2026.md`（2026-12-19 入库）四份，须先在索引表与补齐行台账登记；其日后删除仍须满足索引完整前置条件
 
 #### Scenario: 索引外的补充事实
 

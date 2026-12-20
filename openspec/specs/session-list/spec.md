@@ -45,6 +45,12 @@
 都不可得时 MUST 为空串，使调用方能区分「尚无标题」与「会话已不在注册表」。空入参
 MUST 返回空结果而非抛错。
 
+活着的会话既没有 OSC 0/2 标题也没有可用的 OSC 7 回退时，其标题 MUST 为空串——那是
+「尚无标题」的真实取值，与「查不到」不同。标题 MUST 优先取 OSC 0/2；缺失时以 OSC 7
+上报的 `file://` 工作目录 URI 回退，路径经百分号解码后把会话 home 前缀替换为 `~`。
+OSC 7 承载裸路径或其他 scheme、URI 无路径时 MUST NOT 充当标题；路径在会话 home 之外时
+原样显示完整路径，MUST NOT 折叠。
+
 #### Scenario: 一次调用取回全部标题
 
 - **WHEN** 打开抽屉刷新 N 个会话的标题
@@ -54,6 +60,26 @@ MUST 返回空结果而非抛错。
 
 - **WHEN** 入参含未知会话 id 与没有标题的活会话
 - **THEN** 前者对应 null，后者对应空串
+
+#### Scenario: 活会话无标题且无 OSC 7 回退时为空串
+
+- **WHEN** 某活着的会话从未通过 OSC 0/2 设置标题，也未上报可用的 OSC 7
+- **THEN** 该会话的标题为空串，MUST NOT 保留上一次的标题
+
+#### Scenario: OSC 7 回退为 tilde 路径
+
+- **WHEN** 某会话未通过 OSC 0/2 设置标题，shell 上报了指向会话 home 内路径的 `file://` OSC 7
+- **THEN** 该会话条目显示百分号解码后的路径，home 前缀替换为 `~`
+
+#### Scenario: OSC 0/2 标题优先于 OSC 7 回退
+
+- **WHEN** 会话先上报 OSC 7，随后设置 OSC 0/2 标题
+- **THEN** 该条目显示 OSC 0/2 标题，MUST NOT 显示 OSC 7 路径
+
+#### Scenario: 非 file 的 OSC 7 不充当标题
+
+- **WHEN** 会话未设置标题且 OSC 7 承载裸路径或其他 scheme
+- **THEN** 该会话条目只显示序号，MUST NOT 用该值充当标题
 
 ### Requirement: 会话条目内容
 
@@ -221,12 +247,6 @@ MUST 来自同一时刻，MUST NOT 由两次独立读取拼成。
 
 元素为 null 是会话已不在注册表的正常情形，MUST NOT 为它记警告；抛错才是真失败。
 
-活着的会话既没有 OSC 0/2 标题也没有可用的 OSC 7 回退时，其标题 MUST 为空串——那是
-「尚无标题」的真实取值，与「查不到」不同。标题 MUST 优先取 OSC 0/2；缺失时以 OSC 7
-上报的 `file://` 工作目录 URI 回退，路径经百分号解码后把会话 home 前缀替换为 `~`。
-OSC 7 承载裸路径或其他 scheme、URI 无路径时 MUST NOT 充当标题；路径在会话 home 之外时
-原样显示完整路径，MUST NOT 折叠。
-
 #### Scenario: 整批查询失败时保留已知标题
 
 - **WHEN** 会话标题的批量查询失败
@@ -236,26 +256,6 @@ OSC 7 承载裸路径或其他 scheme、URI 无路径时 MUST NOT 充当标题�
 
 - **WHEN** 活动会话标题的单会话查询抛出异常
 - **THEN** 该会话保留上一次已知的标题，且 MUST 记一条警告
-
-#### Scenario: 活会话无标题且无 OSC 7 回退时为空串
-
-- **WHEN** 某活着的会话从未通过 OSC 0/2 设置标题，也未上报可用的 OSC 7
-- **THEN** 该会话的标题为空串，MUST NOT 保留上一次的标题
-
-#### Scenario: OSC 7 回退为 tilde 路径
-
-- **WHEN** 某会话未通过 OSC 0/2 设置标题，shell 上报了指向会话 home 内路径的 `file://` OSC 7
-- **THEN** 该会话条目显示百分号解码后的路径，home 前缀替换为 `~`
-
-#### Scenario: OSC 0/2 标题优先于 OSC 7 回退
-
-- **WHEN** 会话先上报 OSC 7，随后设置 OSC 0/2 标题
-- **THEN** 该条目显示 OSC 0/2 标题，MUST NOT 显示 OSC 7 路径
-
-#### Scenario: 非 file 的 OSC 7 不充当标题
-
-- **WHEN** 会话未设置标题且 OSC 7 承载裸路径或其他 scheme
-- **THEN** 该会话条目只显示序号，MUST NOT 用该值充当标题
 
 ### Requirement: OSC 9;4 进度呈现
 
