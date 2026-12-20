@@ -131,7 +131,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。
 
-`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键，含 `=` 的键或含换行的键值 MUST 明确拒绝。
+`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，但 MUST NOT 覆盖应用管理的变量（内建环境、`LD_*`、`KITTY_*`），冲突时 MUST 明确拒绝，含 `=` 的键或含换行的键值 MUST 明确拒绝。
 
 #### Scenario: launch 的 cwd 与 env
 

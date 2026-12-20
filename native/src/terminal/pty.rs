@@ -128,6 +128,9 @@ pub enum PtyError {
     #[error("invalid shell command line: {0}")]
     /// 启动入口命令行无法解析（如引号不闭合）。
     InvalidShellCommand(String),
+    #[error("extra env var is reserved by the terminal: {0}")]
+    /// 远程控制附加的环境变量覆盖了应用管理的变量。
+    ReservedEnvVar(String),
     #[error("fcntl failed: {0}")]
     /// fcntl 调用失败。
     Fcntl(nix::errno::Errno),
@@ -363,6 +366,8 @@ impl PtyPair {
         env: &ShellEnv,
         cwd: Option<&Path>,
     ) -> Result<Self, PtyError> {
+        // 在 fork 之前拒绝覆盖应用管理的环境变量：子进程里无法把错误干净地带回来。
+        env::validate_extra_env(env)?;
         let winsize = nix::pty::Winsize {
             ws_row: rows,
             ws_col: cols,

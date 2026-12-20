@@ -488,27 +488,14 @@ fn build_env_adds_kitty_vars_only_when_enabled() {
 }
 
 #[test]
-fn build_env_appends_extra_vars_and_overrides_builtin() {
+fn build_env_appends_extra_vars() {
     let env = ShellEnv {
         kitty_listen_on: Some("unix:@terminal-1".to_string()),
         kitty_window_id: Some(7),
-        extra_env: vec![
-            ("REMOTE_VAR".to_string(), "42".to_string()),
-            ("KITTY_WINDOW_ID".to_string(), "99".to_string()),
-        ],
+        extra_env: vec![("REMOTE_VAR".to_string(), "42".to_string())],
         ..Default::default()
     };
     let result = super::env::build_env(&env);
-    let window_ids: Vec<&str> = result
-        .iter()
-        .filter(|(key, _)| key == "KITTY_WINDOW_ID")
-        .map(|(_, value)| value.as_str())
-        .collect();
-    assert_eq!(
-        window_ids,
-        vec!["99"],
-        "同名项必须只剩显式请求的那一条（覆盖内建值，不留重复键）"
-    );
     assert!(
         result
             .iter()
@@ -518,8 +505,44 @@ fn build_env_appends_extra_vars_and_overrides_builtin() {
     assert!(
         result
             .iter()
-            .any(|(key, value)| key == "KITTY_LISTEN_ON" && value == "unix:@terminal-1"),
-        "未被覆盖的内建变量保持原值"
+            .any(|(key, value)| key == "KITTY_WINDOW_ID" && value == "7"),
+        "内建变量保持原值"
+    );
+}
+
+#[test]
+fn reserved_extra_env_is_rejected_before_spawn() {
+    // PREFIX/TMPDIR 只在有引导前缀时进入环境，故带上 prefix 一并覆盖。
+    let base = ShellEnv {
+        prefix: Some("/data/data/com.termux/files/usr".to_string()),
+        ..Default::default()
+    };
+    for key in [
+        "HOME",
+        "PATH",
+        "PREFIX",
+        "TMPDIR",
+        "KITTY_WINDOW_ID",
+        "KITTY_LISTEN_ON",
+        "LD_PRELOAD",
+    ] {
+        let env = ShellEnv {
+            extra_env: vec![(key.to_string(), "x".to_string())],
+            ..base.clone()
+        };
+        let rejected = super::env::validate_extra_env(&env);
+        assert!(
+            matches!(&rejected, Err(crate::terminal::pty::PtyError::ReservedEnvVar(name)) if name == key),
+            "{key} 必须被拒绝: {rejected:?}"
+        );
+    }
+    let allowed = ShellEnv {
+        extra_env: vec![("REMOTE_VAR".to_string(), "42".to_string())],
+        ..Default::default()
+    };
+    assert!(
+        super::env::validate_extra_env(&allowed).is_ok(),
+        "普通变量必须放行"
     );
 }
 

@@ -5,7 +5,7 @@
 
 use crate::terminal::shell_env::ShellEnv;
 
-use super::TERMUX_VERSION;
+use super::{PtyError, TERMUX_VERSION};
 
 const DEFAULT_TERM: &str = "xterm-256color";
 const DEFAULT_COLORTERM: &str = "truecolor";
@@ -104,11 +104,34 @@ pub(super) fn build_env(env: &ShellEnv) -> Vec<(String, String)> {
         result.push(("KITTY_LISTEN_ON".to_string(), listen_on.clone()));
         result.push(("KITTY_WINDOW_ID".to_string(), window_id.to_string()));
     }
-    // 远程控制显式请求的附加变量（kitty `launch --env`）：后到者覆盖内建值，
-    // 并先删同名项——execve 环境里的重复键在 getenv 下行为依实现而定。
-    for (key, value) in &env.extra_env {
-        result.retain(|(existing, _)| existing != key);
-        result.push((key.clone(), value.clone()));
-    }
+    // 远程控制显式请求的附加变量（kitty `launch --env`）：[`validate_extra_env`]
+    // 已保证它们不与内建键冲突，此处只按请求顺序追加。
+    result.extend(env.extra_env.iter().cloned());
     result
+}
+
+/// 校验远程控制附加变量不得覆盖应用管理的环境。
+///
+/// 子进程环境按白名单重建（DESIGN「只允许设置下面出现的环境变量」）：覆盖
+/// HOME/PATH/PREFIX 等内建值会让终端与子进程对环境的认知分裂；`LD_*` 能劫持
+/// linker，`KITTY_*` 会伪造协议身份（窗口 id、监听地址）。必须在 fork 之前拒绝。
+pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
+    if env.extra_env.is_empty() {
+        return Ok(());
+    }
+    // 先算不含附加变量的内建环境，避免附加项把自己判成冲突。
+    let builtin = build_env(&ShellEnv {
+        extra_env: Vec::new(),
+        ..env.clone()
+    });
+    for (key, _) in &env.extra_env {
+        let reserved = builtin.iter().any(|(existing, _)| existing == key)
+            || key.starts_with("LD_")
+            || key.starts_with("KITTY_");
+        if reserved {
+            log::error!("extra env var {key:?} is reserved by the terminal");
+            return Err(PtyError::ReservedEnvVar(key.clone()));
+        }
+    }
+    Ok(())
 }

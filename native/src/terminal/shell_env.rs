@@ -19,8 +19,8 @@ pub struct ShellEnv {
     pub kitty_listen_on: Option<String>,
     /// kitty Remote Control 的窗口 id（写入 `KITTY_WINDOW_ID`）。
     pub kitty_window_id: Option<u64>,
-    /// 远程控制显式请求的附加环境变量（kitty `launch --env`）：按用户给出的顺序追加，
-    /// 同名时覆盖内建值（见 `pty::env::build_env`）。默认为空。
+    /// 远程控制显式请求的附加环境变量（kitty `launch --env`）：按用户给出的顺序追加。
+    /// 不得覆盖内建值或 `LD_*`／`KITTY_*`（spawn 前由 `pty::env::validate_extra_env` 拒绝）。默认为空。
     pub extra_env: Vec<(String, String)>,
 }
 
