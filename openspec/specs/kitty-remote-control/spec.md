@@ -91,16 +91,15 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** `keys` 含无法解析的表达式
 - **THEN** 响应为 `ok=false`，MUST NOT 静默丢弃该按键
 
-### Requirement: 不受支持的命令与字段必须明确拒绝
+### Requirement: launch 的字段语义
 
-`set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
+`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。
 
-`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键，含 `=` 的键或含换行的键值 MUST 明确拒绝。`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且以 `exit_code` 取代 `created_window_id`；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。标题字段在接入前 MUST 明确拒绝，MUST NOT 假装成功。
+`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键，含 `=` 的键或含换行的键值 MUST 明确拒绝。
 
-#### Scenario: 设置标题被拒绝
+`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。
 
-- **WHEN** 客户端请求 `set-window-title`
-- **THEN** 响应为 `ok=false`，错误说明标题由程序经 OSC 0/2 设置
+`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且以 `exit_code` 取代 `created_window_id`；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。
 
 #### Scenario: launch 的 cwd 与 env
 
@@ -116,6 +115,17 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 - **WHEN** 客户端请求 `launch` 且 `wait_for_child_to_exit` 为真
 - **THEN** 子进程退出后响应为 `ok=true` 且含 `exit_code`，不含 `created_window_id`
+
+### Requirement: 不受支持的命令与字段必须明确拒绝
+
+`set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
+
+`launch` 的标题字段（`window_title`、`tab_title`）同理由 MUST 明确拒绝，MUST NOT 假装成功。
+
+#### Scenario: 设置标题被拒绝
+
+- **WHEN** 客户端请求 `set-window-title`
+- **THEN** 响应为 `ok=false`，错误说明标题由程序经 OSC 0/2 设置
 
 #### Scenario: launch 的未接入字段
 
