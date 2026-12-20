@@ -129,11 +129,7 @@ internal class SessionConfigBuilder(
             DEFAULT_SHELL_CANDIDATES.firstOrNull { candidate -> File("$prefixDir/$candidate").isFile }
     }
 
-    private data class ConfigReads(
-        val shellPath: String,
-        val fontSizeTenths: Int,
-        val osc133SemanticPrompt: Boolean,
-    )
+    private data class ConfigReads(val shellPath: String, val fontSizeTenths: Int, val osc133SemanticPrompt: Boolean)
 
     /** 空即默认入口（DESIGN.md 设置节「未设置时为空」），其余原样透传，不特殊处理。 */
     private fun resolveShell(shellPath: String): Shell = if (shellPath.isEmpty()) {

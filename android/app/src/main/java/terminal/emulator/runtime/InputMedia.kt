@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -66,8 +67,13 @@ internal object InputMedia {
         return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, "clipboard-image.${extensionFor(mime, "png")}")
     }
 
-    private fun mimeTypeOf(context: Context, uri: Uri): String? =
-        runCatching { context.contentResolver.getType(uri) }.getOrNull()
+    private fun mimeTypeOf(context: Context, uri: Uri): String? = try {
+        context.contentResolver.getType(uri)
+    } catch (error: Exception) {
+        // 协程取消必须原样上抛，不得被当作 provider 故障吞掉。
+        if (error is CancellationException) throw error
+        null
+    }
 
     private fun cacheContent(context: Context, uri: Uri, dirName: String, name: String): File {
         val dir = File(context.cacheDir, dirName)
