@@ -104,6 +104,19 @@ fn semantic_selection_bounds_covers_input_and_output_regions() {
 }
 
 #[test]
+fn semantic_selection_bounds_is_none_without_any_marks() {
+    let mut terminal_under_test = GhosttyTerminal::new(3, 20, 20).expect("terminal");
+    terminal_under_test.vt_write(b"plain output\r\nmore output\r\n");
+    terminal_under_test.flush();
+
+    assert_eq!(
+        terminal_under_test.semantic_selection_bounds(0, 1),
+        None,
+        "无标记时上游默认角色是 Output，不得据此扩选整个回滚区"
+    );
+}
+
+#[test]
 fn semantic_selection_bounds_is_none_on_alternate_screen() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 20, 100).expect("terminal");
     terminal_under_test.vt_write(SEMANTIC_TRANSCRIPT);

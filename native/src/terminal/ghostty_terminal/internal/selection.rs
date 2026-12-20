@@ -230,6 +230,24 @@ impl super::GhosttyTerminal {
             .ok()
     }
 
+    /// 网格上是否存在任何 OSC 133 语义标记（Prompt 或 Continuation 行）。
+    ///
+    /// 上游把无标记的单元格默认为 Output：只按单元格角色判断，会把整个回滚区当成
+    /// 「输出区」并扩选到全缓冲。自底向上找（当前提示符在最下方），有标记时通常
+    /// 几步即命中；完全没有标记时才扫完全部行。
+    fn has_semantic_marks(terminal: &Terminal<'_>) -> bool {
+        use libghostty_vt::screen::RowSemanticPrompt;
+        let Ok(total_rows) = terminal.total_rows() else {
+            return false;
+        };
+        (0..total_rows as u32).rev().any(|row| {
+            Self::grid_ref_at(terminal, row, 0)
+                .and_then(|grid_ref| grid_ref.row().ok())
+                .and_then(|row| row.semantic_prompt().ok())
+                .is_some_and(|prompt| prompt != RowSemanticPrompt::None)
+        })
+    }
+
     /// 行内是否含有指定语义内容的单元格。
     fn row_has_semantic(
         terminal: &Terminal<'_>,
@@ -250,6 +268,9 @@ impl super::GhosttyTerminal {
     ) -> Option<((u32, u32), (u32, u32))> {
         use libghostty_vt::screen::{CellSemanticContent, Screen};
         if !matches!(terminal.active_screen(), Ok(screen) if screen == Screen::Primary) {
+            return None;
+        }
+        if !Self::has_semantic_marks(terminal) {
             return None;
         }
         let total_rows = terminal.total_rows().ok()? as u32;
