@@ -25,11 +25,14 @@ internal class SessionConfigBuilder(
     /**
      * [shell] 只用于长按未激活入口新建会话：它绕过设置里的激活项，
      * 但不改变激活状态，也不影响后续会话。
+     * [workingDirectoryOverride] 只由远程控制（kitty `launch --cwd`）给出：
+     * 指定时直接作为子进程 chdir 目标，不再解析 `default-working-directory`。
      */
     internal suspend fun buildConfig(
         failsafeRequested: Boolean,
         fontSizeTenths: suspend () -> Int,
         shell: String? = null,
+        workingDirectoryOverride: String? = null,
     ): TerminalConfig {
         val configReads = coroutineScope {
             val shellDeferred = async { settingsRepository.shell.first() }
@@ -53,11 +56,13 @@ internal class SessionConfigBuilder(
                 .absolutePath
         // `default-working-directory`：termux 语义是「空值 = 家目录，相对路径相对家目录，
         // `~` 展开为家目录」。不存在或不可读时由 resolveWorkingDirectory 回退家目录。
+        // 远程控制的显式 cwd 优先（kitty `launch --cwd`）。
         val workingDirectory =
-            resolveWorkingDirectory(
-                termuxProperties.configuration.value.properties.defaultWorkingDirectory,
-                homeDir,
-            )
+            workingDirectoryOverride
+                ?: resolveWorkingDirectory(
+                    termuxProperties.configuration.value.properties.defaultWorkingDirectory,
+                    homeDir,
+                )
         // Failsafe（termux 应用快捷方式 “New session (Failsafe)”）：完全绕开引导程序——
         // 系统 shell、系统 PATH、无 PREFIX——避免引导程序损坏后终端彻底不可用
         // （对应 termux-app TermuxSession.java:95-113 的 isFailsafe 路径）。

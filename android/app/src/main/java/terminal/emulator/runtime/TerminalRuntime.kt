@@ -1739,10 +1739,21 @@ constructor(
      * 两次并发创建会各自 spawn 原生会话并启动渲染线程，
      * 而两个渲染线程消费唯一的全局事件队列会导致事件错投（退出事件被丢弃、会话泄漏）。
      */
-    suspend fun createSession(surface: Surface, width: Int, height: Int, shell: String? = null): Long =
-        createSessionMutex.withLock { createSessionInner(surface, width, height, shell) }
+    suspend fun createSession(
+        surface: Surface,
+        width: Int,
+        height: Int,
+        shell: String? = null,
+        workingDirectory: String? = null,
+    ): Long = createSessionMutex.withLock { createSessionInner(surface, width, height, shell, workingDirectory) }
 
-    private suspend fun createSessionInner(surface: Surface, width: Int, height: Int, shell: String? = null): Long {
+    private suspend fun createSessionInner(
+        surface: Surface,
+        width: Int,
+        height: Int,
+        shell: String? = null,
+        workingDirectory: String? = null,
+    ): Long {
         if (starting) {
             LogUtil.warn(
                 "Runtime",
@@ -1775,6 +1786,7 @@ constructor(
                     surfaceWidth = width,
                     surfaceHeight = height,
                     syncGrid = false,
+                    workingDirectory = workingDirectory,
                 )
             val bridge = spawned.bridge.also { createdBridge = it }
             nextId = spawned.sessionId
@@ -3075,9 +3087,16 @@ constructor(
         surfaceWidth: Int,
         surfaceHeight: Int,
         syncGrid: Boolean,
+        workingDirectory: String? = null,
     ): SpawnedSession {
         val configStartNs = System.nanoTime()
-        val builtConfig = sessionConfigBuilder.buildConfig(failsafeRequested, { computeFontSizeTenths() }, shell)
+        val builtConfig =
+            sessionConfigBuilder.buildConfig(
+                failsafeRequested,
+                { computeFontSizeTenths() },
+                shell,
+                workingDirectoryOverride = workingDirectory,
+            )
         // kitty Remote Control：监听地址非空（开关开启且监听端已就位）时为会话分配不复用的
         // 窗口 id，两项环境变量随 spawn 注入 shell；关闭时保持空串/0，子进程环境不带 KITTY_*。
         val listenOn = kittyListenOn

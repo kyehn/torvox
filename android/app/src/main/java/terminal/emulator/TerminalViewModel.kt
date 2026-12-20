@@ -1020,7 +1020,7 @@ constructor(
      * 与 [createSession] 是同一实现：界面入口只需发起，远程控制（kitty `launch`）
      * 必须拿到真实结果才能回响应。
      */
-    internal suspend fun createSessionAwait(shellCommand: String?): Long? {
+    internal suspend fun createSessionAwait(shellCommand: String?, workingDirectory: String? = null): Long? {
         val surface = currentSurface
         if (surface == null || !surface.isValid) {
             LogUtil.error(
@@ -1048,7 +1048,13 @@ constructor(
         }
         return try {
             val newId =
-                runtime.createSession(currentSurfaceNow, surfaceWidthPixels, surfaceHeightPixels, shellCommand)
+                runtime.createSession(
+                    currentSurfaceNow,
+                    surfaceWidthPixels,
+                    surfaceHeightPixels,
+                    shellCommand,
+                    workingDirectory,
+                )
             if (newId > 0) {
                 // 运行期的会话表是唯一真源（契约见 [RuntimeState.sessionIds]）。
                 // 界面层列表由运行期状态流在主线程合并，而本段在 IO 线程直接改状态：
@@ -1397,7 +1403,11 @@ constructor(
             tabTitle: String?,
             keepFocus: Boolean,
         ): Long {
-            if (cwd != null) throw KittyRemoteException("launch 的 cwd 暂不支持")
+            if (cwd != null && !cwd.startsWith("/")) {
+                // 相对路径相对的是子进程（应用）的 cwd，而不是发起请求的 shell 的 cwd，
+                // 静默按错误目录启动比拒绝更糟。
+                throw KittyRemoteException("launch 的 cwd 必须是绝对路径: $cwd")
+            }
             if (env.isNotEmpty()) throw KittyRemoteException("launch 的 env 暂不支持")
             if (windowTitle != null || tabTitle != null) {
                 throw KittyRemoteException("launch 的标题字段不受支持：终端标题由程序经 OSC 0/2 设置")
@@ -1406,7 +1416,7 @@ constructor(
             // args 是 argv：逐项按 shell 规则引用后交给既有的启动入口解析，
             // 语义与直接 exec 一致（不经中间 shell 解释）。空 args 用默认入口。
             val shellCommand = args.takeIf { it.isNotEmpty() }?.joinToString(" ") { InputMedia.shellQuote(it) }
-            val newSessionId = createSessionAwait(shellCommand)
+            val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd)
                 ?: throw KittyRemoteException("新建会话失败")
             return runtime.kittyWindows().firstOrNull { it.sessionId == newSessionId }?.windowId
                 ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")

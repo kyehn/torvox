@@ -75,7 +75,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 写入与控制命令
 
-写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args` 字段。
+写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args` 与 `cwd` 字段。
 
 `send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
 
@@ -93,7 +93,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
 
-`launch` 的 `cwd`、`env`、标题字段、`keep_focus`、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
+`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env`、标题字段、`keep_focus`、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
 
 #### Scenario: 设置标题被拒绝
 
