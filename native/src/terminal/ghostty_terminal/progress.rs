@@ -47,4 +47,46 @@ mod tests {
         );
         assert_eq!(state.take(), None);
     }
+
+    /// 同一帧内 set → remove：槽位保留最新的 remove，进度不会永久残留。
+    #[test]
+    fn a_remove_after_a_set_wins() {
+        let state = ProgressReportState::default();
+        state.record(ProgressUpdate {
+            state: ProgressState::Set,
+            progress: Some(50),
+        });
+        state.record(ProgressUpdate {
+            state: ProgressState::Remove,
+            progress: None,
+        });
+        assert_eq!(
+            state.take(),
+            Some(ProgressUpdate {
+                state: ProgressState::Remove,
+                progress: None,
+            })
+        );
+    }
+
+    /// 同一帧内 remove → set：新任务的最新进度胜出，旧进度不复活。
+    #[test]
+    fn a_set_after_a_remove_wins() {
+        let state = ProgressReportState::default();
+        state.record(ProgressUpdate {
+            state: ProgressState::Remove,
+            progress: None,
+        });
+        state.record(ProgressUpdate {
+            state: ProgressState::Set,
+            progress: Some(10),
+        });
+        assert_eq!(
+            state.take(),
+            Some(ProgressUpdate {
+                state: ProgressState::Set,
+                progress: Some(10),
+            })
+        );
+    }
 }
