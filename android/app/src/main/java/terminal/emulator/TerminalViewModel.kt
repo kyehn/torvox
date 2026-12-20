@@ -37,6 +37,7 @@ import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
 import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.remote.KittySession
+import terminal.emulator.remote.parseKittyKey
 import terminal.emulator.runtime.InputMedia
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
@@ -1417,8 +1418,23 @@ constructor(
             return runtime.writeToPty(target, payload)
         }
 
-        override fun sendKeys(sessionId: Long, keys: List<String>): Boolean =
-            throw KittyRemoteException("send-key 暂不支持：按键表达式解析尚未接入")
+        override fun sendKeys(sessionId: Long, keys: List<String>): Boolean {
+            val target = runtime.kittySessionId(sessionId) ?: return false
+            val bridge = runtime.bridgeFor(target) ?: return false
+            for (key in keys) {
+                val stroke = parseKittyKey(key)
+                val handled =
+                    bridge.processKeyEvent(
+                        stroke.keyCode,
+                        stroke.modifiers,
+                        KeyEvent.ACTION_DOWN,
+                        stroke.unicodeChar,
+                        stroke.unshiftedChar,
+                    )
+                if (!handled) return false
+            }
+            return true
+        }
 
         override fun scrollLines(sessionId: Long, lines: Int): Boolean = scrollActive(sessionId) { max ->
             (runtime.activeSessionScrollOffset() + lines).coerceIn(0, max)

@@ -102,6 +102,14 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `send-key forwards the key expressions to the host`() = runTest {
+        val response = dispatch("send-key", payload = """{"match":"id:5","keys":["ctrl+a","f1"]}""")
+
+        assertTrue(response.ok())
+        assertEquals(listOf(5L to listOf("ctrl+a", "f1")), host.sentKeys)
+    }
+
+    @Test
     fun `scroll-window maps start end and line counts`() = runTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"start"}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":"end"}""")
