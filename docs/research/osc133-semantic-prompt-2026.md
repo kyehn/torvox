@@ -57,3 +57,11 @@
 - `DeltaPrompt` 找不到目标时上游钳制不动：跳转按钮点击不产生越界或回绕。
 - 标记行被回滚淘汰后探测结果即时失效：每次滚动静默后重查，不信任陈旧行号。
 - 事件回调不注册；`code-health` 登记随实现修正为「查询路径覆盖，回调无消费者不注册」。
+
+## 实现期架构修正（2026-12-20）
+
+上文「设计取舍」中「跳转复用既有滚动命令链」与「扩选按行扫 cell 级语义」两节在编码期被核实修正，以本节为准：
+
+- **`ViewportTarget::PromptDelta` 无消费者，已移除。** 本仓视口滚动的真源在 Kotlin 侧（`TerminalSurface.scrollOffset`，即运行时 `activeSessionScrollOffset`）；`Command::ScrollViewport` 只被渲染折算路径使用（Kotlin 设偏移 → native 按增量重定位视口），并不存在独立的「滚动意图」入口。跳转因此复用 Kotlin 既有 `scrollToRow`（视口顶行 = 回滚长度 − 偏移），不新增命令变体。
+- **扩选改为纯边界查询。** `SemanticSelectionBounds` 只返回 `[startRow, startCol, endRow, endCol]`，不安装选区；Kotlin 经既有 `SetSelection` 同步路径安装并重取文本。查询无副作用，长按菜单可先取边界决定是否显示「扩选」，且当前选区已等于目标边界时不显示。
+- **探测刷新与显隐。** `SemanticPromptRows` 结果在滚动静默后经 120ms 防抖重查（回滚修剪会让陈旧行号失效）；跳转按钮显隐判据为 `scrollOffset > 0` 且提示行非空，备用屏查询恒空故不出现。
