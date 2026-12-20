@@ -95,6 +95,8 @@ class KittyRemoteServerInstrumentedTest {
             keepFocus: Boolean,
         ): Long = 2L
 
+        override suspend fun awaitChildExit(windowId: Long): Int? = 0
+
         override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean = true
 
         override fun sendKeys(sessionId: Long, keys: List<String>): Boolean = true

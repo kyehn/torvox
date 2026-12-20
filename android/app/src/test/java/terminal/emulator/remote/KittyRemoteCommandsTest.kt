@@ -3,6 +3,7 @@ package terminal.emulator.remote
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -167,10 +168,7 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `launch rejects the unsupported wait field and forwards the rest`() = runTest {
-        val rejected = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
-        assertFalse(rejected.ok())
-
+    fun `launch forwards its fields and returns the created window id`() = runTest {
         val accepted =
             dispatch(
                 "launch",
@@ -183,6 +181,21 @@ class KittyRemoteCommandsTest {
         assertEquals("/tmp", host.launchedCwd)
         assertEquals(mapOf("A" to "1"), host.launchedEnv)
         assertTrue(host.launchedKeepFocus)
+    }
+
+    @Test
+    fun `launch with wait_for_child_to_exit returns the exit code instead of the window id`() = runTest {
+        val response = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
+
+        assertTrue(response.ok())
+        assertEquals(3, response.getValue("exit_code").jsonPrimitive.int)
+        assertFalse(response.containsKey("created_window_id"))
+        assertEquals(listOf(77L), host.awaitedWindowIds)
+
+        host.exitCode = null
+        val unknown = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
+        assertFalse(unknown.ok())
+        assertTrue(unknown.error().contains("退出状态"))
     }
 
     @Test
@@ -230,6 +243,8 @@ internal class FakeKittyHost : KittyRemoteHost {
     var launchedCwd: String? = null
     var launchedEnv: Map<String, String> = emptyMap()
     var launchedKeepFocus = false
+    var exitCode: Int? = 3
+    val awaitedWindowIds = mutableListOf<Long>()
     var textOverride: String? = null
 
     override fun sessions(): List<KittySession> = sessions
@@ -259,6 +274,11 @@ internal class FakeKittyHost : KittyRemoteHost {
         launchedEnv = env
         launchedKeepFocus = keepFocus
         return 77L
+    }
+
+    override suspend fun awaitChildExit(windowId: Long): Int? {
+        awaitedWindowIds += windowId
+        return exitCode
     }
 
     override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {

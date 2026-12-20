@@ -47,6 +47,13 @@ internal interface KittyRemoteHost {
         keepFocus: Boolean,
     ): Long
 
+    /**
+     * 等待窗口对应会话的子进程退出并返回退出码（kitty `launch --wait-for-child-to-exit`）。
+     *
+     * @return 退出码；窗口不存在、会话在退出前被关闭或退出码未知时为 null
+     */
+    suspend fun awaitChildExit(windowId: Long): Int?
+
     /** 向会话写入文本/按键字节；[bracketedPaste] 为 true 时包裹为 bracketed paste。 */
     fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean
 

@@ -1,5 +1,6 @@
 package terminal.emulator.runtime
 
+import kotlinx.coroutines.CompletableDeferred
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.monitor.FrameMarks
 import terminal.emulator.monitor.RenderWatchDog
@@ -85,6 +86,9 @@ internal data class SessionEntry(
     // 宿主侧信号到达时的钩子：帧回调链在空闲时会停掉，靠它把链重新拉起。
     // 单测构造的条目不需要链，默认空实现。
     val onSessionActive: () -> Unit = {},
+    // 子进程退出的等待点（kitty `launch --wait-for-child-to-exit`）：handleSessionExit 以真实
+    // 退出码完成，closeSession 在子进程被连带杀掉前以 null 完成（退出码未知）。
+    val exitSignal: CompletableDeferred<Int?> = CompletableDeferred(),
 ) {
     // renderSignaled 取代了每帧一个 CountDownLatch：后者有丢唤醒竞态——bridge.render() 后循环发布
     // 新的 latch 并等待，但渲染期间生产者对旧 latch 的 countDown() 会让新 latch 始终未置位，

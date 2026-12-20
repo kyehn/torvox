@@ -278,9 +278,6 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private suspend fun launch(request: KittyRequest, cmd: String): JsonObject {
-        if (request.payload.boolean("wait_for_child_to_exit") == true) {
-            throw KittyRemoteException("$cmd 的 wait_for_child_to_exit 字段暂不支持")
-        }
         val createdId =
             host.launch(
                 args = request.payload.stringList("args") ?: emptyList(),
@@ -290,6 +287,16 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
                 tabTitle = request.payload.string("tab_title"),
                 keepFocus = request.payload.boolean("keep_focus") ?: false,
             )
+        // kitty 语义：`wait_for_child_to_exit` 时响应里给的是退出码而不是窗口 id。
+        if (request.payload.boolean("wait_for_child_to_exit") == true) {
+            val exitCode =
+                host.awaitChildExit(createdId)
+                    ?: throw KittyRemoteException("$cmd: 无法取得子进程退出状态")
+            return buildJsonObject {
+                put("ok", true)
+                put("exit_code", exitCode)
+            }
+        }
         return buildJsonObject {
             put("ok", true)
             put("created_window_id", createdId)

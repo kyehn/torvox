@@ -1436,6 +1436,11 @@ constructor(
                 ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")
         }
 
+        override suspend fun awaitChildExit(windowId: Long): Int? {
+            val sessionId = runtime.kittySessionId(windowId) ?: return null
+            return runtime.awaitSessionExit(sessionId)
+        }
+
         override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {
             val target = runtime.kittySessionId(sessionId) ?: return false
             val payload = if (bracketedPaste) NativeBridge.encodePaste(target, bytes) ?: return false else bytes

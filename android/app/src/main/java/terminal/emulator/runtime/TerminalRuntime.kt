@@ -854,6 +854,9 @@ constructor(
         // 输出保留显示，由用户确认关闭。
         // 本函数既用于 shell 首次退出（poll.exit 分支），也用于用户在 [Process completed]
         // 提示上按 Enter 后的确认关闭（渲染循环重新派发）；确认关闭时跳过提示路径。
+        // 先唤醒等待退出码的远程控制请求：无论随后是否停在 [Process completed] 提示上，
+        // 子进程此刻已经退出。
+        entry.exitSignal.complete(exitCode)
         val confirmedClose = entry.processCompletedConfirmed
         if (!confirmedClose && maybeShowProcessCompletedPrompt(entry, exitCode)) return
         LogUtil.info("Runtime", "session ${entry.sessionId} closed (shell exit code $exitCode)")
@@ -2248,6 +2251,9 @@ constructor(
                 wasRunning = sessionEntry.running
                 sessionEntry.running = false
                 sessionEntry.closing = true
+                // 子进程将随 bridge 关闭被终止，退出码无从取得：以 null 唤醒等待者，
+                // 免得远程控制请求永远挂着。
+                sessionEntry.exitSignal.complete(null)
                 sessionEntry
             }
         LogUtil.debug("Runtime", "closeSession($sessionId)")
@@ -2550,6 +2556,9 @@ constructor(
 
     /** kitty 窗口 id → 存活会话 id；未知、已关闭或开关关闭时 null。 */
     fun kittySessionId(windowId: Long): Long? = kittyWindows().firstOrNull { it.windowId == windowId }?.sessionId
+
+    /** 挂起直到会话子进程退出；返回退出码，会话在退出前被关闭或已不存在时为 null。 */
+    suspend fun awaitSessionExit(sessionId: Long): Int? = sessionRegistry.entry(sessionId)?.exitSignal?.await()
 
     @Volatile private var lastWindowFocus: Boolean = false
 
