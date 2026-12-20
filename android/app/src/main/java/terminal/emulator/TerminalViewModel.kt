@@ -37,8 +37,8 @@ import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
 import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.remote.KittySession
+import terminal.emulator.remote.kittyLaunchCommand
 import terminal.emulator.remote.parseKittyKey
-import terminal.emulator.runtime.InputMedia
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
@@ -1434,9 +1434,9 @@ constructor(
             // tab 且只有一个 window，故二者都落到该会话的初始标题上（window 优先）。
             // 终端经 OSC 0/2 命名自己后，终端标题优先（见 mergeSessionMetas）。
             val initialTitle = windowTitle ?: tabTitle
-            // args 是 argv：逐项按 shell 规则引用后交给既有的启动入口解析，
-            // 语义与直接 exec 一致（不经中间 shell 解释）。空 args 用默认入口。
-            val shellCommand = args.takeIf { it.isNotEmpty() }?.joinToString(" ") { InputMedia.shellQuote(it) }
+            // args 是 argv：含 `/` 的首项直接执行，否则经系统 shell 解析 PATH
+            // （原生 spawn 是 execve，不搜索 PATH）。空 args 用默认入口。
+            val shellCommand = kittyLaunchCommand(args)
             val previousActive = runtime.state.value.activeSessionId
             val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env)
                 ?: throw KittyRemoteException("新建会话失败")

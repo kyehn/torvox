@@ -118,32 +118,38 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** `keys` 含无法解析的表达式
 - **THEN** 响应为 `ok=false`，MUST NOT 静默丢弃该按键
 
-### Requirement: launch 的字段语义
+### Requirement: launch 的路径与环境
 
 `launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。
 
 `env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键，含 `=` 的键或含换行的键值 MUST 明确拒绝。
-
-`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。
-
-`window_title`／`tab_title` MUST 作为新会话的初始标题：终端自身尚未上报标题（OSC 0/2）时显示它，终端一旦有标题即让位（两者都有时 `window_title` 优先）。
-
-`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且 `data` MUST 为退出码；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。
 
 #### Scenario: launch 的 cwd 与 env
 
 - **WHEN** 客户端请求 `launch` 且带绝对路径 `cwd` 与 `env`
 - **THEN** 新会话以该目录启动，其 shell 环境含请求的变量（同名内建值被覆盖）
 
-#### Scenario: launch 的 keep_focus
+### Requirement: launch 的 argv 与等待
 
-- **WHEN** 客户端请求 `launch` 且 `keep_focus` 为真
-- **THEN** 新会话建出并返回其窗口 id，活动会话仍是启动前的那个
+`args` 是 argv：首项含 `/` 时 MUST 直接执行；不含 `/` 时 MUST 经系统 shell 解析 `PATH`（原生 spawn 是 `execve`，不搜索 `PATH`），并以 `exec` 保持退出码为目标程序的退出码。
+
+`wait_for_child_to_exit` 为真时响应 MUST 等子进程真正退出后再发，且 `data` MUST 为退出码；会话在退出前被关闭、退出码无从取得时 MUST 返回明确错误。
 
 #### Scenario: launch 等待子进程退出
 
 - **WHEN** 客户端请求 `launch` 且 `wait_for_child_to_exit` 为真
 - **THEN** 子进程退出后响应为 `ok=true` 且 `data` 为退出码
+
+### Requirement: launch 的标题与焦点
+
+`window_title`／`tab_title` MUST 作为新会话的初始标题：终端自身尚未上报标题（OSC 0/2）时显示它，终端一旦有标题即让位（两者都有时 `window_title` 优先）。
+
+`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。
+
+#### Scenario: launch 的 keep_focus
+
+- **WHEN** 客户端请求 `launch` 且 `keep_focus` 为真
+- **THEN** 新会话建出并返回其窗口 id，活动会话仍是启动前的那个
 
 #### Scenario: launch 的初始标题
 
