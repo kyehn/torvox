@@ -4,11 +4,11 @@ import android.net.LocalServerSocket
 import android.net.LocalSocket
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.util.TerminalDispatchers
 import java.io.IOException
 
 /**
@@ -21,7 +21,7 @@ import java.io.IOException
 internal class KittyRemoteServer(
     private val socketName: String,
     private val dispatcher: KittyCommandDispatcher,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val ioDispatcher: CoroutineDispatcher = TerminalDispatchers.inputOutput,
 ) {
     private val connections = mutableSetOf<LocalSocket>()
     private var serverSocket: LocalServerSocket? = null
