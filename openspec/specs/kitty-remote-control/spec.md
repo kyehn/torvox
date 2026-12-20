@@ -43,6 +43,15 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 客户端请求本规范未列出的命令
 - **THEN** 响应为 `ok=false` 且 `error` 指明该命令
 
+### Requirement: 异步与流式请求
+
+请求的 `version` 高于本实现支持的协议版本（0.26）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。
+
+#### Scenario: 异步请求不阻塞后续请求
+
+- **WHEN** 同一连接先后发送 `launch`（`wait_for_child_to_exit` 且带 `async`）与 `ls`
+- **THEN** `ls` 的响应先到，`launch` 的响应在子进程退出后到
+
 ### Requirement: 会话寻址
 
 `match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作。

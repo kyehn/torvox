@@ -20,6 +20,12 @@ internal data class KittyRequest(
     val noResponse: Boolean,
     /** 发起请求的会话窗口 id（客户端环境里的 `KITTY_WINDOW_ID`）；缺失时为 null。 */
     val kittyWindowId: Long?,
+    /** 客户端的协议版本（`version`）；缺失时为 null。 */
+    val version: List<Int>? = null,
+    /** 异步请求 id（`async`）：非空时响应必须晚于后续请求发出，不得阻塞连接。 */
+    val asyncId: String? = null,
+    /** 请求要求流式响应（`stream` 或 `stream_id`）。 */
+    val streams: Boolean = false,
 )
 
 /** 解析一帧请求负载；结构不合法抛 [KittyRemoteException]。 */
@@ -37,6 +43,9 @@ internal fun parseKittyRequest(body: ByteArray): KittyRequest {
         payload = request["payload"] as? JsonObject ?: JsonObject(emptyMap()),
         noResponse = request.boolean("no_response") ?: false,
         kittyWindowId = request.long("kitty_window_id"),
+        version = (request["version"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull },
+        asyncId = request.string("async")?.takeIf { it.isNotEmpty() },
+        streams = request.boolean("stream") == true || !request.string("stream_id").isNullOrEmpty(),
     )
 }
 

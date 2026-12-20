@@ -1,5 +1,9 @@
 package terminal.emulator.remote
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -107,6 +111,64 @@ class KittyConnectionHandlerTest {
         assertFalse(response.getValue("ok").jsonPrimitive.boolean)
         assertTrue(response.getValue("error").jsonPrimitive.content.contains("IllegalStateException"))
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `an async request does not block later requests on the same connection`() = runTest {
+        val gate = CompletableDeferred<Int?>()
+        val gatedHost =
+            object : KittyRemoteHost by host {
+                override suspend fun awaitChildExit(windowId: Long): Int? = gate.await()
+            }
+        val output = ByteArrayOutputStream()
+        val serveJob =
+            launch {
+                KittyConnectionHandler(KittyCommandDispatcher(gatedHost)).serve(
+                    ByteArrayInputStream(
+                        frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}""") +
+                            frame("""{"cmd":"ls"}"""),
+                    ),
+                    output,
+                )
+            }
+        advanceUntilIdle()
+
+        // 等待子进程的 launch 尚未响应，其后的 ls 已经回写。
+        val beforeRelease = decode(output)
+        assertEquals(1, beforeRelease.size)
+        assertTrue(beforeRelease.single().ok())
+
+        gate.complete(5)
+        advanceUntilIdle()
+        serveJob.join()
+        val after = decode(output)
+        assertEquals(2, after.size)
+        assertEquals("5", after[1].getValue("data").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a newer protocol version is rejected while the supported one is accepted`() = runTest {
+        val newer = run(frame("""{"cmd":"ls","version":[0,27,0]}"""))
+        assertFalse(newer.single().ok())
+        assertTrue(newer.single().getValue("error").jsonPrimitive.content.contains("版本"))
+
+        val supported = run(frame("""{"cmd":"ls","version":[0,26,0]}"""))
+        assertTrue(supported.single().ok())
+    }
+
+    @Test
+    fun `streaming requests are rejected instead of silently ignored`() = runTest {
+        val responses = run(frame("""{"cmd":"ls","stream":true}"""))
+        val streamId = run(frame("""{"cmd":"ls","stream_id":"s1"}"""))
+
+        assertFalse(responses.single().ok())
+        assertTrue(responses.single().getValue("error").jsonPrimitive.content.contains("流式"))
+        assertFalse(streamId.single().ok())
+    }
+
+    private fun decode(output: ByteArrayOutputStream): List<JsonObject> = KittyProtocol.Decoder()
+        .accept(output.toByteArray())
+        .map { Json.parseToJsonElement(it.decodeToString()).jsonObject }
 
     /** 每次 read 最多返回 [chunk] 字节，用来精确复现半包边界。 */
     private class ChunkedInputStream(private val data: ByteArray, private val chunk: Int) : InputStream() {

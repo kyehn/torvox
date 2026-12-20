@@ -1,5 +1,10 @@
 package terminal.emulator.remote
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
 import terminal.emulator.runtime.LogUtil
 import java.io.IOException
@@ -11,48 +16,85 @@ import java.io.OutputStream
  *
  * 与 Android socket 解耦：输入输出是普通流，测试可用精确的字节分段复现半包。
  * 帧超限即回一条错误并关闭连接；单条请求的解析或分发失败只回错误响应，连接继续。
- * 同一连接按到达顺序逐条处理（不并发），响应顺序与请求一致。
+ *
+ * 同步请求按到达顺序逐条处理；带 `async` 的请求在独立协程里执行、完成后回写，
+ * 因此 `launch --wait-for-child-to-exit` 等待子进程时，同连接的后续请求不被阻塞
+ * （与 kitty 的异步响应语义一致）。多个协程的回写经同一把锁串行化。
  */
 internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispatcher) {
     suspend fun serve(input: InputStream, output: OutputStream) {
-        val decoder = KittyProtocol.Decoder()
-        val buffer = ByteArray(READ_BUFFER_SIZE)
-        while (true) {
-            val read =
-                try {
-                    input.read(buffer)
-                } catch (error: IOException) {
-                    LogUtil.warn(TAG, "request read failed: ${error.javaClass.simpleName}")
-                    return
+        coroutineScope {
+            val writeLock = Mutex()
+            val decoder = KittyProtocol.Decoder()
+            val buffer = ByteArray(READ_BUFFER_SIZE)
+            while (true) {
+                val read =
+                    try {
+                        input.read(buffer)
+                    } catch (error: IOException) {
+                        LogUtil.warn(TAG, "request read failed: ${error.javaClass.simpleName}")
+                        return@coroutineScope
+                    }
+                if (read < 0) return@coroutineScope
+                for (frame in decoder.accept(buffer.copyOf(read))) {
+                    handleFrame(frame, output, writeLock, this)
                 }
-            if (read < 0) return
-            for (frame in decoder.accept(buffer.copyOf(read))) {
-                handleFrame(frame, output)
-            }
-            if (decoder.overflow) {
-                writeResponse(output, kittyErrorResponse("请求超过大小上限"))
-                return
+                if (decoder.overflow) {
+                    writeLock.withLock { writeResponse(output, kittyErrorResponse("请求超过大小上限")) }
+                    return@coroutineScope
+                }
             }
         }
     }
 
-    private suspend fun handleFrame(frame: ByteArray, output: OutputStream) {
+    private suspend fun handleFrame(frame: ByteArray, output: OutputStream, writeLock: Mutex, scope: CoroutineScope) {
         val request =
             try {
                 parseKittyRequest(frame)
             } catch (error: KittyRemoteException) {
-                writeResponse(output, kittyErrorResponse(error.message ?: "无效请求"))
+                writeLock.withLock { writeResponse(output, kittyErrorResponse(error.message ?: "无效请求")) }
                 return
             }
-        val response =
-            try {
-                dispatcher.dispatch(request)
-            } catch (error: Exception) {
-                // 宿主异常不得杀死连接或后台协程：转成一条错误响应，下一帧照常处理。
-                LogUtil.error(TAG, "dispatch ${request.cmd} failed", error)
-                kittyErrorResponse("${request.cmd} 失败: ${error.javaClass.simpleName}")
+        val rejection = rejectionReason(request)
+        if (rejection != null) {
+            if (!request.noResponse) writeLock.withLock { writeResponse(output, kittyErrorResponse(rejection)) }
+            return
+        }
+        if (request.asyncId != null) {
+            // 异步请求立即让出连接：等待子进程退出等长操作在独立协程里完成后再回写。
+            scope.launch {
+                val response = dispatch(request)
+                if (!request.noResponse) writeLock.withLock { writeResponse(output, response) }
             }
-        if (!request.noResponse) writeResponse(output, response)
+            return
+        }
+        val response = dispatch(request)
+        if (!request.noResponse) writeLock.withLock { writeResponse(output, response) }
+    }
+
+    /** 协议层拒绝：版本高于本实现、或要求流式响应。 */
+    private fun rejectionReason(request: KittyRequest): String? {
+        val version = request.version
+        if (version != null) {
+            val major = version.getOrNull(0) ?: 0
+            val minor = version.getOrNull(1) ?: 0
+            if (major > SUPPORTED_PROTOCOL_MAJOR ||
+                (major == SUPPORTED_PROTOCOL_MAJOR && minor > SUPPORTED_PROTOCOL_MINOR)
+            ) {
+                return "kitty 客户端协议版本 $version 高于本实现支持的 " +
+                    "$SUPPORTED_PROTOCOL_MAJOR.$SUPPORTED_PROTOCOL_MINOR"
+            }
+        }
+        if (request.streams) return "不支持流式请求: ${request.cmd}"
+        return null
+    }
+
+    private suspend fun dispatch(request: KittyRequest): JsonObject = try {
+        dispatcher.dispatch(request)
+    } catch (error: Exception) {
+        // 宿主异常不得杀死连接或后台协程：转成一条错误响应，下一帧照常处理。
+        LogUtil.error(TAG, "dispatch ${request.cmd} failed", error)
+        kittyErrorResponse("${request.cmd} 失败: ${error.javaClass.simpleName}")
     }
 
     private fun writeResponse(output: OutputStream, response: JsonObject) {
@@ -67,5 +109,9 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
     private companion object {
         const val TAG = "KittyRemote"
         const val READ_BUFFER_SIZE = 8192
+
+        /** 与官方客户端对齐的 RC 协议版本（请求里的 `version` 为 [0, 26, 0]）。 */
+        const val SUPPORTED_PROTOCOL_MAJOR = 0
+        const val SUPPORTED_PROTOCOL_MINOR = 26
     }
 }
