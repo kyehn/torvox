@@ -177,7 +177,10 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         val matchExpression = request.payload.string("match")
         if (matchExpression != null) {
             val matched = KittyMatch.parse(matchExpression).select(sessions)
-            if (matched.isEmpty()) throw KittyRemoteException("没有匹配的会话: $matchExpression")
+            // 官方客户端的 --ignore-no-match：没有匹配时按成功的空操作处理。
+            if (matched.isEmpty() && request.payload.boolean("ignore_no_match") != true) {
+                throw KittyRemoteException("没有匹配的会话: $matchExpression")
+            }
             return matched
         }
         val useSelf = request.payload.boolean("self") ?: true
@@ -314,8 +317,21 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     private fun getText(request: KittyRequest): JsonObject {
         val extent = request.payload.string("extent") ?: "screen"
         if (extent !in TEXT_EXTENTS) throw KittyRemoteException("不支持的 extent: $extent")
+        // 只输出纯文本：带格式/光标/换行标记的请求必须明确拒绝，不能返回纯文本冒充。
+        for (option in TEXT_FORMAT_OPTIONS) {
+            if (request.payload.boolean(option) == true) {
+                throw KittyRemoteException("get-text 的 $option 不受支持")
+            }
+        }
+        val targets = targetSessions(request)
+        if (targets.isEmpty()) {
+            return buildJsonObject {
+                put("ok", true)
+                put("data", "")
+            }
+        }
         val session =
-            targetSessions(request).singleOrNull()
+            targets.singleOrNull()
                 ?: throw KittyRemoteException("get-text 只能作用于一个会话")
         val text = host.text(session.id, extent)
         // REMOTE-CONTROL.md：get-text 响应同样设大小上限，超限返回明确错误而不是把
@@ -391,6 +407,9 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
 
         /** `get-text` 的 extent 取值（REMOTE-CONTROL.md）。 */
         val TEXT_EXTENTS = setOf("screen", "all", "selection", "alternate", "alternate_scrollback", "last_cmd_output")
+
+        /** `get-text` 只输出纯文本：格式化与清选区选项明确拒绝。 */
+        val TEXT_FORMAT_OPTIONS = listOf("ansi", "cursor", "wrap_markers", "clear_selection")
 
         /** `launch`／`new-window` 中真正实现的字段。 */
         val LAUNCH_HONORED_FIELDS =

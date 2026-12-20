@@ -181,6 +181,27 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `get-text rejects formatting options instead of returning plain text`() = runTest {
+        for (option in listOf("ansi", "cursor", "wrap_markers", "clear_selection")) {
+            val response = dispatch("get-text", payload = """{"match":"id:5","$option":true}""")
+            assertFalse("应拒绝 $option", response.ok())
+            assertTrue(response.error().contains(option))
+        }
+    }
+
+    @Test
+    fun `ignore_no_match turns an unmatched expression into a successful no-op`() = runTest {
+        assertTrue(dispatch("focus-window", payload = """{"match":"id:999","ignore_no_match":true}""").ok())
+        assertTrue(host.focused.flatten().isEmpty())
+
+        val text = dispatch("get-text", payload = """{"match":"id:999","ignore_no_match":true}""")
+        assertTrue(text.ok())
+        assertEquals("", text.getValue("data").jsonPrimitive.content)
+
+        assertFalse(dispatch("focus-window", payload = """{"match":"id:999"}""").ok())
+    }
+
+    @Test
     fun `get-text rejects an unknown extent`() = runTest {
         val response = dispatch("get-text", payload = """{"extent":"everything"}""")
 

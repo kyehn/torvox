@@ -54,7 +54,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 会话寻址
 
-`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作。
+`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。
 
 #### Scenario: 按 id 匹配
 
@@ -83,6 +83,15 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 - **WHEN** 客户端请求 `get-colors`
 - **THEN** 响应的 `data` 文本含 `background`、`foreground`、`cursor` 与 `color0`..`color255`，值与终端实际渲染的调色板一致
+
+### Requirement: get-text 只返回纯文本
+
+`ansi`、`cursor`、`wrap_markers`、`clear_selection` 为真时 MUST 明确拒绝，MUST NOT 用纯文本冒充带格式的内容。
+
+#### Scenario: 请求 ANSI 格式
+
+- **WHEN** 客户端请求 `get-text` 且 `ansi` 为真
+- **THEN** 响应为 `ok=false`，错误指明 `ansi` 不受支持
 
 ### Requirement: 写入与控制命令
 
