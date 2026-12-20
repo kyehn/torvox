@@ -179,6 +179,11 @@ pub enum Query {
         /// 文本回传通道；备用屏未激活时为 None。
         tx: Sender<Option<String>>,
     },
+    /// 最后一条命令的输出（由 OSC 133 语义标记界定）。
+    ///
+    /// 没有任何标记（未启用 shell 集成）或处于备用屏时应答为 None，
+    /// 调用方据此明确报错，而不是把整屏文本当成命令输出。
+    ReadLastCommandOutput(Sender<Option<String>>),
     /// 视口 + 回滚区以换行拼接的全量文本。仅读 codepoint，不构建前景/背景/下划线
     /// 等样式，故与 [`Query::DumpGrid`] 相比每格少三次跨语言调用。
     ReadAllText(Sender<String>),

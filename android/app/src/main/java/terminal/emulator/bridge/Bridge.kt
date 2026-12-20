@@ -893,6 +893,10 @@ class Bridge(private val config: TerminalConfig) {
     fun alternateText(scrollbackOnly: Boolean): String? =
         onQuery("alternateText", null) { NativeBridge.getAlternateText(sessionId, scrollbackOnly) }
 
+    /** 最后一条命令的输出（OSC 133 标记界定）；无标记时为 null。 */
+    fun lastCommandOutput(): String? =
+        onQuery("lastCommandOutput", null) { NativeBridge.getLastCommandOutput(sessionId) }
+
     /**
      * 当前可见视口的文本（视口行数行；视口上滚时含回滚区露出的行）。
      *

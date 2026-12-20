@@ -190,6 +190,21 @@ impl GhosttyTerminal {
         )
     }
 
+    /// 最后一条命令的输出（OSC 133 标记界定）；无标记时为 None。
+    pub fn last_command_output(&self) -> Option<String> {
+        Self::last_command_output_on(&self.query_tx)
+    }
+
+    /// [`Self::last_command_output`] 的通道外置版。
+    pub(crate) fn last_command_output_on(query_tx: &Sender<Query>) -> Option<String> {
+        Self::query_on(
+            query_tx,
+            Query::ReadLastCommandOutput,
+            None,
+            "last_command_output",
+        )
+    }
+
     /// 回滚区行数；查询失败时回退为 0。
     pub fn scrollback_length(&self) -> u32 {
         Self::scrollback_length_on(&self.query_tx)

@@ -163,6 +163,13 @@ impl super::GhosttyTerminal {
                 };
                 try_send(&tx, text, "alternate text response send failed");
             }
+            Query::ReadLastCommandOutput(tx) => {
+                try_send(
+                    &tx,
+                    Self::last_command_output_impl(terminal),
+                    "last command output response send failed",
+                );
+            }
             // 行域与 DumpGrid 相同（回滚顶部起连到视口末行），每格只读 codepoint。
             // 网格未变时复用上次产出：回滚填满时逐格 FFI 单趟即可越过
             // QUERY_TIMEOUT_MS，轮询方会读超时后的空值（表现为「内容不见了」）。
@@ -453,11 +460,56 @@ impl super::GhosttyTerminal {
     /// 单行文本，**每个网格列恰好一个字符**：codepoint 为 0 的空单元与宽字符尾格
     /// 都以空格占位。
     ///
+    /// 最后一条命令的输出（OSC 133 语义标记）。
+    ///
+    /// 先取最下方的 Prompt 行：其下若已有输出（命令仍在运行）即取那一段；否则取它
+    /// 上方连续的输出区（命令已结束、新提示符已出现）。区段边界是含 Prompt/Continuation
+    /// 标记的行，尾部空行裁掉。没有任何标记（未启用 shell 集成）或处于备用屏时返回
+    /// None，调用方据此明确报错，而不是把整屏文本当成命令输出。
+    fn last_command_output_impl(terminal: &Terminal<'_>) -> Option<String> {
+        if !matches!(
+            terminal.active_screen(),
+            Ok(libghostty_vt::screen::Screen::Primary)
+        ) {
+            return None;
+        }
+        let total_rows = terminal.total_rows().ok()? as u32;
+        let prompt_row = (0..total_rows)
+            .rev()
+            .find(|&row| Self::row_is_prompt(terminal, row))?;
+        let below = Self::rows_text(terminal, prompt_row + 1, total_rows);
+        if !below.is_empty() {
+            return Some(below);
+        }
+        let mut top = prompt_row;
+        while top > 0 && !Self::row_is_prompt(terminal, top - 1) {
+            top -= 1;
+        }
+        Some(Self::rows_text(terminal, top, prompt_row))
+    }
+
+    /// 行是否带提示符标记（Prompt 或软换行的 Continuation）。
+    fn row_is_prompt(terminal: &Terminal<'_>, row: u32) -> bool {
+        Self::grid_ref_at(terminal, row, 0)
+            .and_then(|grid_ref| grid_ref.row().ok())
+            .and_then(|row| row.semantic_prompt().ok())
+            .is_some_and(|prompt| prompt != libghostty_vt::screen::RowSemanticPrompt::None)
+    }
+
+    /// `[start, end)` 行的文本，每行一个换行，尾部空行与行尾空白裁掉。
+    fn rows_text(terminal: &Terminal<'_>, start: u32, end: u32) -> String {
+        let mut text = String::new();
+        for row in start..end {
+            if let Some(line) = Self::read_line_text_impl(terminal, row) {
+                text.push_str(&line);
+            }
+            text.push('\n');
+        }
+        text.trim_end().to_string()
+    }
+
     /// 视口文本：每行一个换行（空行也保留，保证行号与网格对齐）。
     ///
-    /// 可见视口的顶行是绝对行（`scrollbar.offset`：0 = 回滚顶部），视口第 r 行
-    /// 对应绝对行 `viewport_top + r`。不能按活动区读：上滚浏览后活动区多半落在
-    /// 视口之外，那样读到的是屏幕上看不到的行。
     fn viewport_text_impl(terminal: &Terminal<'_>) -> String {
         let mut text = String::new();
         let viewport_top = viewport_row(terminal);

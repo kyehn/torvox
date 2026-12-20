@@ -112,3 +112,40 @@ fn semantic_selection_bounds_is_none_on_alternate_screen() {
     let row = terminal_under_test.scrollback_length();
     assert_eq!(terminal_under_test.semantic_selection_bounds(row, 1), None);
 }
+
+/// `get-text` 的 `last_cmd_output`：用 OSC 133 标记界定最后一条命令的输出。
+#[test]
+fn last_command_output_uses_semantic_marks() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    // 没有任何标记时无法界定输出区：明确为 None，而不是把整屏文本当成输出。
+    assert_eq!(terminal_under_test.last_command_output(), None);
+
+    terminal_under_test
+        .vt_write(b"\x1b]133;A\x07$ \x1b]133;B\x07echo hi\r\n\x1b]133;C\x07out1\r\nout2\r\n");
+    terminal_under_test.flush();
+    // 命令仍在运行：输出在提示行之下。
+    let running = terminal_under_test
+        .last_command_output()
+        .expect("running command output");
+    assert!(
+        running.contains("out1") && running.contains("out2"),
+        "{running:?}"
+    );
+
+    // 新提示符出现：同一段输出改为落在提示行之上。
+    terminal_under_test.vt_write(b"\x1b]133;A\x07$ ");
+    terminal_under_test.flush();
+    let finished = terminal_under_test
+        .last_command_output()
+        .expect("finished command output");
+    assert!(
+        finished.contains("out1") && finished.contains("out2"),
+        "{finished:?}"
+    );
+    assert!(!finished.contains("$ "), "提示行不得混入输出: {finished:?}");
+
+    // 备用屏没有语义标记。
+    terminal_under_test.vt_write(b"\x1b[?1049h");
+    terminal_under_test.flush();
+    assert_eq!(terminal_under_test.last_command_output(), None);
+}

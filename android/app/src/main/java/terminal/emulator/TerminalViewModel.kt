@@ -1478,6 +1478,10 @@ constructor(
                     bridge.alternateText(scrollbackOnly = true)
                         ?: throw KittyRemoteException("备用屏未激活：上游无法读取非活动屏")
 
+                "last_cmd_output" ->
+                    bridge.lastCommandOutput()
+                        ?: throw KittyRemoteException("OSC 133 标记不可用：无法界定最后一条命令的输出")
+
                 else -> throw KittyRemoteException("extent 暂不支持: $extent")
             }
         }

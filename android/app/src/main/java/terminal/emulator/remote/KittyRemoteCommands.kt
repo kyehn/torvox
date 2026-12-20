@@ -285,6 +285,6 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         const val OS_WINDOW_ID = 1L
 
         /** `get-text` 的 extent 取值（REMOTE-CONTROL.md）。 */
-        val TEXT_EXTENTS = setOf("screen", "all", "selection", "alternate", "alternate_scrollback")
+        val TEXT_EXTENTS = setOf("screen", "all", "selection", "alternate", "alternate_scrollback", "last_cmd_output")
     }
 }

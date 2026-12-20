@@ -451,6 +451,27 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getAlte
     })
 }
 
+/// 最后一条命令的输出（OSC 133 标记界定）；无标记或会话不存在时返回 null。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getLastCommandOutput<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+) -> jstring {
+    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        let Some(query_tx) = session_query_channel(session_id as u64) else {
+            return Ok(std::ptr::null_mut());
+        };
+        match crate::terminal::ghostty_terminal::GhosttyTerminal::last_command_output_on(&query_tx)
+        {
+            Some(text) => string_to_jstring(env, &text),
+            None => std::ptr::null_mut(),
+        }
+    })
+}
+
 /// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<

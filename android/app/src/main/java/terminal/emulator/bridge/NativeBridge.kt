@@ -125,6 +125,9 @@ object NativeBridge {
     /** 备用屏文本（[scrollbackOnly] 为真取回滚区）；备用屏未激活或查询失败返回 null。 */
     @JvmStatic external fun getAlternateText(sessionId: Long, scrollbackOnly: Boolean): String?
 
+    /** 最后一条命令的输出（OSC 133 标记界定）；无标记或查询失败返回 null。 */
+    @JvmStatic external fun getLastCommandOutput(sessionId: Long): String?
+
     /** 按 ID 销毁会话，成功返回 true。 */
     @JvmStatic external fun destroySession(sessionId: Long): Boolean
 

@@ -173,6 +173,22 @@ class NativeBridgeSmokeTest {
     }
 
     @Test
+    fun `getLastCommandOutput follows OSC 133 marks`() {
+        withSession { sessionId ->
+            assertNull("没有标记时不得把整屏当成输出", NativeBridge.getLastCommandOutput(sessionId))
+            NativeBridge.feedTerminal(
+                sessionId,
+                "\u001b]133;A\u0007$ \u001b]133;B\u0007echo hi\r\n\u001b]133;C\u0007out1\r\n".toByteArray(),
+            )
+            val running =
+                awaitTrue("last command output") {
+                    NativeBridge.getLastCommandOutput(sessionId)?.contains("out1") == true
+                }
+            assertTrue("运行中的命令输出必须可读", running)
+        }
+    }
+
+    @Test
     fun `getSessionTitles returns titles in the requested order`() {
         withSession { firstId ->
             withSession { secondId ->
