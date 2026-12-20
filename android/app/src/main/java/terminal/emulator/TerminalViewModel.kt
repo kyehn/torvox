@@ -1440,7 +1440,18 @@ constructor(
             val previousActive = runtime.state.value.activeSessionId
             val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env)
                 ?: throw KittyRemoteException("新建会话失败")
-            if (initialTitle != null) initialSessionTitles[newSessionId] = initialTitle
+            if (initialTitle != null) {
+                initialSessionTitles[newSessionId] = initialTitle
+                // 立即生效：元数据刷新有节流，不等下一次批量查询；已有标题（终端已上报）不被覆盖。
+                _state.update { current ->
+                    current.copy(
+                        sessions =
+                        current.sessions.map {
+                            if (it.sessionId == newSessionId) it.copy(title = it.title.ifEmpty { initialTitle }) else it
+                        },
+                    )
+                }
+            }
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
             if (keepFocus && previousActive != 0L && previousActive != newSessionId) {
                 switchSessionAwait(previousActive)
