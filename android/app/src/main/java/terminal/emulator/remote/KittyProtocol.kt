@@ -42,34 +42,43 @@ internal object KittyProtocol {
         var overflow: Boolean = false
             private set
 
-        /** 喂入字节；返回本次得到的所有完整帧（UTF-8 JSON 字节）。 */
+        /**
+         * 喂入字节；返回本次得到的所有完整帧（UTF-8 JSON 字节）。
+         *
+         * 用读偏移在同一缓冲里推进，整批只在末尾压缩一次：逐帧 `compact` 会让
+         * 一包多帧的输入退化成 O(n²)。
+         */
         fun accept(data: ByteArray): List<ByteArray> {
             if (overflow) return emptyList()
             ensureCapacity(size + data.size)
             System.arraycopy(data, 0, buf, size, data.size)
             size += data.size
             val frames = ArrayList<ByteArray>(4)
+            var offset = 0
             while (true) {
-                val start = indexOf(FRAME_START, 0)
+                val start = indexOf(FRAME_START, offset)
                 if (start < 0) {
-                    keepTail(PREFIX_KEEP)
-                    return frames
+                    // 尾部可能只是帧起始的一部分标记，保留它。
+                    offset = maxOf(offset, size - PREFIX_KEEP)
+                    break
                 }
-                compact(start)
-                val end = indexOf(FRAME_END, FRAME_START.size)
+                val end = indexOf(FRAME_END, start + FRAME_START.size)
                 if (end < 0) {
-                    if (size > MAX_FRAME_BYTES) overflow = true
-                    return frames
+                    if (size - start > MAX_FRAME_BYTES) overflow = true
+                    offset = start
+                    break
                 }
-                val payloadEnd = end
-                val payloadSize = payloadEnd - FRAME_START.size
+                val payloadSize = end - (start + FRAME_START.size)
                 if (payloadSize > MAX_FRAME_BYTES) {
                     overflow = true
-                    return frames
+                    offset = start
+                    break
                 }
-                frames.add(buf.copyOfRange(FRAME_START.size, payloadEnd))
-                compact(payloadEnd + FRAME_END.size)
+                frames.add(buf.copyOfRange(start + FRAME_START.size, end))
+                offset = end + FRAME_END.size
             }
+            compact(offset)
+            return frames
         }
 
         private fun indexOf(needle: ByteArray, from: Int): Int {
@@ -82,13 +91,6 @@ internal object KittyProtocol {
                 return i
             }
             return -1
-        }
-
-        /** 保留最多 `keep` 字节的尾部（可能是帧起始的前缀），丢弃其余字节。 */
-        private fun keepTail(keep: Int) {
-            val start = maxOf(0, size - keep)
-            compact(start)
-            if (size > MAX_FRAME_BYTES) overflow = true
         }
 
         private fun compact(drop: Int) {

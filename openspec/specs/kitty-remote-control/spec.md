@@ -26,7 +26,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 请求与响应 MUST 是 DCS 包裹的 JSON（`ESC P @kitty-cmd <JSON> ESC \`）。同一连接 MUST 支持半包、粘包与多请求按序处理。单帧 MUST 有大小上限，超限 MUST 返回错误并结束该连接。
 
-请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
+请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。并发连接 MUST 有上限，超限连接 MUST 被关闭且不处理任何请求。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
 
 #### Scenario: 半包与会话在一条连接上
 

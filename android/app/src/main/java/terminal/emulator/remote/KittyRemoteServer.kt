@@ -56,7 +56,25 @@ internal class KittyRemoteServer(
     }
 
     private fun CoroutineScope.acceptConnection(client: LocalSocket) {
-        synchronized(connections) { connections += client }
+        val accepted =
+            synchronized(connections) {
+                if (connections.size >= MAX_CONNECTIONS) {
+                    false
+                } else {
+                    connections += client
+                    true
+                }
+            }
+        if (!accepted) {
+            // 无上限时每个连接都占一个协程与一块读缓冲，恶意/失控客户端可以耗尽内存。
+            LogUtil.warn(TAG, "连接数达到上限 $MAX_CONNECTIONS，拒绝新连接")
+            try {
+                client.close()
+            } catch (error: IOException) {
+                LogUtil.warn(TAG, "rejected client close failed: ${error.javaClass.simpleName}")
+            }
+            return
+        }
         launch {
             try {
                 client.use { socket ->
@@ -89,6 +107,9 @@ internal class KittyRemoteServer(
     }
 
     companion object {
+        /** 并发连接上限：正常客户端各占一条短连接，32 条足够且能挡住失控的客户端。 */
+        internal const val MAX_CONNECTIONS = 32
+
         private const val TAG = "KittyRemote"
     }
 }

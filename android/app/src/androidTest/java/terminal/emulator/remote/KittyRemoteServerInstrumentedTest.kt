@@ -88,6 +88,42 @@ class KittyRemoteServerInstrumentedTest {
         }
     }
 
+    @Test
+    fun `connections over the limit are rejected`() {
+        val server = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
+        server.start(scope)
+        val clients = mutableListOf<LocalSocket>()
+        try {
+            repeat(KittyRemoteServer.MAX_CONNECTIONS) {
+                val client = LocalSocket()
+                client.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
+                client.soTimeout = TIMEOUT_MS
+                client.outputStream.write(KittyProtocol.encodeFrame("""{"cmd":"ls"}"""))
+                client.outputStream.flush()
+                // 读到响应说明该连接已被接受且仍保持打开，连接集合由此确定已满。
+                readResponses(client, expected = 1)
+                clients += client
+            }
+            LocalSocket().use { extra ->
+                extra.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
+                extra.soTimeout = TIMEOUT_MS
+                extra.outputStream.write(KittyProtocol.encodeFrame("""{"cmd":"ls"}"""))
+                extra.outputStream.flush()
+                // 服务器直接关闭未受理的连接：客户端读到 EOF 或被重置，都不会拿到响应。
+                val outcome =
+                    try {
+                        extra.inputStream.read()
+                    } catch (error: java.io.IOException) {
+                        -1
+                    }
+                assertEquals("超限连接必须被服务器关闭", -1, outcome)
+            }
+        } finally {
+            clients.forEach { it.close() }
+            server.stop()
+        }
+    }
+
     private fun readResponses(client: LocalSocket, expected: Int): List<JsonObject> {
         val decoder = KittyProtocol.Decoder()
         val responses = mutableListOf<JsonObject>()
