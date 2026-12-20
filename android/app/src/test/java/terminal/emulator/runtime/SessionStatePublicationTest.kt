@@ -5,6 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import terminal.emulator.SessionProgress
+import terminal.emulator.bridge.Bridge
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
@@ -69,48 +71,29 @@ class SessionStatePublicationTest {
 
     @Test
     fun `progress events update known sessions in order and remove hides the bar`() {
-        val state =
-            RuntimeState(sessionIds = listOf(1L, 2L)).mergeProgressEvents(
-                listOf(
-                    terminal.emulator.bridge.Bridge.ProgressEvent(
-                        1L,
-                        terminal.emulator.SessionProgress.Determinate(10),
-                    ),
-                    terminal.emulator.bridge.Bridge.ProgressEvent(2L, terminal.emulator.SessionProgress.Indeterminate),
-                    terminal.emulator.bridge.Bridge.ProgressEvent(
-                        1L,
-                        terminal.emulator.SessionProgress.Determinate(80),
-                    ),
-                    terminal.emulator.bridge.Bridge.ProgressEvent(2L, null),
-                    terminal.emulator.bridge.Bridge.ProgressEvent(9L, terminal.emulator.SessionProgress.Paused(50)),
-                ),
-            )
-        org.junit.Assert.assertEquals(
-            mapOf(1L to terminal.emulator.SessionProgress.Determinate(80)),
-            state.sessionProgress,
+        val progress = MutableStateFlow<Map<Long, SessionProgress>>(emptyMap())
+        progress.mergeProgressEvents(
+            listOf(
+                Bridge.ProgressEvent(1L, SessionProgress.Determinate(10)),
+                Bridge.ProgressEvent(2L, SessionProgress.Indeterminate),
+                Bridge.ProgressEvent(1L, SessionProgress.Determinate(80)),
+                Bridge.ProgressEvent(2L, null),
+                Bridge.ProgressEvent(9L, SessionProgress.Paused(50)),
+            ),
+            sessionIds = listOf(1L, 2L),
         )
+        assertEquals(mapOf(1L to SessionProgress.Determinate(80)), progress.value)
     }
 
     @Test
-    fun `publishing session list prunes progress of closed sessions`() {
-        val state =
-            MutableStateFlow(
-                RuntimeState(
-                    sessionIds = listOf(1L, 2L),
-                    sessionProgress =
-                    mapOf(
-                        1L to terminal.emulator.SessionProgress.Determinate(20),
-                        2L to terminal.emulator.SessionProgress.Error(50),
-                    ),
-                ),
-            )
-        publishSessionState(state, Any()) {
-            SessionStateSnapshot(isRunning = true, activeSessionId = 1L, sessionIds = listOf(1L))
-        }
-        org.junit.Assert.assertEquals(
-            mapOf(1L to terminal.emulator.SessionProgress.Determinate(20)),
-            state.value.sessionProgress,
+    fun `progress events for unknown sessions leave the map untouched`() {
+        val before = mapOf(1L to SessionProgress.Error(50))
+        val progress = MutableStateFlow<Map<Long, SessionProgress>>(before)
+        progress.mergeProgressEvents(
+            listOf(Bridge.ProgressEvent(9L, SessionProgress.Paused(50))),
+            sessionIds = listOf(1L, 2L),
         )
+        assertEquals(before, progress.value)
     }
 
     /**
