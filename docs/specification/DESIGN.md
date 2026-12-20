@@ -29,6 +29,9 @@
 - 面向专业用户，尽量减少“防误操作”机制，避免过度防御，尽量不考虑极端场景。
 - 配置或字体等文件读取后无需监听文件变化。
 - 桌面图标、通知图标、启动画面保持和 termux-app 的基本一致，并适配自适应图标。
+  - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
+  - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
+  - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
 
 ## 架构
 
