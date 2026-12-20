@@ -23,7 +23,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class KittyRemoteServerInstrumentedTest {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val socketName = "torvox-test-${System.nanoTime()}"
+    private val socketName = "kitty-test-${System.nanoTime()}"
 
     @After
     fun tearDown() {

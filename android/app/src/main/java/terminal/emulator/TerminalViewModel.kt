@@ -1343,7 +1343,7 @@ constructor(
      * abstract socket 名：进程内唯一（一个进程只有一个监听端），随进程消亡回收。
      * 注入 shell 的 `KITTY_LISTEN_ON` 与监听端同源，客户端据此找到本应用。
      */
-    private val kittySocketName = "torvox-${Process.myPid()}"
+    private val kittySocketName = "kitty-${Process.myPid()}"
 
     /** kitty 的地址形式：`unix:@<abstract name>`（REMOTE-CONTROL.md）。 */
     private val kittyListenOn = "unix:@$kittySocketName"

@@ -2,7 +2,9 @@ package terminal.emulator.ui
 
 import android.os.SystemClock
 import android.system.OsConstants
+import android.view.KeyEvent
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -14,6 +16,7 @@ import terminal.emulator.UxTestUtils
 import terminal.emulator.bridge.NativeBridge
 import terminal.emulator.bridge.PollEvent
 import terminal.emulator.bridge.pollEventJson
+import terminal.emulator.remote.parseKittyKey
 import terminal.emulator.util.runCatchingCancellable
 
 /**
@@ -233,11 +236,11 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
     /** REMOTE-CONTROL.md：开关开启时会话环境带 KITTY_LISTEN_ON/KITTY_WINDOW_ID，关闭时一项都不带。 */
     @Test
     fun kittyEnvironmentIsInjectedOnlyWhenConfigured() {
-        withShellSession(kittyListenOn = "unix:@torvox-shell-test", kittyWindowId = 42L) { sessionId, _ ->
+        withShellSession(kittyListenOn = "unix:@kitty-shell-test", kittyWindowId = 42L) { sessionId, _ ->
             val text = shellLines(sessionId, "echo KITTY_ENV:\$KITTY_LISTEN_ON:\$KITTY_WINDOW_ID")
             assertTrue(
                 "开启时必须注入两项变量, 实际: ${text.takeLast(200)}",
-                text.contains("KITTY_ENV:unix:@torvox-shell-test:42"),
+                text.contains("KITTY_ENV:unix:@kitty-shell-test:42"),
             )
         }
         withShellSession { sessionId, _ ->
@@ -246,6 +249,28 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
                 "关闭时不得出现任何 KITTY_* 值, 实际: ${text.takeLast(200)}",
                 text.contains("KITTY_ENV::"),
             )
+        }
+    }
+
+    /** kitty `send-key` 的表达式经既有键编码器落到真实 PTY 字节（键表与文本语义的实测）。 */
+    @Test
+    fun kittyKeyExpressionsEncodeToPtyBytes() {
+        withShellSession { sessionId, _ ->
+            fun encode(expression: String): ByteArray {
+                val stroke = parseKittyKey(expression)
+                return NativeBridge.encodeKeyEvent(
+                    sessionId,
+                    stroke.keyCode,
+                    stroke.unicodeChar,
+                    stroke.unshiftedChar,
+                    stroke.modifiers,
+                    KeyEvent.ACTION_DOWN,
+                )
+            }
+            assertArrayEquals("ctrl+a 在传统模式下是 0x01", byteArrayOf(0x01), encode("ctrl+a"))
+            assertArrayEquals("shift+1 是 !", "!".toByteArray(), encode("shift+1"))
+            assertTrue("f1 必须编码出非空转义序列", encode("f1").isNotEmpty())
+            assertTrue("enter 必须编码出非空字节", encode("enter").isNotEmpty())
         }
     }
 
