@@ -112,7 +112,7 @@ Phase 1 随之完成：`BUILD.md` 同名标题已修（`## 构建` → `## 构�
 
 ### 裁定回退与现行口径（2026-12-18）
 
-`docs(specification): 消除规范冲突并明确边界`（提交 `d33f6d1f`）已被 `c6a50082` 整体回退，随后 `86a2ee85` 按目标提交措辞补回 `CONFIG.md` 的总约束、`DESIGN.md` 的 OSC 133/配置编辑/分享与拖入文件条，以及 `REMOTE-CONTROL.md` 的 abstract socket 表述。`docs/specification/` 是现行行为的唯一准绳，故实现按回退后的口径：
+`docs(specification): 消除规范冲突并明确边界`（裁定提交）已被整体回退，随后按目标提交措辞补回 `CONFIG.md` 的总约束、`DESIGN.md` 的 OSC 133/配置编辑/分享与拖入文件条，以及 `REMOTE-CONTROL.md` 的 abstract socket 表述。`docs/specification/` 是现行行为的唯一准绳，故实现按回退后的口径：
 
 - OSC 7 标题回退保留：标题优先 OSC 0/2，缺失时用 OSC 7 并把 home 换成 `~`；`openspec/specs/session-list/` 的「不得使用 OSC 7」随之作废（切片 S1）。
 - kitty Remote Control 使用 Linux abstract socket，`KITTY_LISTEN_ON=unix:@<socket-name>`；文件系统 socket 方案随回退失效（切片 S7）。
@@ -157,7 +157,7 @@ Phase 1 随之完成：`BUILD.md` 同名标题已修（`## 构建` → `## 构�
 ## 八、结论与后续
 
 - 规范文档的命名与文字整理已完成；`docs/specification/` 7 份文档通过 markdownlint。
-- 目标提交中新声明的能力与现有实现之间的差距已全部裁定（见第六节裁定结果）：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）。裁定的规范侧改动已被 `c6a50082` 回退，现行口径见第六节「裁定回退与现行口径」；`BUILD.md` 同名标题已按格式修正处理。
+- 目标提交中新声明的能力与现有实现之间的差距已全部裁定（见第六节裁定结果）：一类是明确的规范冲突或错误（OSC 7 标题回退、配置编辑约束、`get-text` 字段名），另一类是已声明但尚未实现或尚未拆分 OpenSpec 能力面的功能（OSC 133、kitty Remote Control、分享文件、拖入图片、OSC 9;4 进度条）。裁定的规范侧改动已被回退，现行口径见第六节「裁定回退与现行口径」；`BUILD.md` 同名标题已按格式修正处理。
 - 已落地切片：S2 配置编辑入口（外部编辑器经 DocumentsProvider 修改配置文件）、S3 分享超长文本写入缓存文件并授予一次性内容 URI、S6 OSC 9;4 进度条；未落地切片：S1 OSC 7 标题回退、S4 拖入文件与剪贴板图片、S5 OSC 133、S7 kitty Remote control。
 - 上游 `libghostty-vt` 已提供 OSC 133 与 OSC 9;4 所需回调与语义数据，实现应优先复用这些能力，而非自建解析器；OSC 7 标题回退按现行规范实现（标题优先 OSC 0/2，缺失时用 OSC 7）。
 - Phase 2 的实现切片按现行规范推进：每片独立测试、提交并推送，并同步 `openspec/specs/` 的现行规范。

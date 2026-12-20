@@ -2,7 +2,7 @@
 
 ## 研究范围与依据
 
-- 审查对象：提交 `849743f5 chore(deps): 更新依赖锁并升级 libghostty-vt 1.1.0` 对 `native/Cargo.toml` 的两处改动——`libghostty-vt` 的 git rev 由 `89a9fb1ff115026ec3c0c52953f9fe8ba520b96c` 改为 `675952476a348431c333f1c9013e18cfe5e0c640`，并显式启用 `vendored` feature；同提交另带 Gradle 依赖与 `flake.lock` 更新。
+- 审查对象：提交「chore(deps): 更新依赖锁并升级 libghostty-vt 1.1.0」对 `native/Cargo.toml` 的两处改动——`libghostty-vt` 的 git rev 升到 Ghostty VT 1.1.0 对应的上游提交（具体 rev 以 `native/Cargo.toml` 的依赖钉为准），并显式启用 `vendored` feature；同提交另带 Gradle 依赖与 `flake.lock` 更新。
 - 一手依据：上游 `Uzaaft/libghostty-rs` 两个 rev 的 `crates/libghostty-vt/`、`crates/libghostty-vt-sys/`（含 `build.rs`、`src/bindings.rs`、`src/layouts.rs`）全量源码，逐文件比对。
 - 仓库依据：`docs/specification/` 全部 7 份规范、`openspec/specs/code-health/spec.md`、`openspec/specs/osc-coverage/spec.md`、`native/Cargo.toml`、`native/build.rs` 与本仓全部 `libghostty-vt` 调用点。
 - 方法：源码 diff、构建脚本路径分析、构建与测试实测、构建期产物哈希核验。
@@ -10,12 +10,12 @@
 
 ## 一、变更清单
 
-| 面 | 旧 rev `89a9fb1f` | 新 rev `67595247` |
+| 面 | 旧 rev（Ghostty VT 1.0.2） | 新 rev（Ghostty VT 1.1.0） |
 | --- | --- | --- |
 | Ghostty VT 版本 | 1.0.2 | 1.1.0 |
 | 上游提交 | `vt-sys: update to vt-1.1.0`（新 rev 即 `origin/master` HEAD） | 同左 |
 | `libghostty-vt-sys` 默认 feature | `default = ["vendored"]` | `default = []` |
-| `vendored` 语义 | 从 `ghostty-org/ghostty` 整仓 `git clone` 后 checkout 固定提交 `573c4a21e02311ae87844af26b6a7a179f82858e` | 下载 Ghostty 官方源码发布包 `libghostty-vt-1.1.0.tar.gz`，校验 SHA-256 后用 Zig 构建 |
+| `vendored` 语义 | 从 `ghostty-org/ghostty` 整仓 `git clone` 后 checkout 上游固定提交 | 下载 Ghostty 官方源码发布包 `libghostty-vt-1.1.0.tar.gz`，校验 SHA-256 后用 Zig 构建 |
 | FFI 绑定 | VT 1.0.2 | VT 1.1.0；新增 `TerminalData::MOUSE_SHIFT_CAPTURE`(43)、`TerminalData::MODIFY_OTHER_KEYS_STATE_2`(44)、`KeyEventWin32` 结构体、`ghostty_key_event_set_win32`／`ghostty_key_event_get_win32`、`KeyEncoderOption::WIN32_INPUT`(9) |
 | 布局断言 | 无 `KeyEventWin32` | `layouts.rs` 增加 `KeyEventWin32` 的 size=8／align=2 断言 |
 
