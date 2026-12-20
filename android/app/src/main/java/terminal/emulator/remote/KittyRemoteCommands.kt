@@ -194,12 +194,19 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     private fun sendText(request: KittyRequest): JsonObject {
         // 官方客户端把文本放在 `data`，带 `text:` / `base64:` 编码前缀；
         // 纯 `text` 字段是旧式兼容形式。
-        val raw = request.payload.string("data") ?: request.payload.string("text")
+        val data = request.payload.string("data")
+        val raw = data ?: request.payload.string("text")
             ?: throw KittyRemoteException("send-text 缺少 data")
         val bytes =
             when {
                 raw.startsWith("text:") -> raw.removePrefix("text:").toByteArray(Charsets.UTF_8)
+
                 raw.startsWith("base64:") -> decodeBase64(raw.removePrefix("base64:"))
+
+                // `data` 的其他前缀（如广播会话的 session:）是未接入的语义，
+                // 当普通文本打给 shell 会污染输入，必须明确拒绝。
+                data != null -> throw KittyRemoteException("send-text 的 data 编码不受支持: ${raw.substringBefore(':')}")
+
                 else -> raw.toByteArray(Charsets.UTF_8)
             }
         // `auto` / `enable` 都交给上游 paste 编码器：是否真正包裹取自终端模式 2004 的

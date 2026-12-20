@@ -123,6 +123,15 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `send-text rejects unknown data encodings instead of typing them`() = runTest {
+        val response = dispatch("send-text", payload = """{"match":"id:5","data":"session:start"}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("session"))
+        assertTrue(host.written.isEmpty())
+    }
+
+    @Test
     fun `send-key forwards the key expressions to the host`() = runTest {
         val response = dispatch("send-key", payload = """{"match":"id:5","keys":["ctrl+a","f1"]}""")
 
