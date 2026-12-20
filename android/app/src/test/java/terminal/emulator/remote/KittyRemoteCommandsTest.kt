@@ -147,9 +147,11 @@ class KittyRemoteCommandsTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":[2,"l"]}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":[-1,"p"]}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":[3,"u"]}""")
+        dispatch("scroll-window", payload = """{"match":"id:5","amount":["start",null]}""")
+        dispatch("scroll-window", payload = """{"match":"id:5","amount":["end",null]}""")
 
         // 会话视口为 24 行：-1 页 = 向上 24 行，3u = 反向 3 行。
-        assertEquals(listOf("start", "end", -3, 2, -24, -3), host.scrolled)
+        assertEquals(listOf("start", "end", -3, 2, -24, -3, "start", "end"), host.scrolled)
     }
 
     @Test

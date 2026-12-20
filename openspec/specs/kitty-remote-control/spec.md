@@ -101,7 +101,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: scroll-window 的数量单位
 
-`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。`start`／`end` MUST 滚到顶/底。
+`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；数量为 `start`／`end` 时 MUST 滚到顶/底。`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。
 
 #### Scenario: 按页滚动
 

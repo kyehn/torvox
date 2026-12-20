@@ -274,13 +274,19 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     /**
-     * 官方客户端的 `[数量, 单位]`：`l` 行、`p` 页（按视口行数折算）、`u` 反向行。
+     * 官方客户端的 `[数量, 单位]`：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；
+     * 数量也可以是 `start`／`end`（此时单位为 null）。
      * `r`（滚动到提示）需要 OSC 133 定位，宿主没有该能力，明确拒绝而不是当行数处理。
      */
     private fun scrollByAmount(session: KittySession, amount: JsonArray): Boolean {
         if (amount.size != 2) throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位]")
         val value = (amount[0] as? JsonPrimitive)?.content
-        val number = value?.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
+            ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
+        when (value) {
+            "start" -> return host.scrollToStart(session.id)
+            "end" -> return host.scrollToEnd(session.id)
+        }
+        val number = value.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
         val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it.isString })?.content
             ?: throw KittyRemoteException("scroll-window 的单位必须是字符串")
         val lines =
