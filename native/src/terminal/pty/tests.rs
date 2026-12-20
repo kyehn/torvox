@@ -489,13 +489,15 @@ fn build_env_adds_kitty_vars_only_when_enabled() {
 
 #[test]
 fn build_env_appends_extra_vars_and_overrides_builtin() {
-    let mut env = ShellEnv::default();
-    env.kitty_listen_on = Some("unix:@terminal-1".to_string());
-    env.kitty_window_id = Some(7);
-    env.extra_env = vec![
-        ("REMOTE_VAR".to_string(), "42".to_string()),
-        ("KITTY_WINDOW_ID".to_string(), "99".to_string()),
-    ];
+    let env = ShellEnv {
+        kitty_listen_on: Some("unix:@terminal-1".to_string()),
+        kitty_window_id: Some(7),
+        extra_env: vec![
+            ("REMOTE_VAR".to_string(), "42".to_string()),
+            ("KITTY_WINDOW_ID".to_string(), "99".to_string()),
+        ],
+        ..Default::default()
+    };
     let result = super::env::build_env(&env);
     let window_ids: Vec<&str> = result
         .iter()
