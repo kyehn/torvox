@@ -188,26 +188,26 @@ impl GhosttyTerminal {
         )
     }
 
-    /// 从长按单元格扩展到同一语义区段，安装选区并返回有序边界；不可扩选时 None。
-    pub fn expand_semantic_selection(
+    /// 从长按单元格扩展到同一语义区段，返回有序边界；不可扩选时 None。
+    pub fn semantic_selection_bounds(
         &self,
         row: u32,
         col: u32,
     ) -> Option<((u32, u32), (u32, u32))> {
-        Self::expand_semantic_selection_on(&self.query_tx, row, col)
+        Self::semantic_selection_bounds_on(&self.query_tx, row, col)
     }
 
-    /// [`Self::expand_semantic_selection`] 的通道外置版。
-    pub(crate) fn expand_semantic_selection_on(
+    /// [`Self::semantic_selection_bounds`] 的通道外置版。
+    pub(crate) fn semantic_selection_bounds_on(
         query_tx: &Sender<Query>,
         row: u32,
         col: u32,
     ) -> Option<((u32, u32), (u32, u32))> {
         Self::query_on(
             query_tx,
-            |tx| Query::ExpandSemanticSelection { row, col, tx },
+            |tx| Query::SemanticSelectionBounds { row, col, tx },
             None,
-            "expand_semantic_selection",
+            "semantic_selection_bounds",
         )
     }
 

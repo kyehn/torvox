@@ -908,16 +908,23 @@ class Bridge(private val config: TerminalConfig) {
 
     fun selectAll(): IntArray? = onQuery("selectAll", null) { NativeBridge.selectAll(sessionId) }
 
-    /** 回滚区与活动区中全部语义提示主行的绝对行号，升序。 */
-    fun semanticPromptRows(): IntArray? = onQuery("semanticPromptRows", null) {
-        NativeBridge.semanticPromptRows(sessionId)
+    /** 回滚区与活动区中全部语义提示主行的绝对行号，升序；开关关闭时不发 JNI。 */
+    fun semanticPromptRows(): IntArray? = if (!config.osc133SemanticPrompt) {
+        null
+    } else {
+        onQuery("semanticPromptRows", null) {
+            NativeBridge.semanticPromptRows(sessionId)
+        }
     }
 
-    /** 从长按落点扩展语义选区并安装；native 侧已安装并回传界限，不可扩选时 null。 */
-    fun expandSemanticSelection(row: Int, col: Int): IntArray? =
-        onQuery("expandSemanticSelection", null) {
-            NativeBridge.expandSemanticSelection(sessionId, row, col)
+    /** 查询落点所属语义区段边界（不安装选区）；不可扩选时 null；开关关闭时不发 JNI。 */
+    fun semanticSelectionBounds(row: Int, col: Int): IntArray? = if (!config.osc133SemanticPrompt) {
+        null
+    } else {
+        onQuery("semanticSelectionBounds", null) {
+            NativeBridge.semanticSelectionBounds(sessionId, row, col)
         }
+    }
 
     fun wideCharTailCols(row: Int): IntArray = onQuery("wideCharTailCols", IntArray(0)) {
         NativeBridge.wideCharTailCols(sessionId, row)

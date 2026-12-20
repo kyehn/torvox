@@ -405,9 +405,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanti
     })
 }
 
-/// 从长按落点扩展语义选区并安装，回传与失败语义同 selectWordAt。
+/// 查询落点所属语义区段边界（不安装选区），回传与失败语义同 selectWordAt。
 #[unsafe(no_mangle)]
-pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_expandSemanticSelection<
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticSelectionBounds<
     'local,
 >(
     unowned_env: EnvUnowned<'local>,
@@ -417,7 +417,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_expandS
     col: jint,
 ) -> jintArray {
     select_bounds_export(unowned_env, session_id, |query_tx| {
-        GhosttyTerminal::expand_semantic_selection_on(
+        GhosttyTerminal::semantic_selection_bounds_on(
             query_tx,
             row.max(0) as u32,
             col.max(0) as u32,

@@ -239,11 +239,11 @@ impl super::GhosttyTerminal {
         (0..grid_cols(terminal)).any(|col| Self::semantic_role_at(terminal, row, col) == Some(want))
     }
 
-    /// 从落点扩展到同一 cell 级语义区段，安装选区并返回有序绝对边界。
+    /// 从落点扩展到同一 cell 级语义区段，返回有序绝对边界（不安装选区）。
     ///
     /// 输入区覆盖落在 Input 上的行及相邻含 Input 的行；输出区覆盖不含 Prompt/Input
     /// 的连续行。Prompt 单元格不在可扩选范围内，备用屏恒无结果。
-    pub(crate) fn expand_semantic_selection_impl(
+    pub(crate) fn semantic_selection_bounds_impl(
         terminal: &Terminal<'_>,
         row: u32,
         col: u32,
@@ -287,10 +287,7 @@ impl super::GhosttyTerminal {
             bottom += 1;
         }
         let cols = grid_cols(terminal);
-        let start_gref = Self::grid_ref_at(terminal, top, 0)?;
-        let end_gref = Self::grid_ref_at(terminal, bottom, cols.saturating_sub(1))?;
-        let selection = Selection::new(terminal, start_gref, end_gref, SELECTION_RECTANGLE);
-        Self::installed_bounds(terminal, selection)
+        Some(((top, 0), (bottom, cols.saturating_sub(1))))
     }
 
     /// 查询某网格单元处的 OSC 8 超链接 URI（等价 termux `TerminalView` 的

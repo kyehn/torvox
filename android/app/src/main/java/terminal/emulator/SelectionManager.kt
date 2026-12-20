@@ -348,6 +348,53 @@ internal class SelectionManager(
         }
     }
 
+    /**
+     * 当前选区可语义扩选时的目标边界（`[startRow, startCol, endRow, endCol]`）。
+     *
+     * 开关关闭、仅粘贴选区、无选区或落点不在语义区域时返回 null；选区已等于目标边界
+     * 也返回 null，避免重复出现点击无效的「扩选」按钮。查询只读边界，不安装选区。
+     */
+    fun semanticExpansionBounds(): IntArray? {
+        val bridge = runtime.bridge() ?: return null
+        if (!bridge.osc133SemanticPrompt) return null
+        val selection = terminalState.value.selection
+        if (!selection.active || selection.pasteOnly) return null
+        val start = selection.start ?: return null
+        val end = selection.end ?: return null
+        val bounds = bridge.semanticSelectionBounds(start.row, start.col) ?: return null
+        if (bounds.size != SELECTION_BOUNDS_LENGTH) {
+            LogUtil.warn("SelectionManager", "semanticSelectionBounds: unexpected size ${bounds.size}")
+            return null
+        }
+        val current = selectionEndpoints(start, end)
+        if (current.startRow == bounds[0] &&
+            current.startCol == bounds[1] &&
+            current.endRow == bounds[2] &&
+            current.endCol == bounds[3]
+        ) {
+            return null
+        }
+        return bounds
+    }
+
+    /** 把当前选区扩到 [bounds] 覆盖的用户输入或命令输出区域；选区变化后重取文本。 */
+    fun expandSelectionToSemanticRegion(bounds: IntArray) {
+        if (bounds.size != SELECTION_BOUNDS_LENGTH) {
+            LogUtil.warn("SelectionManager", "expandSelectionToSemanticRegion: unexpected size ${bounds.size}")
+            return
+        }
+        val selectionState =
+            SelectionState(
+                active = true,
+                dragging = false,
+                start = SelectionAnchor(row = bounds[0], col = bounds[1]),
+                end = SelectionAnchor(row = bounds[2], col = bounds[3]),
+            )
+        val text = extractSelectedText(selectionState)
+        terminalState.update { it.copy(selection = selectionState.copy(selectedText = text)) }
+        syncSelectionToNative()
+    }
+
     fun selectAll() {
         // 上游 select_all：整个内容（回滚 + 视口）一次派生，native 侧已
         // 安装为终端选区，Kotlin 只消费回传的有序界限（不含尾部空行）。

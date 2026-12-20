@@ -103,13 +103,11 @@ impl super::GhosttyTerminal {
                     "semantic prompt rows response send failed",
                 );
             }
-            Query::ExpandSemanticSelection { row, col, tx } => {
-                let bounds = Self::expand_semantic_selection_impl(terminal, row, col);
-                selection_installed = bounds.is_some();
+            Query::SemanticSelectionBounds { row, col, tx } => {
                 try_send(
                     &tx,
-                    bounds,
-                    "expand semantic selection response send failed",
+                    Self::semantic_selection_bounds_impl(terminal, row, col),
+                    "semantic selection bounds response send failed",
                 );
             }
             Query::RenderCursor(tx) => {

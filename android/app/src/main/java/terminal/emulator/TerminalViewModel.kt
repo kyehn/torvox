@@ -227,6 +227,12 @@ constructor(
      */
     fun selectionTextForAction(): String = selectionManager.resolvedSelectionText()
 
+    /** 当前选区的语义扩选目标边界；开关关闭或不可扩选时 null。 */
+    fun semanticExpansionBounds(): IntArray? = selectionManager.semanticExpansionBounds()
+
+    /** 将当前选区扩到给定语义区段。 */
+    fun expandSelectionToSemanticRegion(bounds: IntArray) = selectionManager.expandSelectionToSemanticRegion(bounds)
+
     fun clearSelection() = selectionManager.clearSelection()
 
     fun shareSelection() = selectionManager.shareSelection()

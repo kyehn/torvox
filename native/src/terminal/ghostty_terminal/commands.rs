@@ -23,8 +23,6 @@ pub enum ViewportTarget {
     Bottom,
     /// 按增量滚动（向上为负）。
     Delta(isize),
-    /// 相对当前视口按语义提示行数滚动（负向历史、正向活动区）。
-    PromptDelta(isize),
 }
 
 /// 调用方发往 VT 线程的命令，按序处理。
@@ -147,13 +145,13 @@ pub enum Query {
         /// 提示行号回传通道；备用屏恒为空。
         tx: Sender<Vec<u32>>,
     },
-    /// 从长按单元格扩展到同一语义内容区段的绝对行区间，并安装选区。
-    ExpandSemanticSelection {
+    /// 从落点扩展到同一语义内容区段的绝对行区间（不安装选区）。
+    SemanticSelectionBounds {
         /// 长按落点网格行。
         row: u32,
         /// 长按落点网格列。
         col: u32,
-        /// 安装后的有序边界；落点不在可扩选区域时为 None。
+        /// 有序区段边界；落点不在可扩选区域时为 None。
         tx: Sender<Option<((u32, u32), (u32, u32))>>,
     },
     /// 读取指定行的文本。

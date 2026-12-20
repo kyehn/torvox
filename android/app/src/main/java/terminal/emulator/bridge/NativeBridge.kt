@@ -412,9 +412,9 @@ object NativeBridge {
     @JvmStatic external fun semanticPromptRows(sessionId: Long): IntArray?
 
     /**
-     * 从长按落点扩展到同一 cell 级语义区段并安装选区，回传与失败语义同 [selectWordAt]。
+     * 查询落点所属语义区段边界（不安装选区），回传格式与失败语义同 [selectWordAt]。
      */
-    @JvmStatic external fun expandSemanticSelection(sessionId: Long, row: Int, col: Int): IntArray?
+    @JvmStatic external fun semanticSelectionBounds(sessionId: Long, row: Int, col: Int): IntArray?
 
     /** 网格单元格处的 OSC 8 超链接 URI（row 0 = 回滚顶部），无则返回 null。 */
     @JvmStatic external fun hyperlinkAt(sessionId: Long, row: Int, col: Int): String?

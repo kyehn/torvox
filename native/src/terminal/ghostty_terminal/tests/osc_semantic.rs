@@ -1,4 +1,4 @@
-//! OSC 133 语义提示：行号探测、语义区段扩选与 PromptDelta 跳转。
+//! OSC 133 语义提示：行号探测与语义区段边界查询。
 
 use super::*;
 
@@ -37,34 +37,38 @@ fn semantic_prompt_rows_track_primary_screen_and_eviction() {
     terminal_under_test.flush();
     assert_eq!(terminal_under_test.semantic_prompt_rows().len(), 2);
 
-    // 两条提示都被新输出推出回滚容量后，查询不得返回陈旧行号。上游按 ~400KB 页
-    // 整页修剪（20 列下首剪实测在 ~2400 行处），写入量必须跨过首剪点；分块入队
-    // 避免命令通道满时被丢弃，排空一次即可让后续查询看到全部已处理字节。
-    for _ in 0..8 {
-        terminal_under_test.vt_write((0..400).map(|_| "x\r\n").collect::<String>().as_bytes());
-    }
-    terminal_under_test.flush();
-    let after_overflow = terminal_under_test.semantic_prompt_rows();
+    // 一次性写入整段流，跨过上游按页修剪的阈值；随后必须确认排空完成，
+    // 否则查询看到的只是处理到一半的中间状态（行号仍对应未回收的旧页）。
+    // 80 列缩短每页行数、800 行足以淘汰旧页，比窄网格的数千行明显更快。
+    let mut overflow_terminal = GhosttyTerminal::new(3, 80, 20).expect("terminal");
+    overflow_terminal.vt_write(SEMANTIC_TRANSCRIPT);
+    assert!(overflow_terminal.flush_with_timeout(std::time::Duration::from_secs(30)));
+    assert_eq!(overflow_terminal.semantic_prompt_rows().len(), 2);
+    let overflow: String = (0..800).map(|_| "x\r\n").collect();
+    overflow_terminal.vt_write(overflow.as_bytes());
+    assert!(
+        overflow_terminal.flush_with_timeout(std::time::Duration::from_secs(30)),
+        "overflow write must drain within the test deadline"
+    );
+    let after_overflow = overflow_terminal.semantic_prompt_rows();
     assert!(
         after_overflow.is_empty(),
-        "evicted prompt rows must not remain queryable: {:?} rows={} scrollback={}",
-        after_overflow,
-        terminal_under_test.semantic_prompt_rows().len(),
-        terminal_under_test.scrollback_length()
+        "evicted prompt rows must not remain queryable: {:?}",
+        after_overflow
     );
 
-    terminal_under_test.vt_write(b"\x1b]133;A\x07fresh");
-    terminal_under_test.flush();
-    let prompts = terminal_under_test.semantic_prompt_rows();
+    overflow_terminal.vt_write(b"\x1b]133;A\x07fresh");
+    assert!(overflow_terminal.flush_with_timeout(std::time::Duration::from_secs(30)));
+    let prompts = overflow_terminal.semantic_prompt_rows();
     assert_eq!(prompts.len(), 1, "fresh prompt expected: {prompts:?}");
     assert_eq!(
-        terminal_under_test.read_line_text(prompts[0]).as_deref(),
+        overflow_terminal.read_line_text(prompts[0]).as_deref(),
         Some("fresh")
     );
 }
 
 #[test]
-fn expand_semantic_selection_covers_input_and_output_regions() {
+fn semantic_selection_bounds_covers_input_and_output_regions() {
     let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
     terminal_under_test.vt_write(SEMANTIC_TRANSCRIPT);
     terminal_under_test.flush();
@@ -73,7 +77,7 @@ fn expand_semantic_selection_covers_input_and_output_regions() {
     // out1 行=scrollback+2、out2 行=scrollback+3、$ ls 行=scrollback+4。
     let top = terminal_under_test.scrollback_length();
     let input_bounds = terminal_under_test
-        .expand_semantic_selection(top, 3)
+        .semantic_selection_bounds(top, 3)
         .expect("input cell should expand");
     assert_eq!(input_bounds, ((top, 0), (top + 1, 19)));
     let input_text = terminal_under_test.selection_text(input_bounds.0, input_bounds.1);
@@ -84,7 +88,7 @@ fn expand_semantic_selection_covers_input_and_output_regions() {
     );
 
     let output_bounds = terminal_under_test
-        .expand_semantic_selection(top + 3, 0)
+        .semantic_selection_bounds(top + 3, 0)
         .expect("output cell should expand");
     assert_eq!(output_bounds, ((top + 2, 0), (top + 3, 19)));
     let output_text = terminal_under_test.selection_text(output_bounds.0, output_bounds.1);
@@ -93,52 +97,18 @@ fn expand_semantic_selection_covers_input_and_output_regions() {
 
     // 提示符单元格本身不是可扩选区域。
     assert_eq!(
-        terminal_under_test.expand_semantic_selection(top, 0),
+        terminal_under_test.semantic_selection_bounds(top, 0),
         None,
         "prompt cell must not expand"
     );
 }
 
 #[test]
-fn expand_semantic_selection_is_none_on_alternate_screen() {
+fn semantic_selection_bounds_is_none_on_alternate_screen() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 20, 100).expect("terminal");
     terminal_under_test.vt_write(SEMANTIC_TRANSCRIPT);
     terminal_under_test.vt_write(b"\x1b[?1049h\x1b]133;A\x07alt");
     terminal_under_test.flush();
     let row = terminal_under_test.scrollback_length();
-    assert_eq!(terminal_under_test.expand_semantic_selection(row, 1), None);
-}
-
-#[test]
-fn prompt_delta_scrolls_between_prompts_and_clamps() {
-    let mut terminal_under_test = GhosttyTerminal::new(2, 80, 100).expect("terminal");
-    terminal_under_test.vt_write(
-        b"\x1b]133;P;k=i\x07p1\r\n\
-          \x1b]133;B\x07cmd1\r\n\
-          \x1b]133;C\x07out1\r\n\
-          \x1b]133;P;k=i\x07p2\r\n\
-          \x1b]133;B\x07cmd2\r\n\
-          \x1b]133;C\x07out2\r\n\
-          \x1b]133;P;k=i\x07p3\r\n\
-          \x1b]133;B\x07cmd3\r\n\
-          \x1b]133;C\x07out3\r\n\
-          \x1b]133;P;k=i\x07p4",
-    );
-    terminal_under_test.flush();
-    let _ = terminal_under_test.receive_cell_data();
-
-    assert!(terminal_under_test.scroll_viewport(ViewportTarget::PromptDelta(-1)));
-    terminal_under_test.flush();
-    await_pushed_frame(&mut terminal_under_test, "prompt delta backward");
-    assert!(terminal_under_test.read_visible_text().starts_with("p3"));
-
-    assert!(terminal_under_test.scroll_viewport(ViewportTarget::PromptDelta(-100)));
-    terminal_under_test.flush();
-    await_pushed_frame(&mut terminal_under_test, "prompt delta clamp top");
-    assert!(terminal_under_test.read_visible_text().starts_with("p1"));
-
-    assert!(terminal_under_test.scroll_viewport(ViewportTarget::PromptDelta(1)));
-    terminal_under_test.flush();
-    await_pushed_frame(&mut terminal_under_test, "prompt delta forward");
-    assert!(terminal_under_test.read_visible_text().starts_with("p2"));
+    assert_eq!(terminal_under_test.semantic_selection_bounds(row, 1), None);
 }
