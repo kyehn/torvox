@@ -110,6 +110,18 @@ impl super::GhosttyTerminal {
                     "semantic selection bounds response send failed",
                 );
             }
+            Query::GetColors(tx) => {
+                // 与 RenderCursor 同理：只更新渲染快照读调色板，不构建单元格数据。
+                // 快照里的颜色是主题与 colors.properties 覆盖合并后的**实际**调色板，
+                // Kotlin 侧不持有主题色副本。
+                let (render_state, _, _, _, _) = extractors.parts();
+                let colors = render_state
+                    .update(terminal)
+                    .ok()
+                    .and_then(|snapshot| snapshot.colors().ok())
+                    .map(format_kitty_colors);
+                try_send(&tx, colors, "get colors response send failed");
+            }
             Query::RenderCursor(tx) => {
                 // 只更新快照取光标视口，**不**走 build_cell_data：本查询要的只是
                 // (row, col) 与可见性，而 build_cell_data 会把整张网格逐行抽一遍、
@@ -459,4 +471,22 @@ impl super::GhosttyTerminal {
             Some(trimmed)
         }
     }
+}
+
+/// 把渲染快照的调色板格式化为 kitty `get-colors` 的行格式（`key #rrggbb`）。
+///
+/// 256 色全量输出：客户端按同名键读取，缺项会被当成未设置。
+fn format_kitty_colors(colors: libghostty_vt::render::Colors) -> String {
+    let line = |key: &str, color: libghostty_vt::color::Rgb| {
+        format!("{key} #{:02x}{:02x}{:02x}\n", color.r, color.g, color.b)
+    };
+    let mut out = line("background", colors.background);
+    out.push_str(&line("foreground", colors.foreground));
+    if let Some(cursor) = colors.cursor {
+        out.push_str(&line("cursor", cursor));
+    }
+    for (index, color) in colors.palette.iter().enumerate() {
+        out.push_str(&line(&format!("color{index}"), *color));
+    }
+    out
 }

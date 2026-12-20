@@ -886,6 +886,9 @@ class Bridge(private val config: TerminalConfig) {
 
     fun getTerminalText(): String? = onQuery("getTerminalText", null) { NativeBridge.getTerminalText(sessionId) }
 
+    /** 当前终端调色板（kitty `get-colors` 行格式）；查询失败时为 null。 */
+    fun terminalColors(): String? = onQuery("terminalColors", null) { NativeBridge.getTerminalColors(sessionId) }
+
     /**
      * 当前可见视口的文本（视口行数行；视口上滚时含回滚区露出的行）。
      *

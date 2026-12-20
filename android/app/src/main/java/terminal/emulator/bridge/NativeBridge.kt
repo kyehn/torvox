@@ -119,6 +119,9 @@ object NativeBridge {
     /** 向会话 shell 进程组发送信号；未知会话抛 `IllegalStateException`，返回是否送达。 */
     @JvmStatic external fun sessionSignal(sessionId: Long, signal: Int): Boolean
 
+    /** 当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）；查询失败返回 null。 */
+    @JvmStatic external fun getTerminalColors(sessionId: Long): String?
+
     /** 按 ID 销毁会话，成功返回 true。 */
     @JvmStatic external fun destroySession(sessionId: Long): Boolean
 

@@ -1445,7 +1445,9 @@ constructor(
             }
         }
 
-        override fun colors(configured: Boolean): String = throw KittyRemoteException("get-colors 暂不支持：主题颜色尚未暴露给远程控制")
+        override fun colors(configured: Boolean): String = // 应用只有一份实际调色板（主题 + colors.properties 覆盖由上游合并）；
+            // 运行期经 OSC 4/10/11 的临时改写不单独区分，configured 与实际上限同源。
+            runtime.bridge()?.terminalColors() ?: throw KittyRemoteException("没有活动会话")
     }
 
     /** 按开关启停监听端；地址只在监听成功时交给运行期，避免会话拿到连不上的 socket。 */

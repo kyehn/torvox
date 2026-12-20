@@ -404,6 +404,29 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_session
     })
 }
 
+/// 返回当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）。
+///
+/// 色值来自渲染快照：主题与 `colors.properties` 覆盖由上游合并，Kotlin 侧不持有副本。
+/// 会话不存在或查询失败时返回 null。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerminalColors<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+) -> jstring {
+    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        let Some(query_tx) = session_query_channel(session_id as u64) else {
+            return Ok(std::ptr::null_mut());
+        };
+        match crate::terminal::ghostty_terminal::GhosttyTerminal::colors_on(&query_tx) {
+            Some(text) => string_to_jstring(env, &text),
+            None => std::ptr::null_mut(),
+        }
+    })
+}
+
 /// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<

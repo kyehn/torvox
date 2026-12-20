@@ -164,6 +164,9 @@ pub enum Query {
     /// 经 `build_cell_data` 读取的光标视口 (row, col)，即渲染线程消费的同一数据源，
     /// 可断言与 GPU 绘制一致的坐标。光标隐藏或构建失败时为 None。
     RenderCursor(Sender<Option<(u32, u32)>>),
+    /// 当前终端调色板（主题与 `colors.properties` 覆盖合并后的实际颜色），
+    /// 按 kitty `get-colors` 的 `key #rrggbb` 行格式返回；查询失败时为 None。
+    GetColors(Sender<Option<String>>),
     /// 读取视口内的全部文本。
     ReadVisibleText(Sender<String>),
     /// 视口 + 回滚区以换行拼接的全量文本。仅读 codepoint，不构建前景/背景/下划线

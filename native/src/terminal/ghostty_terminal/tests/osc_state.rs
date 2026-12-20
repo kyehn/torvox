@@ -105,3 +105,35 @@ fn theme_brightness_change_is_reported_when_mode_2031_is_set() {
         "light theme must be reported as light (997;2), got {report:?}"
     );
 }
+
+/// kitty `get-colors` 查询：调色板来自渲染快照（主题与 `colors.properties` 覆盖
+/// 合并后的单一来源），而不是 Kotlin 侧另存的副本。
+#[test]
+fn colors_query_reports_the_effective_palette() {
+    let terminal_under_test = terminal();
+    let colors = terminal_under_test
+        .colors()
+        .expect("colors query must answer");
+    let palette = &theme().palette;
+    let expected_background = format!(
+        "background #{:02x}{:02x}{:02x}",
+        palette.background.r, palette.background.g, palette.background.b
+    );
+    assert!(
+        colors.lines().any(|line| line == expected_background),
+        "background line {expected_background:?} missing from {colors:?}"
+    );
+    assert!(colors.lines().any(|line| line.starts_with("foreground #")));
+    assert!(
+        colors.lines().any(|line| line.starts_with("cursor #")),
+        "默认主题有光标色，必须上报"
+    );
+    assert_eq!(
+        colors
+            .lines()
+            .filter(|line| line.starts_with("color"))
+            .count(),
+        256,
+        "256 色全量输出，客户端据同名键读取"
+    );
+}

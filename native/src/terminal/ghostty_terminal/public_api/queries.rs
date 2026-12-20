@@ -158,6 +158,16 @@ impl GhosttyTerminal {
         )
     }
 
+    /// 当前终端调色板（kitty `get-colors` 行格式）；查询失败时为 None。
+    pub fn colors(&self) -> Option<String> {
+        Self::colors_on(&self.query_tx)
+    }
+
+    /// [`Self::colors`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
+    pub(crate) fn colors_on(query_tx: &Sender<Query>) -> Option<String> {
+        Self::query_on(query_tx, Query::GetColors, None, "colors")
+    }
+
     /// 回滚区行数；查询失败时回退为 0。
     pub fn scrollback_length(&self) -> u32 {
         Self::scrollback_length_on(&self.query_tx)
