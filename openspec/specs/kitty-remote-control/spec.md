@@ -81,11 +81,32 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
 
-`send-text` MUST 接受官方客户端的 `data` 字段（`text:` 前缀为 UTF-8 文本、`base64:` 前缀为标准 base64，非法 base64 MUST 报错）；`bracketed_paste` 为 `auto` 或 `enable` 时 MUST 交给上游粘贴编码器，由其按终端模式 2004 的活体状态决定是否包裹。
+`launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
+
+#### Scenario: 写入命令按窗口寻址
+
+- **WHEN** 客户端请求 `send-key` 且 `match` 为 `id:<窗口 id>`
+- **THEN** 只有该会话的 PTY 收到按键编码
+
+### Requirement: send-text 的数据编码
+
+`send-text` MUST 接受官方客户端的 `data` 字段：`text:` 前缀为 UTF-8 文本、`base64:` 前缀为标准 base64，非法 base64 MUST 报错。其他前缀（如广播会话的 `session:`）MUST 明确拒绝，MUST NOT 当作普通文本写入。
+
+`bracketed_paste` 为 `auto` 或 `enable` 时 MUST 交给上游粘贴编码器，由其按终端模式 2004 的活体状态决定是否包裹。
+
+#### Scenario: 未知 data 前缀
+
+- **WHEN** 客户端发送 `data` 为 `session:start`
+- **THEN** 响应为 `ok=false`，且没有字节写入任何 PTY
+
+### Requirement: scroll-window 的数量单位
 
 `scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。`start`／`end` MUST 滚到顶/底。
 
-`launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
+#### Scenario: 按页滚动
+
+- **WHEN** 客户端请求 `amount` 为 `[2, "p"]` 且会话视口为 24 行
+- **THEN** 视口向下滚动 48 行
 
 #### Scenario: 发送按键
 
