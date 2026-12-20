@@ -65,3 +65,16 @@
 - **`ViewportTarget::PromptDelta` 无消费者，已移除。** 本仓视口滚动的真源在 Kotlin 侧（`TerminalSurface.scrollOffset`，即运行时 `activeSessionScrollOffset`）；`Command::ScrollViewport` 只被渲染折算路径使用（Kotlin 设偏移 → native 按增量重定位视口），并不存在独立的「滚动意图」入口。跳转因此复用 Kotlin 既有 `scrollToRow`（视口顶行 = 回滚长度 − 偏移），不新增命令变体。
 - **扩选改为纯边界查询。** `SemanticSelectionBounds` 只返回 `[startRow, startCol, endRow, endCol]`，不安装选区；Kotlin 经既有 `SetSelection` 同步路径安装并重取文本。查询无副作用，长按菜单可先取边界决定是否显示「扩选」，且当前选区已等于目标边界时不显示。
 - **探测刷新与显隐。** `SemanticPromptRows` 结果在滚动静默后经 120ms 防抖重查（回滚修剪会让陈旧行号失效）；跳转按钮显隐判据为 `scrollOffset > 0` 且提示行非空，备用屏查询恒空故不出现。
+
+## 设备实测（2026-12-20，emulator-5554 / Android 15 x86_64）
+
+- 构建与安装：`scripts/build-android-libs.nu x86_64` 后 `assembleDebug`，`adb install` 成功，应用可启动并建立会话。
+- 开关：设置页「OSC 133 semantic prompts」默认关闭，开启后新建会话生效；关闭的会话不出现任何语义 UI。
+- 跳转按钮：在终端内注入两轮 `133;A/B/C` 并追加 120 行填充产生回滚，向上滚动后右下角出现
+  `SemanticPromptJumpButtons`；它位于修饰键栏之上，并随输入法隐藏与栏一起上移（y=201 → 436）。
+  相邻目标随视口移动正确翻转：位于两条提示之间时上/下均可用；跳到最旧提示后「上一条」变
+  disabled；在最新提示处「下一条」为 disabled。
+- 文本搜索与该覆盖层共存：搜索 `out1` 命中 2 处、`filler-60` 命中 1 处，跳转后按钮仍正确刷新。
+- 长按「扩选」未能在设备上脚本化验证：adb 注入的长按在终端单元格上不稳定（偶发只出现 Paste
+  菜单，多数无菜单）。扩选边界的 native 查询已由 Rust 测试覆盖（输入区、输出区、备用屏），
+  菜单项只是 `semanticExpansionBounds() != null` 时的条件挂载。
