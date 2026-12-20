@@ -1422,12 +1422,16 @@ constructor(
             if (windowTitle != null || tabTitle != null) {
                 throw KittyRemoteException("launch 的标题字段不受支持：终端标题由程序经 OSC 0/2 设置")
             }
-            if (keepFocus) throw KittyRemoteException("launch 的 keep_focus 暂不支持")
             // args 是 argv：逐项按 shell 规则引用后交给既有的启动入口解析，
             // 语义与直接 exec 一致（不经中间 shell 解释）。空 args 用默认入口。
             val shellCommand = args.takeIf { it.isNotEmpty() }?.joinToString(" ") { InputMedia.shellQuote(it) }
+            val previousActive = runtime.state.value.activeSessionId
             val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env)
                 ?: throw KittyRemoteException("新建会话失败")
+            // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
+            if (keepFocus && previousActive != 0L && previousActive != newSessionId) {
+                switchSessionAwait(previousActive)
+            }
             return runtime.kittyWindows().firstOrNull { it.sessionId == newSessionId }?.windowId
                 ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")
         }

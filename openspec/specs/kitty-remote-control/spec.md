@@ -77,7 +77,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 写入与控制命令
 
-写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd` 与 `env` 字段。
+写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env` 与 `keep_focus` 字段。
 
 `send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
 
@@ -95,7 +95,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
 
-`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env` MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键；空键、含 `=` 的键或含换行的键值 MUST 明确拒绝。标题字段、`keep_focus`、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
+`launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径 MUST 明确拒绝（它相对的不是发起请求的 shell 的 cwd）。`env` MUST 追加到新会话的子进程环境，同名时 MUST 覆盖内建值且不留下重复键；空键、含 `=` 的键或含换行的键值 MUST 明确拒绝。`keep_focus` 为真时新会话建出后 MUST 把活动会话切回启动前的那个。标题字段、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
 
 #### Scenario: 设置标题被拒绝
 
@@ -107,9 +107,14 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 客户端请求 `launch` 且带绝对路径 `cwd` 与 `env`
 - **THEN** 新会话以该目录启动，其 shell 环境含请求的变量（同名内建值被覆盖）
 
+#### Scenario: launch 的 keep_focus
+
+- **WHEN** 客户端请求 `launch` 且 `keep_focus` 为真
+- **THEN** 新会话建出并返回其窗口 id，活动会话仍是启动前的那个
+
 #### Scenario: launch 的未接入字段
 
-- **WHEN** 客户端请求 `launch` 且带 `keep_focus`
+- **WHEN** 客户端请求 `launch` 且带 `wait_for_child_to_exit`
 - **THEN** 响应为 `ok=false`，错误说明该字段暂不支持，且不新建会话
 
 ### Requirement: 备用屏文本的可得性
