@@ -1602,7 +1602,9 @@ constructor(
     private fun processCwd(pid: Long): String {
         if (pid <= 0L) return ""
         return try {
-            File("/proc/$pid/cwd").canonicalPath
+            // toRealPath 解析符号链接且目标不存在时抛错；canonicalPath 对已消失的
+            // 进程会原样返回 `/proc/<pid>/cwd`，把无效路径当成真实 cwd 上报。
+            File("/proc/$pid/cwd").toPath().toRealPath().toString()
         } catch (error: IOException) {
             ""
         }
