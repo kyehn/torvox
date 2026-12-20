@@ -10,6 +10,24 @@ use super::{
 // JNI 导出：initSession
 // ══════════════════════════════════════════════════════════════════════════
 
+/// 解析远程控制附加环境变量：换行分隔的 `KEY=VALUE`，空行忽略，非法行记警告后跳过。
+///
+/// 值可含 `=`（按首个 `=` 切分）。Kotlin 侧已拒绝换行与空键，这里仍逐行校验，
+/// 避免一条坏行让整组变量悄悄丢失。
+fn parse_extra_env(encoded: &str) -> Vec<(String, String)> {
+    encoded
+        .lines()
+        .filter(|line| !line.is_empty())
+        .filter_map(|line| match line.split_once('=') {
+            Some((key, value)) if !key.is_empty() => Some((key.to_string(), value.to_string())),
+            _ => {
+                log::warn!("initSession: ignoring malformed extra env line");
+                None
+            }
+        })
+        .collect()
+}
+
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_initSession(
     mut unowned_env: EnvUnowned<'_>,
@@ -23,6 +41,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_initSes
     scrollback_lines: jint,
     kitty_listen_on: JString<'_>,
     kitty_window_id: jlong,
+    extra_env: JString<'_>,
 ) -> jlong {
     jni_export_guard!(&mut unowned_env, 0, |env| {
         init_session_inner(
@@ -36,6 +55,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_initSes
             scrollback_lines,
             kitty_listen_on,
             kitty_window_id,
+            extra_env,
         )
     })
 }
@@ -77,6 +97,7 @@ pub(super) fn init_session_inner(
     scrollback_lines: jint,
     kitty_listen_on: JString<'_>,
     kitty_window_id: jlong,
+    extra_env: JString<'_>,
 ) -> jlong {
     let Ok(rows) = u32::try_from(rows) else {
         let _ = env.throw_new(
@@ -127,6 +148,9 @@ pub(super) fn init_session_inner(
     else {
         return 0;
     };
+    let Some(extra_env) = read_jni_string(env, &extra_env, "initSession", "extraEnv") else {
+        return 0;
+    };
     // kitty Remote Control 的两项必须成对：地址为空或窗口 id 非正即开关关闭，
     // 半开状态是 Kotlin 侧的编程错误，记警告并整体关闭（不让子进程拿到半套变量）。
     let mut kitty_listen_on = if kitty_listen_on.is_empty() {
@@ -159,6 +183,7 @@ pub(super) fn init_session_inner(
         },
         kitty_listen_on,
         kitty_window_id,
+        extra_env: parse_extra_env(&extra_env),
     };
 
     // 回滚行数来自 `termux.properties` 的 `terminal-transcript-rows`（Kotlin 侧已按
@@ -354,3 +379,29 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_resetTe
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use super::parse_extra_env;
+
+    #[test]
+    fn extra_env_parses_key_value_lines() {
+        assert_eq!(
+            parse_extra_env("A=1\nB=x=y\n\n"),
+            vec![
+                ("A".to_string(), "1".to_string()),
+                // 值里的 `=` 保留：按首个 `=` 切分。
+                ("B".to_string(), "x=y".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn extra_env_skips_malformed_lines() {
+        assert_eq!(
+            parse_extra_env("NOVALUE\n=empty-key\nOK=2"),
+            vec![("OK".to_string(), "2".to_string())],
+            "坏行只丢自己，不得带走同组的其余变量"
+        );
+    }
+}

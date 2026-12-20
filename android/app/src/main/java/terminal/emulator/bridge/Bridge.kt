@@ -45,6 +45,8 @@ data class TerminalConfig(
     val kittyListenOn: String = "",
     /** kitty Remote Control 窗口 id；0 表示开关关闭。 */
     val kittyWindowId: Long = 0L,
+    /** 远程控制显式请求的附加环境变量（kitty `launch --env`），覆盖同名的内建变量。 */
+    val extraEnv: Map<String, String> = emptyMap(),
 )
 
 /**
@@ -171,6 +173,8 @@ class Bridge(private val config: TerminalConfig) {
                 config.scrollbackLines,
                 config.kittyListenOn,
                 config.kittyWindowId,
+                // 键值已在校验处拒绝空键、`=` 与换行，换行分隔可无损往返。
+                config.extraEnv.entries.joinToString("\n") { (key, value) -> "$key=$value" },
             )
         return sessionId
     }

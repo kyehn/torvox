@@ -111,6 +111,7 @@ object NativeBridge {
         scrollbackLines: Int,
         kittyListenOn: String,
         kittyWindowId: Long,
+        extraEnv: String,
     ): Long
 
     /** 会话 shell 子进程的 pid；未知会话抛 `IllegalStateException`。 */

@@ -488,6 +488,40 @@ fn build_env_adds_kitty_vars_only_when_enabled() {
 }
 
 #[test]
+fn build_env_appends_extra_vars_and_overrides_builtin() {
+    let mut env = ShellEnv::default();
+    env.kitty_listen_on = Some("unix:@terminal-1".to_string());
+    env.kitty_window_id = Some(7);
+    env.extra_env = vec![
+        ("REMOTE_VAR".to_string(), "42".to_string()),
+        ("KITTY_WINDOW_ID".to_string(), "99".to_string()),
+    ];
+    let result = super::env::build_env(&env);
+    let window_ids: Vec<&str> = result
+        .iter()
+        .filter(|(key, _)| key == "KITTY_WINDOW_ID")
+        .map(|(_, value)| value.as_str())
+        .collect();
+    assert_eq!(
+        window_ids,
+        vec!["99"],
+        "同名项必须只剩显式请求的那一条（覆盖内建值，不留重复键）"
+    );
+    assert!(
+        result
+            .iter()
+            .any(|(key, value)| key == "REMOTE_VAR" && value == "42"),
+        "附加变量必须进入子进程环境"
+    );
+    assert!(
+        result
+            .iter()
+            .any(|(key, value)| key == "KITTY_LISTEN_ON" && value == "unix:@terminal-1"),
+        "未被覆盖的内建变量保持原值"
+    );
+}
+
+#[test]
 fn base_env_is_minimal_set() {
     // 固定契约：宿主环境为空时 `base_env` 只产出 TERM/COLORTERM/LANG；
     // 无 PREFIX 时不产出 PREFIX/TMPDIR（规范未声明无引导程序会话的取值）。

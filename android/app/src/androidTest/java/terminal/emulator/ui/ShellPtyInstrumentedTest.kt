@@ -41,7 +41,12 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
     private fun appContext() = InstrumentationRegistry.getInstrumentation().targetContext
 
     /** 会话的工作目录（home）随回调传出：断言工作目录的用例需要它，不各自重算。 */
-    private fun withShellSession(kittyListenOn: String = "", kittyWindowId: Long = 0L, body: (Long, String) -> Unit) {
+    private fun withShellSession(
+        kittyListenOn: String = "",
+        kittyWindowId: Long = 0L,
+        extraEnv: String = "",
+        body: (Long, String) -> Unit,
+    ) {
         val context = appContext()
         val home =
             context.filesDir
@@ -59,6 +64,7 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
                 2000,
                 kittyListenOn,
                 kittyWindowId,
+                extraEnv,
             )
         assertTrue("原生会话创建失败", sessionId != 0L)
         // 输出泵：PTY→VT 由 pollEvent 驱动且仅泵活跃会话；切为活跃并在轮询中持续泵送。
@@ -248,6 +254,22 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
             assertTrue(
                 "关闭时不得出现任何 KITTY_* 值, 实际: ${text.takeLast(200)}",
                 text.contains("KITTY_ENV::"),
+            )
+        }
+    }
+
+    /** kitty `launch --env` 的附加变量必须真正进入子进程环境，且覆盖同名内建值。 */
+    @Test
+    fun extraEnvironmentVariablesReachTheShell() {
+        withShellSession(
+            kittyListenOn = "unix:@extra-env-test",
+            kittyWindowId = 42L,
+            extraEnv = "REMOTE_EXTRA=hello\nKITTY_WINDOW_ID=99",
+        ) { sessionId, _ ->
+            val text = shellLines(sessionId, "echo EXTRA:\$REMOTE_EXTRA:\$KITTY_WINDOW_ID:\$KITTY_LISTEN_ON")
+            assertTrue(
+                "附加变量注入且同名项覆盖内建值, 实际: ${text.takeLast(200)}",
+                text.contains("EXTRA:hello:99:unix:@extra-env-test"),
             )
         }
     }

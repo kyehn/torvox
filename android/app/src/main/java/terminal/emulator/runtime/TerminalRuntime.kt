@@ -1745,7 +1745,10 @@ constructor(
         height: Int,
         shell: String? = null,
         workingDirectory: String? = null,
-    ): Long = createSessionMutex.withLock { createSessionInner(surface, width, height, shell, workingDirectory) }
+        extraEnv: Map<String, String> = emptyMap(),
+    ): Long = createSessionMutex.withLock {
+        createSessionInner(surface, width, height, shell, workingDirectory, extraEnv)
+    }
 
     private suspend fun createSessionInner(
         surface: Surface,
@@ -1753,6 +1756,7 @@ constructor(
         height: Int,
         shell: String? = null,
         workingDirectory: String? = null,
+        extraEnv: Map<String, String> = emptyMap(),
     ): Long {
         if (starting) {
             LogUtil.warn(
@@ -1787,6 +1791,7 @@ constructor(
                     surfaceHeight = height,
                     syncGrid = false,
                     workingDirectory = workingDirectory,
+                    extraEnv = extraEnv,
                 )
             val bridge = spawned.bridge.also { createdBridge = it }
             nextId = spawned.sessionId
@@ -3088,6 +3093,7 @@ constructor(
         surfaceHeight: Int,
         syncGrid: Boolean,
         workingDirectory: String? = null,
+        extraEnv: Map<String, String> = emptyMap(),
     ): SpawnedSession {
         val configStartNs = System.nanoTime()
         val builtConfig =
@@ -3104,6 +3110,7 @@ constructor(
             builtConfig.copy(
                 kittyListenOn = listenOn,
                 kittyWindowId = if (listenOn.isEmpty()) 0L else nextKittyWindowId.getAndIncrement(),
+                extraEnv = extraEnv,
             )
         LogUtil.debug(
             "Runtime",

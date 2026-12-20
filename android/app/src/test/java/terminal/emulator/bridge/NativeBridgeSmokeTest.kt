@@ -80,6 +80,7 @@ class NativeBridgeSmokeTest {
                 scrollbackLines = 2000,
                 kittyListenOn = "",
                 kittyWindowId = 0L,
+                extraEnv = "",
             )
         assertTrue("initSession must return a positive session id, got $sessionId", sessionId > 0)
         try {

@@ -19,6 +19,9 @@ pub struct ShellEnv {
     pub kitty_listen_on: Option<String>,
     /// kitty Remote Control 的窗口 id（写入 `KITTY_WINDOW_ID`）。
     pub kitty_window_id: Option<u64>,
+    /// 远程控制显式请求的附加环境变量（kitty `launch --env`）：按用户给出的顺序追加，
+    /// 同名时覆盖内建值（见 `pty::env::build_env`）。默认为空。
+    pub extra_env: Vec<(String, String)>,
 }
 
 impl ShellEnv {
@@ -44,6 +47,7 @@ impl Default for ShellEnv {
             prefix: None,
             kitty_listen_on: None,
             kitty_window_id: None,
+            extra_env: Vec::new(),
         }
     }
 }
@@ -97,11 +101,16 @@ mod tests {
             prefix: Some("/custom/prefix".to_string()),
             kitty_listen_on: Some("unix:@terminal-1".to_string()),
             kitty_window_id: Some(7),
+            extra_env: vec![("REMOTE_VAR".to_string(), "42".to_string())],
         };
         assert_eq!(env.home, "/custom/home");
         assert_eq!(env.working_directory, "/custom/work");
         assert_eq!(env.prefix, Some("/custom/prefix".to_string()));
         assert_eq!(env.kitty_listen_on.as_deref(), Some("unix:@terminal-1"));
         assert_eq!(env.kitty_window_id, Some(7));
+        assert_eq!(
+            env.extra_env,
+            vec![("REMOTE_VAR".to_string(), "42".to_string())]
+        );
     }
 }

@@ -104,5 +104,11 @@ pub(super) fn build_env(env: &ShellEnv) -> Vec<(String, String)> {
         result.push(("KITTY_LISTEN_ON".to_string(), listen_on.clone()));
         result.push(("KITTY_WINDOW_ID".to_string(), window_id.to_string()));
     }
+    // 远程控制显式请求的附加变量（kitty `launch --env`）：后到者覆盖内建值，
+    // 并先删同名项——execve 环境里的重复键在 getenv 下行为依实现而定。
+    for (key, value) in &env.extra_env {
+        result.retain(|(existing, _)| existing != key);
+        result.push((key.clone(), value.clone()));
+    }
     result
 }
