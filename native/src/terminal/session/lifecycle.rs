@@ -198,7 +198,7 @@ impl Session {
     }
     /// 向会话的 shell 进程组发送信号（`signal-child` 用）。
     ///
-    /// 目标与退出路径同一判据（[exit_signal_target]）：优先整个前台进程组；
+    /// 目标与退出路径同一判据（`exit_signal_target`）：优先整个前台进程组；
     /// 子进程与宿主同组时退回子进程，避免把信号打到应用自身。返回信号是否送达；
     /// 目标已退出（ESRCH）不记警告。
     pub fn signal_child(&self, signal: i32) -> bool {
