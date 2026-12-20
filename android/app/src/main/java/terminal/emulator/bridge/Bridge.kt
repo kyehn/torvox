@@ -172,7 +172,8 @@ class Bridge(private val config: TerminalConfig) {
                 config.prefix,
                 config.scrollbackLines,
                 config.kittyListenOn,
-                config.kittyWindowId,
+                // 开关关闭时不注入窗口 id：两项成对，半开只会让原生侧记警告并整体关闭。
+                if (config.kittyListenOn.isEmpty()) 0L else config.kittyWindowId,
                 // 键值已在校验处拒绝空键、`=` 与换行，换行分隔可无损往返。
                 config.extraEnv.entries.joinToString("\n") { (key, value) -> "$key=$value" },
             )

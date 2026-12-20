@@ -3112,13 +3112,12 @@ constructor(
                 shell,
                 workingDirectoryOverride = workingDirectory,
             )
-        // kitty Remote Control：监听地址非空（开关开启且监听端已就位）时为会话分配不复用的
-        // 窗口 id，两项环境变量随 spawn 注入 shell；关闭时保持空串/0，子进程环境不带 KITTY_*。
-        val listenOn = kittyListenOn
+        // kitty Remote Control：窗口 id 恒分配且在应用生命周期内不复用，开关只管监听与
+        // KITTY_* 环境注入（见 Bridge.spawnTerminal）——先开会话再开开关时，ls 仍能看到它。
         val config =
             builtConfig.copy(
-                kittyListenOn = listenOn,
-                kittyWindowId = if (listenOn.isEmpty()) 0L else nextKittyWindowId.getAndIncrement(),
+                kittyListenOn = kittyListenOn,
+                kittyWindowId = nextKittyWindowId.getAndIncrement(),
                 extraEnv = extraEnv,
             )
         LogUtil.debug(

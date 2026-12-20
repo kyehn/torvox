@@ -10,7 +10,7 @@
 
 kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstract socket 上监听，并 MUST 让此后新建的会话环境带上 `KITTY_LISTEN_ON=unix:@<socket-name>` 与 `KITTY_WINDOW_ID=<window-id>`；关闭时 MUST NOT 监听，会话环境 MUST NOT 带任何 `KITTY_*` 变量。
 
-开关 MUST 在会话创建时生效：已有会话的环境不因切换开关而改变。`window-id` MUST 在应用生命周期内不复用。
+开关 MUST 在会话创建时生效：已有会话的环境不因切换开关而改变。`window-id` MUST 对每个会话恒分配，且在应用生命周期内不复用；开关只决定是否监听与是否注入 `KITTY_*`（先开会话再开开关时，`ls` 仍列出该会话，只是它没有环境变量）。
 
 #### Scenario: 开启后新会话可被发现
 
