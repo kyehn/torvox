@@ -27,6 +27,8 @@
     <string name="bootstrap_presets">预设</string>
     <string name="bootstrap_preset_termux">Termux 默认</string>
     <string name="bootstrap_preset_termux_desc">标准 Termux 引导程序</string>
+    <string name="bootstrap_preset_termux_pacman">Termux Pacman</string>
+    <string name="bootstrap_preset_termux_pacman_desc">使用 pacman 包管理器的 Termux</string>
     <string name="bootstrap_preset_nix">Nix-on-Droid</string>
     <string name="bootstrap_preset_nix_desc">Nix package manager on Android</string>
     <string name="bootstrap">引导程序</string>

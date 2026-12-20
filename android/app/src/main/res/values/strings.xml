@@ -27,6 +27,8 @@
     <string name="bootstrap_presets">Presets</string>
     <string name="bootstrap_preset_termux">Termux default</string>
     <string name="bootstrap_preset_termux_desc">Standard Termux bootstrap</string>
+    <string name="bootstrap_preset_termux_pacman">Termux Pacman</string>
+    <string name="bootstrap_preset_termux_pacman_desc">Termux with the pacman package manager</string>
     <string name="bootstrap_preset_nix">Nix-on-Droid</string>
     <string name="bootstrap_preset_nix_desc">Nix package manager on Android</string>
     <string name="bootstrap">Bootstrap</string>

@@ -189,3 +189,12 @@ Termux 官方在线预设 MUST 使用官方 `releases/latest` 发布渠道中与
 
 - **WHEN** debug 构建通过官方地址入口请求安装
 - **THEN** 地址校验与设置页使用同一个预设地址，发布更新不会使两处判断分叉
+
+### Requirement: Termux Pacman 预设跟随最新发布
+
+Termux Pacman 在线预设 MUST 使用 `termux-pacman/termux-packages` 的 `releases/latest` 发布渠道中与当前架构匹配的引导资产（`bootstrap-<arch>.zip`），MUST NOT 固定发布标签，地址 MUST 使用 HTTPS。
+
+#### Scenario: 选择 Termux Pacman 预设
+
+- **WHEN** 用户在受支持的架构上选择 Termux Pacman 预设
+- **THEN** 安装地址指向该渠道 `releases/latest` 下的对应架构资产，而非某个写死的发布标签

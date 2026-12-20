@@ -184,6 +184,20 @@ private fun BootstrapSection(
                     onUrlChanged(presetUrl)
                 },
             )
+            if (presetKind == BootstrapPreset.TERMUX) {
+                Spacer(modifier = Modifier.height(8.dp))
+                val pacmanUrl = TermuxBootstrap.pacmanDownloadUrl(detectDeviceArchitecture())
+                BootstrapPresetItem(
+                    label = stringResource(R.string.bootstrap_preset_termux_pacman),
+                    description = stringResource(R.string.bootstrap_preset_termux_pacman_desc),
+                    colors = PresetColors(accentColor, textColor, secondaryText),
+                    modifier = Modifier.testTag("BootstrapPreset_TermuxPacman"),
+                    onAction = {
+                        url = pacmanUrl
+                        onUrlChanged(pacmanUrl)
+                    },
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
         }

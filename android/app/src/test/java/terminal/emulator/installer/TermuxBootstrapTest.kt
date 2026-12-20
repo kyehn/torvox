@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
-/** Termux 官方预设必须始终经最新发布渠道下载对应架构资产。 */
+/** Termux 系预设（官方 apt 与 pacman）必须始终经最新发布渠道下载对应架构资产。 */
 class TermuxBootstrapTest {
 
     @Test
@@ -14,6 +14,17 @@ class TermuxBootstrapTest {
                 "https://github.com/termux/termux-packages/releases/latest/download/" +
                     "bootstrap-$architecture.zip",
                 TermuxBootstrap.downloadUrl(architecture),
+            )
+        }
+    }
+
+    @Test
+    fun `pacman preset uses the latest release asset for each supported architecture`() {
+        listOf("aarch64", "x86_64").forEach { architecture ->
+            assertEquals(
+                "https://github.com/termux-pacman/termux-packages/releases/latest/download/" +
+                    "bootstrap-$architecture.zip",
+                TermuxBootstrap.pacmanDownloadUrl(architecture),
             )
         }
     }
