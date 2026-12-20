@@ -504,6 +504,10 @@ fun TerminalScreen(
             // `AndroidView.factory` 只在视图创建时运行一次：直接捕获 showTextSearch 会让
             // 搜索打开后的手势滚动仍按创建时的 false 走，高亮镜像停在旧偏移。
             val showTextSearchState = rememberUpdatedState(showTextSearch)
+            // 开关关闭时滚动回调不得付出任何语义工作（查询或重组）：每事件都读运行期
+            // Bridge 会做一次注册表查找，故同样经 rememberUpdatedState 取组合期快照。
+            val semanticPromptEnabledState =
+                rememberUpdatedState(viewModel.runtime.bridge()?.osc133SemanticPrompt == true)
 
             LaunchedEffect(showTextSearch) {
                 if (showTextSearch) {
@@ -568,7 +572,13 @@ fun TerminalScreen(
             ) {
                 val surface = surfaceRef.value
                 val bridge = viewModel.runtime.bridge()
-                if (surface == null || bridge == null || !bridge.osc133SemanticPrompt) {
+                // 贴底时按钮必不显示（判据含 scrollOffset > 0），不查原生：
+                // 大量输出会反复触发本效果，逐次 O(回滚行) 扫描不可接受。
+                if (surface == null ||
+                    bridge == null ||
+                    !bridge.osc133SemanticPrompt ||
+                    surface.getScrollOffset() <= 0
+                ) {
                     semanticPromptRows = emptyList()
                     recomputeSemanticNavigation()
                     return@LaunchedEffect
@@ -764,8 +774,10 @@ fun TerminalScreen(
                                                 viewportScrollOffset.intValue = offset
                                             }
                                             viewModel.runtime.setScrollOffset(offset)
-                                            recomputeSemanticNavigation()
-                                            scheduleSemanticPromptRefresh()
+                                            if (semanticPromptEnabledState.value) {
+                                                recomputeSemanticNavigation()
+                                                scheduleSemanticPromptRefresh()
+                                            }
                                         }
                                         surface.onScrollingStateChanged = { isScrolling ->
                                             viewModel.runtime.setScrollGestureActive(isScrolling)
