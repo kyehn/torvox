@@ -13,6 +13,10 @@
 
 路径解析与写入 MUST 在 IO 线程完成，MUST NOT 阻塞拖放手势。
 
+跨应用拖放的 URI 读授权只在该手势期间有效：落下时 MUST 向系统请求
+（`Activity.requestDragAndDropPermissions`）并在复制结束后（含失败）释放，
+否则异步复制开始时授权可能已被撤销。
+
 实现：`TerminalSurface.onDragEvent` 只受理 `text/uri-list` 与 `image/*`，落下时经
 `TerminalViewModel.pasteDroppedUris` 进入 `SelectionManager`。
 

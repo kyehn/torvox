@@ -1,5 +1,6 @@
 package terminal.emulator.ui
 
+import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -1033,6 +1034,10 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
      * 只有 URI 列表与图片载荷被接收：`ACTION_DRAG_STARTED` 返回 false 时框架不再派发
      * 后续事件，纯文本拖放因此不会进入终端。路径解析与写入在 IO 线程完成（见
      * [terminal.emulator.SelectionManager.pasteDroppedUris]），拖放手势本身不被阻塞。
+     *
+     * 跨应用拖放的 URI 读取授权只在该手势期间有效，异步复制开始时可能已被撤销：
+     * 在放下时向系统请求，复制结束后释放。Robolectric 不模拟授权，只有设备上的
+     * 跨应用拖放才能验证这一步。
      */
     override fun onDragEvent(event: DragEvent): Boolean = when (event.action) {
         DragEvent.ACTION_DRAG_STARTED -> InputMedia.acceptsDrop(event.clipDescription)
@@ -1042,7 +1047,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
             if (host == null) {
                 LogUtil.warn(TAG, "拖放忽略: 终端未绑定会话")
             } else {
-                host.pasteDroppedUris(InputMedia.droppedUris(event.clipData))
+                val permissions = (context as? Activity)?.requestDragAndDropPermissions(event)
+                host.pasteDroppedUris(InputMedia.droppedUris(event.clipData)) {
+                    // release 与请求同在主线程语义下：回到视图线程再释放。
+                    if (permissions != null) post { permissions.release() }
+                }
             }
             true
         }

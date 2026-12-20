@@ -253,7 +253,8 @@ constructor(
     fun pasteFromClipboard() = selectionManager.pasteFromClipboard()
 
     /** 拖入的文件或图片转成输入路径写入终端。 */
-    fun pasteDroppedUris(uris: List<Uri>) = selectionManager.pasteDroppedUris(uris)
+    fun pasteDroppedUris(uris: List<Uri>, onFinished: () -> Unit = {}) =
+        selectionManager.pasteDroppedUris(uris, onFinished)
 
     /**
      * 共用的输入驱动滚动处理：任何用户输入都清除 SCROLL 锁；

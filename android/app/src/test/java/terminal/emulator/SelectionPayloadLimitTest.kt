@@ -22,6 +22,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import terminal.emulator.runtime.TerminalRuntime
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * 选区复制与分享的载荷上限。
@@ -120,6 +123,36 @@ class SelectionPayloadLimitTest {
 
         assertEquals(text, shared)
         assertTrue("完整文件不留下半个代理项", shared.startsWith("😀"))
+    }
+
+    @Test
+    fun `a dropped uri releases the drag permission when the paste completes`() {
+        val file = File.createTempFile("dropped", ".txt").apply { writeText("hi") }
+        val released = CountDownLatch(1)
+
+        managerWithText("").pasteDroppedUris(listOf(Uri.fromFile(file))) { released.countDown() }
+
+        assertTrue("复制结束后必须释放拖放授权", released.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `an unreadable dropped uri still releases the drag permission`() {
+        val released = CountDownLatch(1)
+
+        managerWithText("").pasteDroppedUris(listOf(Uri.parse("content://no-such-provider/item"))) {
+            released.countDown()
+        }
+
+        assertTrue("读取失败也必须释放拖放授权", released.await(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun `an empty drop releases the drag permission immediately`() {
+        var released = false
+
+        managerWithText("").pasteDroppedUris(emptyList()) { released = true }
+
+        assertTrue(released)
     }
 
     @Test

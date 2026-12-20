@@ -493,26 +493,39 @@ internal class SelectionManager(
         }
     }
 
-    /** 拖入的 URI 转为可读路径后按 shell 参数形式输入（DESIGN「拖入文件或剪贴板图片」）。 */
-    fun pasteDroppedUris(uris: List<Uri>) {
-        if (uris.isEmpty()) return
+    /**
+     * 拖入的 URI 转为可读路径后按 shell 参数形式输入（DESIGN「拖入文件或剪贴板图片」）。
+     *
+     * [onFinished] 在复制结束后（含失败）调用：调用方据此释放拖放手势的临时 URI 授权
+     * （`DragAndDropPermissions`）。授权只在该手势期间有效，异步复制开始时可能已撤销，
+     * 故必须在 ACTION_DROP 时请求、复制完成后再释放。
+     */
+    fun pasteDroppedUris(uris: List<Uri>, onFinished: () -> Unit = {}) {
+        if (uris.isEmpty()) {
+            onFinished()
+            return
+        }
         scope.launch(TerminalDispatchers.inputOutput) {
-            val paths = uris.mapNotNull { uri ->
-                try {
-                    InputMedia.resolveDroppedUri(context, uri)
-                } catch (error: IOException) {
-                    LogUtil.warn("SelectionManager", "拖入路径解析失败: ${error.javaClass.simpleName}")
-                    null
-                } catch (error: SecurityException) {
-                    LogUtil.warn("SelectionManager", "拖入内容读取被拒: ${error.javaClass.simpleName}")
-                    null
+            try {
+                val paths = uris.mapNotNull { uri ->
+                    try {
+                        InputMedia.resolveDroppedUri(context, uri)
+                    } catch (error: IOException) {
+                        LogUtil.warn("SelectionManager", "拖入路径解析失败: ${error.javaClass.simpleName}")
+                        null
+                    } catch (error: SecurityException) {
+                        LogUtil.warn("SelectionManager", "拖入内容读取被拒: ${error.javaClass.simpleName}")
+                        null
+                    }
                 }
+                if (paths.isEmpty()) {
+                    LogUtil.warn("SelectionManager", "拖放跳过: 无可用路径")
+                    return@launch
+                }
+                executePaste(paths.joinToString(" ") { InputMedia.shellQuote(it) })
+            } finally {
+                onFinished()
             }
-            if (paths.isEmpty()) {
-                LogUtil.warn("SelectionManager", "拖放跳过: 无可用路径")
-                return@launch
-            }
-            executePaste(paths.joinToString(" ") { InputMedia.shellQuote(it) })
         }
     }
 
