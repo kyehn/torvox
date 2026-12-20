@@ -328,6 +328,7 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private suspend fun launch(request: KittyRequest, cmd: String): JsonObject {
+        validateLaunchPayload(request.payload, cmd)
         val createdId =
             host.launch(
                 args = request.payload.stringList("args") ?: emptyList(),
@@ -354,11 +355,47 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         }
     }
 
+    /**
+     * `launch`／`new-window` 的字段校验：只放行已实现字段与官方客户端的默认值。
+     *
+     * 官方客户端每次都会带上 `type`、`dock_edge`、`dock_size`、`location`、
+     * `stdin_source`、`logo_alpha`、`os_window_state`（`new-window` 带 `window_type`），
+     * 默认值不请求任何额外行为，故放行；其余字段（`hold`、`copy_colors`、
+     * `stdin_source=@screen`、`type=tab` 等）我们无法兑现，静默忽略会让用户以为生效，
+     * 必须明确拒绝（REMOTE-CONTROL.md：未支持的字段返回明确错误）。
+     */
+    private fun validateLaunchPayload(payload: JsonObject, cmd: String) {
+        for ((field, value) in payload) {
+            if (field in LAUNCH_HONORED_FIELDS) continue
+            val tolerated = LAUNCH_DEFAULT_FIELDS[field]
+            val primitive = value as? JsonPrimitive
+            if (tolerated != null && primitive != null && primitive.content == tolerated) continue
+            throw KittyRemoteException("$cmd 的字段不受支持: $field")
+        }
+    }
+
     private companion object {
         /** 应用只对应一个 OS window。 */
         const val OS_WINDOW_ID = 1L
 
         /** `get-text` 的 extent 取值（REMOTE-CONTROL.md）。 */
         val TEXT_EXTENTS = setOf("screen", "all", "selection", "alternate", "alternate_scrollback", "last_cmd_output")
+
+        /** `launch`／`new-window` 中真正实现的字段。 */
+        val LAUNCH_HONORED_FIELDS =
+            setOf("args", "cwd", "env", "window_title", "tab_title", "keep_focus", "wait_for_child_to_exit")
+
+        /** 官方客户端总会发送的字段及其默认值：默认值不请求额外行为。 */
+        val LAUNCH_DEFAULT_FIELDS =
+            mapOf(
+                "type" to "window",
+                "window_type" to "kitty",
+                "dock_edge" to "bottom",
+                "dock_size" to "1",
+                "location" to "default",
+                "stdin_source" to "none",
+                "logo_alpha" to "-1",
+                "os_window_state" to "normal",
+            )
     }
 }

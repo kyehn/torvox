@@ -253,6 +253,47 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `launch rejects fields it cannot honour instead of ignoring them`() = runTest {
+        val unhonoured =
+            listOf(
+                """{"hold":true}""",
+                """{"stdin_source":"@screen"}""",
+                """{"type":"tab"}""",
+                """{"location":"vsplit"}""",
+                """{"copy_colors":true}""",
+                """{"os_window_title":"x"}""",
+            )
+        for (payload in unhonoured) {
+            val response = dispatch("launch", payload = payload)
+            assertFalse("应拒绝 $payload", response.ok())
+            assertTrue(response.error().contains("字段不受支持"))
+        }
+        assertTrue(host.launchedArgs.isEmpty())
+    }
+
+    @Test
+    fun `launch accepts the fields the official client always sends at their defaults`() = runTest {
+        val response =
+            dispatch(
+                "launch",
+                payload =
+                """{"type":"window","dock_edge":"bottom","dock_size":"1","location":"default",""" +
+                    """"stdin_source":"none","logo_alpha":-1,"os_window_state":"normal"}""",
+            )
+
+        assertTrue(response.ok())
+    }
+
+    @Test
+    fun `new-window accepts window_type kitty but rejects other window types`() = runTest {
+        assertTrue(dispatch("new-window", payload = """{"window_type":"kitty"}""").ok())
+
+        val rejected = dispatch("new-window", payload = """{"window_type":"os"}""")
+        assertFalse(rejected.ok())
+        assertTrue(rejected.error().contains("window_type"))
+    }
+
+    @Test
     fun `request without cmd or with invalid json is rejected`() = runTest {
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("""{"payload":{}}""".toByteArray()) }
         assertThrows(KittyRemoteException::class.java) { parseKittyRequest("not json".toByteArray()) }

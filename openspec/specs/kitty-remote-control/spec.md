@@ -140,6 +140,15 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 客户端请求 `launch` 且 `wait_for_child_to_exit` 为真
 - **THEN** 子进程退出后响应为 `ok=true` 且 `data` 为退出码
 
+### Requirement: launch 的未支持字段
+
+`launch`／`new-window` 中未实现的字段 MUST 明确拒绝，MUST NOT 静默忽略。官方客户端总会发送的字段（`type`、`dock_edge`、`dock_size`、`location`、`stdin_source`、`logo_alpha`、`os_window_state`，`new-window` 另有 `window_type`）在其默认值时不请求额外行为，MUST 放行；非默认值（如 `hold=true`、`stdin_source=@screen`、`type=tab`、`location=vsplit`）MUST 返回 `ok=false`。
+
+#### Scenario: 请求无法兑现的字段
+
+- **WHEN** 客户端请求 `launch` 且带 `--hold`
+- **THEN** 响应为 `ok=false`，错误指明 `hold` 不受支持，且不新建会话
+
 ### Requirement: launch 的标题与焦点
 
 `window_title`／`tab_title` MUST 作为新会话的初始标题：终端自身尚未上报标题（OSC 0/2）时显示它，终端一旦有标题即让位（两者都有时 `window_title` 优先）。
