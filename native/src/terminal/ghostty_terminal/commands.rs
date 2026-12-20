@@ -169,6 +169,16 @@ pub enum Query {
     GetColors(Sender<Option<String>>),
     /// 读取视口内的全部文本。
     ReadVisibleText(Sender<String>),
+    /// 备用屏文本：`scrollback_only` 为假取可见视口、为真取回滚区。
+    ///
+    /// 上游只寻址活动屏，备用屏未激活时无法读取非活动屏，应答为 None
+    /// （调用方明确报「备用屏未激活」，不编造空文本）。
+    ReadAlternateText {
+        /// true = 回滚区，false = 可见视口。
+        scrollback_only: bool,
+        /// 文本回传通道；备用屏未激活时为 None。
+        tx: Sender<Option<String>>,
+    },
     /// 视口 + 回滚区以换行拼接的全量文本。仅读 codepoint，不构建前景/背景/下划线
     /// 等样式，故与 [`Query::DumpGrid`] 相比每格少三次跨语言调用。
     ReadAllText(Sender<String>),

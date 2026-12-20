@@ -138,26 +138,30 @@ impl super::GhosttyTerminal {
                 try_send(&tx, visible_cursor, "query channel send failed");
             }
             Query::ReadVisibleText(tx) => {
-                let rows = grid_rows(terminal);
-                // 可见视口的顶行是**绝对行**（`scrollbar.offset`：0 = 回滚顶部），
-                // 视口第 r 行对应绝对行 `viewport_top + r`。
-                //
-                // 不能按活动区（回滚长度处）读：视口贴底时两者重合，上滚浏览后
-                // 活动区多半落在视口之外，那样读到的是屏幕上看不到的行——
-                // 「某行是否看得见」的判据就此失真。
-                let viewport_top = viewport_row(terminal);
-                let mut text = String::new();
-                for row in 0..rows {
-                    // read_line_text_impl 要求绝对行号（回滚 + 视口）。
-                    // 空行也必须产出一个换行：`read_line_text_impl` 对空行返回 None，
-                    // 若连换行一起跳过，其后每一行都会上移一行——调用方按行号定位时
-                    // 看到的是错位的内容（同一份文本在 `ReadAllText` 里是保行数的）。
-                    if let Some(line) = Self::read_line_text_impl(terminal, viewport_top + row) {
-                        text.push_str(&line);
-                    }
-                    text.push('\n');
-                }
-                try_send(&tx, text, "ghostty_terminal: query channel send failed");
+                try_send(
+                    &tx,
+                    Self::viewport_text_impl(terminal),
+                    "ghostty_terminal: query channel send failed",
+                );
+            }
+            Query::ReadAlternateText {
+                scrollback_only,
+                tx,
+            } => {
+                // 上游只寻址活动屏：备用屏未激活时读不到它的内容，明确返回 None，
+                // 由调用方报「备用屏未激活」而不是编造空文本。
+                let alternate_active = matches!(
+                    terminal.active_screen(),
+                    Ok(libghostty_vt::screen::Screen::Alternate)
+                );
+                let text = if !alternate_active {
+                    None
+                } else if scrollback_only {
+                    Some(Self::scrollback_text_impl(terminal))
+                } else {
+                    Some(Self::viewport_text_impl(terminal))
+                };
+                try_send(&tx, text, "alternate text response send failed");
             }
             // 行域与 DumpGrid 相同（回滚顶部起连到视口末行），每格只读 codepoint。
             // 网格未变时复用上次产出：回滚填满时逐格 FFI 单趟即可越过
@@ -449,6 +453,36 @@ impl super::GhosttyTerminal {
     /// 单行文本，**每个网格列恰好一个字符**：codepoint 为 0 的空单元与宽字符尾格
     /// 都以空格占位。
     ///
+    /// 视口文本：每行一个换行（空行也保留，保证行号与网格对齐）。
+    ///
+    /// 可见视口的顶行是绝对行（`scrollbar.offset`：0 = 回滚顶部），视口第 r 行
+    /// 对应绝对行 `viewport_top + r`。不能按活动区读：上滚浏览后活动区多半落在
+    /// 视口之外，那样读到的是屏幕上看不到的行。
+    fn viewport_text_impl(terminal: &Terminal<'_>) -> String {
+        let mut text = String::new();
+        let viewport_top = viewport_row(terminal);
+        for row in 0..grid_rows(terminal) {
+            // 空行也必须产出一个换行：调用方按行号定位，跳过会让其后每行上移。
+            if let Some(line) = Self::read_line_text_impl(terminal, viewport_top + row) {
+                text.push_str(&line);
+            }
+            text.push('\n');
+        }
+        text
+    }
+
+    /// 回滚区文本（绝对行 0..回滚长度）：每行一个换行，空行保留行号。
+    fn scrollback_text_impl(terminal: &Terminal<'_>) -> String {
+        let mut text = String::new();
+        for row in 0..scrollback_len(terminal) {
+            if let Some(line) = Self::read_line_text_impl(terminal, row) {
+                text.push_str(&line);
+            }
+            text.push('\n');
+        }
+        text
+    }
+
     /// Unicode 码点下标即列号（JVM 调用方须按码点而非 UTF-16 码元寻址），故供需要按列
     /// 寻址的消费方使用（选区拖动经 JNI 的 `scrollbackLine` 取行文本后按列换算）。搜索高亮不用此读口：它按列填充会把宽字符拆成「字 + 空格」，
     /// CJK 多字命中因而无法定位到整字，见 [`Self::selection_endpoint_columns`]。

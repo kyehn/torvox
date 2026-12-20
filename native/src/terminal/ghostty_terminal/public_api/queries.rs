@@ -168,6 +168,28 @@ impl GhosttyTerminal {
         Self::query_on(query_tx, Query::GetColors, None, "colors")
     }
 
+    /// 备用屏文本：`scrollback_only` 为真取回滚区，否则取可见视口。
+    /// 备用屏未激活时为 None（上游只寻址活动屏）。
+    pub fn alternate_text(&self, scrollback_only: bool) -> Option<String> {
+        Self::alternate_text_on(&self.query_tx, scrollback_only)
+    }
+
+    /// [`Self::alternate_text`] 的通道外置版。
+    pub(crate) fn alternate_text_on(
+        query_tx: &Sender<Query>,
+        scrollback_only: bool,
+    ) -> Option<String> {
+        Self::query_on(
+            query_tx,
+            |tx| Query::ReadAlternateText {
+                scrollback_only,
+                tx,
+            },
+            None,
+            "alternate_text",
+        )
+    }
+
     /// 回滚区行数；查询失败时回退为 0。
     pub fn scrollback_length(&self) -> u32 {
         Self::scrollback_length_on(&self.query_tx)

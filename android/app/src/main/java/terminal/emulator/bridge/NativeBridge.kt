@@ -122,6 +122,9 @@ object NativeBridge {
     /** 当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）；查询失败返回 null。 */
     @JvmStatic external fun getTerminalColors(sessionId: Long): String?
 
+    /** 备用屏文本（[scrollbackOnly] 为真取回滚区）；备用屏未激活或查询失败返回 null。 */
+    @JvmStatic external fun getAlternateText(sessionId: Long, scrollbackOnly: Boolean): String?
+
     /** 按 ID 销毁会话，成功返回 true。 */
     @JvmStatic external fun destroySession(sessionId: Long): Boolean
 

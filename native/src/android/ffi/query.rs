@@ -427,6 +427,30 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
     })
 }
 
+/// 备用屏文本（`scrollbackOnly` 为真取回滚区）；备用屏未激活或会话不存在时返回 null。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getAlternateText<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+    scrollback_only: jboolean,
+) -> jstring {
+    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        let Some(query_tx) = session_query_channel(session_id as u64) else {
+            return Ok(std::ptr::null_mut());
+        };
+        match crate::terminal::ghostty_terminal::GhosttyTerminal::alternate_text_on(
+            &query_tx,
+            scrollback_only,
+        ) {
+            Some(text) => string_to_jstring(env, &text),
+            None => std::ptr::null_mut(),
+        }
+    })
+}
+
 /// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<

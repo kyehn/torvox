@@ -1455,8 +1455,19 @@ constructor(
             val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("会话没有可用的终端桥: $target")
             return when (extent) {
                 "screen" -> bridge.getVisibleText()
+
                 "all" -> bridge.getTerminalText().orEmpty()
+
                 "selection" -> _state.value.selection.takeIf { it.active }?.selectedText.orEmpty()
+
+                "alternate" ->
+                    bridge.alternateText(scrollbackOnly = false)
+                        ?: throw KittyRemoteException("备用屏未激活：上游无法读取非活动屏")
+
+                "alternate_scrollback" ->
+                    bridge.alternateText(scrollbackOnly = true)
+                        ?: throw KittyRemoteException("备用屏未激活：上游无法读取非活动屏")
+
                 else -> throw KittyRemoteException("extent 暂不支持: $extent")
             }
         }

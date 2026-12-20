@@ -1051,3 +1051,33 @@ fn osc_extremely_long_8kb_string() {
 // ── OSC color setting ──────────────────────────────────────────────────
 
 // ── Resize stress ──────────────────────────────────────────────────────
+
+// ── 备用屏文本查询（kitty get-text 的 alternate 系列） ─────────────────
+
+/// 备用屏文本只在备用屏激活时可取：上游无法寻址非活动屏，未激活时返回 None
+/// 而不是编造空文本（调用方据此明确报错）。
+#[test]
+fn alternate_text_requires_the_alternate_screen() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"primary content");
+    terminal_under_test.flush();
+    assert_eq!(terminal_under_test.alternate_text(false), None);
+    assert_eq!(terminal_under_test.alternate_text(true), None);
+
+    terminal_under_test.vt_write(b"\x1b[?1049halt content");
+    terminal_under_test.flush();
+    let visible = terminal_under_test
+        .alternate_text(false)
+        .expect("备用屏激活后必须可读");
+    assert!(
+        visible.contains("alt content"),
+        "备用屏可见文本: {visible:?}"
+    );
+    let scrollback = terminal_under_test
+        .alternate_text(true)
+        .expect("备用屏激活后回滚区必须可读");
+    assert!(
+        !scrollback.contains("alt content"),
+        "刚进入备用屏时内容还在视口，不应出现在回滚区: {scrollback:?}"
+    );
+}

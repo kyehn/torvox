@@ -1,0 +1,115 @@
+# kitty-remote-control Specification
+
+## Purpose
+
+按 `docs/specification/REMOTE-CONTROL.md` 在 Linux abstract socket 上提供 kitty Remote Control：应用对应一个 OS window，每个会话对应一个 tab（且每个 tab 只有一个 window），客户端经 `kitten` 兼容的 DCS 帧 JSON 协议控制会话。
+
+## Requirements
+
+### Requirement: 开关、监听与环境
+
+kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstract socket 上监听，并 MUST 让此后新建的会话环境带上 `KITTY_LISTEN_ON=unix:@<socket-name>` 与 `KITTY_WINDOW_ID=<window-id>`；关闭时 MUST NOT 监听，会话环境 MUST NOT 带任何 `KITTY_*` 变量。
+
+开关 MUST 在会话创建时生效：已有会话的环境不因切换开关而改变。`window-id` MUST 在应用生命周期内不复用。
+
+#### Scenario: 开启后新会话可被发现
+
+- **WHEN** 用户开启开关并新建会话
+- **THEN** 该会话环境含成对的 `KITTY_LISTEN_ON` 与 `KITTY_WINDOW_ID`，且值指向正在监听的 socket
+
+#### Scenario: 关闭时不产生任何影响
+
+- **WHEN** 开关关闭（默认）时新建会话
+- **THEN** 不监听 socket，会话环境不含 `KITTY_*` 变量
+
+### Requirement: 协议帧与错误应答
+
+请求与响应 MUST 是 DCS 包裹的 JSON（`ESC P @kitty-cmd <JSON> ESC \`）。同一连接 MUST 支持半包、粘包与多请求按序处理。单帧 MUST 有大小上限，超限 MUST 返回错误并结束该连接。
+
+请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
+
+#### Scenario: 半包与会话在一条连接上
+
+- **WHEN** 客户端把一帧分成多段写入，并在同一连接上再发一帧
+- **THEN** 监听端完整重组两帧并各回一条按序响应
+
+#### Scenario: 超限请求
+
+- **WHEN** 单帧负载超过上限
+- **THEN** 客户端收到一条错误响应，连接随后关闭，后续帧不再处理
+
+#### Scenario: 未支持的命令
+
+- **WHEN** 客户端请求本规范未列出的命令
+- **THEN** 响应为 `ok=false` 且 `error` 指明该命令
+
+### Requirement: 会话寻址
+
+`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作。
+
+#### Scenario: 按 id 匹配
+
+- **WHEN** 请求带 `match` 为 `id:<窗口 id>`
+- **THEN** 命令只作用于该会话
+
+#### Scenario: 表达式不匹配任何会话
+
+- **WHEN** `match` 表达式没有匹配项
+- **THEN** 响应为 `ok=false`，错误说明没有匹配
+
+### Requirement: 只读命令
+
+只读命令 MUST 支持：`ls`（OS window → tabs → windows）、`get-text`（`screen`、`all`、`selection`、`alternate`、`alternate_scrollback`）、`get-colors`。
+
+`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行）。
+
+#### Scenario: 列出会话
+
+- **WHEN** 客户端请求 `ls`
+- **THEN** 响应为单个 OS window，每个会话一个 tab，且每个 tab 含一个 window，字段含窗口 id、标题与焦点标志
+
+#### Scenario: 取调色板
+
+- **WHEN** 客户端请求 `get-colors`
+- **THEN** 响应含 `background`、`foreground`、`cursor` 与 `color0`..`color255`，值与终端实际渲染的调色板一致
+
+### Requirement: 写入与控制命令
+
+写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args` 字段。
+
+`send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
+
+#### Scenario: 发送按键
+
+- **WHEN** 客户端请求 `send-key` 且 `keys` 为 `["ctrl+a"]`
+- **THEN** 目标会话的 PTY 收到该按键编码的字节
+
+#### Scenario: 未知按键表达式
+
+- **WHEN** `keys` 含无法解析的表达式
+- **THEN** 响应为 `ok=false`，MUST NOT 静默丢弃该按键
+
+### Requirement: 不受支持的命令与字段必须明确拒绝
+
+`set-window-title`／`set-tab-title` 类的标题命令 MUST 被明确拒绝：`docs/specification/DESIGN.md` 声明终端标题不可修改，标题只由程序经 OSC 0/2 设置。
+
+`launch` 的 `cwd`、`env`、标题字段、`keep_focus`、`wait_for_child_to_exit` 在接入前 MUST 明确拒绝，MUST NOT 假装成功。
+
+#### Scenario: 设置标题被拒绝
+
+- **WHEN** 客户端请求 `set-window-title`
+- **THEN** 响应为 `ok=false`，错误说明标题由程序经 OSC 0/2 设置
+
+#### Scenario: 未接入的 launch 字段
+
+- **WHEN** 客户端请求 `launch` 且带 `cwd`
+- **THEN** 响应为 `ok=false`，错误说明该字段暂不支持，且不新建会话
+
+### Requirement: 备用屏文本的可得性
+
+`alternate` 与 `alternate_scrollback` MUST 只在备用屏激活时返回内容：上游库只寻址活动屏，未激活时 MUST 返回明确错误，MUST NOT 编造空文本。`alternate` 取备用屏可见视口，`alternate_scrollback` 取备用屏回滚区。
+
+#### Scenario: 备用屏未激活
+
+- **WHEN** 会话处于主屏时请求 `get-text` 的 `alternate`
+- **THEN** 响应为 `ok=false`，错误说明备用屏未激活
