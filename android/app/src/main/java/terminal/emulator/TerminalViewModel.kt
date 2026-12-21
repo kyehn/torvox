@@ -1492,7 +1492,8 @@ constructor(
         }
 
         override fun scrollLines(sessionId: Long, lines: Int): Boolean = scrollActive(sessionId) { max ->
-            (runtime.activeSessionScrollOffset() + lines).coerceIn(0, max)
+            // 宿主的 lines 沿用 kitty 方向（正数向新内容），而偏移是「距底部行数」，故相减。
+            (runtime.activeSessionScrollOffset() - lines).coerceIn(0, max)
         }
 
         override fun scrollToStart(sessionId: Long): Boolean = scrollActive(sessionId) { max -> max }

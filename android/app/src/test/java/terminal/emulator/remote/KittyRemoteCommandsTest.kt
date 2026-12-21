@@ -271,9 +271,33 @@ class KittyRemoteCommandsTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":["start",null]}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":["end",null]}""")
 
-        // 会话视口为 24 行。kitty 正数向下、负数向上，而宿主偏移以「距底部行数」为正：
-        // 2l = 向下 2 行 → -2；-1p = 向上 1 页 → +24；3u = 向下 3 行 → -3。
-        assertEquals(listOf("start", "end", -3, -2, 24, -3, "start", "end"), host.scrolled)
+        // 宿主 scrollLines 沿 kitty 方向：正数向下/向新内容，负数向上/向历史。
+        // 2l = +2；-1p = -24；3u 是反向滚动（向历史拉回 3 行）= -3。
+        assertEquals(listOf("start", "end", -3, 2, -24, -3, "start", "end"), host.scrolled)
+    }
+
+    @Test
+    fun `scroll-window rounds fractional lines and pages and rejects fractional u`() = runTest {
+        assertTrue(dispatch("scroll-window", payload = """{"match":"id:5","amount":[0.4,"l"]}""").ok())
+        assertTrue(dispatch("scroll-window", payload = """{"match":"id:5","amount":[0.5,"l"]}""").ok())
+        assertTrue(dispatch("scroll-window", payload = """{"match":"id:5","amount":[0.5,"p"]}""").ok())
+        assertTrue(dispatch("scroll-window", payload = """{"match":"id:5","amount":[-3,"u"]}""").ok())
+        // 0 行不触发滚动，其余按宿主沿用的 kitty 方向直达。
+        assertEquals(listOf(1, 12, -3), host.scrolled)
+
+        val fractional = dispatch("scroll-window", payload = """{"match":"id:5","amount":[1.5,"u"]}""")
+        assertFalse(fractional.ok())
+        assertTrue(fractional.error().contains("整数"))
+        assertEquals(3, host.scrolled.size)
+    }
+
+    @Test
+    fun `scroll-window rejects amounts outside the supported integer range`() = runTest {
+        val response = dispatch("scroll-window", payload = """{"match":"id:5","amount":[1e30,"l"]}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("超出范围"))
+        assertTrue(host.scrolled.isEmpty())
     }
 
     @Test

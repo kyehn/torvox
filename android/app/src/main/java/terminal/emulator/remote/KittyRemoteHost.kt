@@ -62,7 +62,7 @@ internal interface KittyRemoteHost {
     /** 发送按键（如 `ctrl+a`）；返回是否有会话被处理。 */
     fun sendKeys(sessionId: Long, keys: List<String>): Boolean
 
-    /** 按行数滚动视口（正数向下、负数向上）。 */
+    /** 按 kitty 方向按行滚动视口（正数向下/向新内容，负数向上/向历史）。 */
     fun scrollLines(sessionId: Long, lines: Int): Boolean
 
     /** 滚动到顶/底。 */

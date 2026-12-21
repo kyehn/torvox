@@ -13,7 +13,7 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.util.Base64
-import kotlin.math.roundToInt
+import kotlin.math.abs
 
 /** 一条远程控制请求的顶层字段（kitty rc 协议）。 */
 internal data class KittyRequest(
@@ -492,18 +492,35 @@ internal class KittyCommandDispatcher(
         val number = value.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
         val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it != JsonNull && it.isString })?.content
             ?: throw KittyRemoteException("scroll-window 的单位必须是字符串")
-        // kitty 的符号约定：正数向下（向新内容），负数向上（向历史）；本应用的滚动
-        // 偏移是「距底部行数」，正数向上，故全部取反（u 是「反向滚动」，同样向下）。
-        // 偏移只有整行，小数数量四舍五入。
         val lines =
             when (unit) {
-                "l" -> -number
-                "p" -> -number * session.rows
-                "u" -> -number
+                "l" -> scrollLineCount(number)
+
+                "p" -> scrollLineCount(number * session.rows)
+
+                "u" -> {
+                    // u 是「反向滚动」：把回滚区的行拉回屏幕顶部（向历史），与信号无关，
+                    // 且与 kitty 一致只接受整数。
+                    if (!number.isFinite() || number % 1.0 != 0.0) {
+                        throw KittyRemoteException("scroll-window 的 u 数量必须是整数: $value")
+                    }
+                    scrollLineCount(-abs(number))
+                }
+
                 "r" -> throw KittyRemoteException("scroll-window 的 r（滚动到提示）暂不支持")
+
                 else -> throw KittyRemoteException("scroll-window 的单位不受支持: $unit")
-            }.roundToInt()
+            }
         return lines == 0 || host.scrollLines(session.id, lines)
+    }
+
+    /** 把已按单位折算的行数转成整数；超出 Int 范围时明确报错而不是回绕。 */
+    private fun scrollLineCount(lines: Double): Int {
+        val rounded = Math.round(lines)
+        if (!lines.isFinite() || rounded !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+            throw KittyRemoteException("scroll-window 的数量超出范围: $lines")
+        }
+        return rounded.toInt()
     }
 
     private fun getText(request: KittyRequest): JsonObject {
