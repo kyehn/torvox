@@ -29,6 +29,11 @@ import java.io.File
  *
  * 量具是真实像素：用 PixelCopy 读回 Surface，图像颜色必须出现在屏幕上；
  * `clear` 之后必须消失（用户报障：第一次 `clear` 只清文本，图还在，第二次才没）。
+ *
+ * 远程控制无法用设备内的 `kitten @` 验证：官方 kitten 用 Go 编写，Android 构建下
+ * `runtime.GOOS` 是 `android` 而非 `linux`，`unix:@name` 被客户端直接拒绝（见
+ * openspec/specs/kitty-remote-control）。设备内路径由 [KittyRemoteServerInstrumentedTest]
+ * 用真实 LocalSocket 覆盖，真实客户端需在宿主机经 `adb forward tcp:<port> localabstract:<name>` 验证。
  */
 class KittyRealClientIcatTest : ComposeTerminalLogcatTest() {
     private companion object {
@@ -193,7 +198,10 @@ class KittyRealClientIcatTest : ComposeTerminalLogcatTest() {
                     // 「File has unexpected size (591770 != 591650)」），那是传输与
                     // 索引的瞬时不一致，不是「装不上」。给 apt 有界重试，装不上仍是硬失败。
                     "apt -o Acquire::Retries=5 update > ${homeDirectory.absolutePath}/$INSTALL_LOG_NAME 2>&1 && " +
-                    "apt -o Acquire::Retries=5 install -y kitty " +
+                    // 非交互：引导包自带的 openssl.cnf 等配置文件与仓库版本冲突时，
+                    // dpkg 会停在 [Y/I/N/O/D/Z] 询问上直到测试超时。保留现有配置（conffold）。
+                    "DEBIAN_FRONTEND=noninteractive apt -o Acquire::Retries=5 " +
+                    "-o Dpkg::Options::=--force-confold install -y kitty " +
                     ">> ${homeDirectory.absolutePath}/$INSTALL_LOG_NAME 2>&1",
                 INSTALL_RESULT_NAME,
                 INSTALL_TIMEOUT_MS,

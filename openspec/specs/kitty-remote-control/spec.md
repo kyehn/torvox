@@ -200,3 +200,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 - **WHEN** 会话处于主屏时请求 `get-text` 的 `alternate`
 - **THEN** 响应为 `ok=false`，错误说明备用屏未激活
+
+## 验证
+
+官方 `kitten` 客户端在 Android 上以 Go 的 `GOOS=android` 构建，连接 `unix:@name` 时会被客户端自身拒绝（`tools/utils/sockets.go` 只接受 `runtime.GOOS == "linux"`），故设备内无法用真实 `kitten @` 验证 abstract socket。设备内路径由仪器化测试用真实 `LocalSocket` 覆盖；真实客户端验证在宿主机运行 `kitten @ --to tcp:localhost:<port>`，端口经 `adb forward tcp:<port> localabstract:<socket-name>` 转发到设备。
