@@ -147,11 +147,32 @@ internal class KittyRemoteServer(
             closeServer(server)
         }
         for (socket in active) {
-            try {
-                socket.close()
-            } catch (error: IOException) {
-                LogUtil.warn(TAG, "client close failed: ${error.javaClass.simpleName}")
-            }
+            closeConnection(socket)
+        }
+    }
+
+    /**
+     * 断开一条连接：先 shutdown 再 close。
+     *
+     * 只 close 不够：连接协程可能正阻塞在 `read()`／`write()` 上，Linux 的阻塞读持有
+     * 文件描述引用，另一个线程 close 不会让它返回，对端也就收不到 EOF（实测客户端
+     * 永不观察到连接关闭）。`shutdown` 直接发送 FIN 并唤醒阻塞的读写。
+     */
+    private fun closeConnection(socket: LocalSocket) {
+        try {
+            socket.shutdownInput()
+        } catch (error: IOException) {
+            LogUtil.warn(TAG, "client shutdownInput failed: ${error.javaClass.simpleName}")
+        }
+        try {
+            socket.shutdownOutput()
+        } catch (error: IOException) {
+            LogUtil.warn(TAG, "client shutdownOutput failed: ${error.javaClass.simpleName}")
+        }
+        try {
+            socket.close()
+        } catch (error: IOException) {
+            LogUtil.warn(TAG, "client close failed: ${error.javaClass.simpleName}")
         }
     }
 

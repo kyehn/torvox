@@ -18,6 +18,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
+import java.net.SocketTimeoutException
 
 /** abstract socket 监听端的设备级验证：真实 LocalSocket 上的半包、多请求与停止。 */
 @RunWith(AndroidJUnit4::class)
@@ -101,7 +103,20 @@ class KittyRemoteServerInstrumentedTest {
 
             server.stop()
             assertFalse(server.isRunning)
-            assertEquals("停止后连接必须被关闭", -1, client.inputStream.read())
+            // 对端关闭后读取应返回 EOF；关闭竞态下 LocalSocket 可能先报
+            // EAGAIN / 超时（消息 "Try again"），按总期限重试而不是一次读取定胜负。
+            val deadline = System.currentTimeMillis() + TIMEOUT_MS
+            var eof = false
+            while (!eof && System.currentTimeMillis() < deadline) {
+                try {
+                    eof = client.inputStream.read() == -1
+                } catch (timeout: SocketTimeoutException) {
+                    // 尚未关闭：继续等到总期限。
+                } catch (error: IOException) {
+                    if (!error.message.orEmpty().contains("Try again")) throw error
+                }
+            }
+            assertTrue("停止后连接必须被关闭", eof)
         }
     }
 

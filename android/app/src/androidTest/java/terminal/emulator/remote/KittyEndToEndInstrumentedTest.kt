@@ -183,10 +183,12 @@ class KittyEndToEndInstrumentedTest {
                     ?: error("新会话没有 kitty 窗口 id")
             // 先写主屏标记，再刷出超过一屏的回滚内容，使标记只剩在回滚区。
             writeText(windowId, "printf 'MAIN_MARKER\\n'; seq 1 100\n")
+            // 等「100」独占一行：命令回显里也有 "100"（`seq 1 100`），子串匹配会在
+            // 输出尚未到达时就命中。整行相等只有真正打印完 100 行才成立。
             assertTrue(
                 "seq 的输出必须出现在屏幕上",
                 UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
-                    textOf(windowId, "screen").contains("100")
+                    textOf(windowId, "screen").lines().any { it.trim() == "100" }
                 } != null,
             )
             val screen = textOf(windowId, "screen")

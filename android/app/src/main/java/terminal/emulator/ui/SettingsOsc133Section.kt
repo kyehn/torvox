@@ -30,7 +30,8 @@ internal fun Osc133SemanticPromptSection(
     Column {
         SectionHeader(stringResource(R.string.osc133_semantic_prompt), sectionTitleColor)
         SettingsCard(cardBackground) {
-            val switchColors = SettingsColors(textColor, textColor.copy(alpha = 0.6f), sectionTitleColor, cardBackground)
+            val switchColors =
+                SettingsColors(textColor, textColor.copy(alpha = 0.6f), sectionTitleColor, cardBackground)
             SettingsSwitchRow(
                 label = stringResource(R.string.osc133_semantic_prompt),
                 checked = enabled,
