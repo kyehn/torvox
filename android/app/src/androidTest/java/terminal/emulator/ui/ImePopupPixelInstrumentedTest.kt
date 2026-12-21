@@ -3,6 +3,7 @@ package terminal.emulator.ui
 import android.view.WindowInsets
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -544,6 +545,51 @@ class ImePopupPixelInstrumentedTest : ComposeTerminalLogcatTest() {
         assertTrue(
             "输入文本必须在可见视口内（底部不被吞）, 视口=${rows}x$cols",
             flattened.takeLast(rows * cols).contains(typed),
+        )
+    }
+
+    /**
+     * 内容未超出整屏（无回滚）时，弹出输入法后必须能上滑显出被裁掉的顶部内容。
+     *
+     * 位移把网格顶部推出屏幕上边界，而显出量此前被「回到最底部还需上滑的行程」
+     * 钳到 0（偏移恒为 0），顶部内容在像素上不可达（STATUS 遗留项）。
+     */
+    @Test
+    fun tallContentImePopupCanRevealTheTop() {
+        val packed = composeTestRule.requireBridge().getGridRowsColsPacked()
+        val rows = (packed shr 32).toInt()
+        val fillerLines = rows * 3 / 4
+        val marker = "IME_REVEAL_${System.currentTimeMillis() % 100000}"
+        // 清屏并清回滚：本用例要求「内容未超出整块屏幕」，回滚必须为空。
+        composeTestRule.requireBridge().feedTerminal("\u001b[2J\u001b[3J\u001b[H".toByteArray(Charsets.UTF_8))
+        Thread.sleep(SETTLE_MILLIS)
+        printAndAwait(
+            "printf '$marker\\n'; for i in \$(seq 1 $fillerLines); do echo FILL_\$i; done",
+            "FILL_$fillerLines",
+        )
+        hideImeAndSettle()
+        tapAndAwaitIme()
+        val surface = findTerminalSurface(composeTestRule.activity)
+        assertEquals("本用例前提是无回滚", 0, composeTestRule.requireBridge().scrollbackLength())
+        val shifted = surfaceShiftPx()
+        assertTrue("弹出后位移必须为正，否则本用例前提不成立 (位移=$shifted)", shifted > 0)
+        // 手指下移 = 进入更早内容（与 Termux 同向）；越过回滚顶端后继续下移即显出顶部。
+        UxTestUtils.injectDrag(
+            surface,
+            surface.width / 2f,
+            surface.height * 0.3f,
+            surface.width / 2f,
+            surface.height * 0.95f,
+            steps = 10,
+            stepDelayMs = 60,
+        )
+        val revealed =
+            UxTestUtils.pollUntilTrue(timeoutMs = GRID_TIMEOUT_MS, intervalMs = 100) {
+                surfaceShiftPx() < shifted
+            }
+        assertNotNull(
+            "上滑后位移必须减少以显出顶部 (弹出时=$shifted 实测=${surfaceShiftPx()})",
+            revealed,
         )
     }
 
