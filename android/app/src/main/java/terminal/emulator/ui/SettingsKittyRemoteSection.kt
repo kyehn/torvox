@@ -32,7 +32,7 @@ internal fun KittyRemoteSection(
         SectionHeader(stringResource(R.string.kitty_remote_control), sectionTitleColor)
         SettingsCard(cardBackground) {
             Row(
-                modifier = Modifier.fillMaxWidth().testTag("KittyRemoteControlSwitch"),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -45,6 +45,7 @@ internal fun KittyRemoteSection(
                 Switch(
                     checked = enabled,
                     onCheckedChange = onEnabledChange,
+                    modifier = Modifier.testTag("KittyRemoteControlSwitch"),
                     colors =
                     SwitchDefaults.colors(
                         checkedThumbColor = Color.White,
