@@ -1,7 +1,7 @@
 package terminal.emulator.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -55,7 +55,7 @@ internal fun SemanticPromptJumpButtons(
     modifier: Modifier = Modifier,
 ) {
     if (!navigation.visible || !(showPrevious || showNext || showBackToBottom)) return
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showPrevious) {
             FilledTonalIconButton(
                 onClick = onPrevious,
