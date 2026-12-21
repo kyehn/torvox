@@ -86,6 +86,11 @@ class KittyRemoteCommandsTest {
         assertTrue(dispatch("ls", payload = """{"match":"cwd:/home"}""").let { lsIds(it) } == listOf(9L))
         assertTrue(dispatch("ls", payload = """{"match_tab":"title:^shell$"}""").let { lsIds(it) } == listOf(5L))
         assertTrue(dispatch("ls", payload = """{"self":true}""", windowId = 9L).let { lsIds(it) } == listOf(9L))
+        // 负数 id 与 kitty 一致：相对最大 id + 1 倒数（-1 是最大 id）。
+        assertTrue(dispatch("ls", payload = """{"match":"id:-1"}""").let { lsIds(it) } == listOf(9L))
+        assertTrue(
+            dispatch("ls", payload = """{"match":"id:-2","ignore_no_match":true}""").let { lsIds(it) }.isEmpty(),
+        )
 
         val sessionFormat = dispatch("ls", payload = """{"output_format":"session"}""")
         assertFalse(sessionFormat.ok())

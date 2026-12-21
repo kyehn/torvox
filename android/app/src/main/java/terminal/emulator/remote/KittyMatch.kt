@@ -28,10 +28,12 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
                     if (id >= 0) {
                         KittyMatch { sessions -> sessions.filter { it.id == id } }
                     } else {
-                        // 负数 id 从最大 id 倒数：-1 为最新创建的会话。
+                        // 与 kitty 一致（boss.py 的 window_id_limit）：负数 id 相对
+                        // 「最大 id + 1」倒数，-1 为最大 id；id 不连续时 -2 可能无匹配，
+                        // 而不是「倒数第二个会话」。
                         KittyMatch { sessions ->
-                            sessions.sortedByDescending { it.id }
-                                .let { sorted -> listOfNotNull(sorted.getOrNull((-id - 1).toInt())) }
+                            val limit = (sessions.maxOfOrNull { it.id } ?: -1L) + 1
+                            sessions.filter { it.id == limit + id }
                         }
                     }
                 }
