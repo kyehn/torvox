@@ -126,8 +126,8 @@
   - 正确处理 SYMLINKS.txt 文件，参考 <https://github.com/termux/termux-docker/blob/7033c7639eb86107a4fdf8b72bd6388c07b1284a/generate.sh#L357> 和 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L30>。
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>。
 - **OSC 133**：开关，默认关闭；仅开启时监听 OSC 133。
-  - 有标记且有上滑动作时，在右下角（修饰键栏上面）显示上一条/下一条跳转按钮。
   - 长按文本时，如果位于可识别区域，提供“扩选”按钮以覆盖“用户输入”或“命令输出”。
+  - **上一条/下一条/回到底部 按钮**：三个单独开关，默认全部关闭。有标记且有上滑动作时，在右下角（修饰键栏上面）显示跳转按钮。
 - **kitty Remote control**：开关，默认关闭。
 - **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建空文件。
 - **编辑 colors.properties**。
