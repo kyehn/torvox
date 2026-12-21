@@ -54,6 +54,7 @@ import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.runCatchingCancellable
 import terminal.emulator.util.urlOrigin
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
@@ -339,6 +340,40 @@ constructor(
 
     /** kitty 窗口 id 序列：应用生命周期内不复用（REMOTE-CONTROL.md 的对象映射）。 */
     private val nextKittyWindowId = AtomicLong(1L)
+
+    /** 暂存的退出码；外层包装用于区分「未暂存」与「暂存的码是 null（未知）」。 */
+    private data class PendingExit(val exitCode: Int?)
+
+    /**
+     * 退出事件先于会话登记到达时的暂存。
+     *
+     * 原生会话一 spawn 就可能退出，而 Kotlin 的 [SessionEntry] 在 spawn 返回后才登记；
+     * 这期间渲染线程可能已从事件队列取走退出事件，按 id 查不到条目。直接丢弃会让
+     * [SessionEntry.exitSignal] 永不完成（`launch --wait-for-child-to-exit` 永久挂起），
+     * 会话也带着死子进程继续渲染而泄漏。故暂存，等条目登记后补投。
+     *
+     * 正常路径几乎总是空的；上限只是防止「条目永远不出现」（登记被放弃）时无界增长。
+     */
+    private val pendingExits = ConcurrentHashMap<Long, PendingExit>()
+
+    /** 记录一条查不到会话条目的退出事件（见 [pendingExits]）。 */
+    internal fun rememberUnmatchedExit(sessionId: Long, exitCode: Int?) {
+        if (pendingExits.size >= MAX_PENDING_EXITS) {
+            LogUtil.warn("Runtime", "未登记的退出事件超过上限 $MAX_PENDING_EXITS，丢弃 session $sessionId 的退出 $exitCode")
+            return
+        }
+        pendingExits[sessionId] = PendingExit(exitCode)
+    }
+
+    /** 条目登记后补投暂存的退出事件（没有则什么也不做）。 */
+    private fun deliverPendingExit(entry: SessionEntry) {
+        val pending = pendingExits.remove(entry.sessionId) ?: return
+        LogUtil.info(
+            "Runtime",
+            "session ${entry.sessionId} exited (code ${pending.exitCode}) before it was registered; delivering the exit now",
+        )
+        handleSessionExit(entry, pending.exitCode)
+    }
 
     /**
      * 各会话最近一次 OSC 9;4 进度。
@@ -1256,6 +1291,9 @@ constructor(
         private const val FRAME_TIME_WARN_P95_NANOS = 1_000_000_000L // 1s p95
         private const val FRAME_TIME_WARN_MAX_NANOS = 2_000_000_000L // 2s 单帧
         private const val RENDER_INITIAL_RETRY_MAX = 5
+
+        /** 暂存退出事件的上限（见 pendingExits）：正常路径最多 1 条。 */
+        private const val MAX_PENDING_EXITS = 16
         private const val RENDER_INITIAL_RETRY_DELAY_MS = 150L
 
         // 渲染监视器 —— 主动死亡检测
@@ -1781,15 +1819,19 @@ constructor(
      * 两次并发创建会各自 spawn 原生会话并启动渲染线程，
      * 而两个渲染线程消费唯一的全局事件队列会导致事件错投（退出事件被丢弃、会话泄漏）。
      */
-    suspend fun createSession(
+    internal suspend fun createSession(
         surface: Surface,
         width: Int,
         height: Int,
         shell: String? = null,
         workingDirectory: String? = null,
         extraEnv: Map<String, String> = emptyMap(),
+        // 会话一进注册表就回调（在锁外）。远程控制的 launch 用它拿到退出信号：
+        // 子进程可能在 createSession 返回前就退出并从注册表移除，只有条目引用
+        // （其 exitSignal 在移除前已以退出码完成）能跨越这个时间差。
+        onRegistered: ((SessionEntry) -> Unit)? = null,
     ): Long = createSessionMutex.withLock {
-        createSessionInner(surface, width, height, shell, workingDirectory, extraEnv)
+        createSessionInner(surface, width, height, shell, workingDirectory, extraEnv, onRegistered)
     }
 
     private suspend fun createSessionInner(
@@ -1799,6 +1841,7 @@ constructor(
         shell: String? = null,
         workingDirectory: String? = null,
         extraEnv: Map<String, String> = emptyMap(),
+        onRegistered: ((SessionEntry) -> Unit)? = null,
     ): Long {
         if (starting) {
             LogUtil.warn(
@@ -1869,6 +1912,7 @@ constructor(
                     }
                 }
             }
+            hangGuardedEntry?.let { registered -> onRegistered?.invoke(registered) }
             if (abandonedByStart) {
                 // 在锁外关闭 bridge（Session::drop 会 join PTY 读取线程），
                 // 使刚 spawn 的原生会话及其 shell 子进程不被泄漏。
@@ -1896,6 +1940,10 @@ constructor(
                 sessionRegistry.withLock {
                     sessionRegistry.remove(nextId)
                 }
+                // 退出等待者（kitty launch）不能因为切换失败而永远挂着：
+                // 暂存的真实退出码优先，码未知才以 null 收尾。
+                val pending = pendingExits.remove(nextId)
+                hangGuardedEntry?.exitSignal?.complete(pending?.exitCode)
                 // 关闭原生 bridge，避免 Rust 侧会话及其 PTY 子进程泄漏；
                 // 渲染线程仍活着时由同一条守卫跳过（在其下销毁即 use-after-free）。
                 val rollbackEntry = hangGuardedEntry
@@ -1916,6 +1964,10 @@ constructor(
             }
 
             updateState()
+            // 退出事件可能先于条目登记到达（原生会话一 spawn 就可能退出）而被暂存：
+            // 切换完成后补投，使退出照常走提示/关闭路径。若它因此关闭了会话，
+            // 下方的 stillPresent 检查会走既有的并发移除回滚。
+            hangGuardedEntry?.let { deliverPendingExit(it) }
             // 在引导路径之外创建的会话（如关闭全部会话后的「+」按钮）
             // 必须让前台服务重新运行：关闭路径在计数为 0 时会停掉它，
             // 没有它就没有前台通知也没有 PARTIAL_WAKE_LOCK——后台会话会被杀。
@@ -1943,6 +1995,7 @@ constructor(
                 // Bridge.close() 凭其 sessionId!=0 守卫幂等，
                 // 原生 destroySession 凭注册表移除幂等。
                 val concurrentRemovalEntry = hangGuardedEntry
+                concurrentRemovalEntry?.exitSignal?.complete(null)
                 if (concurrentRemovalEntry != null) {
                     concurrentRemovalEntry.closeBridgeUnlessRenderThreadAlive(
                         "concurrent removal rollback",
@@ -2595,9 +2648,6 @@ constructor(
 
     /** kitty 窗口 id → 存活会话 id；未知、已关闭或开关关闭时 null。 */
     fun kittySessionId(windowId: Long): Long? = kittyWindows().firstOrNull { it.windowId == windowId }?.sessionId
-
-    /** 挂起直到会话子进程退出；返回退出码，会话在退出前被关闭或已不存在时为 null。 */
-    suspend fun awaitSessionExit(sessionId: Long): Int? = sessionRegistry.entry(sessionId)?.exitSignal?.await()
 
     @Volatile private var lastWindowFocus: Boolean = false
 

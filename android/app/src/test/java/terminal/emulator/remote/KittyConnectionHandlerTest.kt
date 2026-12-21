@@ -142,10 +142,18 @@ class KittyConnectionHandlerTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun `an async request does not block later requests on the same connection`() = runTest {
-        val gate = CompletableDeferred<Int?>()
+        val gate = CompletableDeferred<KittyLaunchOutcome>()
         val gatedHost =
             object : KittyRemoteHost by host {
-                override suspend fun awaitChildExit(windowId: Long): Int? = gate.await()
+                override suspend fun launch(
+                    args: List<String>,
+                    cwd: String?,
+                    env: Map<String, String>,
+                    windowTitle: String?,
+                    tabTitle: String?,
+                    keepFocus: Boolean,
+                    waitForChildExit: Boolean,
+                ): KittyLaunchOutcome = gate.await()
             }
         val output = ByteArrayOutputStream()
         val serveJob =
@@ -165,7 +173,7 @@ class KittyConnectionHandlerTest {
         assertEquals(1, beforeRelease.size)
         assertTrue(beforeRelease.single().ok())
 
-        gate.complete(5)
+        gate.complete(KittyLaunchOutcome.Exited(5))
         advanceUntilIdle()
         serveJob.join()
         val after = decode(output)

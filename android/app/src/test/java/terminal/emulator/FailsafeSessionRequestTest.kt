@@ -92,14 +92,14 @@ class FailsafeSessionRequestTest {
         viewModel.requestFailsafeSession(freshIntent = true)
 
         verify(exactly = 1) { runtime.requestFailsafeSession() }
-        coVerify(exactly = 0) { runtime.createSession(any(), any(), any()) }
+        coVerify(exactly = 0) { runtime.createSession(any(), any(), any(), any(), any(), any(), any()) }
     }
 
     @Test
     fun runningAppCreatesAFailsafeSessionOnceTheSurfaceArrives() {
         val runtime = createTestRuntime(sessionIds = listOf(7L))
         val created = CountDownLatch(1)
-        coEvery { runtime.createSession(any(), any(), any()) } coAnswers {
+        coEvery { runtime.createSession(any(), any(), any(), any(), any(), any(), any()) } coAnswers {
             created.countDown()
             8L
         }
@@ -109,7 +109,7 @@ class FailsafeSessionRequestTest {
 
         verify(exactly = 1) { runtime.requestFailsafeSession() }
         // Surface 尚未交付：此刻建不出会话，但请求不得丢弃。
-        coVerify(exactly = 0) { runtime.createSession(any(), any(), any()) }
+        coVerify(exactly = 0) { runtime.createSession(any(), any(), any(), any(), any(), any(), any()) }
 
         val surface = mockk<Surface>()
         every { surface.isValid } returns true
@@ -129,6 +129,6 @@ class FailsafeSessionRequestTest {
         viewModel.requestFailsafeSession(freshIntent = false)
 
         verify(exactly = 0) { runtime.requestFailsafeSession() }
-        coVerify(exactly = 0) { runtime.createSession(any(), any(), any()) }
+        coVerify(exactly = 0) { runtime.createSession(any(), any(), any(), any(), any(), any(), any()) }
     }
 }

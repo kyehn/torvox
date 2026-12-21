@@ -34,6 +34,7 @@ import terminal.emulator.input.toggled
 import terminal.emulator.installer.BootstrapProgress
 import terminal.emulator.remote.KittyBracketedPaste
 import terminal.emulator.remote.KittyCommandDispatcher
+import terminal.emulator.remote.KittyLaunchOutcome
 import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
 import terminal.emulator.remote.KittyRemoteServer
@@ -43,6 +44,7 @@ import terminal.emulator.remote.parseKittyKey
 import terminal.emulator.remote.validateKittyLaunchEnv
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.runtime.SessionEntry
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.MacroParser
 import terminal.emulator.settings.MacroStep
@@ -1036,6 +1038,7 @@ constructor(
         shellCommand: String?,
         workingDirectory: String? = null,
         extraEnv: Map<String, String> = emptyMap(),
+        onRegistered: ((SessionEntry) -> Unit)? = null,
     ): Long? {
         val surface = currentSurface
         if (surface == null || !surface.isValid) {
@@ -1071,6 +1074,7 @@ constructor(
                     shellCommand,
                     workingDirectory,
                     extraEnv,
+                    onRegistered,
                 )
             if (newId > 0) {
                 // 运行期的会话表是唯一真源（契约见 [RuntimeState.sessionIds]）。
@@ -1424,7 +1428,8 @@ constructor(
             windowTitle: String?,
             tabTitle: String?,
             keepFocus: Boolean,
-        ): Long {
+            waitForChildExit: Boolean,
+        ): KittyLaunchOutcome {
             if (cwd != null && !cwd.startsWith("/")) {
                 // 相对路径相对的是子进程（应用）的 cwd，而不是发起请求的 shell 的 cwd，
                 // 静默按错误目录启动比拒绝更糟。
@@ -1440,9 +1445,16 @@ constructor(
             // （原生 spawn 是 execve，不搜索 PATH）。空 args 用默认入口。
             val shellCommand = kittyLaunchCommand(args)
             val previousActive = runtime.state.value.activeSessionId
-            val newSessionId = createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env)
-                ?: throw KittyRemoteException("新建会话失败")
-            if (initialTitle != null) {
+            // 条目引用必须在这里接住：子进程可能在 createSessionAwait 返回前就退出并从
+            // 注册表移除，只有条目的 exitSignal（移除前已以退出码完成）能跨越这个时间差。
+            var registered: SessionEntry? = null
+            val newSessionId =
+                createSessionAwait(shellCommand, workingDirectory = cwd, extraEnv = env) { registered = it }
+            val entry = registered
+            if (newSessionId == null && (entry == null || !entry.exitSignal.isCompleted)) {
+                throw KittyRemoteException("新建会话失败")
+            }
+            if (newSessionId != null && initialTitle != null) {
                 initialSessionTitles[newSessionId] = initialTitle
                 // 立即生效：元数据刷新有节流，不等下一次批量查询；已有标题（终端已上报）不被覆盖。
                 _state.update { current ->
@@ -1455,18 +1467,25 @@ constructor(
                 }
             }
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
-            if (keepFocus && previousActive != 0L && previousActive != newSessionId &&
+            // 会话已退出时没有可保留焦点的窗口，跳过。
+            if (newSessionId != null && keepFocus && previousActive != 0L && previousActive != newSessionId &&
                 !switchSessionAwait(previousActive)
             ) {
                 throw KittyRemoteException("launch 无法恢复原活动会话: $previousActive")
             }
-            return runtime.kittyWindows().firstOrNull { it.sessionId == newSessionId }?.windowId
-                ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")
-        }
-
-        override suspend fun awaitChildExit(windowId: Long): Int? {
-            val sessionId = runtime.kittySessionId(windowId) ?: return null
-            return runtime.awaitSessionExit(sessionId)
+            if (waitForChildExit) {
+                val exitCode =
+                    entry?.exitSignal?.await()
+                        ?: throw KittyRemoteException("launch: 无法取得子进程退出状态")
+                return KittyLaunchOutcome.Exited(exitCode)
+            }
+            // 会话在创建期间退出时窗口已不在注册表里，但它的 id 仍在条目上：
+            // kitty 的 launch 返回的是「建出的窗口 id」，与该窗口随后是否关闭无关。
+            val windowId =
+                newSessionId?.let { id -> runtime.kittyWindows().firstOrNull { it.sessionId == id }?.windowId }
+                    ?: entry?.kittyWindowId
+            if (windowId == null) throw KittyRemoteException("新会话没有 kitty 窗口 id")
+            return KittyLaunchOutcome.Window(windowId)
         }
 
         override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean {

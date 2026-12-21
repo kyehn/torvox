@@ -95,6 +95,139 @@ class KittyOfficialClientInstrumentedTest {
         }
     }
 
+    /**
+     * 其余已支持命令经官方客户端走一遍：get-colors、launch（含 wait 退出码与
+     * keep_focus）、focus-window、scroll-window、close-window。
+     *
+     * 这些命令此前只有分发层单测（假宿主），官方客户端实际发送的字段组合
+     * （如 launch 的一组默认字段）从未验证过。
+     */
+    @Test
+    fun officialKittenClientDrivesColorsLaunchFocusAndScroll() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        val kitten = downloadOfficialKitten()
+        var first: Long? = null
+        try {
+            val listenOn =
+                runBlocking {
+                    viewModel.setKittyRemoteControl(true)
+                    assertTrue(
+                        "kitty Remote Control 开关必须在期限内生效",
+                        UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                            viewModel.runtime.kittyListenOn.isNotEmpty()
+                        } != null,
+                    )
+                    val created = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+                    first = created
+                    viewModel.runtime.kittyListenOn
+                }
+
+            // get-colors：官方客户端原样打印 data，必须是 kitty.conf 的 `key #rrggbb` 行。
+            val colors = runKitten(kitten, listenOn, "get-colors")
+            assertTrue("get-colors 缺少 background：$colors", colors.lineSequence().any { it.startsWith("background #") })
+            assertTrue("get-colors 缺少 color0：$colors", colors.lineSequence().any { it.startsWith("color0 #") })
+
+            // launch --wait-for-child-to-exit：响应 data 是退出码而不是窗口 id。
+            val beforeLaunch = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet()
+            val exitCode =
+                runKitten(
+                    kitten,
+                    listenOn,
+                    "launch",
+                    "--wait-for-child-to-exit",
+                    "/system/bin/sh",
+                    "-c",
+                    "exit 7",
+                ).trim()
+            assertEquals("launch --wait-for-child-to-exit 必须返回子进程退出码", "7", exitCode)
+            // 子进程可能在会话创建期间就退出（会话随后被关闭）：新会话按创建前后的
+            // 会话集合差识别，不能假定「活动会话就是刚 launch 的那个」。
+            val launched = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet() - beforeLaunch
+            runBlocking { launched.forEach { viewModel.closeSessionAwait(it) } }
+            assertTrue(
+                "关闭 launch 的会话后必须有接替的活动会话",
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    viewModel.runtime.state.value.activeSessionId !in launched
+                } != null,
+            )
+
+            // launch --keep-focus：新会话建出但活动会话保持不变。
+            val activeBefore = viewModel.runtime.state.value.activeSessionId
+            val keptWindow = runKitten(kitten, listenOn, "launch", "--keep-focus").trim().toLong()
+            assertTrue("launch --keep-focus 必须返回新窗口 id：$keptWindow", keptWindow > 0)
+            assertTrue(
+                "launch --keep-focus 不得抢走焦点（原活动会话 $activeBefore）",
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    viewModel.runtime.state.value.activeSessionId == activeBefore
+                } != null,
+            )
+
+            // focus-window：切到 first 之后再用窗口 id 把焦点切回 kept。
+            val firstWindow = windowIdOf(viewModel, first!!)
+            runKitten(kitten, listenOn, "focus-window", "--match", "id:$keptWindow")
+            assertTrue(
+                "focus-window 必须把活动会话切到 id:$keptWindow",
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    viewModel.runtime.kittyWindows().firstOrNull { it.isActive }?.windowId == keptWindow
+                } != null,
+            )
+            runKitten(kitten, listenOn, "focus-window", "--match", "id:$firstWindow")
+
+            // scroll-window：先制造回滚内容，再上滚、回到底部，用 get-text 观察视口。
+            runKitten(kitten, listenOn, "send-text", "--match", "id:$firstWindow", "seq 1 300")
+            runKitten(kitten, listenOn, "send-key", "--match", "id:$firstWindow", "enter")
+            assertTrue(
+                "seq 输出必须出现在屏幕上",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 300) {
+                    screenText(kitten, listenOn, firstWindow).contains("300")
+                } != null,
+            )
+            runKitten(kitten, listenOn, "scroll-window", "--match", "id:$firstWindow", "10l-")
+            assertTrue(
+                "上滚 10 行后视口不应再显示末行 300",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 300) {
+                    !screenText(kitten, listenOn, firstWindow).contains("300")
+                } != null,
+            )
+            runKitten(kitten, listenOn, "scroll-window", "--match", "id:$firstWindow", "end")
+            assertTrue(
+                "scroll-window end 必须回到底部",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 300) {
+                    screenText(kitten, listenOn, firstWindow).contains("300")
+                } != null,
+            )
+
+            // close-window：关闭 keep-focus 建出的会话，窗口从 ls 中消失。
+            runKitten(kitten, listenOn, "close-window", "--match", "id:$keptWindow")
+            assertTrue(
+                "close-window 之后会话必须消失",
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    viewModel.runtime.kittyWindows().none { it.windowId == keptWindow }
+                } != null,
+            )
+        } finally {
+            runBlocking {
+                first?.let { viewModel.closeSessionAwait(it) }
+                viewModel.setKittyRemoteControl(false)
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    !viewModel.settings.value.kittyRemoteControl && viewModel.runtime.kittyListenOn.isEmpty()
+                }
+            }
+        }
+    }
+
+    private fun windowIdOf(viewModel: terminal.emulator.TerminalViewModel, sessionId: Long): Long =
+        viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
+            ?: error("会话 $sessionId 没有 kitty 窗口 id")
+
+    private fun screenText(kitten: File, listenOn: String, windowId: Long): String =
+        runKitten(kitten, listenOn, "get-text", "--match", "id:$windowId", "--extent", "screen")
+
     /** 取官方 `releases/latest` 里与设备 ABI 对应的静态 `kitten`，放进应用私有 cacheDir。 */
     private fun downloadOfficialKitten(): File {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

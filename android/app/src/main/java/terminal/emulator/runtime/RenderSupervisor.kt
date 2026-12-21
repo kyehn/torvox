@@ -1027,6 +1027,9 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                     "reaping background session ${poll.sessionId} (exit ${poll.exitCode})",
                 )
                 runtime.handleSessionExit(exitedEntry, poll.exitCode)
+            } else {
+                // 条目还没登记（原生会话一 spawn 就可能退出）：暂存，登记后补投。
+                runtime.rememberUnmatchedExit(poll.sessionId, poll.exitCode)
             }
         } else {
             // 完整清理（关闭 bridge、移除会话、更新状态）在此进行；渲染监视器跳过
@@ -1048,6 +1051,8 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                         "reaping same-frame exited session ${exitInfo.sessionId} (exit ${exitInfo.exitCode})",
                     )
                     runtime.handleSessionExit(extra, exitInfo.exitCode)
+                } else {
+                    runtime.rememberUnmatchedExit(exitInfo.sessionId, exitInfo.exitCode)
                 }
             }
         }

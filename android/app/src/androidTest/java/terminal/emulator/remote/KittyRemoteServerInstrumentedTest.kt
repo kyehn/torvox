@@ -203,9 +203,8 @@ class KittyRemoteServerInstrumentedTest {
             windowTitle: String?,
             tabTitle: String?,
             keepFocus: Boolean,
-        ): Long = 2L
-
-        override suspend fun awaitChildExit(windowId: Long): Int? = 0
+            waitForChildExit: Boolean,
+        ): KittyLaunchOutcome = KittyLaunchOutcome.Window(2L)
 
         override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean = true
 

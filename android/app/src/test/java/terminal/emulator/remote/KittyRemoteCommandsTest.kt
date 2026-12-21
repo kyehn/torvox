@@ -423,13 +423,14 @@ class KittyRemoteCommandsTest {
 
     @Test
     fun `launch with wait_for_child_to_exit returns the exit code as data`() = runTest {
+        host.launchOutcome = KittyLaunchOutcome.Exited(3)
         val response = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
 
         assertTrue(response.ok())
         assertEquals("3", response.getValue("data").jsonPrimitive.content)
-        assertEquals(listOf(77L), host.awaitedWindowIds)
+        assertTrue(host.launchedWaitForChildExit)
 
-        host.exitCode = null
+        host.launchOutcome = KittyLaunchOutcome.Exited(null)
         val unknown = dispatch("launch", payload = """{"wait_for_child_to_exit":true}""")
         assertFalse(unknown.ok())
         assertTrue(unknown.error().contains("退出状态"))
@@ -532,8 +533,8 @@ internal class FakeKittyHost : KittyRemoteHost {
     var launchedWindowTitle: String? = null
     var launchedTabTitle: String? = null
     var launchedKeepFocus = false
-    var exitCode: Int? = 3
-    val awaitedWindowIds = mutableListOf<Long>()
+    var launchedWaitForChildExit = false
+    var launchOutcome: KittyLaunchOutcome = KittyLaunchOutcome.Window(77L)
     var textOverride: String? = null
 
     override fun sessions(): List<KittySession> = sessions
@@ -557,19 +558,16 @@ internal class FakeKittyHost : KittyRemoteHost {
         windowTitle: String?,
         tabTitle: String?,
         keepFocus: Boolean,
-    ): Long {
+        waitForChildExit: Boolean,
+    ): KittyLaunchOutcome {
         launchedArgs = args
         launchedCwd = cwd
         launchedEnv = env
         launchedWindowTitle = windowTitle
         launchedTabTitle = tabTitle
         launchedKeepFocus = keepFocus
-        return 77L
-    }
-
-    override suspend fun awaitChildExit(windowId: Long): Int? {
-        awaitedWindowIds += windowId
-        return exitCode
+        launchedWaitForChildExit = waitForChildExit
+        return launchOutcome
     }
 
     override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean {

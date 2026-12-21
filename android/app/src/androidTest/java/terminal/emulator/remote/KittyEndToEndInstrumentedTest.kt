@@ -5,6 +5,7 @@ import android.net.LocalSocketAddress
 import android.os.Process
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -15,6 +16,7 @@ import org.junit.Rule
 import org.junit.Test
 import terminal.emulator.MainActivity
 import terminal.emulator.UxTestUtils
+import terminal.emulator.runtime.SessionEntry
 import terminal.emulator.waitForSession
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
@@ -112,6 +114,43 @@ class KittyEndToEndInstrumentedTest {
         }
     }
 
+    /**
+     * 子进程在会话创建期间就退出时，退出码仍必须送到等待方（`launch --wait-for-child-to-exit`
+     * 的宿主原语）。
+     *
+     * 原生会话一 spawn 就可能退出，而 Kotlin 条目在 spawn 返回后才登记：这期间渲染线程
+     * 取走的退出事件曾按 id 查不到条目而被静默丢弃，等待方永久挂起、会话带着死子进程泄漏。
+     * 这里连做三轮，断言退出信号总能在期限内完成且码是真实退出码。
+     */
+    @Test
+    fun aChildThatExitsDuringCreationStillDeliversItsExitCode() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        repeat(3) { round ->
+            var registered: SessionEntry? = null
+            val sessionId =
+                runBlocking {
+                    viewModel.createSessionAwait("/system/bin/sh -c 'exit 7'") { registered = it }
+                }
+            val entry = checkNotNull(registered) { "第 $round 轮：会话必须已登记" }
+            val exitCode =
+                runBlocking {
+                    withTimeoutOrNull(EXIT_TIMEOUT_MS) { entry.exitSignal.await() }
+                }
+            assertEquals("第 $round 轮：创建期间退出也必须回报真实退出码", 7, exitCode)
+            assertTrue(
+                "第 $round 轮：返回的会话 id 必须与登记的条目一致",
+                sessionId == null || sessionId == entry.sessionId,
+            )
+            // 非零退出的活动会话停在 [Process completed] 提示上：关掉再进入下一轮。
+            runBlocking { viewModel.closeSessionAwait(entry.sessionId) }
+        }
+    }
+
     /** 关闭开关并等到监听端真正停止（设置写入是异步的，只看 runtime 会提前返回）。 */
     private suspend fun disableKittyAndWait(viewModel: terminal.emulator.TerminalViewModel) {
         viewModel.setKittyRemoteControl(false)
@@ -172,5 +211,6 @@ class KittyEndToEndInstrumentedTest {
         const val READ_BUFFER_SIZE = 64 * 1024
         const val SETTINGS_TIMEOUT_MS = 10_000L
         const val SCREEN_TIMEOUT_MS = 10_000L
+        const val EXIT_TIMEOUT_MS = 10_000L
     }
 }

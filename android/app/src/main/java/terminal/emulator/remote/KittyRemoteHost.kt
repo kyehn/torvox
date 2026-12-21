@@ -14,6 +14,15 @@ internal enum class KittyBracketedPaste {
     Enable,
 }
 
+/** `launch` 的结果：新窗口 id，或 `wait_for_child_to_exit` 时子进程的退出码。 */
+internal sealed interface KittyLaunchOutcome {
+    /** 新会话已建出，返回其窗口 id。 */
+    data class Window(val windowId: Long) : KittyLaunchOutcome
+
+    /** 子进程已退出；[exitCode] 为 null 表示退出码无从取得。 */
+    data class Exited(val exitCode: Int?) : KittyLaunchOutcome
+}
+
 /** 请求/响应处理中的可预告错误：消息面向用户（kitten 会原样打印）。 */
 internal class KittyRemoteException(message: String) : Exception(message)
 
@@ -50,7 +59,10 @@ internal interface KittyRemoteHost {
     /**
      * 新建会话（`launch` / `new-window`），等待其入库。
      *
-     * @return 新会话 id；失败抛 [KittyRemoteException]
+     * [waitForChildExit] 为真时（kitty `launch --wait-for-child-to-exit`）等子进程
+     * 退出并返回退出码，而不是窗口 id。
+     *
+     * 失败抛 [KittyRemoteException]。
      */
     suspend fun launch(
         args: List<String>,
@@ -59,14 +71,8 @@ internal interface KittyRemoteHost {
         windowTitle: String?,
         tabTitle: String?,
         keepFocus: Boolean,
-    ): Long
-
-    /**
-     * 等待窗口对应会话的子进程退出并返回退出码（kitty `launch --wait-for-child-to-exit`）。
-     *
-     * @return 退出码；窗口不存在、会话在退出前被关闭或退出码未知时为 null
-     */
-    suspend fun awaitChildExit(windowId: Long): Int?
+        waitForChildExit: Boolean,
+    ): KittyLaunchOutcome
 
     /** 向会话写入文本/按键字节，按 [bracketedPaste] 决定是否用 bracketed paste 包裹。 */
     fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean
