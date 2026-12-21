@@ -239,7 +239,8 @@ pub(super) fn init_session_inner(
 // JNI 导出：sessionSignal
 // ══════════════════════════════════════════════════════════════════════════
 
-/// 向会话 shell 进程组发送信号（kitty `signal-child`）；会话不存在时抛错。
+/// 向会话前台进程组发送信号（kitty `signal-child`；无前台作业时退回 shell 进程组）；
+/// 会话不存在时抛错。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_sessionSignal(
     mut unowned_env: EnvUnowned<'_>,

@@ -1,5 +1,6 @@
 //! PTY 主端：可克隆的写入面，与会话解耦。
 use parking_lot::Mutex;
+use std::os::unix::io::BorrowedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -53,6 +54,12 @@ impl PtyMaster {
     #[must_use]
     pub fn child_pid(&self) -> nix::unistd::Pid {
         self.child_pid
+    }
+
+    /// 主端 fd 的借用视图：查询终端属性（如前台进程组）用。**不取锁**，同 [Self::child_pid]。
+    #[must_use]
+    pub fn master_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {
+        self.pty.master_borrowed_fd()
     }
 
     /// 更新 PTY winsize。**不取锁**：只是 ioctl，与无上界的写入无关。

@@ -296,7 +296,7 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
         }
     }
 
-    /** kitty `signal-child` 的原生路径：信号必须真正到达 shell 进程组。 */
+    /** kitty `signal-child` 的原生路径：空闲时前台就是 shell，信号必须真正到达。 */
     @Test
     fun sessionSignalReachesTheShell() {
         withShellSession { sessionId, _ ->

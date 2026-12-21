@@ -196,10 +196,14 @@ impl Session {
             fallback(nix::sys::signal::Signal::SIGKILL, "SIGKILL to child");
         }
     }
-    /// 向会话的 shell 进程组发送信号（`signal-child` 用）。
+    /// 向会话的前台进程组发送信号（`signal-child` 用）。
     ///
-    /// 目标与退出路径同一判据（`exit_signal_target`）：优先整个前台进程组；
-    /// 子进程与宿主同组时退回子进程，避免把信号打到应用自身。返回信号是否送达；
+    /// kitty 把信号交给窗口里正在运行的程序（`window.signal_child` 对
+    /// `pid_for_cwd` 调 `os.kill`）。前台进程组是它在终端里的精确落点：内核按作业
+    /// 控制维护 `tcgetpgrp`，前台作业一换就换；只发给 shell 组打不到正在跑的程序
+    /// （交互 shell 在等作业时通常忽略 SIGINT，信号等于丢失）。没有前台作业
+    /// （或取不到）时退回退出路径的同一判据 `exit_signal_target`：整组优先，
+    /// 与宿主同组时退到子进程，绝不把信号打到应用自身。返回信号是否送达；
     /// 目标已退出（ESRCH）不记警告。
     pub fn signal_child(&self, signal: i32) -> bool {
         let pid = self.pty.child_pid();
@@ -210,11 +214,16 @@ impl Session {
             log::warn!("signal_child: invalid signal number {signal}");
             return false;
         };
-        let target = exit_signal_target(
-            pid,
-            nix::unistd::getpgid(Some(pid)).ok(),
-            nix::unistd::getpgid(None).ok(),
-        );
+        let own_pgid = nix::unistd::getpgid(None).ok();
+        let foreground = self
+            .pty
+            .master_borrowed_fd()
+            .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
+            .filter(|pgid| pgid.as_raw() > 1 && Some(*pgid) != own_pgid);
+        let target = match foreground {
+            Some(pgid) => nix::unistd::Pid::from_raw(-pgid.as_raw()),
+            None => exit_signal_target(pid, nix::unistd::getpgid(Some(pid)).ok(), own_pgid),
+        };
         deliver_signal(target, signal, "signal-child")
     }
 }
@@ -240,7 +249,7 @@ fn deliver_signal(
         Ok(()) => true,
         Err(error) => {
             if error != nix::errno::Errno::ESRCH {
-                log::warn!("session drop: {description} {}: {error}", target.as_raw());
+                log::warn!("session: {description} {}: {error}", target.as_raw());
             }
             false
         }

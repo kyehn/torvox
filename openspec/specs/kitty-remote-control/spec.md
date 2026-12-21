@@ -99,7 +99,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env`、`window_title`、`tab_title`、`keep_focus` 与 `wait_for_child_to_exit` 字段。
 
-`send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的 shell 进程组；未知信号名 MUST 报错。
+`send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致，落点是窗口里正在运行的程序；没有前台作业时退回 shell 进程组，绝不发给应用自身）；未知信号名 MUST 报错。
 
 `launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
 
