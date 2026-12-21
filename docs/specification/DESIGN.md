@@ -2,7 +2,7 @@
 
 - 文中“有 `a`、`b`、`c` 项”的描述指有且只有，不得增加未声明行为。
 - 未声明的实现细节可参考 [termux-app](https://github.com/termux/termux-app/tree/github-releases/v0.119.0-beta.3)、[ghostty-android-terminal](https://github.com/sylirre/ghostty-android-terminal) 和 [termlib](https://github.com/connectbot/termlib)，并遵循最佳实践。
-- 文档中如 `/data/data/com.termux/` 等路径仅用于清楚表达，代码中不得硬编码。
+- 文档中应用私有路径以 `context.getFilesDir()`、`context.getCacheDir()` 表达（如 `context.getFilesDir()/home`），代码中不得硬编码包名路径。
 
 ---
 
@@ -92,9 +92,9 @@
   - 系统不存在 `fonts.xml` 或其内容无法解析，软件输出日志并崩溃退出，不做复杂处理。
   - 相关设置出现错误时（如默认字体设置错误）重置设置数据。
   - 从不复制/移动文件。
-  - `/data/data/com.termux/files/home/.termux/font.ttf` 或 `/data/data/com.termux/files/home/.config/termux/font.ttf`（也支持 `ttc`、`otf` 等格式）如果存在则设置为主字体。
+  - `context.getFilesDir()/home/.termux/font.ttf` 或 `context.getFilesDir()/home/.config/termux/font.ttf`（也支持 `ttc`、`otf` 等格式）如果存在则设置为主字体。
   - 支持多字重字体、动态字体文件。
-  - 如果目录 `/data/data/com.termux/files/home/.termux/fonts` 或 `/data/data/com.termux/files/home/.config/termux/fonts` 存在，则将其加入字体扫描路径，并在字体列表中显示其中的字体。
+  - 如果目录 `context.getFilesDir()/home/.termux/fonts` 或 `context.getFilesDir()/home/.config/termux/fonts` 存在，则将其加入字体扫描路径，并在字体列表中显示其中的字体。
   - 只有一项主字体选择，不支持粗体/斜体单独设置，粗体/斜体跟随主字体。
   - 字体列表无重复项（“DroidSans”“Droid Sans”与“Droid Sans Regular”视为重复项），要求外部库 API 提供正确的字体列表。
   - 字体列表中不展示“系统默认”等含糊选项，不显示不存在的字体，不使用硬编码，字体列表不提供“从文件加载”选项。
@@ -109,18 +109,18 @@
   - 默认列表为空。
   - “名称”不可重复。
   - “Shell 启动入口命令行”可以为空，保存时不检查文本，不检查路径是否存在，不检查参数是否合法。
-  - “Shell 启动入口命令行”支持如 `/data/data/com.termux/files/usr/bin/sh`、`/system/bin/sh /data/data/com.termux/files/usr/bin/login.sh`、`/data/data/com.termux/files/usr/bin/bash -l` 等写法。
-  - 启动入口必须使用绝对路径并指向可执行文件；无 Shebang 的脚本（如 `/data/data/com.termux/files/usr/bin/login.sh`）必须经 `/system/bin/sh` 显式指定解释器，具有 Shebang 的可执行文件可直接作为入口。
-  - 启动目录为 `/data/data/com.termux/files/home`。
+  - “Shell 启动入口命令行”支持如 `context.getFilesDir()/usr/bin/sh`、`/system/bin/sh context.getFilesDir()/usr/bin/login.sh`、`context.getFilesDir()/usr/bin/bash -l` 等写法。
+  - 启动入口必须使用绝对路径并指向可执行文件；无 Shebang 的脚本（如 `context.getFilesDir()/usr/bin/login.sh`）必须经 `/system/bin/sh` 显式指定解释器，具有 Shebang 的可执行文件可直接作为入口。
+  - 启动目录为 `context.getFilesDir()/home`。
 - **Bootstrap**：支持 URL 与本地文件安装。
   - 提供 Termux 预设选项，使用 <https://github.com/termux/termux-packages/releases/latest>。
   - 提供 Termux Pacman 选项，使用 <https://github.com/termux-pacman/termux-packages/releases/latest>。
-  - 原子化替换 `/data/data/com.termux/files/usr/` 目录，下载/安装前目录 `/data/data/com.termux/files/usr-staging` 如果存在则拒绝执行，原 `usr` 重命名为 `usr.xxxxx`（随机后缀），安装完成后旧目录由用户手动删除，不自动删除。
-  - 使用 `context.cacheDir` 保存临时文件，不自动清除
+  - 原子化替换 `context.getFilesDir()/usr/` 目录，下载/安装前目录 `context.getFilesDir()/usr-staging` 如果存在则拒绝执行，原 `usr` 重命名为 `usr.xxxxx`（随机后缀），安装完成后旧目录由用户手动删除，不自动删除。
+  - 使用 `context.getCacheDir()` 保存临时文件，不自动清除
   - 不限制安装包大小。
   - 不进行任何 SHA-256 校验或其他类似检查，所有文件中亦不得保存此类数据，不考虑传输安全。
   - 尽量避免非必要的文件复制，不得考虑“安装时文件变动”等用户不会做的事。
-  - 不记录 Bootstrap 状态，不得生成安装标记，不创建 profileInstalled 这类文件。
+  - 不记录 Bootstrap 状态，不得生成安装标记，不创建这类文件。
   - 不得特殊化设置权限，按照 Termux 同款流程设置，不额外设置。
   - 禁止对其他 bootstrap 特殊处理，不做无意义检查/校验，出现问题正常报错。
   - `postinstall` 等不得运行，不得运行 `termux-bootstrap-second-stage.sh`，不得设计替代或类似流程。一旦运行此类命令如果切换失败选择回滚具有风险。`termux-bootstrap-second-stage.sh` 的运行或失败交给用户处理。
@@ -133,7 +133,7 @@
 - **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建空文件。
 - **编辑 colors.properties**。
 - **日志等级**：允许调整日志等级和关闭日志，`INFO` 和 `DEBUG` 等无需语言翻译和转换，显示原始信息。
-- **清除应用数据按钮**：清除设置数据、缓存数据等，不得影响 `/data/data/com.termux/files` 目录。
+- **清除应用数据按钮**：清除设置数据、缓存数据等，不得影响 `context.getFilesDir()` 目录。
 
 ## 终端
 
@@ -152,7 +152,7 @@
 - 支持 CJK 字体，比如退格一次一个汉字而不是两次一个汉字。CJK 字体渲染速度应该和英文字体基本一致，退格 CJK 字符的速度应该和英文基本一致，不卡顿。
 - **文本选择**：应该和 Termux 设计一致，终端支持长按文本选择，被长按文本单元格反色，文本左右侧出现可拖动控制柄（可灵活拖动，流畅不卡顿，拖动时菜单隐藏），文本附近显示选项菜单：
   - 长按有内容区域：复制、分享、全选；无可复制文本时不显示复制/分享；选区起点为 OSC 8 超链接时增加打开链接。
-  - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段，如果是“分享”行为时则保存到文本文件（使用 `context.cacheDir` 目录保存）。
+  - 复制内容超过 CLIPBOARD_TEXT_MAX_LENGTH 时仅取后段，如果是“分享”行为时则保存到文本文件（使用 `context.getCacheDir()` 目录保存）。
   - 长按无内容区域：仅反色该单元格；剪贴板有文本时显示粘贴，无文本时不显示菜单。
   - 控制柄/菜单等样式遵循 Termux 设计和系统样式。
   - 选区随滚动跟随，支持宽字符吸附、交叉交换归属、拖动时隐藏菜单、下缘拖动逐行滚动。
@@ -171,24 +171,24 @@
 - 支持触摸操作。
 - 支持按像素流畅滚动，参考 ghostty-android-terminal 实现。
 - 输入法弹出时终端（包括使用备用屏情况，如 helix 等 tui 应用）正确匹配窗口大小不溢出，无字体拉伸/压扁情况。
-- 拖入文件或剪贴板图片（图片保存到 `context.cacheDir` 目录）时转换为输入路径。
-- 支持 OSC 52。
+- 拖入文件或剪贴板图片（图片保存到 `context.getCacheDir()` 目录）时转换为输入路径。
+- 支持 OSC 52，需要注意：剪贴板的读取和写入可能在部分 ROM 上被限制。
 
 ### Shell
 
 - 不检查 Bootstrap 状态，设置下面的环境变量：
-  - `HOME` 和 `TERMUX_HOME_DIR_PATH` 为 `/data/data/com.termux/files/home`。
-  - `PREFIX` 和 `TERMUX_PREFIX_DIR_PATH` 为 `/data/data/com.termux/files/usr`。
-  - `TMPDIR` 和 `TERMUX_TMP_PREFIX_DIR_PATH` 为 `/data/data/com.termux/files/usr/tmp`。
+  - `HOME` 和 `TERMUX_HOME_DIR_PATH` 为 `context.getFilesDir()/home`。
+  - `PREFIX` 和 `TERMUX_PREFIX_DIR_PATH` 为 `context.getFilesDir()/usr`。
+  - `TMPDIR` 和 `TERMUX_TMP_PREFIX_DIR_PATH` 为 `context.getFilesDir()/usr/tmp`。
   - `LANG` 为 `en_US.UTF-8`。
   - `COLORTERM` 为 `truecolor`。
   - `TERM` 为 `xterm-256color`。
   - `TERMUX_VERSION` 为 `0.119.0-beta.3`。
-  - `PATH` 由 `/data/data/com.termux/files/usr/bin` 与原 `PATH` 组成，前者置于前面；仅在该目录存在时附加。Failsafe 时保留原 `PATH`，不附加该目录。
+  - `PATH` 由 `context.getFilesDir()/usr/bin` 与原 `PATH` 组成，前者置于前面；仅在该目录存在时附加。Failsafe 时保留原 `PATH`，不附加该目录。
 - 不得设置 `LD_LIBRARY_PATH`、`PWD`、`LD_PRELOAD`、`ENV` 等环境变量。
 - 不得设置 `.mkshrc`，不得注入 `PROMPT_COMMAND`。
 - 仅宿主存在时透传环境变量，不硬编码：`ANDROID_ASSETS`、`ANDROID_DATA`、`ANDROID_ROOT`、`ANDROID_STORAGE`、`EXTERNAL_STORAGE`、`ASEC_MOUNTPOINT`、`LOOP_MOUNTPOINT`、`ANDROID_RUNTIME_ROOT`、`ANDROID_ART_ROOT`、`ANDROID_I18N_ROOT`、`ANDROID_TZDATA_ROOT`、`BOOTCLASSPATH`、`DEX2OATBOOTCLASSPATH`、`SYSTEMSERVERCLASSPATH`。
-- 设置中 Shell 启动入口为空时依次寻找 `/data/data/com.termux/files/usr/bin/{login, bash, zsh, fish, sh}`（仅为这些情况设置 argv[0] = "-login"）以及 `/system/bin/sh`，文件存在即启动，不检查文件权限，失败输出错误，无其他回退。
+- 设置中 Shell 启动入口为空时依次寻找 `context.getFilesDir()/usr/bin/{login, bash, zsh, fish, sh}`（仅为这些情况设置 argv[0] = "-login"）以及 `/system/bin/sh`，文件存在即启动，不检查文件权限，失败输出错误，无其他回退。
 - shell 崩溃（非主动正常退出）保留现场不关闭会话（参考 Termux，如执行 `exit -1` 后输出 `[Process completed (code 255) - press Enter]`，不主动关闭会话），正常退出时（如 `exit` 命令或用户点击关闭按钮）关闭会话。
 - 回滚行数和 termux-app 保持一致。
 - 较快的启动速度，能够在启动动画结束后直接显示 Shell 和主题背景，而不是从黑屏花费较长时间过渡。
@@ -228,12 +228,12 @@
   ```
 
 - **会话列表**：列表可能超出可显示范围，可滚动列表，参考 termux-app 实现并保持一致。
-  - 每一项包括“会话序号、终端标题”和关闭按钮（点击条目切换会话并关闭面板；斜体显示终端标题，不支持修改终端标题；终端标题通过 OSC 0/2 获得，缺失时使用 OSC 7，并将 `/data/data/com.termux/files/home` 替换为 `~`）。示例：`[1] ~`。
+  - 每一项包括“会话序号、终端标题”和关闭按钮（点击条目切换会话并关闭面板；斜体显示终端标题，不支持修改终端标题；终端标题通过 OSC 0/2 获得，缺失时使用 OSC 7，并将 `context.getFilesDir()/home` 替换为 `~`）。示例：`[1] ~`。
   - 会话序号从 1 开始递增，序号动态更新。
   - 列表只在打开时刷新，标题由一次批量查询按会话顺序取回。
   - 切换会话时清空上一会话的选区。
   - 处理 `OSC 9;4`，条目底部显示进度条。
-- **添加会话按钮**：添加会话右侧区域显示拓展菜单按钮，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
+- **添加会话按钮**：仅当存在其他“Shell 启动入口”时显示拓展菜单按钮，未配置时不显示按钮。拓展菜单按钮位于添加会话右侧，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
 - “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
 - 文本搜索按钮。
 - 显示/隐藏输入法按钮。
@@ -245,14 +245,13 @@
 
 ## 软件
 
-- 应用启动时检查应用数据兼容性：无法解析或引用不存在的主题/字体时清除该项并回退默认；不得清除 `/data/data/com.termux/files`。
-- 实现文档提供器，向系统文件选择器暴露 `/data/data/com.termux/files/home`，可读可写，可执行文件被修改后不丢失权限，正确处理链接文件。
+- 应用启动时检查应用数据兼容性：无法解析或引用不存在的主题/字体时清除该项并回退默认；不得清除 `context.getFilesDir()`。
+- 实现文档提供器，向系统文件选择器暴露 `context.getFilesDir()/home`，可读可写，可执行文件被修改后不丢失权限，正确处理链接文件。
 - 参考 termux-app 实现前台通知常驻，显示会话数量，提供“唤醒锁”、“退出”按钮，申请通知权限。
-- **不得修改用户文件**：`/data/data/com.termux/files` 由用户管理，应用自身不得修改 `/data/data/com.termux/files/home`，不得创建 `/data/data/com.termux/files/home/.termux/fonts` `/data/data/com.termux/files/home/storage` `/data/data/com.termux/files/home/storage/shared` 等路径，对于 `/data/data/com.termux/files/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `/data/data/com.termux/files/usr/tmp` 等目录。
+- **不得修改用户文件**：`context.getFilesDir()` 由用户管理，应用自身不得修改 `context.getFilesDir()/home`，不得创建 `context.getFilesDir()/home/.termux/fonts` `context.getFilesDir()/home/storage` `context.getFilesDir()/home/storage/shared` 等路径，对于 `context.getFilesDir()/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `context.getFilesDir()/usr/tmp` 等目录。
 - 适配 Android 软件启动屏动画，启动屏显示直到首帧呈现，超时不死等。
 - 遵循 Material Design 3。
 - 声明文件权限（不提示，允许用户自行授权），支持 `/sdcard` 目录。
-- 剪贴板的读取和写入可能在部分 ROM 上被限制。
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
 - 异常消耗资源时尽快尽早主动退出，不要降级强撑。

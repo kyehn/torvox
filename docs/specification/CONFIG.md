@@ -6,8 +6,8 @@
 
 ## `termux.properties`：路径与读取
 
-- 主路径：`/data/data/com.termux/files/home/.termux/termux.properties`。
-- 次路径：`/data/data/com.termux/files/home/.config/termux/termux.properties`。
+- 主路径：`context.getFilesDir()/home/.termux/termux.properties`。
+- 次路径：`context.getFilesDir()/home/.config/termux/termux.properties`。
 - 不合并；仅主路径不存在时继续检查次路径，两条路径均不存在时全部取默认值；符号链接与非常规文件跳过且不再检查次路径。
 - 键的默认值、精度、范围、可选值和效果与 termux-app 保持一致，配置非法时回退默认值。
 
@@ -36,5 +36,5 @@
 
 ## `colors.properties`
 
-- 路径：`/data/data/com.termux/files/home/.termux/colors.properties`。
+- 路径：`context.getFilesDir()/home/.termux/colors.properties`。
 - 语义：对当前终端主题的部分覆盖，未写的键沿用主题原色；背景被覆盖而光标未指定时，光标色按背景的感知亮度取白或黑。
