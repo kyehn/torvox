@@ -18,7 +18,7 @@
 - `compileOptions` 包括 `JavaVersion.VERSION_17`。
 - `minSdkVersion` 为 31，`compileSdkVersion` 为 37，`targetSdkVersion` 为 28。
 - 提供基于 `release` 构建的 `Nix` 变种：`applicationIdSuffix = ".nix"`，`app_name` 为 `Nix`，使用 `/data/data/com.termux.nix` 目录，并对其禁用如 termux bootstrap 等不兼容功能。
-  - Nix 雪花前景：<https://github.com/nix-community/nix-on-droid-app/blob/master/app/src/main/res/drawable/ic_foreground_nix.xml
+  - Nix 雪花前景：<https://github.com/nix-community/nix-on-droid-app/blob/master/app/src/main/res/drawable/ic_foreground_nix.xml>
   - Nix 自适应图标定义：<https://github.com/nix-community/nix-on-droid-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - 设置中 Bootstrap 提供 Nix-on-Droid 预设选项，根据架构选择 `https://nix-on-droid.unboiled.info/bootstrap-release-24.05/bootstrap-x86_64.zip` 或 `https://nix-on-droid.unboiled.info/bootstrap-release-24.05/bootstrap-aarch64.zip`。
 - `versionCode` 为 `2000`，`versionName` 为 `0.1.0`。
