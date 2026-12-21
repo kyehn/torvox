@@ -299,7 +299,9 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     // 回滚长度缓存：正常情况下直接读渲染线程随帧发布的原子量（零等待），
     // 只有首帧尚未发布时才回退到同步 JNI 查询；回退路径仍按 ~10Hz 节流，
     // 因为 VT 线程忙于解析大块写入时那次查询最多可阻塞约 1s。
-    @Volatile private var cachedScrollbackLength: Int = 0
+    // 显出量上界需要区分「有无回滚行程」，只读该缓存而不触发查询（见 ImeShiftController）。
+    @Volatile internal var cachedScrollbackLength: Int = 0
+        private set
 
     private var lastScrollbackQueryNanos: Long = 0L
 

@@ -70,6 +70,24 @@ internal fun computeImeSurfaceShift(
 }
 
 /**
+ * 位移显出量的上界（px）：显出量把被输入法位移裁到屏幕上边界外的网格顶部放回屏幕。
+ *
+ * 有回滚行程时不得超过「回到最底部还需上滑的行程」（偏移 × 行高），偏移为 0 时
+ * 必须归零，否则提示符被键盘吞掉。无回滚行程时（内容未超出整屏）偏移恒为 0，
+ * 越界上滑是显出顶部内容的唯一途径，上界即完整位移。
+ */
+internal fun imeRevealUpperBoundPx(
+    capacityPx: Int,
+    scrollOffset: Int,
+    cellHeightPx: Float,
+    scrollbackLength: Int,
+): Float = if (scrollbackLength == 0) {
+    capacityPx.toFloat()
+} else {
+    minOf(capacityPx.toFloat(), scrollOffset * cellHeightPx)
+}
+
+/**
  * 拥有输入法接入：平台 insets 派发、视口随键盘平移与备用屏网格重排。
  *
  * 遮挡高度的唯一来源是平台 insets 派发（见 [installImeInsetListener]）；本类同时
@@ -385,9 +403,17 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
             )
         // 显出量不得越过「回到底部还需上滑的行程」：偏移到 0（实时视图）必须归零，
         // 否则提示符被键盘吞掉（TESTING.md 第 37 条）。到回滚区顶端时该上界等于整段
-        // 回滚，恒大于容量，不参与限制。
+        // 回滚，恒大于容量，不参与限制。无回滚时偏移恒为 0，见 [imeRevealUpperBoundPx]。
         imeShiftRevealPx =
-            imeShiftRevealPx.coerceIn(0f, minOf(capacity.toFloat(), surface.scrollOffset * cellHeight))
+            imeShiftRevealPx.coerceIn(
+                0f,
+                imeRevealUpperBoundPx(
+                    capacityPx = capacity,
+                    scrollOffset = surface.scrollOffset,
+                    cellHeightPx = cellHeight,
+                    scrollbackLength = surface.cachedScrollbackLength,
+                ),
+            )
         imeShiftCapacityPx = capacity
         val shift = capacity - imeShiftRevealPx.toInt()
         if (shift == appliedImeShiftPx) return
