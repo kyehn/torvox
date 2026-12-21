@@ -20,6 +20,7 @@ mod public_api;
 mod types;
 
 pub use commands::Command;
+pub use commands::PasteMode;
 pub use commands::Query;
 pub use commands::ViewportTarget;
 pub use types::*;

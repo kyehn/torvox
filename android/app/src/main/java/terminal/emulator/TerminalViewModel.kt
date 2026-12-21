@@ -32,6 +32,7 @@ import terminal.emulator.input.KeyModifiers
 import terminal.emulator.input.ModifierState
 import terminal.emulator.input.toggled
 import terminal.emulator.installer.BootstrapProgress
+import terminal.emulator.remote.KittyBracketedPaste
 import terminal.emulator.remote.KittyCommandDispatcher
 import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
@@ -1454,8 +1455,10 @@ constructor(
                 }
             }
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
-            if (keepFocus && previousActive != 0L && previousActive != newSessionId) {
-                switchSessionAwait(previousActive)
+            if (keepFocus && previousActive != 0L && previousActive != newSessionId &&
+                !switchSessionAwait(previousActive)
+            ) {
+                throw KittyRemoteException("launch 无法恢复原活动会话: $previousActive")
             }
             return runtime.kittyWindows().firstOrNull { it.sessionId == newSessionId }?.windowId
                 ?: throw KittyRemoteException("新会话没有 kitty 窗口 id")
@@ -1466,9 +1469,17 @@ constructor(
             return runtime.awaitSessionExit(sessionId)
         }
 
-        override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {
+        override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean {
             val target = runtime.kittySessionId(sessionId) ?: return false
-            val payload = if (bracketedPaste) NativeBridge.encodePaste(target, bytes) ?: return false else bytes
+            val payload =
+                when (bracketedPaste) {
+                    KittyBracketedPaste.Disable -> bytes
+
+                    // 1 = 强制 bracketed 包裹；3 = 仅模式 2004 启用时包裹，否则原样透传。
+                    KittyBracketedPaste.Enable -> NativeBridge.encodePaste(target, bytes, 1) ?: return false
+
+                    KittyBracketedPaste.Auto -> NativeBridge.encodePaste(target, bytes, 3) ?: return false
+                }
             return runtime.writeToPty(target, payload)
         }
 
@@ -1512,7 +1523,9 @@ constructor(
             return when (extent) {
                 "screen" -> bridge.getVisibleText()
 
-                "all" -> bridge.getTerminalText().orEmpty()
+                "all" ->
+                    bridge.getTerminalText()
+                        ?: throw KittyRemoteException("会话已销毁或无法读取全部文本")
 
                 // 选区只属于活动会话：切走即清空（DESIGN 会话列表），后台会话没有选区可读，
                 // 不能把活动会话的选区当成目标会话的内容返回。

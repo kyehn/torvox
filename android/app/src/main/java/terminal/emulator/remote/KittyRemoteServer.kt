@@ -5,6 +5,7 @@ import android.net.LocalSocket
 import android.net.LocalSocketAddress
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -24,13 +25,14 @@ internal class KittyRemoteServer(
     private val dispatcher: KittyCommandDispatcher,
     private val ioDispatcher: CoroutineDispatcher = TerminalDispatchers.inputOutput,
 ) {
+    private val lock = Any()
     private val connections = mutableSetOf<LocalSocket>()
     private var serverSocket: LocalServerSocket? = null
     private var acceptJob: Job? = null
 
     /** 是否正在监听。 */
     val isRunning: Boolean
-        get() = acceptJob != null
+        get() = synchronized(lock) { acceptJob != null }
 
     /**
      * 绑定并开始接受连接；重复调用是空操作。
@@ -39,33 +41,57 @@ internal class KittyRemoteServer(
      * 静默不监听会让开关看起来生效而客户端永远连不上。
      */
     fun start(scope: CoroutineScope) {
-        if (acceptJob != null) return
-        val server = LocalServerSocket(socketName)
-        serverSocket = server
-        acceptJob =
-            scope.launch(ioDispatcher) {
-                try {
-                    while (isActive) {
-                        val client = server.accept() ?: break
-                        // stop() 用一次占位连接唤醒阻塞中的 accept：此时任务已取消，
-                        // 不能把占位连接当成真实客户端。
-                        if (!isActive) {
-                            client.close()
-                            break
-                        }
-                        acceptConnection(client)
-                    }
-                } catch (error: IOException) {
-                    // stop() 关闭 socket 时 accept 以异常结束，此时 isActive 已为 false。
-                    if (isActive) LogUtil.error(TAG, "accept failed", error)
+        val server =
+            synchronized(lock) {
+                if (acceptJob != null) return
+                val bound = LocalServerSocket(socketName)
+                serverSocket = bound
+                bound
+            }
+        // LAZY：先登记 acceptJob 再启动循环，避免首条连接先于登记到达而被当作“已停止”拒绝。
+        val job =
+            scope.launch(ioDispatcher, start = CoroutineStart.LAZY) { acceptLoop(server) }
+        val stale =
+            synchronized(lock) {
+                // stop() 可能在绑定后、任务登记前并发执行：此时本次启动已作废。
+                if (serverSocket !== server) {
+                    job
+                } else {
+                    acceptJob = job
+                    null
                 }
             }
+        if (stale != null) {
+            stale.cancel()
+            closeServer(server)
+        } else {
+            job.start()
+        }
+    }
+
+    private suspend fun CoroutineScope.acceptLoop(server: LocalServerSocket) {
+        try {
+            while (isActive) {
+                val client = server.accept() ?: break
+                // stop() 用一次占位连接唤醒阻塞中的 accept：此时任务已取消，
+                // 不能把占位连接当成真实客户端。
+                if (!isActive) {
+                    client.close()
+                    break
+                }
+                acceptConnection(client)
+            }
+        } catch (error: IOException) {
+            // stop() 关闭 socket 时 accept 以异常结束，此时 isActive 已为 false。
+            if (isActive) LogUtil.error(TAG, "accept failed", error)
+        }
     }
 
     private fun CoroutineScope.acceptConnection(client: LocalSocket) {
         val accepted =
-            synchronized(connections) {
-                if (connections.size >= MAX_CONNECTIONS) {
+            synchronized(lock) {
+                // 与 stop() 同锁登记：停止后到达的连接绝不落入无人回收的集合。
+                if (acceptJob == null || connections.size >= MAX_CONNECTIONS) {
                     false
                 } else {
                     connections += client
@@ -74,7 +100,7 @@ internal class KittyRemoteServer(
             }
         if (!accepted) {
             // 无上限时每个连接都占一个协程与一块读缓冲，恶意/失控客户端可以耗尽内存。
-            LogUtil.warn(TAG, "连接数达到上限 $MAX_CONNECTIONS，拒绝新连接")
+            LogUtil.warn(TAG, "连接数达到上限 $MAX_CONNECTIONS 或监听已停止，拒绝新连接")
             try {
                 client.close()
             } catch (error: IOException) {
@@ -90,17 +116,23 @@ internal class KittyRemoteServer(
             } catch (error: IOException) {
                 LogUtil.warn(TAG, "connection failed: ${error.javaClass.simpleName}")
             } finally {
-                synchronized(connections) { connections -= client }
+                synchronized(lock) { connections -= client }
             }
         }
     }
 
     /** 停止监听并断开全部连接；阻塞中的读写由关闭 socket 唤醒。 */
     fun stop() {
-        val job = acceptJob
-        val server = serverSocket
-        acceptJob = null
-        serverSocket = null
+        val (job, server, active) =
+            synchronized(lock) {
+                val currentJob = acceptJob
+                val currentServer = serverSocket
+                val currentConnections = connections.toList()
+                connections.clear()
+                acceptJob = null
+                serverSocket = null
+                Triple(currentJob, currentServer, currentConnections)
+            }
         job?.cancel()
         if (server != null) {
             // 阻塞中的 accept 不会被 close 唤醒：调用仍持有底层 fd，abstract 名会一直被占着，
@@ -112,17 +144,22 @@ internal class KittyRemoteServer(
             } catch (error: IOException) {
                 LogUtil.warn(TAG, "accept wake-up connect failed: ${error.javaClass.simpleName}")
             }
-            server.close()
+            closeServer(server)
         }
-        synchronized(connections) {
-            for (socket in connections) {
-                try {
-                    socket.close()
-                } catch (error: IOException) {
-                    LogUtil.warn(TAG, "client close failed: ${error.javaClass.simpleName}")
-                }
+        for (socket in active) {
+            try {
+                socket.close()
+            } catch (error: IOException) {
+                LogUtil.warn(TAG, "client close failed: ${error.javaClass.simpleName}")
             }
-            connections.clear()
+        }
+    }
+
+    private fun closeServer(server: LocalServerSocket) {
+        try {
+            server.close()
+        } catch (error: IOException) {
+            LogUtil.warn(TAG, "server close failed: ${error.javaClass.simpleName}")
         }
     }
 

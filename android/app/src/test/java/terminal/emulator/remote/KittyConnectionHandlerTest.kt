@@ -94,6 +94,33 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
+    fun `stop cancels an in-flight dispatch and closes the connection`() = runTest {
+        val entered = CompletableDeferred<Unit>()
+        val never = CompletableDeferred<Boolean>()
+        val blockingHost =
+            object : KittyRemoteHost by host {
+                override suspend fun focus(ids: List<Long>): Boolean {
+                    entered.complete(Unit)
+                    return never.await()
+                }
+            }
+        val output = ByteArrayOutputStream()
+        val serveJob =
+            launch {
+                KittyConnectionHandler(KittyCommandDispatcher(blockingHost)).serve(
+                    ByteArrayInputStream(frame("""{"cmd":"focus-window"}""")),
+                    output,
+                )
+            }
+        entered.await()
+        serveJob.cancel()
+        serveJob.join()
+
+        assertTrue(serveJob.isCancelled)
+        assertEquals("取消不得被写成业务错误响应", 0, decode(output).size)
+    }
+
+    @Test
     fun `an escaping host exception becomes an error response`() = runTest {
         val failingHost =
             object : KittyRemoteHost by host {

@@ -386,15 +386,17 @@ internal class KittyCommandDispatcher(
 
                 else -> raw.toByteArray(Charsets.UTF_8)
             }
-        val bracketed = payload.string("bracketed_paste") ?: "disable"
-        if (bracketed !in BRACKETED_PASTE_MODES) {
-            throw KittyRemoteException("send-text 的 bracketed_paste 必须是 disable/auto/enable: $bracketed")
-        }
-        // `auto` / `enable` 都交给上游 paste 编码器：是否真正包裹取自终端模式 2004 的
-        // 活体状态，不在这里维护第二份模式判断。
-        val bracketedPaste = bracketed != "disable"
+        val bracketed =
+            when (val mode = payload.string("bracketed_paste") ?: "disable") {
+                "disable" -> KittyBracketedPaste.Disable
+                "auto" -> KittyBracketedPaste.Auto
+                "enable" -> KittyBracketedPaste.Enable
+                else -> throw KittyRemoteException("send-text 的 bracketed_paste 必须是 disable/auto/enable: $mode")
+            }
+        // `disable` 原样写入；`auto` 由原生按终端模式 2004 决定包裹或透传；
+        // `enable` 强制包裹——与 kitty `send-text` 一致，不在这里维护第二份模式判断。
         for (session in targetSessions(request)) {
-            if (!host.writeBytes(session.id, bytes, bracketedPaste)) {
+            if (!host.writeBytes(session.id, bytes, bracketed)) {
                 throw KittyRemoteException("写入会话 ${session.id} 失败")
             }
         }
@@ -664,8 +666,6 @@ internal class KittyCommandDispatcher(
 
         /** `get-text` 只输出纯文本：格式化与清选区选项明确拒绝。 */
         val TEXT_FORMAT_OPTIONS = listOf("ansi", "cursor", "wrap_markers", "clear_selection")
-
-        val BRACKETED_PASTE_MODES = setOf("disable", "auto", "enable")
 
         /** 通用目标选择字段：`match` / `match_tab` / `all` / `self` / `ignore_no_match` / `exclude_active`。 */
         val SELECTOR_FIELDS = setOf("match", "match_tab", "all", "self", "ignore_no_match", "exclude_active")

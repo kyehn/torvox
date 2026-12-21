@@ -52,6 +52,8 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 同一连接先后发送 `launch`（`wait_for_child_to_exit` 且带 `async`）与 `ls`
 - **THEN** `ls` 的响应先到，`launch` 的响应在子进程退出后到
 
+停止监听 MUST 取消所有在途请求并关闭现有连接：取消 MUST NOT 被写成业务错误响应，accept 循环在绑定后、任务登记前的停止竞争 MUST 自行退出并释放 socket。
+
 ### Requirement: 会话寻址
 
 `match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
@@ -110,7 +112,12 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `send-text` MUST 接受官方客户端的 `data` 字段：`text:` 前缀为 UTF-8 文本、`base64:` 前缀为标准 base64，非法 base64 MUST 报错。其他前缀（如广播会话的 `session:`）MUST 明确拒绝，MUST NOT 当作普通文本写入。
 
-`bracketed_paste` 为 `auto` 或 `enable` 时 MUST 交给上游粘贴编码器，由其按终端模式 2004 的活体状态决定是否包裹。
+`bracketed_paste` 三种取值的语义 MUST 与 kitty 一致：`disable` 原样写入；`enable` 无视终端模式强制包裹为 `ESC[200~…ESC[201~`；`auto` 仅在终端模式 2004 启用时包裹，未启用时原样透传（不转换换行、不中化控制字节）。包裹与普通粘贴编码一律交给上游 `paste::encode`，MUST NOT 在 Kotlin 侧复制模式判断。
+
+#### Scenario: bracketed_paste 三种模式
+
+- **WHEN** 终端模式 2004 未启用，客户端分别以 `disable`、`auto`、`enable` 发送含换行的文本
+- **THEN** `disable` 与 `auto` 写入原始字节，`enable` 写入带 `ESC[200~`／`ESC[201~` 且换行保留的编码
 
 #### Scenario: 未知 data 前缀
 

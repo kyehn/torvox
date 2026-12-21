@@ -336,18 +336,32 @@ pub enum Query {
         /// 编码结果回传通道。
         tx: Sender<Vec<u8>>,
     },
-    /// 用上游 `paste::encode` 把剪贴板文本编码为 PTY 写入字节。bracketed 标志
-    /// 取自终端模式 2004 的活体状态：启用时包裹 `ESC[200~`/`ESC[201~` 并保留换行，
-    /// 未启用时换行转回车；控制字节一律由上游中化为空格。
+    /// 用上游 `paste::encode` 把剪贴板文本编码为 PTY 写入字节。
     ///
-    /// 编码必须在 VT 线程完成：模式状态只存在于该线程的终端里。
-    /// 不取 `Terminal::paste`：其拒绝流程要求确认对话框（PROHIBITED 明禁）。
+    /// [PasteMode] 决定 bracketed 包裹：
+    /// - `Live` 取终端模式 2004 的活体状态（剪贴板粘贴路径）；
+    /// - `Bracketed` 无条件包裹（`send-text --bracketed-paste=enable`）；
+    /// - `TextAuto` 仅在模式 2004 启用时包裹，否则原样透传（`send-text --bracketed-paste=auto`）。
+    /// 控制字节由上游中化。不取 `Terminal::paste`（拒绝流程要求确认对话框，PROHIBITED 明禁）。
     EncodePaste {
         /// 剪贴板 UTF-8 字节（调用方已截断）。
         data: Vec<u8>,
+        /// 包裹模式。
+        mode: PasteMode,
         /// 编码结果回传通道。
         tx: Sender<Vec<u8>>,
     },
+}
+
+/// `paste::encode` 的 bracketed 包裹模式。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PasteMode {
+    /// 按终端模式 2004 的真实状态编码（未启用时仍做普通粘贴编码）。
+    Live,
+    /// 无论终端模式如何都包裹为 bracketed paste。
+    Bracketed,
+    /// 仅当终端模式 2004 启用时包裹并在括号内编码，否则原样透传。
+    TextAuto,
 }
 
 pub(crate) struct RunConfig {

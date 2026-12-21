@@ -89,6 +89,23 @@ class KittyRemoteServerInstrumentedTest {
     }
 
     @Test
+    fun `stop closes an active connection and releases its reader`() {
+        val server = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
+        server.start(scope)
+        LocalSocket().use { client ->
+            client.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
+            client.soTimeout = TIMEOUT_MS
+            client.outputStream.write(KittyProtocol.encodeFrame("""{"cmd":"ls"}"""))
+            client.outputStream.flush()
+            assertEquals(1, readResponses(client, expected = 1).size)
+
+            server.stop()
+            assertFalse(server.isRunning)
+            assertEquals("停止后连接必须被关闭", -1, client.inputStream.read())
+        }
+    }
+
+    @Test
     fun `restart after stop rebinds the same abstract socket name`() {
         val first = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
         first.start(scope)
@@ -190,7 +207,7 @@ class KittyRemoteServerInstrumentedTest {
 
         override suspend fun awaitChildExit(windowId: Long): Int? = 0
 
-        override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean = true
+        override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean = true
 
         override fun sendKeys(sessionId: Long, keys: List<String>): Boolean = true
 

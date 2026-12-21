@@ -61,7 +61,7 @@ class KittyRemoteCommandsTest {
         val response = dispatch("send-text", payload = """{"match":"id:9","text":"hello"}""")
 
         assertTrue(response.ok())
-        assertEquals(listOf(Triple(9L, "hello", false)), host.written)
+        assertEquals(listOf(Triple(9L, "hello", KittyBracketedPaste.Disable)), host.written)
     }
 
     @Test
@@ -218,7 +218,10 @@ class KittyRemoteCommandsTest {
 
         assertTrue(response.ok())
         assertEquals(
-            listOf(Triple(5L, "echo hi", true), Triple(9L, "echo hi", true)),
+            listOf(
+                Triple(5L, "echo hi", KittyBracketedPaste.Enable),
+                Triple(9L, "echo hi", KittyBracketedPaste.Enable),
+            ),
             host.written,
         )
     }
@@ -229,7 +232,7 @@ class KittyRemoteCommandsTest {
         dispatch("send-text", payload = """{"match":"id:5","data":"base64:aGk="}""")
 
         assertEquals(
-            listOf(Triple(5L, "hi", true), Triple(5L, "hi", false)),
+            listOf(Triple(5L, "hi", KittyBracketedPaste.Auto), Triple(5L, "hi", KittyBracketedPaste.Disable)),
             host.written,
         )
     }
@@ -371,7 +374,13 @@ class KittyRemoteCommandsTest {
     fun `all takes precedence over match like kitty`() = runTest {
         dispatch("send-text", payload = """{"all":true,"match":"id:9","text":"x"}""")
 
-        assertEquals(listOf(Triple(5L, "x", false), Triple(9L, "x", false)), host.written)
+        assertEquals(
+            listOf(
+                Triple(5L, "x", KittyBracketedPaste.Disable),
+                Triple(9L, "x", KittyBracketedPaste.Disable),
+            ),
+            host.written,
+        )
     }
 
     @Test
@@ -512,7 +521,7 @@ internal class FakeKittyHost : KittyRemoteHost {
     private val active: Long? = 5L
     val focused = mutableListOf<List<Long>>()
     val closed = mutableListOf<List<Long>>()
-    val written = mutableListOf<Triple<Long, String, Boolean>>()
+    val written = mutableListOf<Triple<Long, String, KittyBracketedPaste>>()
     val sentKeys = mutableListOf<Pair<Long, List<String>>>()
     val scrolled = mutableListOf<Any>()
     val colorRequests = mutableListOf<Boolean>()
@@ -563,7 +572,7 @@ internal class FakeKittyHost : KittyRemoteHost {
         return exitCode
     }
 
-    override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean {
+    override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean {
         written += Triple(sessionId, bytes.decodeToString(), bracketedPaste)
         return true
     }

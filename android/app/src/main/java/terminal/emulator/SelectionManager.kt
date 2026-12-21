@@ -549,7 +549,7 @@ internal class SelectionManager(
         }
         val encoded =
             try {
-                NativeBridge.encodePaste(sessionId, truncated.toByteArray(Charsets.UTF_8))
+                NativeBridge.encodePaste(sessionId, truncated.toByteArray(Charsets.UTF_8), 0)
             } catch (exception: Exception) {
                 LogUtil.warn("SelectionManager", "粘贴编码失败", exception)
                 null

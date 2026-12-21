@@ -610,12 +610,13 @@ object NativeBridge {
     external fun setCursorStyle(sessionId: Long, style: Int)
 
     /**
-     * 用上游 `paste::encode` 把剪贴板字节编码为 PTY 写入字节（bracketed 包裹与否
-     * 取自终端模式 2004 的活体状态）。会话未知或编码失败返回空数组（本次粘贴
-     * 被丢弃）；JVM 拷贝失败抛异常并返回 null。
+     * 用上游 `paste::encode` 处理粘贴/远程写入字节。[mode]：0 按终端模式 2004
+     * 活体状态编码（剪贴板）；1 强制 bracketed 包裹（send-text enable）；3 仅模式
+     * 2004 启用时包裹，否则原样透传（send-text auto）。会话未知、模式非法或编码
+     * 失败返回空数组（本次写入被丢弃）；JVM 拷贝失败抛异常并返回 null。
      */
     @JvmStatic
-    external fun encodePaste(sessionId: Long, data: ByteArray): ByteArray?
+    external fun encodePaste(sessionId: Long, data: ByteArray, mode: Int): ByteArray?
 
     /**
      * 主题目录与全部调色板的一次性打包：`u16` 主题数（小端）后跟逐条

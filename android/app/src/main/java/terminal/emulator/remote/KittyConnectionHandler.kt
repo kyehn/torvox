@@ -1,5 +1,6 @@
 package terminal.emulator.remote
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -92,6 +93,9 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
 
     private suspend fun dispatch(request: KittyRequest): JsonObject = try {
         dispatcher.dispatch(request)
+    } catch (error: CancellationException) {
+        // 停止监听时取消连接任务必须向上传播，不能伪装成这条请求的业务错误。
+        throw error
     } catch (error: Exception) {
         // 宿主异常不得杀死连接或后台协程：转成一条错误响应，下一帧照常处理。
         LogUtil.error(TAG, "dispatch ${request.cmd} failed", error)

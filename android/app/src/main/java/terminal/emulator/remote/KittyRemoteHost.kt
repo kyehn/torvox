@@ -2,6 +2,18 @@ package terminal.emulator.remote
 
 // kitty Remote Control 相关的公共类型与错误。
 
+/** 远程控制写字节时的 bracketed paste 模式，语义对齐 kitty `send-text --bracketed-paste`。 */
+internal enum class KittyBracketedPaste {
+    /** 原样写入，不包裹也不做粘贴编码（`disable`）。 */
+    Disable,
+
+    /** 终端模式 2004 启用时包裹，否则原样写入（`auto`）。 */
+    Auto,
+
+    /** 无视终端模式强制包裹（`enable`）。 */
+    Enable,
+}
+
 /** 请求/响应处理中的可预告错误：消息面向用户（kitten 会原样打印）。 */
 internal class KittyRemoteException(message: String) : Exception(message)
 
@@ -56,8 +68,8 @@ internal interface KittyRemoteHost {
      */
     suspend fun awaitChildExit(windowId: Long): Int?
 
-    /** 向会话写入文本/按键字节；[bracketedPaste] 为 true 时包裹为 bracketed paste。 */
-    fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: Boolean): Boolean
+    /** 向会话写入文本/按键字节，按 [bracketedPaste] 决定是否用 bracketed paste 包裹。 */
+    fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean
 
     /** 发送按键（如 `ctrl+a`）；返回是否有会话被处理。 */
     fun sendKeys(sessionId: Long, keys: List<String>): Boolean

@@ -18,7 +18,7 @@ use libghostty_vt::screen::CellWide;
 use libghostty_vt::search::{MatchBuffer, Scroll, Search};
 use libghostty_vt::selection::{Order, Selection};
 
-use super::commands::{Command, Query, RunConfig, ViewportTarget};
+use super::commands::{Command, PasteMode, Query, RunConfig, ViewportTarget};
 use super::frame_mailbox::FrameMailbox;
 use super::types::{
     CellData, CellSnapshot, CursorInfo, CursorStyle, DEFAULT_CELL_HEIGHT, DEFAULT_CELL_WIDTH,

@@ -192,15 +192,29 @@ impl GhosttyTerminal {
     /// 编码失败返回空字节数组，由调用方丢弃本次粘贴；
     /// 查询通道卡死时同样返回空字节数组（并由 `query_on` 记警告）。
     pub fn encode_paste(&self, data: &[u8]) -> Option<Vec<u8>> {
-        Self::encode_paste_on(&self.query_tx, data)
+        self.encode_paste_with_mode(data, super::super::commands::PasteMode::Live)
+    }
+
+    /// 同 [`Self::encode_paste`]，可指定 bracketed 包裹模式（远程控制 `send-text` 用）。
+    pub(crate) fn encode_paste_with_mode(
+        &self,
+        data: &[u8],
+        mode: super::super::commands::PasteMode,
+    ) -> Option<Vec<u8>> {
+        Self::encode_paste_on(&self.query_tx, data, mode)
     }
 
     /// [`Self::encode_paste`] 的通道外置版，理由同 [`Self::encode_key_event_on`]。
-    pub(crate) fn encode_paste_on(query_tx: &Sender<Query>, data: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn encode_paste_on(
+        query_tx: &Sender<Query>,
+        data: &[u8],
+        mode: super::super::commands::PasteMode,
+    ) -> Option<Vec<u8>> {
         Self::query_on(
             query_tx,
             |tx| Query::EncodePaste {
                 data: data.to_vec(),
+                mode,
                 tx,
             },
             Vec::new(),

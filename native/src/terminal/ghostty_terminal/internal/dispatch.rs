@@ -1,6 +1,6 @@
 use super::{
     CommandState, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
-    KittyGraphicsImageData, Mode, Mods, Query, QueryContext, RenderExtractors, Terminal,
+    KittyGraphicsImageData, Mode, Mods, PasteMode, Query, QueryContext, RenderExtractors, Terminal,
     cell_codepoint, cursor_in_viewport, encode_paste_data, grid_cols, grid_rows, mouse,
     scrollback_len, try_send, viewport_row,
 };
@@ -388,22 +388,31 @@ impl super::GhosttyTerminal {
                 }
                 try_send(&tx, response, "key encode response send failed");
             }
-            Query::EncodePaste { data, tx } => {
-                // 括号标志取活体模式 2004（DECSET 私有模式），与按键/鼠标编码
-                // 同属终端状态感知路径。查不到按未启用作答（即不包裹），但记 error：
-                // 这是粘贴注入的防线，失效必须是可诊断的，而不是一次静默降级。
-                let bracketed = match terminal.mode(Mode::BRACKETED_PASTE) {
-                    Ok(bracketed) => bracketed,
-                    Err(error) => {
-                        log::error!("ghostty_terminal: bracketed paste mode query failed: {error}");
-                        false
-                    }
+            Query::EncodePaste { data, mode, tx } => {
+                // 剪贴板粘贴取活体模式 2004；send-text 的 enable/auto 按上游语义
+                // 强制包裹或仅按活体状态决定，不在这里猜测客户端意图。
+                // 查询失败按未启用处理但记 error：这是粘贴注入的防线，失效必须可诊断。
+                let bracketed = match mode {
+                    PasteMode::Bracketed => true,
+                    _ => match terminal.mode(Mode::BRACKETED_PASTE) {
+                        Ok(bracketed) => bracketed,
+                        Err(error) => {
+                            log::error!(
+                                "ghostty_terminal: bracketed paste mode query failed: {error}"
+                            );
+                            false
+                        }
+                    },
                 };
-                try_send(
-                    &tx,
-                    encode_paste_data(data, bracketed),
-                    "paste encode response send failed",
-                );
+                if mode == PasteMode::TextAuto && !bracketed {
+                    try_send(&tx, data, "paste encode response send failed");
+                } else {
+                    try_send(
+                        &tx,
+                        encode_paste_data(data, bracketed),
+                        "paste encode response send failed",
+                    );
+                }
             }
         }
         selection_installed

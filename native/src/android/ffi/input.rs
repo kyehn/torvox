@@ -631,10 +631,11 @@ pub(super) fn encode_key_event_inner(
 // ══════════════════════════════════════════════════════════════════════════
 // JNI 导出：encodePaste
 // ══════════════════════════════════════════════════════════════════════════
-// 用上游 `paste::encode` 把剪贴板字节编码为 PTY 写入字节（bracketed 包裹与否
-// 取自终端模式 2004 的活体状态）。传原始字节而非 String：经 Java String 会把
-// 非法 UTF-8 序列替换为 U+FFFD，静默破坏编码器看到的内容。
-// 会话未知或编码失败返回空字节数组（本次粘贴被丢弃）；JVM 拷贝失败抛异常。
+// 用上游 `paste::encode` 把剪贴板字节编码为 PTY 写入字节。`mode`：0 按终端模式
+// 2004 的活体状态编码（剪贴板），1 强制 bracketed 包裹（send-text enable），
+// 3 仅在模式 2004 启用时包裹、否则原样透传（send-text auto）。传原始字节而非
+// String：经 Java String 会把非法 UTF-8 序列替换为 U+FFFD，静默破坏编码器看到的内容。
+// 会话未知、模式非法或编码失败返回空字节数组（本次粘贴被丢弃）；JVM 拷贝失败抛异常。
 
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_encodePaste(
@@ -642,9 +643,10 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_encodeP
     _class: JClass<'_>,
     session_id: jlong,
     data: jbyteArray,
+    mode: jint,
 ) -> jbyteArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        encode_paste_inner(env, session_id, data)
+        encode_paste_inner(env, session_id, data, mode)
     })
 }
 
@@ -652,7 +654,16 @@ pub(super) fn encode_paste_inner(
     env: &mut Env<'_>,
     session_id: jlong,
     data: jbyteArray,
+    mode: jint,
 ) -> jbyteArray {
+    use crate::terminal::ghostty_terminal::PasteMode;
+
+    let mode = match mode {
+        0 => PasteMode::Live,
+        1 => PasteMode::Bracketed,
+        3 => PasteMode::TextAuto,
+        _ => return empty_java_byte_array(env),
+    };
     // SAFETY: `data` 是 JNI 方法参数，JVM 运行时保证其在本次调用期间有效。
     let Some(input) = (unsafe { read_byte_array(env, data, "encodePaste") }) else {
         return std::ptr::null_mut();
@@ -661,9 +672,9 @@ pub(super) fn encode_paste_inner(
     let Some(query_tx) = session_query_channel(session_id as u64) else {
         return empty_java_byte_array(env);
     };
-    let Some(bytes) =
-        crate::terminal::ghostty_terminal::GhosttyTerminal::encode_paste_on(&query_tx, &input)
-    else {
+    let Some(bytes) = crate::terminal::ghostty_terminal::GhosttyTerminal::encode_paste_on(
+        &query_tx, &input, mode,
+    ) else {
         return empty_java_byte_array(env);
     };
     java_bytes_or_empty(env, &bytes)

@@ -883,6 +883,34 @@ fn encode_paste_follows_live_bracketed_mode() {
     assert_eq!(single, b"\x1b[200~hello\x1b[201~");
 }
 
+/// send-text 的 bracketed 模式：enable 无视活体模式强制包裹；auto 仅在
+/// 2004 启用时包裹，否则原始字节透传（不转换换行、不中化控制字节）。
+#[test]
+fn encode_paste_text_modes_override_live_mode() {
+    use super::super::PasteMode;
+
+    let mut terminal_under_test = terminal();
+    let forced = terminal_under_test
+        .encode_paste_with_mode(b"a\nb", PasteMode::Bracketed)
+        .expect("forced bracketed");
+    assert_eq!(forced, b"\x1b[200~a\nb\x1b[201~");
+    let auto_off = terminal_under_test
+        .encode_paste_with_mode(b"a\nb\x1b", PasteMode::TextAuto)
+        .expect("auto passthrough");
+    assert_eq!(auto_off, b"a\nb\x1b");
+
+    terminal_under_test.vt_write(b"\x1b[?2004h");
+    terminal_under_test.flush();
+    let auto_on = terminal_under_test
+        .encode_paste_with_mode(b"a\nb", PasteMode::TextAuto)
+        .expect("auto bracketed");
+    assert_eq!(auto_on, b"\x1b[200~a\nb\x1b[201~");
+    let forced_still_wraps = terminal_under_test
+        .encode_paste_with_mode(b"x", PasteMode::Bracketed)
+        .expect("forced bracketed");
+    assert_eq!(forced_still_wraps, b"\x1b[200~x\x1b[201~");
+}
+
 /// 控制字节中化为空格，终止序列不可逃逸；多字节文本逐字节保留。
 #[test]
 fn encode_paste_sanitizes_control_bytes() {
