@@ -317,4 +317,35 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
             assertNotNull("shell 必须收到 SIGUSR1, 实际尾部: ${text.takeLast(200)}", seen)
         }
     }
+
+    /**
+     * 信号落点是前台作业而不是 shell：`sleep` 占着前台时 SIGTERM 必须杀掉它，
+     * shell 仍能执行下一条命令。
+     *
+     * 判别力：若仍按 shell 进程组投递，交互 shell 等待作业期间收到 SIGTERM 会被
+     * 一并打死（或 sleep 继续运行），后续 `echo` 永远不会出现。
+     */
+    @Test
+    fun sessionSignalTargetsTheForegroundJob() {
+        withShellSession { sessionId, _ ->
+            NativeBridge.feedPty(sessionId, "sleep 300\n".toByteArray(Charsets.UTF_8))
+            val running =
+                UxTestUtils.pollUntilTrue(timeoutMs = OUTPUT_TIMEOUT_MS, intervalMs = 100) {
+                    pumpAndText(sessionId)?.contains("sleep 300") == true
+                }
+            assertNotNull("sleep 命令必须回显", running)
+            // 静默窗口确保 sleep 已在前台运行、提示符不再输出。
+            settledText(sessionId)
+            assertTrue("信号必须送达", NativeBridge.sessionSignal(sessionId, OsConstants.SIGTERM))
+            // sleep 不读 stdin：这行先被行规程缓存，sleep 被杀后由 shell 执行。
+            val marker = "AFTER_SIGNAL_${SystemClock.elapsedRealtime() % 100000}"
+            NativeBridge.feedPty(sessionId, "echo $marker\n".toByteArray(Charsets.UTF_8))
+            val seen =
+                UxTestUtils.pollUntilTrue(timeoutMs = OUTPUT_TIMEOUT_MS, intervalMs = 100) {
+                    pumpAndText(sessionId)?.contains(marker) == true
+                }
+            val text = pumpAndText(sessionId).orEmpty()
+            assertNotNull("前台作业被杀后 shell 必须继续可用, 实际尾部: ${text.takeLast(200)}", seen)
+        }
+    }
 }

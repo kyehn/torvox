@@ -8,9 +8,11 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -149,6 +151,198 @@ class KittyEndToEndInstrumentedTest {
             // 非零退出的活动会话停在 [Process completed] 提示上：关掉再进入下一轮。
             runBlocking { viewModel.closeSessionAwait(entry.sessionId) }
         }
+    }
+
+    /**
+     * `get-text` 的各 extent 按真实屏幕状态取内容：`all` 含回滚区、`alternate` 只在
+     * 备用屏激活时可读，退出备用屏后必须明确报错。
+     */
+    @Test
+    fun getTextExtentsFollowTheScreenState() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        val sessionId =
+            runBlocking {
+                viewModel.setKittyRemoteControl(true)
+                assertTrue(
+                    "kitty Remote Control 开关必须在期限内生效",
+                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                        viewModel.runtime.kittyListenOn.isNotEmpty()
+                    } != null,
+                )
+                viewModel.createSessionAwait(null) ?: error("新建会话失败")
+            }
+        try {
+            val windowId =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
+                    ?: error("新会话没有 kitty 窗口 id")
+            // 先写主屏标记，再刷出超过一屏的回滚内容，使标记只剩在回滚区。
+            writeText(windowId, "printf 'MAIN_MARKER\\n'; seq 1 100\n")
+            assertTrue(
+                "seq 的输出必须出现在屏幕上",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    textOf(windowId, "screen").contains("100")
+                } != null,
+            )
+            val screen = textOf(windowId, "screen")
+            val all = textOf(windowId, "all")
+            assertTrue("主屏标记已滚出视口，screen 不应含它：$screen", !screen.contains("MAIN_MARKER"))
+            assertTrue("all 必须包含回滚区里的主屏标记", all.contains("MAIN_MARKER"))
+            assertTrue("all 必须比 screen 更长（含回滚）", all.length > screen.length)
+
+            // 进入备用屏：alternate 与 alternate_scrollback 都可读。
+            writeText(windowId, "printf '\\033[?1049h'; echo ALT_MARKER\n")
+            assertTrue(
+                "备用屏激活后 alternate 必须返回备用屏内容",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    runCatching { textOf(windowId, "alternate") }.getOrDefault("").contains("ALT_MARKER")
+                } != null,
+            )
+            val alternateScrollback = getText(windowId, "alternate_scrollback")
+            assertTrue(
+                "备用屏激活时 alternate_scrollback 必须成功：$alternateScrollback",
+                alternateScrollback["ok"]?.jsonPrimitive?.content == "true",
+            )
+
+            // 退出备用屏：alternate 必须明确报错，而不是返回空文本冒充成功。
+            writeText(windowId, "printf '\\033[?1049l'\n")
+            val restored =
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    val response = getText(windowId, "alternate")
+                    response["ok"]?.jsonPrimitive?.content == "false" &&
+                        response["error"]?.jsonPrimitive?.content?.contains("备用屏") == true
+                }
+            assertTrue("退出备用屏后 alternate 必须明确报错", restored != null)
+        } finally {
+            runBlocking {
+                viewModel.closeSessionAwait(sessionId)
+                disableKittyAndWait(viewModel)
+            }
+        }
+    }
+
+    /**
+     * `get-text --extent selection` 只属于活动会话：后台会话没有选区，不能把活动
+     * 会话的选区当成它的内容返回（切换会话即清空选区，见 DESIGN 会话列表）。
+     */
+    @Test
+    fun getTextSelectionBelongsToTheActiveSessionOnly() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        var first: Long? = null
+        var second: Long? = null
+        try {
+            runBlocking {
+                viewModel.setKittyRemoteControl(true)
+                assertTrue(
+                    "kitty Remote Control 开关必须在期限内生效",
+                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                        viewModel.runtime.kittyListenOn.isNotEmpty()
+                    } != null,
+                )
+                first = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+                second = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+            }
+            val firstWindow =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == first }?.windowId
+                    ?: error("会话 $first 没有 kitty 窗口 id")
+            val secondWindow =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == second }?.windowId
+                    ?: error("会话 $second 没有 kitty 窗口 id")
+            writeText(firstWindow, "echo SELECTION_FIRST\n")
+            writeText(secondWindow, "echo SELECTION_SECOND\n")
+            assertTrue(
+                "两个会话的输出都必须落屏",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    textOf(firstWindow, "screen").contains("SELECTION_FIRST") &&
+                        textOf(secondWindow, "screen").contains("SELECTION_SECOND")
+                } != null,
+            )
+            // second 是活动会话：全选只作用于它。
+            composeTestRule.runOnUiThread { viewModel.selectAll() }
+            assertTrue(
+                "活动会话的选区文本必须可读",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    textOf(secondWindow, "selection").contains("SELECTION_SECOND")
+                } != null,
+            )
+            assertEquals("后台会话不得返回活动会话的选区", "", textOf(firstWindow, "selection"))
+        } finally {
+            runBlocking {
+                first?.let { viewModel.closeSessionAwait(it) }
+                second?.let { viewModel.closeSessionAwait(it) }
+                disableKittyAndWait(viewModel)
+            }
+        }
+    }
+
+    private fun writeText(windowId: Long, command: String) {
+        sendWithoutResponse(
+            """{"cmd":"send-text","no_response":true,"kitty_window_id":$windowId,""" +
+                """"payload":{"match":"id:$windowId","data":"base64:${base64(
+                    command,
+                )}","bracketed_paste":"disable"}}""",
+        )
+    }
+
+    private fun getText(windowId: Long, extent: String): JsonObject =
+        request("""{"cmd":"get-text","payload":{"match":"id:$windowId","extent":"$extent"}}""")
+
+    private fun textOf(windowId: Long, extent: String): String =
+        getText(windowId, extent)["data"]?.jsonPrimitive?.content.orEmpty()
+
+    /**
+     * 监听端归进程级运行期所有：Activity 重建后 socket 仍是同一条、仍能服务请求。
+     *
+     * 判别力：若监听端归 ViewModel，旧实例被清掉后新实例要么重新绑定（同名冲突或换实例），
+     * 要么 socket 已死；这里断言运行期是同一个单例、socket 名不变且真实请求仍有响应。
+     */
+    @Test
+    fun theListenerOutlivesActivityRecreation() {
+        composeTestRule.waitForSession()
+        val before = currentViewModel()
+        val listenOn =
+            runBlocking {
+                before.setKittyRemoteControl(true)
+                assertTrue(
+                    "kitty Remote Control 开关必须在期限内生效",
+                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                        before.runtime.kittyListenOn.isNotEmpty()
+                    } != null,
+                )
+                before.runtime.kittyListenOn
+            }
+        try {
+            composeTestRule.activityRule.scenario.recreate()
+            composeTestRule.waitForSession()
+            val after = currentViewModel()
+            assertSame("监听端的持有者必须是进程级单例运行期", before.runtime, after.runtime)
+            assertEquals("重建不得换 socket 名", listenOn, after.runtime.kittyListenOn)
+            val response = request("""{"cmd":"ls"}""")
+            assertTrue("重建后监听端仍必须服务请求：$response", response.getValue("ok").jsonPrimitive.boolean)
+        } finally {
+            runBlocking {
+                before.setKittyRemoteControl(false)
+                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                    before.runtime.kittyListenOn.isEmpty()
+                }
+            }
+        }
+    }
+
+    /** 当前 Activity 的终端 ViewModel（Activity 重建后取到的是新实例）。 */
+    private fun currentViewModel(): terminal.emulator.TerminalViewModel {
+        val reference = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity -> reference.set(activity.terminalViewModel) }
+        return reference.get()
     }
 
     /** 关闭开关并等到监听端真正停止（设置写入是异步的，只看 runtime 会提前返回）。 */

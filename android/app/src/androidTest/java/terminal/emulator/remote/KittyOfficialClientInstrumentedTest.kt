@@ -10,6 +10,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -156,10 +157,34 @@ class KittyOfficialClientInstrumentedTest {
                 } != null,
             )
 
-            // launch --keep-focus：新会话建出但活动会话保持不变。
+            // launch --keep-focus：新会话建出但活动会话保持不变；cwd 与 env 必须生效。
             val activeBefore = viewModel.runtime.state.value.activeSessionId
-            val keptWindow = runKitten(kitten, listenOn, "launch", "--keep-focus").trim().toLong()
+            val cwd =
+                androidx.test.platform.app.InstrumentationRegistry
+                    .getInstrumentation()
+                    .targetContext.filesDir.absolutePath
+            val keptWindow =
+                runKitten(
+                    kitten,
+                    listenOn,
+                    "launch",
+                    "--keep-focus",
+                    "--cwd",
+                    cwd,
+                    "--env",
+                    "LAUNCH_ENV=kitty_env",
+                    "/system/bin/sh",
+                    "-c",
+                    "pwd; echo ENV=\$LAUNCH_ENV; sleep 60",
+                ).trim().toLong()
             assertTrue("launch --keep-focus 必须返回新窗口 id：$keptWindow", keptWindow > 0)
+            assertTrue(
+                "launch 的 cwd/env 必须生效（期望 $cwd 与 ENV=kitty_env）",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    val screen = runCatching { screenText(kitten, listenOn, keptWindow) }.getOrDefault("")
+                    screen.contains(cwd) && screen.contains("ENV=kitty_env")
+                } != null,
+            )
             assertTrue(
                 "launch --keep-focus 不得抢走焦点（原活动会话 $activeBefore）",
                 UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
@@ -176,6 +201,9 @@ class KittyOfficialClientInstrumentedTest {
                     viewModel.runtime.kittyWindows().firstOrNull { it.isActive }?.windowId == keptWindow
                 } != null,
             )
+            // 保留变量必须在建会话之前被拒绝（官方客户端把错误原样打印）。
+            val rejected = runKittenExpectingFailure(kitten, listenOn, "launch", "--env", "HOME=/x")
+            assertTrue("保留变量的拒绝信息必须指明变量：$rejected", rejected.contains("HOME"))
             runKitten(kitten, listenOn, "focus-window", "--match", "id:$firstWindow")
 
             // scroll-window：先制造回滚内容，再上滚、回到底部，用 get-text 观察视口。
@@ -257,18 +285,43 @@ class KittyOfficialClientInstrumentedTest {
         return target
     }
 
+    /** 跑一条官方客户端命令并要求成功（退出码 0）。 */
     private fun runKitten(kitten: File, listenOn: String, vararg args: String): String {
+        val (exitCode, output) = runProcess(kitten, listenOn, args)
+        assertEquals("kitten ${args.first()} 失败：$output", 0, exitCode)
+        return output
+    }
+
+    /** 跑一条官方客户端命令并要求失败（服务端 ok=false 时客户端以非零退出）。 */
+    private fun runKittenExpectingFailure(kitten: File, listenOn: String, vararg args: String): String {
+        val (exitCode, output) = runProcess(kitten, listenOn, args)
+        assertNotEquals("kitten ${args.first()} 必须失败：$output", 0, exitCode)
+        return output
+    }
+
+    /**
+     * 有界执行：输出在独立线程读取，主线程只等超时。
+     *
+     * 直接 `readText()` 会陪一个卡死的客户端无限等下去（曾实测挂满整轮测试）。
+     */
+    private fun runProcess(kitten: File, listenOn: String, args: Array<out String>): Pair<Int, String> {
         val process =
             ProcessBuilder(listOf(kitten.path, "@", "--to", listenOn) + args)
                 .redirectErrorStream(true)
                 .start()
-        val output = process.inputStream.bufferedReader().readText()
+        val output = StringBuilder()
+        val reader =
+            Thread {
+                process.inputStream.bufferedReader().forEachLine { line -> output.appendLine(line) }
+            }
+        reader.isDaemon = true
+        reader.start()
         if (!process.waitFor(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly()
             error("kitten ${args.first()} 超时")
         }
-        assertEquals("kitten ${args.first()} 失败：$output", 0, process.exitValue())
-        return output
+        reader.join(READER_JOIN_TIMEOUT_MS)
+        return process.exitValue() to output.toString()
     }
 
     private companion object {
@@ -277,5 +330,6 @@ class KittyOfficialClientInstrumentedTest {
         const val CONNECT_TIMEOUT_MS = 30_000
         const val READ_TIMEOUT_MS = 120_000
         const val COMMAND_TIMEOUT_SECONDS = 10L
+        const val READER_JOIN_TIMEOUT_MS = 5_000L
     }
 }
