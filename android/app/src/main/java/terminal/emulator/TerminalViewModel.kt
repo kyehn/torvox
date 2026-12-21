@@ -1020,7 +1020,7 @@ constructor(
         runtime.setScrollActive(_state.value.scrollActive)
     }
 
-    /** [shellCommand] 仅在长按未激活入口时使用：新建该入口的会话，不改变激活项。 */
+    /** [shellCommand] 仅在拓展菜单选中未激活入口时使用：新建该入口的会话，不改变激活项。 */
     fun createSession(shellCommand: String? = null) {
         viewModelScope.launch(TerminalDispatchers.inputOutput) { createSessionAwait(shellCommand) }
     }

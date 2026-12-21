@@ -3128,7 +3128,7 @@ constructor(
      * 本方法把序列收在一处，并自带失败回滚：交出之前会话的所有权在本方法内，
      * 失败即关闭，不外泄；调用方只拿到已建好且已接好渲染设置的会话。
      *
-     * @param shell 自定义启动入口（长按未激活入口新建会话用）；null 表示走设置里的激活项
+     * @param shell 自定义启动入口（拓展菜单未激活入口新建会话用）；null 表示走设置里的激活项
      * @param caller 日志前缀（如 "start"）
      * @param surfaceWidth 建 PTY 时用的 Surface 宽度（决定初始 winsize）
      * @param surfaceHeight 建 PTY 时用的 Surface 高度

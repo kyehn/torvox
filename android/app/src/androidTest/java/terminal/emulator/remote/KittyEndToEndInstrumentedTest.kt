@@ -27,9 +27,8 @@ import java.util.concurrent.atomic.AtomicReference
  * [KittyCommandDispatcher]、[terminal.emulator.TerminalViewModel] 的宿主实现写进真实
  * shell 的 PTY，再用 get-text 读回终端内容断言命令确实执行了。
  *
- * 官方 `kitten` 客户端跑在宿主机上、经 adb 转发连接时，`no_response` 请求的数据会在
- * adb 的 TCP→abstract 桥里丢掉（客户端写完即关），故这条路径只能在设备内用
- * LocalSocket 覆盖。
+ * 官方 release 的 `kitten @` 由 [terminal.emulator.remote.KittyOfficialClientInstrumentedTest]
+ * 在设备内验证；本类补上设备内 LocalSocket 下客户端写完即关的 `no_response` 路径。
  */
 class KittyEndToEndInstrumentedTest {
     @get:Rule

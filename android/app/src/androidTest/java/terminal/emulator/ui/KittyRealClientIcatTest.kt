@@ -30,10 +30,9 @@ import java.io.File
  * 量具是真实像素：用 PixelCopy 读回 Surface，图像颜色必须出现在屏幕上；
  * `clear` 之后必须消失（用户报障：第一次 `clear` 只清文本，图还在，第二次才没）。
  *
- * 远程控制无法用设备内的 `kitten @` 验证：官方 kitten 用 Go 编写，Android 构建下
- * `runtime.GOOS` 是 `android` 而非 `linux`，`unix:@name` 被客户端直接拒绝（见
- * openspec/specs/kitty-remote-control）。设备内路径由 [KittyRemoteServerInstrumentedTest]
- * 用真实 LocalSocket 覆盖，真实客户端需在宿主机经 `adb forward tcp:<port> localabstract:<name>` 验证。
+ * 远程控制的真实客户端由 [terminal.emulator.remote.KittyOfficialClientInstrumentedTest]
+ * 在设备内用官方 release 的静态 Linux `kitten` 验证；本类只管 kitty 包 `icat`/`clear`
+ * 的像素路径。
  */
 class KittyRealClientIcatTest : ComposeTerminalLogcatTest() {
     private companion object {

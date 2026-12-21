@@ -36,5 +36,5 @@
 
 ## 未覆盖
 
-- 官方 `kitten @` 在设备内的验证依赖静态 Linux 版客户端（脚本已实际跑通）；Termux 自带的 Android 构建仍受上游限制。
+- 官方 `kitten @` 在设备内由 `KittyOfficialClientInstrumentedTest` 从 `releases/latest` 下载静态 Linux 客户端验证；Termux 自带的 Android 构建仍受上游限制。
 - 仪器测试在模拟器上运行，未在真实设备或真实 Nix 变体安装环境复测。

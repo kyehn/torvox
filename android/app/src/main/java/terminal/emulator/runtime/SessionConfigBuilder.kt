@@ -23,7 +23,7 @@ internal class SessionConfigBuilder(
     private val termuxProperties: TermuxPropertiesRepository,
 ) {
     /**
-     * [shell] 只用于长按未激活入口新建会话：它绕过设置里的激活项，
+     * [shell] 只用于拓展菜单选中未激活入口新建会话：它绕过设置里的激活项，
      * 但不改变激活状态，也不影响后续会话。
      * [workingDirectoryOverride] 只由远程控制（kitty `launch --cwd`）给出：
      * 指定时直接作为子进程 chdir 目标，不再解析 `default-working-directory`。
