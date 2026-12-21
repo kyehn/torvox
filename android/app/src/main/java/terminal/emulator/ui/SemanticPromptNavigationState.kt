@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
@@ -15,7 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import terminal.emulator.R
 
-/** 上一条/下一条语义提示跳转按钮的显示与可用状态。 */
+/** 上一条/下一条/回到底部语义提示跳转按钮的显示与可用状态。 */
 internal data class SemanticPromptNavigationState(
     val visible: Boolean = false,
     val canNavigateBackward: Boolean = false,
@@ -45,31 +46,50 @@ internal fun semanticPromptNavigationState(
 @Composable
 internal fun SemanticPromptJumpButtons(
     navigation: SemanticPromptNavigationState,
+    showPrevious: Boolean,
+    showNext: Boolean,
+    showBackToBottom: Boolean,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
+    onBackToBottom: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (!navigation.visible) return
+    if (!navigation.visible || !(showPrevious || showNext || showBackToBottom)) return
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilledTonalIconButton(
-            onClick = onPrevious,
-            enabled = navigation.canNavigateBackward,
-            modifier = Modifier.size(44.dp).testTag("SemanticPromptPrevious"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowUp,
-                contentDescription = stringResource(R.string.semantic_prompt_previous),
-            )
+        if (showPrevious) {
+            FilledTonalIconButton(
+                onClick = onPrevious,
+                enabled = navigation.canNavigateBackward,
+                modifier = Modifier.size(44.dp).testTag("SemanticPromptPrevious"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowUp,
+                    contentDescription = stringResource(R.string.semantic_prompt_previous),
+                )
+            }
         }
-        FilledTonalIconButton(
-            onClick = onNext,
-            enabled = navigation.canNavigateForward,
-            modifier = Modifier.size(44.dp).testTag("SemanticPromptNext"),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.KeyboardArrowDown,
-                contentDescription = stringResource(R.string.semantic_prompt_next),
-            )
+        if (showNext) {
+            FilledTonalIconButton(
+                onClick = onNext,
+                enabled = navigation.canNavigateForward,
+                modifier = Modifier.size(44.dp).testTag("SemanticPromptNext"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.KeyboardArrowDown,
+                    contentDescription = stringResource(R.string.semantic_prompt_next),
+                )
+            }
+        }
+        if (showBackToBottom) {
+            FilledTonalIconButton(
+                onClick = onBackToBottom,
+                modifier = Modifier.size(44.dp).testTag("SemanticPromptBackToBottom"),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.VerticalAlignBottom,
+                    contentDescription = stringResource(R.string.semantic_prompt_back_to_bottom),
+                )
+            }
         }
     }
 }

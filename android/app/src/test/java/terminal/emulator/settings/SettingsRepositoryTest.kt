@@ -147,6 +147,21 @@ class SettingsRepositoryTest {
     }
 
     @Test
+    fun `OSC 133 navigation buttons default off and round-trip`() = runTest {
+        val defaults = repository.settings.first()
+        assertFalse(defaults.osc133PreviousButton)
+        assertFalse(defaults.osc133NextButton)
+        assertFalse(defaults.osc133BackToBottomButton)
+        repository.setOsc133PreviousButton(true)
+        repository.setOsc133NextButton(true)
+        repository.setOsc133BackToBottomButton(true)
+        val updated = repository.settings.first()
+        assertTrue(updated.osc133PreviousButton)
+        assertTrue(updated.osc133NextButton)
+        assertTrue(updated.osc133BackToBottomButton)
+    }
+
+    @Test
     fun `bootstrap url round-trips`() = runTest {
         repository.bootstrapUrl.test {
             assertEquals("", awaitItem())

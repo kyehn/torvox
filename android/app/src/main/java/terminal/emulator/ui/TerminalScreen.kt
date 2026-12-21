@@ -1069,19 +1069,21 @@ fun TerminalScreen(
                         }
                     }
                 }
-                if (semanticNavigation.visible) {
-                    SemanticPromptJumpButtons(
-                        navigation = semanticNavigation,
-                        onPrevious = { jumpToSemanticPrompt(previous = true) },
-                        onNext = { jumpToSemanticPrompt(previous = false) },
-                        modifier =
-                        Modifier
-                            .align(Alignment.BottomEnd)
-                            .imeLift(imeInsetPx, density)
-                            .padding(end = 12.dp, bottom = modifierBarHeight + 12.dp)
-                            .testTag("SemanticPromptJumpButtons"),
-                    )
-                }
+                SemanticPromptJumpButtons(
+                    navigation = semanticNavigation,
+                    showPrevious = settings.osc133PreviousButton,
+                    showNext = settings.osc133NextButton,
+                    showBackToBottom = settings.osc133BackToBottomButton,
+                    onPrevious = { jumpToSemanticPrompt(previous = true) },
+                    onNext = { jumpToSemanticPrompt(previous = false) },
+                    onBackToBottom = { surfaceRef.value?.scrollToBottom() },
+                    modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .imeLift(imeInsetPx, density)
+                        .padding(end = 12.dp, bottom = modifierBarHeight + 12.dp)
+                        .testTag("SemanticPromptJumpButtons"),
+                )
                 // 应用内瞬时提示：贴在键栏之上，不遮挡按键，也不推移终端内容。
                 SnackbarHost(
                     hostState = snackbarHostState,

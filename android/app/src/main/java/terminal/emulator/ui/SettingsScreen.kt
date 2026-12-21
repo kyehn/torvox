@@ -202,6 +202,12 @@ fun SettingsScreen(
                         Osc133SemanticPromptSection(
                             enabled = settings.osc133SemanticPrompt,
                             onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
+                            previousButton = settings.osc133PreviousButton,
+                            onPreviousButtonChange = { viewModel.setOsc133PreviousButton(it) },
+                            nextButton = settings.osc133NextButton,
+                            onNextButtonChange = { viewModel.setOsc133NextButton(it) },
+                            backToBottomButton = settings.osc133BackToBottomButton,
+                            onBackToBottomButtonChange = { viewModel.setOsc133BackToBottomButton(it) },
                             textColor = textColor,
                             cardBackground = cardBackground,
                             sectionTitleColor = sectionTitleColor,

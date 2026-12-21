@@ -818,6 +818,15 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         }
     }
 
+    /** 回到最底部：偏移归零即贴底，语义提示的「回到底部」按钮使用。 */
+    fun scrollToBottom() {
+        input.stopFlingAnimation()
+        if (scrollOffset != 0) {
+            applyScrollOffset(0)
+            viewModel?.runtime?.forceRender()
+        }
+    }
+
     /**
      * 把本地滚动偏移重置为会话的偏移；会话切换时调用，使选区坐标计算不使用上一个会话的偏移。
      *

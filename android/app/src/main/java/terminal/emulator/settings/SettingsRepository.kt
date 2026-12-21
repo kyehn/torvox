@@ -62,6 +62,9 @@ constructor(
         val LOG_LEVEL = intPreferencesKey("log_level")
         val KITTY_REMOTE_CONTROL = booleanPreferencesKey("kitty_remote_control")
         val OSC133_SEMANTIC_PROMPT = booleanPreferencesKey("osc133_semantic_prompt")
+        val OSC133_PREVIOUS_BUTTON = booleanPreferencesKey("osc133_previous_button")
+        val OSC133_NEXT_BUTTON = booleanPreferencesKey("osc133_next_button")
+        val OSC133_BACK_TO_BOTTOM_BUTTON = booleanPreferencesKey("osc133_back_to_bottom_button")
     }
 
     companion object {
@@ -274,6 +277,10 @@ constructor(
         val kittyRemoteControl: Boolean = false,
         /** OSC 133 语义提示开关，默认关闭；仅在新会话创建时读取。 */
         val osc133SemanticPrompt: Boolean = false,
+        /** 上一条/下一条/回到底部跳转按钮的独立开关；只在有标记且上滑时生效。 */
+        val osc133PreviousButton: Boolean = false,
+        val osc133NextButton: Boolean = false,
+        val osc133BackToBottomButton: Boolean = false,
     )
 
     val settings: Flow<SettingsState> =
@@ -294,6 +301,9 @@ constructor(
                 logLevel = LogLevel.fromOrdinal(prefs[Keys.LOG_LEVEL] ?: LogLevel.DEFAULT.ordinal).ordinal,
                 kittyRemoteControl = prefs[Keys.KITTY_REMOTE_CONTROL] ?: false,
                 osc133SemanticPrompt = prefs[Keys.OSC133_SEMANTIC_PROMPT] ?: false,
+                osc133PreviousButton = prefs[Keys.OSC133_PREVIOUS_BUTTON] ?: false,
+                osc133NextButton = prefs[Keys.OSC133_NEXT_BUTTON] ?: false,
+                osc133BackToBottomButton = prefs[Keys.OSC133_BACK_TO_BOTTOM_BUTTON] ?: false,
             )
         }
 
@@ -482,6 +492,13 @@ constructor(
 
     /** 设置 OSC 133 语义提示开关。 */
     suspend fun setOsc133SemanticPrompt(enabled: Boolean) = put(Keys.OSC133_SEMANTIC_PROMPT, enabled)
+
+    /** 设置 OSC 133 上一条/下一条/回到底部按钮的显示开关。 */
+    suspend fun setOsc133PreviousButton(enabled: Boolean) = put(Keys.OSC133_PREVIOUS_BUTTON, enabled)
+
+    suspend fun setOsc133NextButton(enabled: Boolean) = put(Keys.OSC133_NEXT_BUTTON, enabled)
+
+    suspend fun setOsc133BackToBottomButton(enabled: Boolean) = put(Keys.OSC133_BACK_TO_BOTTOM_BUTTON, enabled)
 
     /**
      * 记录一次引导 URL 编辑，由本单例的防抖写入落盘。

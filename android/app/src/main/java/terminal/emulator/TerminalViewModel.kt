@@ -862,6 +862,19 @@ constructor(
         settingsWriteQueue.submit { settingsRepository.setOsc133SemanticPrompt(enabled) }
     }
 
+    /** OSC 133 跳转按钮的显示开关：纯界面设置，立即生效。 */
+    fun setOsc133PreviousButton(enabled: Boolean) {
+        settingsWriteQueue.submit { settingsRepository.setOsc133PreviousButton(enabled) }
+    }
+
+    fun setOsc133NextButton(enabled: Boolean) {
+        settingsWriteQueue.submit { settingsRepository.setOsc133NextButton(enabled) }
+    }
+
+    fun setOsc133BackToBottomButton(enabled: Boolean) {
+        settingsWriteQueue.submit { settingsRepository.setOsc133BackToBottomButton(enabled) }
+    }
+
     /**
      * 本进程强制日志等级，覆盖持久化设置；不写回设置。
      *
