@@ -284,6 +284,62 @@ class KittyEndToEndInstrumentedTest {
         }
     }
 
+    /**
+     * `get-colors` 取**目标会话**的当前调色板：两个会话各自经 OSC 4 改写同一色位，
+     * 查询必须各回各的颜色（kitty 取第一个匹配窗口的 current_colors）。
+     */
+    @Test
+    fun getColorsReadsTheTargetedSession() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        var first: Long? = null
+        var second: Long? = null
+        try {
+            runBlocking {
+                viewModel.setKittyRemoteControl(true)
+                assertTrue(
+                    "kitty Remote Control 开关必须在期限内生效",
+                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                        viewModel.runtime.kittyListenOn.isNotEmpty()
+                    } != null,
+                )
+                first = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+                second = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+            }
+            val firstWindow =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == first }?.windowId
+                    ?: error("会话 $first 没有 kitty 窗口 id")
+            val secondWindow =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == second }?.windowId
+                    ?: error("会话 $second 没有 kitty 窗口 id")
+            writeText(firstWindow, "printf '\\033]4;1;#ff0000\\007'\n")
+            writeText(secondWindow, "printf '\\033]4;1;#00ff00\\007'\n")
+            assertTrue(
+                "get-colors 必须各回各会话的调色板",
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    colorsOf(firstWindow).contains("color1 #ff0000") &&
+                        colorsOf(secondWindow).contains("color1 #00ff00")
+                } != null,
+            )
+        } finally {
+            runBlocking {
+                first?.let { viewModel.closeSessionAwait(it) }
+                second?.let { viewModel.closeSessionAwait(it) }
+                disableKittyAndWait(viewModel)
+            }
+        }
+    }
+
+    private fun colorsOf(windowId: Long): String =
+        request("""{"cmd":"get-colors","payload":{"match":"id:$windowId"}}""")["data"]
+            ?.jsonPrimitive
+            ?.content
+            .orEmpty()
+
     private fun writeText(windowId: Long, command: String) {
         sendWithoutResponse(
             """{"cmd":"send-text","no_response":true,"kitty_window_id":$windowId,""" +

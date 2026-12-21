@@ -562,14 +562,19 @@ internal class KittyCommandDispatcher(
         payload.requireAllowedFields(request.cmd, GET_COLORS_FIELDS)
         payload.validateSelectorTypes()
         val configured = payload.boolean("configured") ?: false
-        if (!configured && hasExplicitSelection(payload)) {
-            // 选择器语法与匹配错误必须显式暴露；颜色本身是全局的，无选择器时无需活动会话。
-            targetSessions(request)
-        }
+        // kitty 取**第一个**匹配窗口的当前颜色（rc/get_colors.py 的 windows[0]）：
+        // OSC 4/10/11 的运行期改写只作用于该会话，不能拿活动会话的调色板顶替。
+        // configured=true 时 kitty 忽略窗口，只回配置色；没有显式选择器时按活动会话。
+        val target =
+            when {
+                configured -> null
+                hasExplicitSelection(payload) -> targetSessions(request).firstOrNull()?.id
+                else -> host.activeSessionId()
+            }
         // 官方客户端的 get-colors 响应把整段 `key #rrggbb` 文本放在 `data` 里原样打印。
         return buildJsonObject {
             put("ok", true)
-            put("data", host.colors(configured))
+            put("data", host.colors(target, configured))
         }
     }
 

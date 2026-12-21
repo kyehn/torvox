@@ -93,6 +93,9 @@ internal interface KittyRemoteHost {
     /** 取文本（`get-text`）；`extent` 为 `screen|all|selection|alternate|alternate_scrollback`。 */
     fun text(sessionId: Long, extent: String): String
 
-    /** 当前主题颜色，按 kitty `get-colors` 的输出格式（`key #rrggbb` 行）。 */
-    fun colors(configured: Boolean): String
+    /**
+     * 指定窗口（`null` 取活动会话）的实际调色板，按 kitty `get-colors` 的输出格式
+     * （`key #rrggbb` 行）；[configured] 为真时只回配置色、忽略窗口。
+     */
+    fun colors(sessionId: Long?, configured: Boolean): String
 }

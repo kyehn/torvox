@@ -1571,9 +1571,13 @@ constructor(
             }
         }
 
-        override fun colors(configured: Boolean): String = // 应用只有一份实际调色板（主题 + colors.properties 覆盖由上游合并）；
-            // 运行期经 OSC 4/10/11 的临时改写不单独区分，configured 与实际上限同源。
-            runtime.bridge()?.terminalColors() ?: throw KittyRemoteException("没有活动会话")
+        override fun colors(sessionId: Long?, configured: Boolean): String {
+            // 配置色与当前色同源：应用只有主题 + colors.properties 覆盖这一份调色板，
+            // 运行期 OSC 4/10/11 的改写体现在对应会话的当前色里。
+            val target = sessionId?.let { runtime.kittySessionId(it) } ?: runtime.state.value.activeSessionId
+            val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("没有活动会话")
+            return bridge.terminalColors() ?: throw KittyRemoteException("无法读取会话 $target 的调色板")
+        }
     }
 
     /** 按开关启停监听端；监听端由运行期进程级持有（见 [TerminalRuntime.setKittyRemoteListener]）。 */

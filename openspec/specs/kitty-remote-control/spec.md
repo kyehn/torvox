@@ -74,7 +74,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `last_cmd_output` MUST 由 OSC 133 语义标记界定最后一条命令的输出，没有标记时 MUST 返回明确错误；首个提示符之上的启动 banner MUST NOT 视为输出，空输出 MUST NOT 回退到上一条命令，多行输入的续行 MUST NOT 混入输出。
 
-`get-colors` MUST 返回主题与 `colors.properties` 覆盖合并后的实际调色板（`key #rrggbb` 行），且 MUST 放在响应的 `data` 字段里（官方 `kitten` 客户端原样打印 `data`）。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
+`get-colors` MUST 返回第一个匹配会话的实际调色板（`key #rrggbb` 行）并放在响应的 `data` 字段里（官方 `kitten` 客户端原样打印 `data`）；`configured=true` 时 MUST 忽略窗口只回配置色，无显式选择器时按活动会话。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
 
 #### Scenario: 列出会话
 
@@ -85,6 +85,11 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 - **WHEN** 客户端请求 `get-colors`
 - **THEN** 响应的 `data` 文本含 `background`、`foreground`、`cursor` 与 `color0`..`color255`，值与终端实际渲染的调色板一致
+
+#### Scenario: 多会话时取第一个匹配会话的调色板
+
+- **WHEN** 两个会话经 OSC 4 把同一色位改成不同颜色，客户端以 `match` 分别查询
+- **THEN** 各自返回本会话的颜色，不返回活动会话的颜色
 
 ### Requirement: get-text 只返回纯文本
 
@@ -99,9 +104,14 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env`、`window_title`、`tab_title`、`keep_focus` 与 `wait_for_child_to_exit` 字段。
 
-`send-key` MUST 把 kitty 按键表达式（如 `ctrl+a`、`f1`、`enter`）映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致，落点是窗口里正在运行的程序；没有前台作业时退回 shell 进程组，绝不发给应用自身）；未知信号名 MUST 报错。
+`send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 报错。
 
 `launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
+
+#### Scenario: 等待的子进程在创建期间退出
+
+- **WHEN** `launch --wait-for-child-to-exit` 的子进程在会话登记完成前退出并被移除
+- **THEN** 响应仍为 `ok=true` 且 `data` 是真实退出码；退出码未知时为 `ok=false`
 
 #### Scenario: 写入命令按窗口寻址
 

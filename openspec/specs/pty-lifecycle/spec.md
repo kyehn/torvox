@@ -39,6 +39,20 @@ resize MUST 跳过，不向 PTY 发送信号，避免无辜 `SIGWINCH` 导致行
 - **WHEN** 请求的列行与上次生效值相同
 - **THEN** 本次 resize 被跳过，终端内容不被擦除
 
+### Requirement: 退出上报先于会话登记到达时不得丢失
+
+原生会话一 spawn 就可能退出，而宿主条目在 spawn 返回后才登记。退出事件 MUST 在条目
+登记后得到处理：登记前被取走的事件 MUST 暂存并补投，MUST NOT 静默丢弃。
+
+丢失 Exit 的后果不是少一条日志：`exit_reported` 已锁存且不会重发，等待退出码的一方
+（`launch --wait-for-child-to-exit`）会永久挂起，会话也带着死子进程继续渲染而泄漏。
+
+#### Scenario: 子进程在创建期间退出
+
+- **WHEN** 新会话的子进程在宿主条目登记前退出，渲染线程已取走其退出事件
+- **THEN** 条目登记后该退出被补投：退出信号以真实退出码完成，非零退出的活动会话
+  显示 `[Process completed]` 提示，零退出按正常关闭回收
+
 ### Requirement: 收尾先终止前台进程组
 
 会话关闭 MUST 先向 shell 所在进程组（`getpgid(child)` 取到的组）发送挂断信号，

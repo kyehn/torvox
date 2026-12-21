@@ -401,6 +401,15 @@ class KittyRemoteCommandsTest {
 
         assertEquals(host.colorLines, response.getValue("data").jsonPrimitive.content)
         assertEquals(listOf(true), host.colorRequests)
+        assertEquals("configured 忽略窗口选择", listOf<Long?>(null), host.colorTargets)
+    }
+
+    @Test
+    fun `get-colors reads the first matched window like kitty`() = runTest {
+        dispatch("get-colors", payload = """{"match":"id:9"}""")
+
+        assertEquals(listOf(false), host.colorRequests)
+        assertEquals("必须按第一个匹配窗口取色", listOf<Long?>(9L), host.colorTargets)
     }
 
     @Test
@@ -604,8 +613,11 @@ internal class FakeKittyHost : KittyRemoteHost {
 
     override fun text(sessionId: Long, extent: String): String = textOverride ?: "text:$sessionId:$extent"
 
-    override fun colors(configured: Boolean): String {
+    val colorTargets = mutableListOf<Long?>()
+
+    override fun colors(sessionId: Long?, configured: Boolean): String {
         colorRequests += configured
+        colorTargets += sessionId
         return colorLines
     }
 }

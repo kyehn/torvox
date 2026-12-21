@@ -220,7 +220,7 @@ class KittyRemoteServerInstrumentedTest {
 
         override fun text(sessionId: Long, extent: String): String = "screen text"
 
-        override fun colors(configured: Boolean): String = "background #000000"
+        override fun colors(sessionId: Long?, configured: Boolean): String = "background #000000"
     }
 
     private companion object {
