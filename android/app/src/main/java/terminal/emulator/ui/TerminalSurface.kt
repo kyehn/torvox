@@ -823,9 +823,13 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     /** 回到最底部：偏移归零即贴底，语义提示的「回到底部」按钮使用。 */
     fun scrollToBottom() {
         input.stopFlingAnimation()
+        // 显出量属于浏览位置：回到底部必须一并归零，否则位移仍少算，提示符留在键盘后。
+        ime.imeShiftRevealPx = 0f
         if (scrollOffset != 0) {
             applyScrollOffset(0)
             viewModel?.runtime?.forceRender()
+        } else {
+            ime.applyImeShift()
         }
     }
 
@@ -845,12 +849,11 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         // 亚行余量同样属于会话：留着上一次手势的半行，新会话的首个滚动会先跳半行。
         scrollAccumulatorPx = 0f
         viewModel?.runtime?.clearScrollRemainder()
-        val sessionOffset = viewModel?.runtime?.activeSessionScrollOffset() ?: 0
-        if (scrollOffset != sessionOffset) {
-            scrollOffset = sessionOffset
-            // 会话切换连回滚长度一起换掉，位移显出量的上界随之变化（见 applyImeShift）。
-            ime.applyImeShift()
-        }
+        // 显出量属于上一个浏览位置：会话切换或自动贴底后归零，位移完整生效。
+        ime.imeShiftRevealPx = 0f
+        scrollOffset = viewModel?.runtime?.activeSessionScrollOffset() ?: 0
+        // 回滚长度可能随会话一起换掉，显出量的上界随之变化（见 applyImeShift）。
+        ime.applyImeShift()
     }
 
     fun getScrollOffset(): Int {

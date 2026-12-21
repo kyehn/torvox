@@ -111,12 +111,12 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
                 // （回车移到下一空行时内容下沿不变，只有它变）、单元格
                 // 行列尺寸（字号/捏合；行高变了但行号没变时内容下沿不会发射）、
                 // 备用屏（位移恒 0 且需要一次网格重排）。
-                launch { host.runtime.lastContentRowFlow.collect { applyImeShift() } }
-                launch { host.runtime.cursorRowFlow.collect { applyImeShift() } }
-                launch { host.runtime.cellMetricsFlow.collect { applyImeShift() } }
+                launch { host.runtime.lastContentRowFlow.collect { applyImeShiftAfterContentChange() } }
+                launch { host.runtime.cursorRowFlow.collect { applyImeShiftAfterContentChange() } }
+                launch { host.runtime.cellMetricsFlow.collect { applyImeShiftAfterContentChange() } }
                 launch {
                     host.runtime.altScreenActiveFlow.collect {
-                        applyImeShift()
+                        applyImeShiftAfterContentChange()
                         scheduleImeGridResize()
                     }
                 }
@@ -364,6 +364,20 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
     private fun cancelKeyboardRestoreDeadline() {
         keyboardRestoreDeadline?.let { surface.removeCallbacks(it) }
         keyboardRestoreDeadline = null
+    }
+
+    /**
+     * 输出/度量/屏幕变化后的位移重算。
+     *
+     * 无回滚且视口贴底时，显出量没有可停留的滚动位置：不归零，新输出会把光标留在
+     * 键盘后面（显出量让位移少算，而偏移仍是 0）。手势越界显出不走这里，见
+     * [applyScrollDistance] 与 TerminalSurface 的滚动路径。
+     */
+    private fun applyImeShiftAfterContentChange() {
+        if (surface.scrollOffset == 0 && surface.cachedScrollbackLength == 0) {
+            imeShiftRevealPx = 0f
+        }
+        applyImeShift()
     }
 
     /**
