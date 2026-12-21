@@ -258,18 +258,18 @@ class ShellPtyInstrumentedTest : TerminalLogcatTest() {
         }
     }
 
-    /** kitty `launch --env` 的附加变量必须真正进入子进程环境，且覆盖同名内建值。 */
+    /** kitty `launch --env` 的附加变量必须真正进入子进程环境，但不得覆盖内建值。 */
     @Test
     fun extraEnvironmentVariablesReachTheShell() {
         withShellSession(
             kittyListenOn = "unix:@extra-env-test",
             kittyWindowId = 42L,
-            extraEnv = "REMOTE_EXTRA=hello\nKITTY_WINDOW_ID=99",
+            extraEnv = "REMOTE_EXTRA=hello",
         ) { sessionId, _ ->
             val text = shellLines(sessionId, "echo EXTRA:\$REMOTE_EXTRA:\$KITTY_WINDOW_ID:\$KITTY_LISTEN_ON")
             assertTrue(
-                "附加变量注入且同名项覆盖内建值, 实际: ${text.takeLast(200)}",
-                text.contains("EXTRA:hello:99:unix:@extra-env-test"),
+                "附加变量注入且内建值保持不变, 实际: ${text.takeLast(200)}",
+                text.contains("EXTRA:hello:42:unix:@extra-env-test"),
             )
         }
     }

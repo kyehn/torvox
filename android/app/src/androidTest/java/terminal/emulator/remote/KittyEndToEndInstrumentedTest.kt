@@ -7,10 +7,9 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.long
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +43,6 @@ class KittyEndToEndInstrumentedTest {
             terminalViewModel.set(activity.terminalViewModel)
         }
         val viewModel = terminalViewModel.get()
-        val originalKittySetting = viewModel.settings.value.kittyRemoteControl
         val sessionId =
             runBlocking {
                 viewModel.setKittyRemoteControl(true)
@@ -81,62 +79,49 @@ class KittyEndToEndInstrumentedTest {
         } finally {
             runBlocking {
                 viewModel.closeSessionAwait(sessionId)
-                viewModel.setKittyRemoteControl(originalKittySetting)
+                // 监听端是进程级的：必须确认它已停止，否则下一个测试的 ViewModel
+                // 会绑同一个 abstract socket 名而失败。
+                disableKittyAndWait(viewModel)
             }
         }
     }
 
     @Test
-    fun aSessionCreatedBeforeTheSwitchIsEnabledIsStillVisible() {
+    fun aSessionCreatedBeforeTheSwitchIsEnabledGetsAWindowId() {
         composeTestRule.waitForSession()
         val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
         composeTestRule.activityRule.scenario.onActivity { activity ->
             terminalViewModel.set(activity.terminalViewModel)
         }
         val viewModel = terminalViewModel.get()
-        val originalKittySetting = viewModel.settings.value.kittyRemoteControl
         val sessionId =
             runBlocking {
-                viewModel.setKittyRemoteControl(false)
-                assertTrue(
-                    "开关必须先在期限内关闭",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isEmpty()
-                    } != null,
-                )
+                disableKittyAndWait(viewModel)
                 viewModel.createSessionAwait(null) ?: error("新建会话失败")
             }
         try {
-            runBlocking {
-                viewModel.setKittyRemoteControl(true)
-                assertTrue(
-                    "开关必须在期限内开启",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isNotEmpty()
-                    } != null,
-                )
-            }
+            // 窗口 id 恒分配、开关只管监听与环境注入：开启前创建的会话也必须可寻址。
             val windowId =
                 viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
-                    ?: error("开关开启前创建的会话也必须有窗口 id")
-            val tabs =
-                Json
-                    .parseToJsonElement(request("""{"cmd":"ls"}""").getValue("data").jsonPrimitive.content)
-                    .jsonArray
-                    .single()
-                    .jsonObject
-                    .getValue("tabs")
-                    .jsonArray
-            assertTrue(
-                "ls 必须列出开关开启前已存在的会话",
-                tabs.any { it.jsonObject.getValue("id").jsonPrimitive.long == windowId },
-            )
+                    ?: error("开关关闭时创建的会话也必须有窗口 id")
+            assertEquals(sessionId, viewModel.runtime.kittySessionId(windowId))
         } finally {
             runBlocking {
                 viewModel.closeSessionAwait(sessionId)
-                viewModel.setKittyRemoteControl(originalKittySetting)
+                disableKittyAndWait(viewModel)
             }
         }
+    }
+
+    /** 关闭开关并等到监听端真正停止（设置写入是异步的，只看 runtime 会提前返回）。 */
+    private suspend fun disableKittyAndWait(viewModel: terminal.emulator.TerminalViewModel) {
+        viewModel.setKittyRemoteControl(false)
+        assertTrue(
+            "开关必须关闭且监听端停止",
+            UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                !viewModel.settings.value.kittyRemoteControl && viewModel.runtime.kittyListenOn.isEmpty()
+            } != null,
+        )
     }
 
     private fun base64(text: String): String = Base64.getEncoder().encodeToString(text.toByteArray(Charsets.UTF_8))
