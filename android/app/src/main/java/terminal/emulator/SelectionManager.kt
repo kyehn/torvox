@@ -386,16 +386,7 @@ internal class SelectionManager(
             LogUtil.warn("SelectionManager", "expandSelectionToSemanticRegion: unexpected size ${bounds.size}")
             return
         }
-        val selectionState =
-            SelectionState(
-                active = true,
-                dragging = false,
-                start = SelectionAnchor(row = bounds[0], col = bounds[1]),
-                end = SelectionAnchor(row = bounds[2], col = bounds[3]),
-            )
-        val text = extractSelectedText(selectionState)
-        terminalState.update { it.copy(selection = selectionState.copy(selectedText = text)) }
-        syncSelectionToNative()
+        installSelectionBounds(bounds)
     }
 
     fun selectAll() {
@@ -408,6 +399,11 @@ internal class SelectionManager(
             LogUtil.warn("SelectionManager", "selectAll: no bounds (bridge/request failed), skipping")
             return
         }
+        installSelectionBounds(bounds)
+    }
+
+    /** 以有序边界 [startRow, startCol, endRow, endCol] 安装选区、重取文本并同步原生。 */
+    private fun installSelectionBounds(bounds: IntArray) {
         val selectionState =
             SelectionState(
                 active = true,
