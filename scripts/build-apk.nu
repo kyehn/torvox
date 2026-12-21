@@ -30,7 +30,22 @@ def main [--release, --debug, --nix] {
             }
         }
 
-        ^./gradlew $target.task
+        mut gradle_attempt = 0
+        loop {
+            $gradle_attempt = ($gradle_attempt + 1)
+            let current_attempt = $gradle_attempt
+            try {
+                ./gradlew $target.task
+                break
+            } catch {
+                if $current_attempt >= 3 {
+                    print $"ERROR: Gradle 任务 ($target.task) 失败，已重试 3 次"
+                    exit 1
+                }
+                print $"WARNING: Gradle 任务 ($target.task) 失败，重试中 (($current_attempt)/3)..."
+                sleep 5sec
+            }
+        }
 
         let apks = (glob $"($apk_base)/($target.name)/*.apk")
         if ($apks | is-empty) {
