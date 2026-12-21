@@ -144,6 +144,7 @@ class KittyConnectionHandlerTest {
         val after = decode(output)
         assertEquals(2, after.size)
         assertEquals("5", after[1].getValue("data").jsonPrimitive.content)
+        assertEquals("abc", after[1].getValue("async").jsonPrimitive.content)
     }
 
     @Test

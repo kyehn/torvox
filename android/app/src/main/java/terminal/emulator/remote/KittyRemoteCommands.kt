@@ -3,6 +3,8 @@ package terminal.emulator.remote
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -28,7 +30,11 @@ internal data class KittyRequest(
     val streams: Boolean = false,
 )
 
-/** 解析一帧请求负载；结构不合法抛 [KittyRemoteException]。 */
+/** 协议顶层字段：未列出的字段一律明确拒绝，不能静默忽略。 */
+private val REQUEST_FIELDS =
+    setOf("cmd", "version", "no_response", "kitty_window_id", "payload", "async", "stream", "stream_id")
+
+/** 解析一帧请求负载；结构或类型不合法抛 [KittyRemoteException]。 */
 internal fun parseKittyRequest(body: ByteArray): KittyRequest {
     val element =
         try {
@@ -37,16 +43,51 @@ internal fun parseKittyRequest(body: ByteArray): KittyRequest {
             throw KittyRemoteException("请求不是合法 JSON: ${error.message}")
         }
     val request = element as? JsonObject ?: throw KittyRemoteException("请求必须是 JSON 对象")
-    val cmd = request.string("cmd") ?: throw KittyRemoteException("请求缺少 cmd")
+    for (field in request.keys) {
+        if (field !in REQUEST_FIELDS) throw KittyRemoteException("请求字段不受支持: $field")
+    }
+    val cmd = request.string("cmd")?.takeIf { it.isNotEmpty() } ?: throw KittyRemoteException("请求缺少 cmd")
+    val payloadElement = request["payload"]
+    val payload =
+        when {
+            payloadElement == null || payloadElement is JsonNull -> JsonObject(emptyMap())
+            payloadElement is JsonObject -> payloadElement
+            else -> throw KittyRemoteException("payload 必须是对象")
+        }
+    val versionElement = request["version"]
+    val version =
+        if (versionElement == null || versionElement is JsonNull) {
+            null
+        } else {
+            parseProtocolVersion(versionElement)
+        }
+    val asyncId =
+        request.string("async")?.also {
+            if (it.isEmpty()) throw KittyRemoteException("async 必须是非空字符串")
+        }
     return KittyRequest(
         cmd = cmd,
-        payload = request["payload"] as? JsonObject ?: JsonObject(emptyMap()),
+        payload = payload,
         noResponse = request.boolean("no_response") ?: false,
         kittyWindowId = request.long("kitty_window_id"),
-        version = (request["version"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull },
-        asyncId = request.string("async")?.takeIf { it.isNotEmpty() },
-        streams = request.boolean("stream") == true || !request.string("stream_id").isNullOrEmpty(),
+        version = version,
+        asyncId = asyncId,
+        streams = request.containsKey("stream") || request.containsKey("stream_id"),
     )
+}
+
+private fun parseProtocolVersion(element: JsonElement): List<Int> {
+    val array = element as? JsonArray ?: throw KittyRemoteException("version 必须是整数数组")
+    if (array.isEmpty()) throw KittyRemoteException("version 不能为空")
+    return array.map { item ->
+        val primitive = item as? JsonPrimitive
+        if (primitive == null || primitive.isString) {
+            throw KittyRemoteException("version 的项必须是整数")
+        }
+        val value = primitive.intOrNull ?: throw KittyRemoteException("version 的项必须是整数")
+        if (value < 0) throw KittyRemoteException("version 的项不能为负")
+        value
+    }
 }
 
 /** 错误响应：kitty 客户端据 `ok=false` 打印 `error`。 */
@@ -57,14 +98,41 @@ internal fun kittyErrorResponse(message: String): JsonObject = buildJsonObject {
 
 private fun kittyOkResponse(): JsonObject = buildJsonObject { put("ok", true) }
 
-private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+private fun JsonObject.string(key: String): String? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val primitive = element as? JsonPrimitive ?: throw KittyRemoteException("$key 必须是字符串")
+    if (!primitive.isString) throw KittyRemoteException("$key 必须是字符串")
+    return primitive.content
+}
 
-private fun JsonObject.boolean(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
+private fun JsonObject.boolean(key: String): Boolean? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val primitive = element as? JsonPrimitive ?: throw KittyRemoteException("$key 必须是布尔值")
+    if (primitive.isString) throw KittyRemoteException("$key 必须是布尔值")
+    return primitive.booleanOrNull ?: throw KittyRemoteException("$key 必须是布尔值")
+}
 
-private fun JsonObject.long(key: String): Long? = (this[key] as? JsonPrimitive)?.longOrNull
+private fun JsonObject.long(key: String): Long? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val primitive = element as? JsonPrimitive ?: throw KittyRemoteException("$key 必须是整数")
+    if (primitive.isString) throw KittyRemoteException("$key 必须是整数")
+    return primitive.longOrNull ?: throw KittyRemoteException("$key 必须是整数")
+}
 
-private fun JsonObject.stringList(key: String): List<String>? = (this[key] as? JsonArray)?.mapNotNull { element ->
-    (element as? JsonPrimitive)?.takeIf { it.isString }?.content
+private fun JsonObject.stringList(key: String): List<String>? {
+    val element = this[key] ?: return null
+    if (element is JsonNull) return null
+    val array = element as? JsonArray ?: throw KittyRemoteException("$key 必须是字符串数组")
+    return array.map { item ->
+        val primitive = (item as? JsonPrimitive)?.takeUnless { it is JsonNull }
+        if (primitive == null || !primitive.isString) {
+            throw KittyRemoteException("$key 的项必须是字符串")
+        }
+        primitive.content
+    }
 }
 
 /**
@@ -73,15 +141,28 @@ private fun JsonObject.stringList(key: String): List<String>? = (this[key] as? J
  */
 private fun JsonObject.envMap(key: String): Map<String, String>? {
     val element = this[key] ?: return null
-    (element as? JsonObject)?.let { map ->
-        return map.mapNotNull { (name, value) ->
-            ((value as? JsonPrimitive)?.takeIf { it.isString }?.content)?.let { name to it }
-        }.toMap()
+    if (element is JsonNull) return null
+    val map = element as? JsonObject
+    if (map != null) {
+        val result = LinkedHashMap<String, String>()
+        for ((name, value) in map) {
+            val primitive = (value as? JsonPrimitive)?.takeUnless { it is JsonNull }
+            if (primitive == null || !primitive.isString) {
+                throw KittyRemoteException("$key 的 $name 必须是字符串")
+            }
+            result[name] = primitive.content
+        }
+        return result
     }
     val items = element as? JsonArray ?: throw KittyRemoteException("$key 必须是字符串列表或对象")
     return items.associate { item ->
-        val entry = (item as? JsonPrimitive)?.takeIf { it.isString }?.content
-            ?: throw KittyRemoteException("$key 的项必须是字符串")
+        val primitive = (item as? JsonPrimitive)?.takeUnless { it is JsonNull }
+        val entry =
+            if (primitive == null || !primitive.isString) {
+                throw KittyRemoteException("$key 的项必须是字符串")
+            } else {
+                primitive.content
+            }
         val separator = entry.indexOf('=')
         if (separator <= 0) throw KittyRemoteException("$key 的项必须是 NAME=VALUE: $entry")
         entry.substring(0, separator) to entry.substring(separator + 1)
@@ -97,7 +178,7 @@ private fun JsonObject.envMap(key: String): Map<String, String>? {
 internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     suspend fun dispatch(request: KittyRequest): JsonObject = try {
         when (request.cmd) {
-            "ls" -> ls()
+            "ls" -> ls(request)
 
             "get-text" -> getText(request)
 
@@ -130,8 +211,18 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     /** 应用对应一个 OS window；每个会话是一个 tab，且每个 tab 只有一个 window。 */
-    private fun ls(): JsonObject {
-        val sessions = host.sessions()
+    private fun ls(request: KittyRequest): JsonObject {
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, LS_FIELDS)
+        payload.validateSelectorTypes()
+        val outputFormat = payload.string("output_format") ?: "json"
+        if (outputFormat != "json") {
+            throw KittyRemoteException("ls 的 output_format 不受支持: $outputFormat")
+        }
+        if (payload.boolean("all_env_vars") == true) {
+            throw KittyRemoteException("ls 的 all_env_vars 不受支持")
+        }
+        val sessions = lsSessions(request)
         val activeId = host.activeSessionId()
         val tabs = sessions.map { session -> tabJson(session, focused = session.id == activeId) }
         val osWindow = buildJsonObject {
@@ -145,6 +236,25 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
             // 不是数组：严格解析的客户端按字符串取。
             put("data", JsonArray(listOf(osWindow)).toString())
         }
+    }
+
+    /** `ls` 的过滤语义：`self` 优先，其次 `match` / `match_tab`，最后 `exclude_active`。 */
+    private fun lsSessions(request: KittyRequest): List<KittySession> {
+        val payload = request.payload
+        val sessions = host.sessions()
+        val activeId = host.activeSessionId()
+        val ignore = payload.boolean("ignore_no_match") == true
+        val hasMatch = payload.string("match") != null || payload.string("match_tab") != null
+        var selected =
+            when {
+                payload.boolean("self") == true -> sessions.filter { it.id == request.kittyWindowId }
+                hasMatch -> filterByMatch(sessions, payload, ignore)
+                else -> sessions
+            }
+        if (payload.boolean("exclude_active") == true && activeId != null) {
+            selected = selected.filterNot { it.id == activeId }
+        }
+        return selected
     }
 
     private fun tabJson(session: KittySession, focused: Boolean): JsonObject = buildJsonObject {
@@ -166,50 +276,100 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     /**
-     * 请求作用的会话：`all` 取全部；`match` 按表达式；否则取请求来源窗口
-     * （`kitty_window_id`），`self=false` 或缺省来源时回退活动会话。
+     * 请求作用的会话：`all` 取全部；`match` / `match_tab` 按表达式过滤；否则取请求
+     * 来源窗口（`kitty_window_id`），`self=false` 或缺省来源时回退活动会话。
      *
-     * 空结果抛错而不是返回空列表：客户端必须看到「没有匹配」而非一个成功的空操作。
+     * 匹配表达式没有结果时默认报错（客户端必须看到「没有匹配」）；只有显式
+     * `ignore_no_match=true`（官方 close-* 客户端会发送）才当作成功的空操作。
      */
     private fun targetSessions(request: KittyRequest): List<KittySession> {
+        val payload = request.payload
         val sessions = host.sessions()
-        if (request.payload.boolean("all") == true) return sessions
-        val matchExpression = request.payload.string("match")
-        if (matchExpression != null) {
-            val matched = KittyMatch.parse(matchExpression).select(sessions)
-            // 官方客户端的 --ignore-no-match：没有匹配时按成功的空操作处理。
-            if (matched.isEmpty() && request.payload.boolean("ignore_no_match") != true) {
-                throw KittyRemoteException("没有匹配的会话: $matchExpression")
+        val activeId = host.activeSessionId()
+        val ignore = payload.boolean("ignore_no_match") == true
+        val hasMatch = payload.string("match") != null || payload.string("match_tab") != null
+        val self = payload.boolean("self") ?: true
+        var targets =
+            when {
+                // 与 kitty 一致：all 优先于 match（rc/base.py 的 windows_for_match_payload）。
+                payload.boolean("all") == true -> sessions
+
+                hasMatch -> filterByMatch(sessions, payload, ignore)
+
+                else -> {
+                    val target =
+                        if (self && request.kittyWindowId != null) {
+                            val requestedId = request.kittyWindowId
+                            sessions.firstOrNull { it.id == requestedId }
+                                ?: throw KittyRemoteException("会话不存在: $requestedId")
+                        } else {
+                            activeId?.let { id -> sessions.firstOrNull { it.id == id } }
+                                ?: throw KittyRemoteException("没有活动会话")
+                        }
+                    listOf(target)
+                }
             }
-            return matched
+        if (payload.boolean("exclude_active") == true && activeId != null) {
+            targets = targets.filterNot { it.id == activeId }
         }
-        val useSelf = request.payload.boolean("self") ?: true
-        val requestedId = if (useSelf) request.kittyWindowId else null
-        val targetId = requestedId ?: host.activeSessionId() ?: throw KittyRemoteException("没有活动会话")
-        val session =
-            sessions.firstOrNull { it.id == targetId }
-                ?: throw KittyRemoteException("会话不存在: $targetId")
-        return listOf(session)
+        return targets
+    }
+
+    /**
+     * 依次应用 `match`（窗口）与 `match_tab`（标签）过滤；两个条件同时给出时取交集。
+     * 过滤结果为空且未要求 `ignore_no_match` 时抛错。
+     */
+    private fun filterByMatch(sessions: List<KittySession>, payload: JsonObject, ignore: Boolean): List<KittySession> {
+        var result = sessions
+        val match = payload.string("match")
+        if (match != null) {
+            result = matchSessions(match, result, ignore)
+        }
+        val matchTab = payload.string("match_tab")
+        if (matchTab != null) {
+            val tabMatched = matchSessions(matchTab, sessions, ignore).map { it.id }.toSet()
+            val filtered = result.filter { it.id in tabMatched }
+            if (filtered.isEmpty() && !ignore) throw KittyRemoteException("没有匹配的会话: $matchTab")
+            result = filtered
+        }
+        return result
+    }
+
+    private fun matchSessions(expression: String, sessions: List<KittySession>, ignore: Boolean): List<KittySession> {
+        val matched = KittyMatch.parse(expression).select(sessions)
+        if (matched.isEmpty() && !ignore) throw KittyRemoteException("没有匹配的会话: $expression")
+        return matched
     }
 
     private suspend fun focus(request: KittyRequest): JsonObject {
-        val ids = targetSessions(request).map { it.id }
-        if (!host.focus(ids)) throw KittyRemoteException("无法聚焦会话: $ids")
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SELECTOR_FIELDS)
+        payload.validateSelectorTypes()
+        // kitty 的 focus-window / focus-tab 只聚焦第一个匹配目标，不逐个切换。
+        val first = targetSessions(request).firstOrNull() ?: return kittyOkResponse()
+        if (!host.focus(listOf(first.id))) throw KittyRemoteException("无法聚焦会话: ${first.id}")
         return kittyOkResponse()
     }
 
     private suspend fun close(request: KittyRequest): JsonObject {
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SELECTOR_FIELDS)
+        payload.validateSelectorTypes()
         val ids = targetSessions(request).map { it.id }
+        if (ids.isEmpty()) return kittyOkResponse()
         val closed = host.close(ids)
         if (closed != ids.size) throw KittyRemoteException("只关闭了 $closed/${ids.size} 个会话")
         return kittyOkResponse()
     }
 
     private fun sendText(request: KittyRequest): JsonObject {
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SEND_TEXT_FIELDS)
+        payload.validateSelectorTypes()
         // 官方客户端把文本放在 `data`，带 `text:` / `base64:` 编码前缀；
         // 纯 `text` 字段是旧式兼容形式。
-        val data = request.payload.string("data")
-        val raw = data ?: request.payload.string("text")
+        val data = payload.string("data")
+        val raw = data ?: payload.string("text")
             ?: throw KittyRemoteException("send-text 缺少 data")
         val bytes =
             when {
@@ -223,9 +383,13 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
 
                 else -> raw.toByteArray(Charsets.UTF_8)
             }
+        val bracketed = payload.string("bracketed_paste") ?: "disable"
+        if (bracketed !in BRACKETED_PASTE_MODES) {
+            throw KittyRemoteException("send-text 的 bracketed_paste 必须是 disable/auto/enable: $bracketed")
+        }
         // `auto` / `enable` 都交给上游 paste 编码器：是否真正包裹取自终端模式 2004 的
         // 活体状态，不在这里维护第二份模式判断。
-        val bracketedPaste = request.payload.string("bracketed_paste") in setOf("auto", "enable")
+        val bracketedPaste = bracketed != "disable"
         for (session in targetSessions(request)) {
             if (!host.writeBytes(session.id, bytes, bracketedPaste)) {
                 throw KittyRemoteException("写入会话 ${session.id} 失败")
@@ -241,7 +405,10 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private fun sendKey(request: KittyRequest): JsonObject {
-        val keys = request.payload.stringList("keys") ?: throw KittyRemoteException("send-key 缺少 keys")
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SEND_KEY_FIELDS)
+        payload.validateSelectorTypes()
+        val keys = payload.stringList("keys") ?: throw KittyRemoteException("send-key 缺少 keys")
         if (keys.isEmpty()) throw KittyRemoteException("send-key 的 keys 为空")
         for (session in targetSessions(request)) {
             if (!host.sendKeys(session.id, keys)) {
@@ -253,7 +420,10 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
 
     /** `signal-child`：缺省 `SIGINT`（kitty 客户端语义），逐个目标、逐个信号送达。 */
     private fun signalChild(request: KittyRequest): JsonObject {
-        val signalNames = request.payload.stringList("signals") ?: listOf("SIGINT")
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SIGNAL_FIELDS)
+        payload.validateSelectorTypes()
+        val signalNames = payload.stringList("signals") ?: listOf("SIGINT")
         if (signalNames.isEmpty()) throw KittyRemoteException("signal-child 的 signals 为空")
         for (session in targetSessions(request)) {
             for (signalName in signalNames) {
@@ -266,7 +436,10 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private fun scroll(request: KittyRequest): JsonObject {
-        val amount = request.payload["amount"] ?: throw KittyRemoteException("scroll-window 缺少 amount")
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, SCROLL_FIELDS)
+        payload.validateSelectorTypes()
+        val amount = payload["amount"] ?: throw KittyRemoteException("scroll-window 缺少 amount")
         for (session in targetSessions(request)) {
             val handled =
                 when {
@@ -278,11 +451,12 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
                     amount is JsonPrimitive && amount.isString && amount.content == "end" ->
                         host.scrollToEnd(session.id)
 
-                    (amount as? JsonPrimitive)?.intOrNull != null -> host.scrollLines(session.id, amount.intOrNull ?: 0)
+                    amount is JsonPrimitive && !amount.isString && amount.intOrNull != null ->
+                        host.scrollLines(session.id, amount.intOrNull ?: 0)
 
                     else -> throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位] 或 start/end")
                 }
-            if (!handled) throw KittyRemoteException("会话 ${session.id} 滚动失败")
+            if (!handled) throw KittyRemoteException("滚动失败：只支持活动会话 ${session.id}")
         }
         return kittyOkResponse()
     }
@@ -294,19 +468,34 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
      */
     private fun scrollByAmount(session: KittySession, amount: JsonArray): Boolean {
         if (amount.size != 2) throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位]")
-        val value = (amount[0] as? JsonPrimitive)?.content
+        val numberElement = amount[0] as? JsonPrimitive
             ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
-        when (value) {
-            "start" -> return host.scrollToStart(session.id)
-            "end" -> return host.scrollToEnd(session.id)
+        if (numberElement is JsonNull) {
+            throw KittyRemoteException("scroll-window 的数量必须是数字")
+        }
+        val value = numberElement.content
+        if (numberElement.isString) {
+            when (value) {
+                "start", "end" -> {
+                    if (amount[1] !is JsonNull) {
+                        throw KittyRemoteException("scroll-window 的 start/end 单位必须为 null")
+                    }
+                    return if (value == "start") host.scrollToStart(session.id) else host.scrollToEnd(session.id)
+                }
+
+                else -> throw KittyRemoteException("scroll-window 的数量必须是数字")
+            }
         }
         val number = value.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
-        val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it.isString })?.content
+        val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it != JsonNull && it.isString })?.content
             ?: throw KittyRemoteException("scroll-window 的单位必须是字符串")
+        // kitty 的符号约定：正数向下（向新内容），负数向上（向历史）；本应用的滚动
+        // 偏移是「距底部行数」，正数向上，故全部取反（u 是「反向滚动」，同样向下）。
+        // 偏移只有整行，小数数量四舍五入。
         val lines =
             when (unit) {
-                "l" -> number
-                "p" -> number * session.rows
+                "l" -> -number
+                "p" -> -number * session.rows
                 "u" -> -number
                 "r" -> throw KittyRemoteException("scroll-window 的 r（滚动到提示）暂不支持")
                 else -> throw KittyRemoteException("scroll-window 的单位不受支持: $unit")
@@ -315,11 +504,14 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private fun getText(request: KittyRequest): JsonObject {
-        val extent = request.payload.string("extent") ?: "screen"
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, GET_TEXT_FIELDS)
+        payload.validateSelectorTypes()
+        val extent = payload.string("extent") ?: "screen"
         if (extent !in TEXT_EXTENTS) throw KittyRemoteException("不支持的 extent: $extent")
         // 只输出纯文本：带格式/光标/换行标记的请求必须明确拒绝，不能返回纯文本冒充。
         for (option in TEXT_FORMAT_OPTIONS) {
-            if (request.payload.boolean(option) == true) {
+            if (payload.boolean(option) == true) {
                 throw KittyRemoteException("get-text 的 $option 不受支持")
             }
         }
@@ -330,8 +522,8 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
                 put("data", "")
             }
         }
-        // 与 kitty 一致：匹配多个会话时按序拼接各自的文本。
-        val text = targets.joinToString("") { host.text(it.id, extent) }
+        // 与 kitty 一致：匹配多个窗口时只取第一个（rc/get_text.py 取 windows[0]）。
+        val text = host.text(targets.first().id, extent)
         // REMOTE-CONTROL.md：get-text 响应同样设大小上限，超限返回明确错误而不是把
         // 巨大 JSON 压进一条连接。
         if (text.toByteArray(Charsets.UTF_8).size > KittyProtocol.MAX_FRAME_BYTES) {
@@ -344,7 +536,14 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
     }
 
     private fun getColors(request: KittyRequest): JsonObject {
-        val configured = request.payload.boolean("configured") ?: false
+        val payload = request.payload
+        payload.requireAllowedFields(request.cmd, GET_COLORS_FIELDS)
+        payload.validateSelectorTypes()
+        val configured = payload.boolean("configured") ?: false
+        if (!configured && hasExplicitSelection(payload)) {
+            // 选择器语法与匹配错误必须显式暴露；颜色本身是全局的，无选择器时无需活动会话。
+            targetSessions(request)
+        }
         // 官方客户端的 get-colors 响应把整段 `key #rrggbb` 文本放在 `data` 里原样打印。
         return buildJsonObject {
             put("ok", true)
@@ -352,20 +551,33 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         }
     }
 
+    private fun hasExplicitSelection(payload: JsonObject): Boolean = payload.string("match") != null ||
+        payload.string("match_tab") != null ||
+        payload.boolean("all") == true ||
+        payload.boolean("self") == true ||
+        payload.boolean("exclude_active") == true
+
     private suspend fun launch(request: KittyRequest, cmd: String): JsonObject {
-        validateLaunchPayload(request.payload, cmd)
+        val payload = request.payload
+        validateLaunchPayload(payload, cmd)
+        val windowTitle =
+            if (cmd == "new-window") {
+                payload.string("title") ?: payload.string("window_title")
+            } else {
+                payload.string("window_title")
+            }
         val createdId =
             host.launch(
-                args = request.payload.stringList("args") ?: emptyList(),
-                cwd = request.payload.string("cwd"),
-                env = request.payload.envMap("env") ?: emptyMap(),
-                windowTitle = request.payload.string("window_title"),
-                tabTitle = request.payload.string("tab_title"),
-                keepFocus = request.payload.boolean("keep_focus") ?: false,
+                args = payload.stringList("args") ?: emptyList(),
+                cwd = payload.string("cwd"),
+                env = payload.envMap("env") ?: emptyMap(),
+                windowTitle = windowTitle,
+                tabTitle = payload.string("tab_title"),
+                keepFocus = payload.boolean("keep_focus") ?: false,
             )
         // kitty 语义：`wait_for_child_to_exit` 时响应里给的是退出码而不是窗口 id；
         // 官方客户端打印 `data`。
-        if (request.payload.boolean("wait_for_child_to_exit") == true) {
+        if (payload.boolean("wait_for_child_to_exit") == true) {
             val exitCode =
                 host.awaitChildExit(createdId)
                     ?: throw KittyRemoteException("$cmd: 无法取得子进程退出状态")
@@ -390,13 +602,37 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
      * 必须明确拒绝（REMOTE-CONTROL.md：未支持的字段返回明确错误）。
      */
     private fun validateLaunchPayload(payload: JsonObject, cmd: String) {
+        val honored = if (cmd == "new-window") NEW_WINDOW_HONORED_FIELDS else LAUNCH_HONORED_FIELDS
         for ((field, value) in payload) {
-            if (field in LAUNCH_HONORED_FIELDS) continue
+            if (field in honored) {
+                if (cmd == "new-window" && field == "new_tab" && payload.boolean("new_tab") != true) {
+                    throw KittyRemoteException("new-window 的 new_tab 仅支持 true")
+                }
+                continue
+            }
             val tolerated = LAUNCH_DEFAULT_FIELDS[field]
             val primitive = value as? JsonPrimitive
-            if (tolerated != null && primitive != null && primitive.content == tolerated) continue
+            if (tolerated != null && primitive != null && primitive !is JsonNull && primitive.content == tolerated) {
+                continue
+            }
             throw KittyRemoteException("$cmd 的字段不受支持: $field")
         }
+    }
+
+    private fun JsonObject.requireAllowedFields(cmd: String, allowed: Set<String>) {
+        for (field in keys) {
+            if (field !in allowed) throw KittyRemoteException("$cmd 的字段不受支持: $field")
+        }
+    }
+
+    /** 显式校验通用选择器字段的类型；错误类型直接拒绝，不做宽松强转。 */
+    private fun JsonObject.validateSelectorTypes() {
+        string("match")
+        string("match_tab")
+        boolean("all")
+        boolean("self")
+        boolean("ignore_no_match")
+        boolean("exclude_active")
     }
 
     private companion object {
@@ -409,9 +645,31 @@ internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
         /** `get-text` 只输出纯文本：格式化与清选区选项明确拒绝。 */
         val TEXT_FORMAT_OPTIONS = listOf("ansi", "cursor", "wrap_markers", "clear_selection")
 
+        val BRACKETED_PASTE_MODES = setOf("disable", "auto", "enable")
+
+        /** 通用目标选择字段：`match` / `match_tab` / `all` / `self` / `ignore_no_match` / `exclude_active`。 */
+        val SELECTOR_FIELDS = setOf("match", "match_tab", "all", "self", "ignore_no_match", "exclude_active")
+
+        val LS_FIELDS = SELECTOR_FIELDS + setOf("output_format", "all_env_vars")
+
+        val GET_TEXT_FIELDS = SELECTOR_FIELDS + setOf("extent", "ansi", "cursor", "wrap_markers", "clear_selection")
+
+        val GET_COLORS_FIELDS = SELECTOR_FIELDS + "configured"
+
+        val SEND_TEXT_FIELDS = SELECTOR_FIELDS + setOf("data", "text", "bracketed_paste")
+
+        val SEND_KEY_FIELDS = SELECTOR_FIELDS + "keys"
+
+        val SCROLL_FIELDS = SELECTOR_FIELDS + "amount"
+
+        val SIGNAL_FIELDS = SELECTOR_FIELDS + "signals"
+
         /** `launch`／`new-window` 中真正实现的字段。 */
         val LAUNCH_HONORED_FIELDS =
             setOf("args", "cwd", "env", "window_title", "tab_title", "keep_focus", "wait_for_child_to_exit")
+
+        /** `new-window` 额外接受官方客户端的 `title` 与 `new_tab`（应用总是新开会话）。 */
+        val NEW_WINDOW_HONORED_FIELDS = LAUNCH_HONORED_FIELDS + setOf("title", "new_tab")
 
         /** 官方客户端总会发送的字段及其默认值：默认值不请求额外行为。 */
         val LAUNCH_DEFAULT_FIELDS =

@@ -54,7 +54,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 会话寻址
 
-`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。
+`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
 
 #### Scenario: 按 id 匹配
 
@@ -119,7 +119,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: scroll-window 的数量单位
 
-`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；数量为 `start`／`end` 时 MUST 滚到顶/底。`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。
+`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；数量为 `start`／`end` 时 MUST 滚到顶/底。方向 MUST 与 kitty 一致：正数向下（向新内容），负数向上（向历史）。滚动偏移是整行，小数数量 MUST 四舍五入。`scroll-window` 只作用于活动会话，其他会话 MUST 明确报错。`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。
 
 #### Scenario: 按页滚动
 

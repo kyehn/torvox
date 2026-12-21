@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import terminal.emulator.runtime.LogUtil
 import java.io.IOException
 import java.io.InputStream
@@ -63,7 +64,7 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         if (request.asyncId != null) {
             // 异步请求立即让出连接：等待子进程退出等长操作在独立协程里完成后再回写。
             scope.launch {
-                val response = dispatch(request)
+                val response = withAsyncId(dispatch(request), request.asyncId)
                 if (!request.noResponse) writeLock.withLock { writeResponse(output, response) }
             }
             return
@@ -95,6 +96,12 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         // 宿主异常不得杀死连接或后台协程：转成一条错误响应，下一帧照常处理。
         LogUtil.error(TAG, "dispatch ${request.cmd} failed", error)
         kittyErrorResponse("${request.cmd} 失败: ${error.javaClass.simpleName}")
+    }
+
+    private fun withAsyncId(response: JsonObject, asyncId: String?): JsonObject = if (asyncId == null) {
+        response
+    } else {
+        JsonObject(response + ("async" to JsonPrimitive(asyncId)))
     }
 
     private fun writeResponse(output: OutputStream, response: JsonObject) {

@@ -73,6 +73,120 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `ls supports match match-tab self and rejects formats it cannot produce`() = runTest {
+        fun lsIds(response: JsonObject): List<Long> = Json
+            .parseToJsonElement(response.getValue("data").jsonPrimitive.content)
+            .jsonArray
+            .single()
+            .jsonObject
+            .getValue("tabs")
+            .jsonArray
+            .map { it.jsonObject.getValue("id").jsonPrimitive.long }
+
+        assertTrue(dispatch("ls", payload = """{"match":"cwd:/home"}""").let { lsIds(it) } == listOf(9L))
+        assertTrue(dispatch("ls", payload = """{"match_tab":"title:^shell$"}""").let { lsIds(it) } == listOf(5L))
+        assertTrue(dispatch("ls", payload = """{"self":true}""", windowId = 9L).let { lsIds(it) } == listOf(9L))
+
+        val sessionFormat = dispatch("ls", payload = """{"output_format":"session"}""")
+        assertFalse(sessionFormat.ok())
+        assertTrue(sessionFormat.error().contains("session"))
+        assertFalse(dispatch("ls", payload = """{"all_env_vars":true}""").ok())
+        val noMatch = dispatch("ls", payload = """{"match":"id:999"}""")
+        assertFalse(noMatch.ok())
+        val ignored = dispatch("ls", payload = """{"match":"id:999","ignore_no_match":true}""")
+        assertTrue(ignored.ok())
+        assertTrue(lsIds(ignored).isEmpty())
+    }
+
+    @Test
+    fun `focus focuses only the first matching target`() = runTest {
+        assertTrue(dispatch("focus-window", payload = """{"all":true}""").ok())
+        assertTrue(dispatch("focus-tab", payload = """{"match_tab":"title:^$"}""").ok())
+
+        assertEquals(listOf(listOf(5L), listOf(9L)), host.focused)
+    }
+
+    @Test
+    fun `get-colors rejects an unmatched selector unless it is ignored`() = runTest {
+        val unmatched = dispatch("get-colors", payload = """{"match":"id:999"}""")
+        assertFalse(unmatched.ok())
+        assertTrue(unmatched.error().contains("没有匹配"))
+
+        val ignored = dispatch("get-colors", payload = """{"match":"id:999","ignore_no_match":true}""")
+        assertTrue(ignored.ok())
+        assertEquals(listOf(false), host.colorRequests)
+    }
+
+    @Test
+    fun `new-window honours title and new-tab while rejecting new-tab false`() = runTest {
+        val accepted =
+            dispatch(
+                "new-window",
+                payload = """{"args":["sh"],"title":"Hi","window_type":"kitty","new_tab":true}""",
+            )
+
+        assertTrue(accepted.ok())
+        assertEquals("Hi", host.launchedWindowTitle)
+        assertEquals(listOf("sh"), host.launchedArgs)
+        val rejected = dispatch("new-window", payload = """{"new_tab":false}""")
+        assertFalse(rejected.ok())
+        assertTrue(rejected.error().contains("new_tab"))
+    }
+
+    @Test
+    fun `unsupported fields and wrong field types are rejected explicitly`() = runTest {
+        val unknownField = dispatch("focus-window", payload = """{"bogus":1}""")
+        assertFalse(unknownField.ok())
+        assertTrue(unknownField.error().contains("bogus"))
+
+        val badSelector = dispatch("focus-window", payload = """{"all":"yes"}""")
+        assertFalse(badSelector.ok())
+        assertTrue(badSelector.error().contains("all"))
+
+        val badText = dispatch("send-text", payload = """{"text":5}""")
+        assertFalse(badText.ok())
+        assertTrue(badText.error().contains("text"))
+
+        val badPaste = dispatch("send-text", payload = """{"text":"x","bracketed_paste":"sometimes"}""")
+        assertFalse(badPaste.ok())
+        assertTrue(badPaste.error().contains("bracketed_paste"))
+
+        val badExtent = dispatch("get-text", payload = """{"extent":5}""")
+        assertFalse(badExtent.ok())
+        assertTrue(badExtent.error().contains("extent"))
+
+        val badAmount = dispatch("scroll-window", payload = """{"amount":{"n":1}}""")
+        assertFalse(badAmount.ok())
+        assertTrue(badAmount.error().contains("amount"))
+    }
+
+    @Test
+    fun `unknown top-level fields and malformed envelope types are rejected`() {
+        val invalid =
+            listOf(
+                """{"cmd":"ls","cancel_async":true}""",
+                """{"cmd":"ls","payload":[]}""",
+                """{"cmd":"ls","version":"0.26"}""",
+                """{"cmd":"ls","version":[]}""",
+                """{"cmd":"ls","version":[0,"26"]}""",
+                """{"cmd":"ls","version":[0,-1]}""",
+                """{"cmd":"ls","no_response":"yes"}""",
+                """{"cmd":"ls","kitty_window_id":"5"}""",
+                """{"cmd":"ls","async":""}""",
+                """{"cmd":""}""",
+            )
+        for (body in invalid) {
+            assertThrows(KittyRemoteException::class.java) { parseKittyRequest(body.toByteArray()) }
+        }
+        assertTrue(
+            parseKittyRequest(
+                """{"cmd":"ls","payload":null,"kitty_window_id":null,"version":null}""".toByteArray(),
+            ).cmd ==
+                "ls",
+        )
+    }
+
+    @Test
     fun `unknown match field returns an explicit error`() = runTest {
         val response = dispatch("focus-window", payload = """{"match":"env:FOO"}""")
 
@@ -157,8 +271,9 @@ class KittyRemoteCommandsTest {
         dispatch("scroll-window", payload = """{"match":"id:5","amount":["start",null]}""")
         dispatch("scroll-window", payload = """{"match":"id:5","amount":["end",null]}""")
 
-        // 会话视口为 24 行：-1 页 = 向上 24 行，3u = 反向 3 行。
-        assertEquals(listOf("start", "end", -3, 2, -24, -3, "start", "end"), host.scrolled)
+        // 会话视口为 24 行。kitty 正数向下、负数向上，而宿主偏移以「距底部行数」为正：
+        // 2l = 向下 2 行 → -2；-1p = 向上 1 页 → +24；3u = 向下 3 行 → -3。
+        assertEquals(listOf("start", "end", -3, -2, 24, -3, "start", "end"), host.scrolled)
     }
 
     @Test
@@ -167,6 +282,9 @@ class KittyRemoteCommandsTest {
 
         assertFalse(response.ok())
         assertTrue(response.error().contains("r"))
+        val badStart = dispatch("scroll-window", payload = """{"match":"id:5","amount":["start","l"]}""")
+        assertFalse(badStart.ok())
+        assertTrue(badStart.error().contains("null"))
         assertTrue(host.scrolled.isEmpty())
     }
 
@@ -215,6 +333,21 @@ class KittyRemoteCommandsTest {
 
         assertTrue(response.ok())
         assertEquals("text:5:all", response.getValue("data").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `get-text returns only the first matched session like kitty`() = runTest {
+        val response = dispatch("get-text", payload = """{"all":true,"extent":"screen"}""")
+
+        assertTrue(response.ok())
+        assertEquals("text:5:screen", response.getValue("data").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `all takes precedence over match like kitty`() = runTest {
+        dispatch("send-text", payload = """{"all":true,"match":"id:9","text":"x"}""")
+
+        assertEquals(listOf(Triple(5L, "x", false), Triple(9L, "x", false)), host.written)
     }
 
     @Test
