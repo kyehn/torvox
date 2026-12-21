@@ -339,9 +339,11 @@ pub enum Query {
     /// 用上游 `paste::encode` 把剪贴板文本编码为 PTY 写入字节。
     ///
     /// [PasteMode] 决定 bracketed 包裹：
+    ///
     /// - `Live` 取终端模式 2004 的活体状态（剪贴板粘贴路径）；
     /// - `Bracketed` 无条件包裹（`send-text --bracketed-paste=enable`）；
     /// - `TextAuto` 仅在模式 2004 启用时包裹，否则原样透传（`send-text --bracketed-paste=auto`）。
+    ///
     /// 控制字节由上游中化。不取 `Terminal::paste`（拒绝流程要求确认对话框，PROHIBITED 明禁）。
     EncodePaste {
         /// 剪贴板 UTF-8 字节（调用方已截断）。
