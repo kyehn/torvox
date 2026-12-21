@@ -1513,7 +1513,14 @@ constructor(
 
                 "all" -> bridge.getTerminalText().orEmpty()
 
-                "selection" -> _state.value.selection.takeIf { it.active }?.selectedText.orEmpty()
+                // 选区只属于活动会话：切走即清空（DESIGN 会话列表），后台会话没有选区可读，
+                // 不能把活动会话的选区当成目标会话的内容返回。
+                "selection" ->
+                    if (target == runtime.state.value.activeSessionId) {
+                        _state.value.selection.takeIf { it.active }?.selectedText.orEmpty()
+                    } else {
+                        ""
+                    }
 
                 "alternate" ->
                     bridge.alternateText(scrollbackOnly = false)
