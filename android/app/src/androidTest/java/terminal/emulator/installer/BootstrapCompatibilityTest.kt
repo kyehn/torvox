@@ -236,7 +236,13 @@ class BootstrapCompatibilityTest : TerminalLogcatTest() {
             // 装出的 git 缺少新 soname（实测 libcrypto.so.4）。这不是本应用能修的
             // 上游打包问题；按用户会执行的 `pkg upgrade` 升级到一致状态后再验，
             // 升级失败仍照常失败并带上日志。
-            val upgrade = runExit("DEBIAN_FRONTEND=noninteractive apt full-upgrade -y $APT_NET 2>&1")
+            val upgrade =
+                runExit(
+                    "DEBIAN_FRONTEND=noninteractive apt full-upgrade -y " +
+                        // 配置文件冲突在非交互下仍会问 dpkg，无终端时读 stdin 永久阻塞；
+                        // 保留现有配置，与引导包的既有内容一致。
+                        "-o Dpkg::Options::=--force-confold $APT_NET 2>&1",
+                )
             Log.i(TAG, "apt full-upgrade exit=${upgrade.code}: ${upgrade.output.takeLast(400)}")
             versionOutput = runAs("git --version 2>&1").trim()
         }
