@@ -9,12 +9,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -123,6 +122,17 @@ class SessionDrawerNarrowTest {
         return top to (top + node.size.height)
     }
 
+    /** 节点在根坐标里的矩形（像素）。 */
+    private fun bounds(tag: String): androidx.compose.ui.geometry.Rect {
+        val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()
+        return androidx.compose.ui.geometry.Rect(
+            left = node.positionInRoot.x,
+            top = node.positionInRoot.y,
+            right = node.positionInRoot.x + node.size.width,
+            bottom = node.positionInRoot.y + node.size.height,
+        )
+    }
+
     /** 同行判定：布局按像素取整，容差 1 像素。 */
     private fun assertSameRow(firstTop: Float, secondTop: Float) {
         assertTrue("同一行的两个动作必须等高（上沿 $firstTop 与 $secondTop）", abs(firstTop - secondTop) < 1f)
@@ -227,7 +237,7 @@ class SessionDrawerNarrowTest {
     }
 
     @Test
-    fun long_press_add_session_uses_only_inactive_entries() {
+    fun expand_menu_lists_only_inactive_entries() {
         var selected: String? = null
         setDrawer(
             shellEntries =
@@ -235,9 +245,31 @@ class SessionDrawerNarrowTest {
             activeShellName = "alpha",
             onAddSessionFromEntry = { selected = it },
         )
-        composeRule.onNodeWithTag("AddSessionButton").performTouchInput { longClick() }
+        composeRule.onNodeWithTag("AddSessionMenuButton").performClick()
         composeRule.onNodeWithText("beta").assertIsDisplayed()
+        assertTrue(
+            "激活的启动入口不得出现在拓展菜单",
+            composeRule.onAllNodesWithText("alpha").fetchSemanticsNodes().isEmpty(),
+        )
         composeRule.onNodeWithText("beta").performClick()
         assertEquals("/usr/bin/beta", selected)
+    }
+
+    @Test
+    fun add_session_button_is_split_with_wider_main_area() {
+        setDrawer()
+        val outer = bounds("AddSessionButton")
+        val main = bounds("AddSessionMainButton")
+        val divider = bounds("AddSessionDivider")
+        val menu = bounds("AddSessionMenuButton")
+        val tolerance = 1f
+        assertTrue("主按钮与分割线之间不得有间隙", main.right <= divider.left + tolerance)
+        assertTrue("分割线与菜单按钮之间不得有间隙", divider.right <= menu.left + tolerance)
+        assertTrue("菜单按钮须在按钮右端（${menu.right} vs ${outer.right}）", menu.right <= outer.right + tolerance)
+        assertTrue(
+            "添加会话主按钮须占大部分区域（主 ${main.width}，菜单 ${menu.width}）",
+            main.width > outer.width * 0.6f && main.width > menu.width * 2f,
+        )
+        assertTrue("分割线须有可见宽度", divider.width >= 1f)
     }
 }

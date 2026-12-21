@@ -3,10 +3,10 @@ package terminal.emulator.ui
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Refresh
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,7 +187,8 @@ fun SessionDrawer(
 }
 
 /**
- * 会话列表底部的「新建会话」按钮。
+ * 会话列表底部的「新建会话」分体按钮：左侧主按钮新建默认会话，中间分割线，右侧拓展菜单
+ * 按钮列出未被激活的 Shell 启动入口（不含 Failsafe）。
  *
  * 位置按 `DESIGN.md` 侧边面板节：新增入口 MUST 位于会话列表底部，MUST NOT 放在标题栏。
  */
@@ -200,16 +203,23 @@ private fun AddSessionButton(
     textColor: Color,
     accent: Color,
 ) {
-    Box {
+    Row(
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .height(IntrinsicSize.Min)
+            .clip(RoundedCornerShape(8.dp))
+            .testTag("AddSessionButton"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Row(
             modifier =
             Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .combinedClickable(onClick = onClick, onLongClick = onExpand)
+                .weight(1f)
+                .clickable(onClick = onClick)
                 .padding(vertical = 6.dp)
-                .testTag("AddSessionButton"),
+                .testTag("AddSessionMainButton"),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -226,12 +236,34 @@ private fun AddSessionButton(
                 fontSize = 13.sp,
             )
         }
-        DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
-            entries.forEach { entry ->
-                DropdownMenuItem(
-                    text = { Text(entry.name, color = textColor) },
-                    onClick = { onEntrySelected(entry.command) },
+        VerticalDivider(
+            modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
+            color = textColor.copy(alpha = 0.24f),
+        )
+        Box(contentAlignment = Alignment.Center) {
+            Box(
+                modifier =
+                Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onExpand)
+                    .testTag("AddSessionMenuButton"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ArrowDropDown,
+                    contentDescription = stringResource(R.string.cd_new_session_entry_menu),
+                    tint = textColor,
+                    modifier = Modifier.size(20.dp),
                 )
+            }
+            DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
+                entries.forEach { entry ->
+                    DropdownMenuItem(
+                        text = { Text(entry.name, color = textColor) },
+                        onClick = { onEntrySelected(entry.command) },
+                    )
+                }
             }
         }
     }

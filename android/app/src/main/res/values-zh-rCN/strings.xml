@@ -60,6 +60,7 @@
 
     <!-- Content descriptions -->
     <string name="cd_new_session">新建会话</string>
+    <string name="cd_new_session_entry_menu">启动入口列表</string>
     <string name="cd_close_session">关闭会话</string>
 
     <!-- Notifications -->
