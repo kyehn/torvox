@@ -203,4 +203,4 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ## 验证
 
-官方 `kitten` 客户端在 Android 上以 Go 的 `GOOS=android` 构建，连接 `unix:@name` 时会被客户端自身拒绝（`tools/utils/sockets.go` 只接受 `runtime.GOOS == "linux"`），故设备内无法用真实 `kitten @` 验证 abstract socket。设备内路径由仪器化测试用真实 `LocalSocket` 覆盖；真实客户端验证在宿主机运行 `kitten @ --to tcp:localhost:<port>`，端口经 `adb forward tcp:<port> localabstract:<socket-name>` 转发到设备。
+设备内 Termux 提供的 `kitten` 以 Go 的 `GOOS=android` 构建，连接 `unix:@name` 时会被客户端自身拒绝（`tools/utils/sockets.go` 只接受 `runtime.GOOS == "linux"`）。真实客户端验证使用官方 release 的静态 Linux 二进制：`KittyOfficialClientInstrumentedTest` 按设备 ABI 从 `https://github.com/kovidgoyal/kitty/releases/latest/download/` 下载 `kitten-linux-amd64` 或 `kitten-linux-arm64`，以应用 uid 在设备内执行，依次验证 `ls` 的窗口树、`send-text` 写入 PTY、`send-key` 提交与 `get-text` 读回。取不到客户端时测试直接失败，不跳过。

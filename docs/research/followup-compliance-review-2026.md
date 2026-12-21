@@ -20,7 +20,7 @@
 
 逐项对照了上游 `kitten` 客户端与 `kitty/rc/`：`get-text` 多窗口只取第一个、`focus-window` 只聚焦第一个匹配、`all` 优先于 `match`、`self` 的缺省语义、`send-text` 的 `data` 前缀与 `bracketed_paste` 取值、`launch` 的 `env` 列表形式与 `wait-for-child-to-exit` 的退出码响应，均与本实现一致；未实现的命令与字段一律返回明确错误。
 
-官方 `kitten` 在 Android 上由 Go 构建，`runtime.GOOS` 为 `android`，客户端自身拒绝 `unix:@name`（只认 `linux`），因此设备内无法用真实客户端验证 abstract socket。设备内路径由真实 `LocalSocket` 的仪器测试覆盖；真实客户端验证需在宿主机经 `adb forward tcp:<port> localabstract:<name>` 进行。该限制已记录在 `openspec/specs/kitty-remote-control`。
+官方 `kitten` 若由 Termux 提供，在 Android 上是 Go 的 `GOOS=android` 构建，客户端自身拒绝 `unix:@name`（只认 `linux`）。`KittyOfficialClientInstrumentedTest` 改从官方 `releases/latest` 下载与设备 ABI 对应的静态 Linux 二进制，在设备内以应用 uid 执行，完成了真实客户端的端到端验证（`ls`、`send-text`、`send-key`、`get-text` 全部互通）；下载失败即测试失败，不跳过。该限制与验证方式已记录在 `openspec/specs/kitty-remote-control`。
 
 ## 性能核查
 
@@ -36,5 +36,5 @@
 
 ## 未覆盖
 
-- 官方 `kitten @` 无法在设备内连接 abstract socket（上游限制，见上）。
+- 官方 `kitten @` 在设备内的验证依赖静态 Linux 版客户端（脚本已实际跑通）；Termux 自带的 Android 构建仍受上游限制。
 - 仪器测试在模拟器上运行，未在真实设备或真实 Nix 变体安装环境复测。
