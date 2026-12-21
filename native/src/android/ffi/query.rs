@@ -9,6 +9,25 @@ use super::{
     jlongArray, jstring, throw_session_missing,
 };
 
+/// 经会话查询通道取一段文本：会话不存在或查询无结果时都返回 null（不抛异常）。
+///
+/// 通道外置：查询在两把锁之外执行（理由同 `getTitle`），避免渲染与事件收割停摆。
+/// 直接返回 `Option<String>` 的查询（如 `colors_on`）作为函数项传入；需要额外参数的
+/// 查询（如 `hyperlink_at_on`）用闭包捕获实参。
+fn query_text_or_null(
+    env: &mut Env<'_>,
+    session_id: jlong,
+    query: impl FnOnce(&flume::Sender<crate::terminal::ghostty_terminal::Query>) -> Option<String>,
+) -> jstring {
+    let Some(query_tx) = session_query_channel(session_id as u64) else {
+        return std::ptr::null_mut();
+    };
+    match query(&query_tx) {
+        Some(text) => string_to_jstring(env, &text),
+        None => std::ptr::null_mut(),
+    }
+}
+
 // ── 文本与滚动查询 ──────────────────────────────────────────────
 /// 返回某会话的回滚行数。
 #[unsafe(no_mangle)]
@@ -375,14 +394,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_hyperli
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         // 通道外置：查询在两把锁之外执行（长按取链接时调用，理由同 `getTitle`）。
-        let Some(query_tx) = session_query_channel(session_id as u64) else {
-            return Ok(std::ptr::null_mut());
-        };
-        let url = GhosttyTerminal::hyperlink_at_on(&query_tx, row.max(0) as u32, col.max(0) as u32);
-        match url {
-            Some(url) => string_to_jstring(env, &url),
-            None => std::ptr::null_mut(),
-        }
+        query_text_or_null(env, session_id, |tx| {
+            GhosttyTerminal::hyperlink_at_on(tx, row.max(0) as u32, col.max(0) as u32)
+        })
     })
 }
 
@@ -417,13 +431,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
     session_id: jlong,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(query_tx) = session_query_channel(session_id as u64) else {
-            return Ok(std::ptr::null_mut());
-        };
-        match crate::terminal::ghostty_terminal::GhosttyTerminal::colors_on(&query_tx) {
-            Some(text) => string_to_jstring(env, &text),
-            None => std::ptr::null_mut(),
-        }
+        query_text_or_null(env, session_id, GhosttyTerminal::colors_on)
     })
 }
 
@@ -438,16 +446,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getAlte
     scrollback_only: jboolean,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(query_tx) = session_query_channel(session_id as u64) else {
-            return Ok(std::ptr::null_mut());
-        };
-        match crate::terminal::ghostty_terminal::GhosttyTerminal::alternate_text_on(
-            &query_tx,
-            scrollback_only,
-        ) {
-            Some(text) => string_to_jstring(env, &text),
-            None => std::ptr::null_mut(),
-        }
+        query_text_or_null(env, session_id, |tx| {
+            GhosttyTerminal::alternate_text_on(tx, scrollback_only)
+        })
     })
 }
 
@@ -461,14 +462,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getLast
     session_id: jlong,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(query_tx) = session_query_channel(session_id as u64) else {
-            return Ok(std::ptr::null_mut());
-        };
-        match crate::terminal::ghostty_terminal::GhosttyTerminal::last_command_output_on(&query_tx)
-        {
-            Some(text) => string_to_jstring(env, &text),
-            None => std::ptr::null_mut(),
-        }
+        query_text_or_null(env, session_id, GhosttyTerminal::last_command_output_on)
     })
 }
 
