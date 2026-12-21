@@ -1361,11 +1361,6 @@ constructor(
      */
     private val kittySocketName = "kitty-${Process.myPid()}"
 
-    /** kitty 的地址形式：`unix:@<abstract name>`（REMOTE-CONTROL.md）。 */
-    private val kittyListenOn = "unix:@$kittySocketName"
-
-    private var kittyRemoteServer: KittyRemoteServer? = null
-
     /**
      * `launch` / `new-window` 请求的窗口/标签标题，按会话 id 记录。
      *
@@ -1533,25 +1528,9 @@ constructor(
             runtime.bridge()?.terminalColors() ?: throw KittyRemoteException("没有活动会话")
     }
 
-    /** 按开关启停监听端；地址只在监听成功时交给运行期，避免会话拿到连不上的 socket。 */
-    @Synchronized
+    /** 按开关启停监听端；监听端由运行期进程级持有（见 [TerminalRuntime.setKittyRemoteListener]）。 */
     private fun applyKittyRemoteSetting(enabled: Boolean) {
-        if (enabled) {
-            if (kittyRemoteServer?.isRunning == true) return
-            val server = KittyRemoteServer(kittySocketName, KittyCommandDispatcher(kittyHost))
-            try {
-                server.start(viewModelScope)
-            } catch (error: Exception) {
-                LogUtil.error("TerminalViewModel", "kitty remote control 启动失败", error)
-                return
-            }
-            kittyRemoteServer = server
-            runtime.kittyListenOn = kittyListenOn
-        } else {
-            kittyRemoteServer?.stop()
-            kittyRemoteServer = null
-            runtime.kittyListenOn = ""
-        }
+        runtime.setKittyRemoteListener(enabled, kittySocketName, kittyHost)
     }
 
     /** 只有活动会话有视口；后台会话滚动无意义，明确返回失败。 */
@@ -1620,8 +1599,7 @@ constructor(
     }
 
     override fun onCleared() {
-        // 监听 socket 不会随作用域取消自动关闭：显式停止，避免进程内残留监听端。
-        applyKittyRemoteSetting(false)
+        // 监听端归运行期（进程级）：这里不停止它，否则新活动刚启动的实例会被旧实例清掉。
         super.onCleared()
     }
 }

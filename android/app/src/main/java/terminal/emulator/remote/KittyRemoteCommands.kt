@@ -175,7 +175,10 @@ private fun JsonObject.envMap(key: String): Map<String, String>? {
  * 只实现 `docs/specification/REMOTE-CONTROL.md` 声明的子集；未支持的命令或字段返回
  * `ok=false` 的明确错误，不静默忽略。`no_response` 由连接层处理，本类始终产出响应。
  */
-internal class KittyCommandDispatcher(private val host: KittyRemoteHost) {
+internal class KittyCommandDispatcher(
+    /** 当前会话宿主：进程级监听端跨 ViewModel 存活，新实例接管时只更换引用。 */
+    @Volatile var host: KittyRemoteHost,
+) {
     suspend fun dispatch(request: KittyRequest): JsonObject = try {
         when (request.cmd) {
             "ls" -> ls(request)

@@ -2,6 +2,7 @@ package terminal.emulator.remote
 
 import android.net.LocalServerSocket
 import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -46,6 +47,12 @@ internal class KittyRemoteServer(
                 try {
                     while (isActive) {
                         val client = server.accept() ?: break
+                        // stop() 用一次占位连接唤醒阻塞中的 accept：此时任务已取消，
+                        // 不能把占位连接当成真实客户端。
+                        if (!isActive) {
+                            client.close()
+                            break
+                        }
                         acceptConnection(client)
                     }
                 } catch (error: IOException) {
@@ -90,10 +97,23 @@ internal class KittyRemoteServer(
 
     /** 停止监听并断开全部连接；阻塞中的读写由关闭 socket 唤醒。 */
     fun stop() {
-        acceptJob?.cancel()
+        val job = acceptJob
+        val server = serverSocket
         acceptJob = null
-        serverSocket?.close()
         serverSocket = null
+        job?.cancel()
+        if (server != null) {
+            // 阻塞中的 accept 不会被 close 唤醒：调用仍持有底层 fd，abstract 名会一直被占着，
+            // 下一次开启就 bind 失败。先连一次让 accept 返回，再关闭监听端。
+            try {
+                LocalSocket().use {
+                    it.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
+                }
+            } catch (error: IOException) {
+                LogUtil.warn(TAG, "accept wake-up connect failed: ${error.javaClass.simpleName}")
+            }
+            server.close()
+        }
         synchronized(connections) {
             for (socket in connections) {
                 try {

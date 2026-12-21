@@ -39,6 +39,9 @@ import terminal.emulator.installer.BootstrapDownloader
 import terminal.emulator.installer.BootstrapInstaller
 import terminal.emulator.installer.BootstrapOrchestrator
 import terminal.emulator.installer.bootstrapDirectories
+import terminal.emulator.remote.KittyCommandDispatcher
+import terminal.emulator.remote.KittyRemoteHost
+import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.resolveEffectiveFontFamily
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
@@ -297,6 +300,42 @@ constructor(
      * 开关只在会话创建时生效，已有会话的环境不变。
      */
     @Volatile var kittyListenOn: String = ""
+
+    /** kitty RC 监听端与分发器：进程级唯一（socket 名按 pid），由运行期持有。 */
+    private var kittyServer: KittyRemoteServer? = null
+    private var kittyDispatcher: KittyCommandDispatcher? = null
+
+    /**
+     * 按开关启停监听端。
+     *
+     * 必须由运行期唯一持有：abstract socket 名按 pid 生成，若每个 ViewModel 各持一个，
+     * 活动重建期间新旧实例会抢同一个名字，后启动者 bind 失败、开关看似打开却不监听。
+     * 分发器的宿主随最新 ViewModel 更新；地址只在监听成功时写入 [kittyListenOn]。
+     */
+    @Synchronized
+    internal fun setKittyRemoteListener(enabled: Boolean, socketName: String, host: KittyRemoteHost) {
+        if (!enabled) {
+            kittyServer?.stop()
+            kittyServer = null
+            // 一并丢掉分发器：它持有最新 ViewModel 的宿主引用，留着会让旧实例无法回收。
+            kittyDispatcher = null
+            kittyListenOn = ""
+            return
+        }
+        val dispatcher = kittyDispatcher ?: KittyCommandDispatcher(host).also { kittyDispatcher = it }
+        dispatcher.host = host
+        if (kittyServer?.isRunning != true) {
+            val server = KittyRemoteServer(socketName, dispatcher)
+            try {
+                server.start(scope)
+            } catch (error: Exception) {
+                LogUtil.error("TerminalRuntime", "kitty remote control 启动失败", error)
+                return
+            }
+            kittyServer = server
+        }
+        kittyListenOn = "unix:@$socketName"
+    }
 
     /** kitty 窗口 id 序列：应用生命周期内不复用（REMOTE-CONTROL.md 的对象映射）。 */
     private val nextKittyWindowId = AtomicLong(1L)

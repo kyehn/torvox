@@ -89,6 +89,22 @@ class KittyRemoteServerInstrumentedTest {
     }
 
     @Test
+    fun `restart after stop rebinds the same abstract socket name`() {
+        val first = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
+        first.start(scope)
+        first.stop()
+        // stop() 必须真正释放 abstract 名：阻塞中的 accept 若不唤醒，close 只是丢掉
+        // Java 引用，名字仍被底层 fd 占着，第二次 bind 会失败。
+        val second = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
+        second.start(scope)
+        try {
+            assertTrue(second.isRunning)
+        } finally {
+            second.stop()
+        }
+    }
+
+    @Test
     fun `connections over the limit are rejected`() {
         val server = KittyRemoteServer(socketName, KittyCommandDispatcher(FakeHost()))
         server.start(scope)
@@ -107,11 +123,12 @@ class KittyRemoteServerInstrumentedTest {
             LocalSocket().use { extra ->
                 extra.connect(LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT))
                 extra.soTimeout = TIMEOUT_MS
-                extra.outputStream.write(KittyProtocol.encodeFrame("""{"cmd":"ls"}"""))
-                extra.outputStream.flush()
-                // 服务器直接关闭未受理的连接：客户端读到 EOF 或被重置，都不会拿到响应。
+                // 服务器直接关闭未受理的连接：写入可能当场失败（Broken pipe），
+                // 写得出去时读端也必须拿到 EOF 或被重置，两种情况都拿不到响应。
                 val outcome =
                     try {
+                        extra.outputStream.write(KittyProtocol.encodeFrame("""{"cmd":"ls"}"""))
+                        extra.outputStream.flush()
                         extra.inputStream.read()
                     } catch (error: java.io.IOException) {
                         -1
