@@ -101,7 +101,7 @@ private fun SettingSwitchRow(
     sectionTitleColor: Color,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().testTag(testTag),
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -114,6 +114,7 @@ private fun SettingSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(testTag),
             colors =
             SwitchDefaults.colors(
                 checkedThumbColor = Color.White,
