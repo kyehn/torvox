@@ -661,12 +661,7 @@ constructor(
                 refreshSessionMetas()
             }
         }
-        // kitty Remote Control：开关默认关闭；开启时监听 abstract socket，
-        // 并把地址交给运行期，使此后新建的会话在环境里带上 KITTY_LISTEN_ON/KITTY_WINDOW_ID。
-        // 收集走 settingsScope（IO）：设置读取不得由主线程发起。
-        settingsScope.launch {
-            settingsRepository.kittyRemoteControl.collect { enabled -> applyKittyRemoteSetting(enabled) }
-        }
+        // kitty Remote Control 的收集在 kittySocketName/kittyHost 初始化之后启动（见文件后部的 init 块）。
     }
 
     /**
@@ -1544,6 +1539,14 @@ constructor(
     /** 按开关启停监听端；监听端由运行期进程级持有（见 [TerminalRuntime.setKittyRemoteListener]）。 */
     private fun applyKittyRemoteSetting(enabled: Boolean) {
         runtime.setKittyRemoteListener(enabled, kittySocketName, kittyHost)
+    }
+
+    init {
+        // 必须等 kittySocketName 与 kittyHost 初始化后再开始收集：收集跑在 IO 线程，
+        // 若在构造函数中途启动，首条设置会把尚未赋值的字段读成 null。
+        settingsScope.launch {
+            settingsRepository.kittyRemoteControl.collect { enabled -> applyKittyRemoteSetting(enabled) }
+        }
     }
 
     /** 只有活动会话有视口；后台会话滚动无意义，明确返回失败。 */
