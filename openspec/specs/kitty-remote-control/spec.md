@@ -106,7 +106,12 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 `send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 报错。
 
-`launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串。
+`launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串，信号致死 MUST 按本应用惯例报 128+信号值。
+
+#### Scenario: 子进程被信号杀死
+
+- **WHEN** `launch --wait-for-child-to-exit` 的子进程被 SIGTERM 杀死
+- **THEN** `data` 为 `143`（128+15），与终端 `[Process completed]` 提示的退出码惯例一致（kitty 原版打印信号名）
 
 #### Scenario: 等待的子进程在创建期间退出
 

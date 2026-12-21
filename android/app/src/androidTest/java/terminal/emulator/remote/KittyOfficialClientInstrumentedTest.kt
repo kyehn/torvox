@@ -134,28 +134,13 @@ class KittyOfficialClientInstrumentedTest {
             assertTrue("get-colors 缺少 color0：$colors", colors.lineSequence().any { it.startsWith("color0 #") })
 
             // launch --wait-for-child-to-exit：响应 data 是退出码而不是窗口 id。
-            val beforeLaunch = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet()
-            val exitCode =
-                runKitten(
-                    kitten,
-                    listenOn,
-                    "launch",
-                    "--wait-for-child-to-exit",
-                    "/system/bin/sh",
-                    "-c",
-                    "exit 7",
-                ).trim()
+            val exitCode = launchWaitingExitCode(kitten, listenOn, viewModel, listOf("/system/bin/sh", "-c", "exit 7"))
             assertEquals("launch --wait-for-child-to-exit 必须返回子进程退出码", "7", exitCode)
-            // 子进程可能在会话创建期间就退出（会话随后被关闭）：新会话按创建前后的
-            // 会话集合差识别，不能假定「活动会话就是刚 launch 的那个」。
-            val launched = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet() - beforeLaunch
-            runBlocking { launched.forEach { viewModel.closeSessionAwait(it) } }
-            assertTrue(
-                "关闭 launch 的会话后必须有接替的活动会话",
-                UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                    viewModel.runtime.state.value.activeSessionId !in launched
-                } != null,
-            )
+            // 信号致死沿用本应用统一的 128+信号值（与 [Process completed] 提示同源）。
+            // kitty 原版打印信号名；本应用不跨桥携带原始 wait status，规范记录了这一差异。
+            val killed =
+                launchWaitingExitCode(kitten, listenOn, viewModel, listOf("/system/bin/sh", "-c", "kill -TERM \$\$"))
+            assertEquals("信号致死必须报 128+SIGTERM", "143", killed)
 
             // launch --keep-focus：新会话建出但活动会话保持不变；cwd 与 env 必须生效。
             val activeBefore = viewModel.runtime.state.value.activeSessionId
@@ -181,7 +166,7 @@ class KittyOfficialClientInstrumentedTest {
             assertTrue(
                 "launch 的 cwd/env 必须生效（期望 $cwd 与 ENV=kitty_env）",
                 UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
-                    val screen = runCatching { screenText(kitten, listenOn, keptWindow) }.getOrDefault("")
+                    val screen = screenText(kitten, listenOn, keptWindow)
                     screen.contains(cwd) && screen.contains("ENV=kitty_env")
                 } != null,
             )
@@ -193,7 +178,7 @@ class KittyOfficialClientInstrumentedTest {
             )
 
             // focus-window：切到 first 之后再用窗口 id 把焦点切回 kept。
-            val firstWindow = windowIdOf(viewModel, first!!)
+            val firstWindow = windowIdOf(viewModel, checkNotNull(first))
             runKitten(kitten, listenOn, "focus-window", "--match", "id:$keptWindow")
             assertTrue(
                 "focus-window 必须把活动会话切到 id:$keptWindow",
@@ -247,6 +232,32 @@ class KittyOfficialClientInstrumentedTest {
                 }
             }
         }
+    }
+
+    /**
+     * 跑一次 `launch --wait-for-child-to-exit` 并返回客户端打印的 data（退出码）。
+     *
+     * 子进程可能在会话创建期间就退出（会话随后被关闭）：新会话按创建前后的会话集合差
+     * 识别，不能假定「活动会话就是刚 launch 的那个」。
+     */
+    private fun launchWaitingExitCode(
+        kitten: File,
+        listenOn: String,
+        viewModel: terminal.emulator.TerminalViewModel,
+        command: List<String>,
+    ): String {
+        val before = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet()
+        val output =
+            runKitten(kitten, listenOn, "launch", "--wait-for-child-to-exit", *command.toTypedArray()).trim()
+        val launched = viewModel.runtime.kittyWindows().map { it.sessionId }.toSet() - before
+        runBlocking { launched.forEach { viewModel.closeSessionAwait(it) } }
+        assertTrue(
+            "关闭 launch 的会话后必须有接替的活动会话",
+            UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                viewModel.runtime.state.value.activeSessionId !in launched
+            } != null,
+        )
+        return output
     }
 
     private fun windowIdOf(viewModel: terminal.emulator.TerminalViewModel, sessionId: Long): Long =

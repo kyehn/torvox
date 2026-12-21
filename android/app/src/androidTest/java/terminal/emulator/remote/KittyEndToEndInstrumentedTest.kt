@@ -12,6 +12,7 @@ import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -199,7 +200,7 @@ class KittyEndToEndInstrumentedTest {
             assertTrue(
                 "备用屏激活后 alternate 必须返回备用屏内容",
                 UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
-                    runCatching { textOf(windowId, "alternate") }.getOrDefault("").contains("ALT_MARKER")
+                    textOf(windowId, "alternate").contains("ALT_MARKER")
                 } != null,
             )
             val alternateScrollback = getText(windowId, "alternate_scrollback")
@@ -329,6 +330,83 @@ class KittyEndToEndInstrumentedTest {
             runBlocking {
                 first?.let { viewModel.closeSessionAwait(it) }
                 second?.let { viewModel.closeSessionAwait(it) }
+                disableKittyAndWait(viewModel)
+            }
+        }
+    }
+
+    /**
+     * `get-text --extent last_cmd_output` 经真实宿主随 OSC 133 标记变化：
+     * 无标记时明确报错；命令结束后的输出可读且不混入提示符；空输出不回退到上一条。
+     */
+    @Test
+    fun getTextLastCommandOutputFollowsOsc133Marks() {
+        composeTestRule.waitForSession()
+        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            terminalViewModel.set(activity.terminalViewModel)
+        }
+        val viewModel = terminalViewModel.get()
+        var sessionId: Long? = null
+        try {
+            sessionId =
+                runBlocking {
+                    viewModel.setKittyRemoteControl(true)
+                    assertTrue(
+                        "kitty Remote Control 开关必须在期限内生效",
+                        UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                            viewModel.runtime.kittyListenOn.isNotEmpty()
+                        } != null,
+                    )
+                    viewModel.createSessionAwait(null) ?: error("新建会话失败")
+                }
+            val windowId =
+                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
+                    ?: error("新会话没有 kitty 窗口 id")
+
+            // 普通 shell 提示符不带 OSC 133 标记：无法界定输出区，必须明确报错。
+            val noMarks = getText(windowId, "last_cmd_output")
+            assertTrue(
+                "无 OSC 133 标记时必须明确报错：$noMarks",
+                noMarks["ok"]?.jsonPrimitive?.content == "false" &&
+                    noMarks["error"]?.jsonPrimitive?.content?.contains("OSC 133") == true,
+            )
+
+            // 带输出的命令，结束后回到新提示符（A 行）。
+            writeText(
+                windowId,
+                "printf '\\033]133;A\\007\$ \\033]133;B\\007echo hi\\r\\n" +
+                    "\\033]133;C\\007LAST_OUT_1\\r\\nLAST_OUT_2\\r\\n\\033]133;A\\007\$ '\n",
+            )
+            var lastOutput = ""
+            val outputSeen =
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    val response = getText(windowId, "last_cmd_output")
+                    lastOutput = response["data"]?.jsonPrimitive?.content.orEmpty()
+                    response["ok"]?.jsonPrimitive?.content == "true" &&
+                        lastOutput.contains("LAST_OUT_1") &&
+                        lastOutput.contains("LAST_OUT_2") &&
+                        !lastOutput.contains("$ ")
+                }
+            assertNotNull("last_cmd_output 必须返回最后一条命令的输出，实际: $lastOutput", outputSeen)
+
+            // 空输出仍然是最后一条命令的答案，不得回退到上一条。
+            writeText(
+                windowId,
+                "printf '\\033]133;A\\007\$ \\033]133;B\\007true\\r\\n" +
+                    "\\033]133;C\\007\\033]133;A\\007\$ \\033]133;B\\007'\n",
+            )
+            var lastEmpty = "<none>"
+            val emptySeen =
+                UxTestUtils.pollUntilTrue(timeoutMs = SCREEN_TIMEOUT_MS, intervalMs = 200) {
+                    val response = getText(windowId, "last_cmd_output")
+                    lastEmpty = response["data"]?.jsonPrimitive?.content ?: "<none>"
+                    response["ok"]?.jsonPrimitive?.content == "true" && lastEmpty == ""
+                }
+            assertNotNull("空输出不得回退到上一条命令的输出，实际: $lastEmpty", emptySeen)
+        } finally {
+            runBlocking {
+                sessionId?.let { viewModel.closeSessionAwait(it) }
                 disableKittyAndWait(viewModel)
             }
         }
