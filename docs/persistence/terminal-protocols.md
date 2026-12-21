@@ -33,16 +33,16 @@
 | 0 / 2 | 设置窗口标题/图标名 | 上游解析，`Query::Title` 与快照 `title` 观察（会话列表标题） |
 | 1 | 图标名查询 | 上游解析，本仓无消费者 |
 | 4 | 调色板覆盖 | 上游处理，`osc4_palette_override_reaches_dumped_grid` 钉住 |
-| 7 | 工作目录（`file://` URI） | 上游解析，本仓不消费（会话标题只取 OSC 0/2）；透传行为有测试（`output_processor.rs` 的 `osc7_and_osc8_pass_through`） |
+| 7 | 工作目录（`file://` URI） | 上游解析，本仓用于会话标题在 OSC 0/2 缺失时的回退（`Query::Title` 同时返回 pwd）；透传行为有测试（`output_processor.rs` 的 `osc7_and_osc8_pass_through`） |
 | 8 | 超链接 | 上游解析，`commands.rs` 的 `hyperlink_at` 查询网格单元 URI → 长按选区「打开链接」（`text-selection` 规约） |
 | 9 | 桌面通知（iTerm2 扩展） | 上游解析并观察：本仓注册 `on_desktop_notification` 回调，通知按会话归属投递（`desktop-notification` 规约） |
-| 9;4 | 进度上报（ConEmu 扩展） | 上游解析（`on_progress_report` 回调存在），本仓无消费者（进度语义未声明，不立项） |
+| 9;4 | 进度上报（ConEmu 扩展） | 上游解析并观察：本仓注册 `on_progress_report` 回调，锁存最近状态，会话列表按状态呈现（`session-list` 的「OSC 9;4 进度呈现」） |
 | 10 / 11 / 12 | 默认前背景色/光标色设置与查询 | 上游不处理，默认值归内嵌方；本仓经原生主题 setter 置默认色，查询以主题色应答（`tests/osc_state.rs` 的 `osc11_reports_theme_background`） |
 | 22 | 鼠标指针形状 | 上游解析（`mouse::Shape`） |
 | 52 | 剪贴板读写 | 写走上游 `on_clipboard_write` 回调；读取请求由本仓 `output_processor.rs` 的 `ReadScan` 状态机收割并拼帧应答（FR-036） |
 | 99 | 桌面通知（kitty 扩展） | 上游解析器识别为 `CommandType::KittyDesktopNotification`，但绑定未向嵌入方暴露回调，本仓无法采集 |
 | 104 / 110 / 111 / 112 | 颜色重置 | 上游处理，跨分块重组有测试 |
-| 133 | shell 集成标记（prompt 起止） | 上游解析，本仓不消费（DESIGN 未声明 prompt 标记语义） |
+| 133 | shell 集成标记（prompt 起止） | 上游解析，本仓在设置开启时消费（语义提示行、上/下一条提示跳转、扩选边界；默认关闭时完全忽略，见 `osc133-semantic-prompt`） |
 | 777 | 桌面通知（rxvt `notify` 扩展） | 上游解析并观察：走上游 `on_desktop_notification` 回调（同 OSC 9） |
 | 7501 | 程序状态上报 | 上游解析（`ProgramStatus`） |
 
@@ -72,8 +72,8 @@
 ### 明确不接线（规范已登记，非缺口）
 
 - OSC 1（图标名查询）：标题查询已承载用途，不另设查询。
-- OSC 7 / OSC 1337 `CurrentDir`（工作目录）：会话标题只取 OSC 0/2，工作目录不作展示。
-- OSC 133（shell 集成标记）：DESIGN 未声明 prompt 标记语义。
+- OSC 7 / OSC 1337 `CurrentDir`（工作目录）：会话标题在 OSC 0/2 缺失时回退 OSC 7；工作目录本身不作展示。
+- OSC 133（shell 集成标记）：已按设置开关接线上游语义查询（见上表），不做自建解析。
 - OSC 99（kitty 桌面通知）：绑定未向嵌入方暴露回调。
 - Kitty 剪贴板协议 / DnD / 文本尺寸：无产品需求。
 
@@ -83,11 +83,11 @@
 - **DECSET/DECRST**：开关终端模式（备用屏、应用光标键、鼠标、粘贴括号、同步输出等）。
 - **OSC 0/1/2**：标题/图标名（会话列表显示）。
 - **OSC 4/10/11/12/104/110-112**：调色板与默认色（主题应用、深浅色判断）。
-- **OSC 7 / OSC 1337 CurrentDir**：工作目录上报（本仓不消费；会话标题只取 OSC 0/2）。
+- **OSC 7 / OSC 1337 CurrentDir**：工作目录上报（本仓用于标题回退；工作目录不作独立展示）。
 - **OSC 9 / OSC 777**：桌面通知（前台应用内提示、后台系统通知、点击切回会话）。
 - **OSC 8**：超链接（文本可点击跳转）。
 - **OSC 52**：剪贴板读写（终端↔系统剪贴板）。
-- **OSC 133**：shell 集成（命令边界、退出状态着色）。
+- **OSC 133**：shell 集成（本仓消费语义提示行用于提示跳转与扩选，默认关闭）。
 - **Kitty 图形协议**：终端内显示真实位图（yazi 图片预览、icat、mpv `--vo=kitty`）。
 - **Kitty 键盘协议**：无歧义上报全部按键（含修饰键释放、全部功能键、关联文本）。
 - **Kitty 颜色协议**：真彩色与渐变的高级颜色交互。
@@ -109,16 +109,15 @@
 
 ### 上游解析了但本仓不消费的（接线即可，但须先补 DESIGN 声明）
 
-- **OSC 9;4 进度上报**（标签页进度条）：上游 `on_progress_report` 回调存在，本仓无消费者；进度呈现形态未声明，不立项。
-- **OSC 133 shell 集成标记**（prompt 分段、命令退出码着色）：上游解析，本仓不消费。
 - **OSC 1337**（iTerm2 扩展）：上游只实现 `Copy` 与 `CurrentDir`，通知类负载未实现；本仓不接。
-- **OSC 7 / OSC 1337 CurrentDir**（工作目录）：上游 pwd 解析的来源之一（`terminal.rs` 的 `on_pwd_changed` 文档），本仓已删除 pwd 消费链（会话标题只取 OSC 0/2），无展示侧。
+- **OSC 99**（kitty 桌面通知）：绑定未暴露回调。
+- **OSC 7501**（程序状态上报）：无消费者，不接。
 
 ### 绑定层缺口
 
 ### 对照结论
 
-从协议覆盖看，本项目借助 Ghostty 核已覆盖现代终端全部主流协议（kitty 图形/键盘、同步输出、OSC 8 超链接、OSC 9/777 桌面通知、全格式鼠标、bracketed paste、焦点上报），比 termux-app 更完整。OSC 7 工作目录上游解析但本仓不消费。真正的缺口是 sixel/iTerm2 图像——但补它们意味着违反「不重复造轮子 / 单一来源」原则，属于产品决策而非工程缺口。
+从协议覆盖看，本项目借助 Ghostty 核已覆盖现代终端全部主流协议（kitty 图形/键盘、同步输出、OSC 8 超链接、OSC 9/777 桌面通知、OSC 9;4 进度、OSC 133 语义提示、全格式鼠标、bracketed paste、焦点上报），比 termux-app 更完整。OSC 7 工作目录用于会话标题回退。真正的缺口是 sixel/iTerm2 图像——但补它们意味着违反「不重复造轮子 / 单一来源」原则，属于产品决策而非工程缺口。
 
 ## termux-app 支持的协议（实测）
 
@@ -160,12 +159,9 @@ termux-app 是自研 VT 引擎（Java，`terminal-emulator` 模块），与本�
 
 ### 近期（接线级，前置是 DESIGN 声明 + 消费者）
 
-- **OSC 9;4 进度上报**：上游 `on_progress_report` 回调已存在，本仓未声明进度呈现形态（标签页进度条、状态栏、仅系统通知三选一），不立项。外部实现对比与协议细节见 `docs/persistence/osc-notifications.md`。
-- **OSC 133 shell 集成标记消费**：上游已解析，接线即可。前置：DESIGN 声明 prompt 分段/退出状态着色语义；消费者为「命令状态高亮」类 UI。
+- **DECRQCRA 校验和**：阻塞在 `libghostty-vt-sys` 绑定层未暴露。上游终端已具备分发与计算。计划：向上游提绑定补丁或等上游发布；落地后 vttest 系语料的 `AssertScreenCharsInRectEqual` 类断言才具备引入前提。
 
 ### 中期（绑定层/上游依赖）
-
-- **DECRQCRA 校验和**：阻塞在 `libghostty-vt-sys` 绑定层未暴露。上游终端已具备分发与计算。计划：向上游提绑定补丁或等上游发布；落地后 vttest 系语料的 `AssertScreenCharsInRectEqual` 类断言才具备引入前提。
 
 ### 长期（产品决策，违「单一来源」原则，需维护者裁定）
 
@@ -175,7 +171,7 @@ termux-app 是自研 VT 引擎（Java，`terminal-emulator` 模块），与本�
 ### 不纳入计划（明禁或已判不立项）
 
 - 会话持久化/恢复、粘贴确认对话框、自定义终端主题、修饰键栏布局编辑器、Model Context Protocol、termux-api 等：PROHIBITED 明禁。
-- 工作目录展示（OSC 7 / OSC 1337 CurrentDir）：会话标题只取 OSC 0/2，pwd 消费链已删除；工作目录展示未声明，不立项。
+- 工作目录展示（OSC 7 / OSC 1337 CurrentDir）：仅用于标题回退，独立工作目录展示未声明，不立项。
 - Tektronix 4010/4014、Regis、5250：未声明，不立项（ghostty 核无该协议）。
 - WebSocket/网络终端形态、分屏平铺、ZMODEM 文件传输：未声明，不立项。
 

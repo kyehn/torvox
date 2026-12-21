@@ -135,7 +135,7 @@ termlib（Compose + libvterm JNI）`TerminalEmulator` 回调集：`onBell`、`on
 
 - `docs/persistence/terminal-protocols.md`：OSC 段登记 `9`/`777` 为「上游解析并观察（`on_desktop_notification` 回调）」、`99` 为「绑定未暴露回调」、`9;4` 为「上游解析但本仓不消费」，「将来计划」只留 OSC 9;4 进度上报一条；本文件提供外部实现对比与协议细节。
 - `docs/persistence/termux-app.md`：`bell-character` 属性三态（vibrate/beep/ignore）与 `NotificationUtils` 说明。
-- `docs/persistence/libghostty.md`：`on_desktop_notification` 列入已使用 API，`on_progress_report` 列入暂不接入；本文件补充外部实现对比。
+- `docs/persistence/libghostty.md`：`on_desktop_notification` 与 `on_progress_report` 均列入已使用 API；本文件补充外部实现对比。
 
 ## 来源
 

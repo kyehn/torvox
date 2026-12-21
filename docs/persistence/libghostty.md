@@ -3,47 +3,49 @@
 ## 0. 来源与口径
 
 - 上游：<https://github.com/Uzaaft/libghostty-rs>，crate `libghostty-vt`（安全封装 `libghostty-vt-sys`，对 C 库 libghostty-vt 的 FFI 绑定）。
-- 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-11-25 对齐），特性 `log` + `png`，无本地补丁。
-- 统计口径：对 `crates/libghostty-vt/src` 的 `pub` 声明做静态枚举（`pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 模块不计；`pub use` 按导出名逐个计；inherent impl 的公开方法计入）。当前 pin 公开项 **835** 个。
-- 本仓接线程度有两个可复现的口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖 83 个上游路径**（下限；导入名 48 个去重 38 个，全限定路径出现 73 处去重 48 个，代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，故系统性低估）；**上游公开声明名与本仓标识符同名 293 项**（上限，含 `rows`/`cols` 等同名成员，方法级项无独立路径，故系统性高估）。真实接线范围介于两者之间，逐项证据见 §2。
+- 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-12-19 对齐，rev `2ebb50d`），特性 `log` + `png`，无本地补丁。
+- 统计口径：对 `crates/libghostty-vt/src` 中手写 `pub` 声明做静态枚举（`pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io`/`sys` 子模块不计；`pub use` 按导出名逐个计；公开字段计入；宏展开生成的方法未计入）。当前 pin 手写公开项 **763** 个；该版本把大量终端查询与渲染迭代器迁到 `value` 宏与 `render` 宏，实际可调用 API 多于静态声明数。
+- 本仓接线程度可复现口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖上游路径**；因代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，该口径系统性低估真实接线范围，逐项证据见 §2。
 - 目标：只接入“本仓需要且能降低本地复杂度/提高正确性”的 API；不为覆盖率而接线，不引入会话持久化等被禁止能力（见 `docs/specification/PROHIBITED.md`）。
 
 ## 1. 模块总览（上游当前 pin）
 
 | 模块 | 公开项 |
 | --- | ---: |
-| `effect` | 131 |
-| `render` | 91 |
-| `terminal` | 65 |
-| `kitty::graphics` | 57 |
-| `mode` | 53 |
-| `color` | 53 |
-| `selection::gesture` | 50 |
-| `snapshot` | 41 |
+| `effect` | 145 |
+| `render` | 72 |
+| `mode` | 55 |
+| `color` | 46 |
+| `kitty::graphics` | 42 |
+| `terminal` | 41 |
+| `mouse` | 38 |
+| `selection::gesture` | 38 |
 | `key` | 36 |
-| `screen` | 34 |
-| `selection` | 32 |
-| `mouse` | 30 |
-| `(root)` | 30 |
-| `search` | 24 |
-| `fmt` | 19 |
+| `selection` | 33 |
+| `(root)` | 31 |
+| `snapshot` | 24 |
+| `search` | 20 |
+| `style` | 17 |
 | `grid_ref` | 14 |
 | `build_info` | 12 |
+| `value` | 12 |
+| `fmt` | 11 |
 | `osc` | 11 |
+| `sgr` | 10 |
 | `paste` | 9 |
 | `sys` | 9 |
-| `sgr` | 8 |
-| `style` | 5 |
+| `screen` | 8 |
+| `terminal::keys` | 6 |
 | `alloc` | 5 |
+| `point` | 5 |
 | `report` | 5 |
-| `point` | 3 |
-| `unicode` | 2 |
-| `kitty` | 2 |
 | `error` | 2 |
 | `focus` | 2 |
-| 合计 | 835 |
+| `kitty` | 2 |
+| `unicode` | 2 |
+| 合计 | 763 |
 
-说明：`io` 与 `sys` 下的 `log`/`png`/`secure_random_source` 为私有模块，公开项经 `sys::{LOGGER, Level, Logger, PNG_DECODER, RustPngDecoder, ...}` 再导出，已并入 `sys` 计数；`screen::Cell` 现定义在 `screen.rs`，不再单列。旧版 `PointCoordinate`/`PointSpace` 对应 `point::Coordinate`/`point::Space`（本仓用别名适配）。
+说明：`io` 与 `sys` 下的 `log`/`png`/`secure_random_source` 为私有模块，公开项经 `sys::{LOGGER, Level, Logger, PNG_DECODER, RustPngDecoder, ...}` 再导出，已并入 `sys` 计数；`screen::Cell` 现定义在 `screen.rs`，不再单列。旧版 `PointCoordinate`/`PointSpace` 对应 `point::Coordinate`/`point::Space`（本仓用别名适配）。新版 `value` 模块以 `Source`/`Target`/`Getter`/`Setter` 泛型访问器承载终端查询。
 
 ## 2. 已使用 API（按能力域）
 
@@ -96,8 +98,11 @@
 | --- | --- | --- |
 | `report` 其余报告类型 | 暂不接入 | 当前仅需配色变化主动上报；其它报告由终端查询/应答路径按需补。 |
 | `effect::DesktopNotification`（OSC 9/777 桌面通知） | 采用 | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 等通知；回调注册见 `ghostty_terminal/internal/run.rs`，分派见 `runtime/DesktopNotificationPlayer.kt`，规约见 `desktop-notification`。 |
-| `effect` 的进度报告类型（`on_progress_report`/`ProgressReport`/`ProgressState`） | 暂不接入 | 进度呈现形态未声明，不立项；有消费者时再注册（见 `code-health` 的「上游 API 取用判定登记」）。 |
-| `effect` 的其余设备属性类型 | 暂不接入 | 只需剪贴板、响铃、桌面通知、尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
+| `effect::ProgressReport`/`ProgressState`（OSC 9;4 进度回调） | 采用 | 回调注册在 `ghostty_terminal/internal/run.rs`（`on_progress_report`），`ghostty_terminal/progress.rs` 锁存最近一条，Kotlin 经 `decodeSessionProgress` 在会话列表按状态呈现；未知上游状态记日志丢弃，规约见 `session-list` 的「OSC 9;4 进度呈现」。 |
+| `screen::RowSemanticPrompt`/`CellSemanticContent` 与 `selection::with_semantic_prompt_boundary`（OSC 133） | 采用 | 设置默认关闭时完全忽略；开启后按上游语义状态查询提示行与扩选边界，不自建 OSC 133 解析。实现见 `ghostty_terminal/internal/selection.rs` 的 `Query::SemanticPromptRows`/`Query::SemanticSelectionBounds`，规约见 `code-health` 与 `osc133-semantic-prompt`。 |
+| `Terminal::pwd`（OSC 7 工作目录查询） | 采用（查询，不注册回调） | 会话标题在 OSC 0/2 缺失时回退 OSC 7，经 `Query::Title` 一次应答同时取回标题与 pwd；不注册 `on_pwd_changed`（上游回调只提供变更通知，不提供查询没有的数据，见 `code-health`）。 |
+| `effect::OnPwdChanged`（OSC 7 回调） | 不采用 | 同上，终端标题查询路径已经批量取回 pwd，避免新增轮询与状态副本。 |
+| `effect` 的其余设备属性类型 | 暂不接入 | 只需剪贴板、响铃、桌面通知、进度、尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
 | `paste::is_safe`/`paste::Options`/`Terminal::paste` | 暂不接入 | `paste::encode` 已逐字节中化 NUL/ESC/DEL 等不安全控制字节为空格，bracketed 2004 的包裹与换行转换随终端活体模式生效；`is_safe` 是与终端状态无关的保守拒绝规则，接线收益不足。`Terminal::paste` 的拒绝流程要求确认对话框（PROHIBITED 明禁），故只取编码器。 |
 | `grid_ref::TrackedGridRef` | 暂不接入 | 选区/搜索已由 `selection`+`search` 覆盖；渲染期 grid_ref 均为帧内瞬态引用，无跨帧跟踪需求。 |
 | `terminal::Terminal::set_default_cursor_blink` | 不接入 | 光标闪烁由子进程 DECSCUSR 与上游默认决定，本仓主题层只下发样式，无独立「光标闪烁」设置项。 |
@@ -114,10 +119,13 @@
 - 光标视觉样式改从 `Snapshot::cursor_visual_style()` 取 `terminal::CursorStyle`，不再依赖 `render::CursorVisualStyle`。
 - 词选改用 `SelectWord` builder；`Search` 生命周期参数减为一；`CellIter::codepoint()` 返回 `char`，本仓按 `u32::from` 转换。
 - 焦点序列改用 `focus::Event::encode`，删除本地 `CSI I`/`CSI O` 字面量；启用路径以 `FlushAck` 同步状态并覆盖获焦与失焦。
+- 进度上报接入 `on_progress_report` 回调（锁存最近一条供宿主按帧读取），Kotlin 会话列表呈现进度/错误/不确定状态，不自行解析 OSC 9;4。
+- OSC 133 语义提示走上游 `screen` 查询与 `selection::with_semantic_prompt_boundary`，只在设置开启时执行并复用 Kotlin 侧滚动定位，不注册回调、不自建解析。
+- OSC 7 工作目录随 `Query::Title` 一次批量查询返回，用于标题回退；`on_pwd_changed` 不注册。
 
 ## 5. 维护约定
 
 - 升级 pin 后：先 `git diff` 上游 `crates/libghostty-vt/src` 的 `pub` 面，再按「能消除本地重复/提高正确性」筛选接入点，最后同步本文件的 pin 日期、计数与结论。
-- 计数口径固定：上游公开项按 `crates/libghostty-vt/src` 的 `pub` 声明枚举（排除 `pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 及 `sys` 子模块，`pub use` 按导出名逐个计）；本仓接线按 `native/src` 的 `use libghostty_vt::…` 导入名与正文全限定路径计。
+- 计数口径固定：上游公开项按 `crates/libghostty-vt/src` 手写 `pub` 声明枚举（排除 `pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io` 及 `sys` 子模块，`pub use` 按导出名逐个计，公开字段计入，宏展开生成的方法不计）；本仓接线按 `native/src` 的 `use libghostty_vt::…` 导入名与正文全限定路径计。
 - 禁止把「未使用项数量」当作目标去强行接线；禁止为使用 API 而绕开上游回调/状态机语义。
 - 若后续引入搜索 UI、更多 Kitty 能力或鼠标手势，优先复用 `search`/`kitty::graphics`/`selection::gesture` 的既有抽象，并在此文档补充“已使用/暂不接入”的理由。
