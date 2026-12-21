@@ -16,8 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -202,31 +200,16 @@ private fun TerminalThemeModeSelector(
     accentColor: Color,
 ) {
     val isDayNight = TerminalThemeMode.normalize(selectedMode) == TerminalThemeMode.DAY_NIGHT
-    Row(
-        modifier = Modifier.fillMaxWidth().testTag("TerminalThemeModeSelector"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = stringResource(R.string.day_night_switch),
-            style = MaterialTheme.typography.bodyLarge,
-            color = textColor,
-        )
-        Switch(
-            checked = isDayNight,
-            onCheckedChange = { checked ->
-                onModeSelected(if (checked) TerminalThemeMode.DAY_NIGHT else TerminalThemeMode.FIXED)
-            },
-            modifier = Modifier.testTag("TerminalThemeDayNightSwitch"),
-            colors =
-            SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = accentColor,
-                uncheckedThumbColor = textColor.copy(alpha = 0.6f),
-                uncheckedTrackColor = cardBackground,
-            ),
-        )
-    }
+    SettingsSwitchRow(
+        label = stringResource(R.string.day_night_switch),
+        checked = isDayNight,
+        onCheckedChange = { checked ->
+            onModeSelected(if (checked) TerminalThemeMode.DAY_NIGHT else TerminalThemeMode.FIXED)
+        },
+        colors = SettingsColors(textColor, textColor.copy(alpha = 0.6f), accentColor, cardBackground),
+        modifier = Modifier.testTag("TerminalThemeModeSelector"),
+        testTag = "TerminalThemeDayNightSwitch",
+    )
 }
 
 @Composable

@@ -22,6 +22,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
@@ -157,6 +159,45 @@ internal fun SettingsCard(cardBackground: Color, modifier: Modifier = Modifier, 
             .padding(if (isSmallScreen) 12.dp else 16.dp),
     ) {
         content()
+    }
+}
+
+/**
+ * 开关行：标题 + 强调色开关。所有设置开关共用同一套配色与布局，
+ * 检查与关闭状态的对比度一致。
+ */
+@Composable
+internal fun SettingsSwitchRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    colors: SettingsColors,
+    modifier: Modifier = Modifier,
+    testTag: String? = null,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.textColor,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+            colors =
+            SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.accentColor,
+                uncheckedThumbColor = colors.textColor.copy(alpha = 0.6f),
+                uncheckedTrackColor = colors.cardBackground,
+            ),
+        )
     }
 }
 
