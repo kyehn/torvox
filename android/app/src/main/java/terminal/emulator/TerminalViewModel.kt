@@ -39,6 +39,7 @@ import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.remote.KittySession
 import terminal.emulator.remote.kittyLaunchCommand
 import terminal.emulator.remote.parseKittyKey
+import terminal.emulator.remote.validateKittyLaunchEnv
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
@@ -1426,11 +1427,7 @@ constructor(
                 throw KittyRemoteException("launch 的 cwd 必须是绝对路径: $cwd")
             }
             // 值里可以出现 `=`，但键与值都不能带换行：原生按换行分隔逐行解析。
-            env.forEach { (key, value) ->
-                if (key.isEmpty() || key.contains('=') || key.contains('\n') || value.contains('\n')) {
-                    throw KittyRemoteException("launch 的 env 键值非法: $key")
-                }
-            }
+            validateKittyLaunchEnv(env)
             // window_title / tab_title 是窗口与标签的标题；本应用每个会话就是一个
             // tab 且只有一个 window，故二者都落到该会话的初始标题上（window 优先）。
             // 终端经 OSC 0/2 命名自己后，终端标题优先（见 mergeSessionMetas）。
@@ -1475,8 +1472,9 @@ constructor(
         override fun sendKeys(sessionId: Long, keys: List<String>): Boolean {
             val target = runtime.kittySessionId(sessionId) ?: return false
             val bridge = runtime.bridgeFor(target) ?: return false
-            for (key in keys) {
-                val stroke = parseKittyKey(key)
+            // 先全部解析再发送：后面的键表达式非法时不能已经发出前面的键。
+            val strokes = keys.map { parseKittyKey(it) }
+            for (stroke in strokes) {
                 val handled =
                     bridge.processKeyEvent(
                         stroke.keyCode,

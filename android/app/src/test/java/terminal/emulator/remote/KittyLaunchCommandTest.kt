@@ -2,6 +2,7 @@ package terminal.emulator.remote
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -34,5 +35,30 @@ class KittyLaunchCommandTest {
         val command = kittyLaunchCommand(listOf("sh", "-c", "echo hi there"))!!
 
         assertTrue(command.contains("echo hi there"))
+    }
+
+    @Test
+    fun `env rejects malformed and reserved entries`() {
+        for (key in listOf(
+            "HOME",
+            "PATH",
+            "PWD",
+            "ENV",
+            "LD_PRELOAD",
+            "KITTY_WINDOW_ID",
+            "ANDROID_ROOT",
+            "TERMUX_VERSION",
+        )) {
+            assertThrows(KittyRemoteException::class.java) {
+                validateKittyLaunchEnv(mapOf(key to "x"))
+            }
+        }
+        assertThrows(KittyRemoteException::class.java) {
+            validateKittyLaunchEnv(mapOf("A=B" to "x"))
+        }
+        assertThrows(KittyRemoteException::class.java) {
+            validateKittyLaunchEnv(mapOf("A" to "line1\nline2"))
+        }
+        validateKittyLaunchEnv(mapOf("REMOTE_VAR" to "a=b"))
     }
 }

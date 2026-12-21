@@ -127,7 +127,11 @@ pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
     for (key, _) in &env.extra_env {
         let reserved = builtin.iter().any(|(existing, _)| existing == key)
             || key.starts_with("LD_")
-            || key.starts_with("KITTY_");
+            || key.starts_with("KITTY_")
+            || key.starts_with("ANDROID_")
+            || key.starts_with("TERMUX_")
+            || key == "PWD"
+            || key == "ENV";
         if reserved {
             log::error!("extra env var {key:?} is reserved by the terminal");
             return Err(PtyError::ReservedEnvVar(key.clone()));

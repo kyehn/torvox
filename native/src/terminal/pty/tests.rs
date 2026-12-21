@@ -525,6 +525,10 @@ fn reserved_extra_env_is_rejected_before_spawn() {
         "KITTY_WINDOW_ID",
         "KITTY_LISTEN_ON",
         "LD_PRELOAD",
+        "PWD",
+        "ENV",
+        "ANDROID_ROOT",
+        "TERMUX_VERSION",
     ] {
         let env = ShellEnv {
             extra_env: vec![(key.to_string(), "x".to_string())],

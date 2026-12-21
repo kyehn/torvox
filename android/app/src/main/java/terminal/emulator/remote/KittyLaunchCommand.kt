@@ -20,3 +20,28 @@ internal fun kittyLaunchCommand(args: List<String>): String? {
         "/system/bin/sh -c ${InputMedia.shellQuote("exec $quoted")}"
     }
 }
+
+/**
+ * launch 的 env：键值须可安全传给原生 spawn，且不得覆盖应用管理的环境。
+ *
+ * 关键字集合与原生 `validate_extra_env` 有意重复：在这里失败不会先建出会话再退出；
+ * 最终判定仍以原生侧的实际内建环境为准。
+ */
+internal fun validateKittyLaunchEnv(env: Map<String, String>) {
+    env.forEach { (key, value) ->
+        if (key.isEmpty() || key.contains('=') || key.contains('\n') || value.contains('\n')) {
+            throw KittyRemoteException("launch 的 env 键值非法: $key")
+        }
+        if (key in RESERVED_SHELL_ENV_KEYS ||
+            key.startsWith("LD_") ||
+            key.startsWith("KITTY_") ||
+            key.startsWith("ANDROID_") ||
+            key.startsWith("TERMUX_")
+        ) {
+            throw KittyRemoteException("launch 的 env 不得覆盖应用管理的变量: $key")
+        }
+    }
+}
+
+private val RESERVED_SHELL_ENV_KEYS =
+    setOf("TERM", "COLORTERM", "LANG", "PREFIX", "TMPDIR", "PATH", "HOME", "PWD", "ENV")
