@@ -587,6 +587,39 @@ class KittyRemoteCommandsTest {
         assertTrue(captured.error().contains("capture_output"))
     }
 
+    /**
+     * 官方客户端（kitten 0.51.1）各命令的默认载荷实测抓取：
+     *
+     * - `ls` → `{"output_format":"json"}`
+     * - `get-text` → `{"extent":"screen"}`
+     * - `get-colors` → `{}`
+     * - `send-text hello` → `{"bracketed_paste":"disable","data":"base64:aGVsbG8="}`
+     * - `send-key ctrl+a` → `{"keys":["ctrl+a"]}`
+     * - `scroll-window 3` → `{"amount":[3,"l"]}`
+     * - `focus-window` → `{}`
+     * - `signal-child` → `{"signals":["SIGINT"]}`
+     *
+     * 任何一条被拒都意味着官方客户端的那条命令直接不可用。
+     */
+    @Test
+    fun `every command accepts the payload a real kitten sends by default`() = runTest {
+        val defaults =
+            mapOf(
+                "ls" to """{"output_format":"json"}""",
+                "get-text" to """{"extent":"screen"}""",
+                "get-colors" to "{}",
+                "send-text" to """{"bracketed_paste":"disable","data":"base64:aGVsbG8="}""",
+                "send-key" to """{"keys":["ctrl+a"]}""",
+                "scroll-window" to """{"amount":[3,"l"]}""",
+                "focus-window" to "{}",
+                "signal-child" to """{"signals":["SIGINT"]}""",
+            )
+        for ((cmd, payload) in defaults) {
+            val response = dispatch(cmd, payload = payload)
+            assertTrue("$cmd $payload 必须被接受: ${response["error"]}", response.ok())
+        }
+    }
+
     @Test
     fun `new-window accepts window_type kitty but rejects other window types`() = runTest {
         assertTrue(dispatch("new-window", payload = """{"window_type":"kitty"}""").ok())
