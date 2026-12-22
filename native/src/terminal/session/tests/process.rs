@@ -184,6 +184,38 @@ fn request_exit_kills_child_while_session_still_alive() {
 }
 
 #[test]
+fn request_exit_still_signals_when_the_exit_flag_is_already_set() {
+    // PTY EOF 会先置位 `exited`，但子进程可能仍在运行（关掉 tty 不等于退出）。
+    // 旧实现让 request_exit 看 `exited` 而直接返回，会话关闭后 shell 留在后台。
+    // 这里直接模拟读线程的 EOF 置位，绕开 shell 是否真的关掉全部 tty fd 的不确定性。
+    let mut session = spawn_test_session();
+    let pid = session.pty.child_pid();
+    assert!(pid.as_raw() > 0, "spawned session must have a child pid");
+    session.exited.store(true, Ordering::Release);
+
+    session.request_exit();
+
+    // 子进程必须在 request_exit 返回后即已消失（信号已投递）。
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let mut still_running = true;
+    while std::time::Instant::now() < deadline {
+        match nix::sys::signal::kill(pid, None) {
+            Err(nix::errno::Errno::ESRCH) => {
+                still_running = false;
+                break;
+            }
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => panic!("unexpected kill probe error: {error}"),
+        }
+    }
+    assert!(
+        !still_running,
+        "exited 标志已置位（PTY EOF）时 request_exit 仍必须杀掉子进程 {}",
+        pid.as_raw()
+    );
+}
+
+#[test]
 fn read_error_action_classifies_errno() {
     // EINTR/EAGAIN 是瞬时错误，必须保持读取循环存活。
     assert_eq!(

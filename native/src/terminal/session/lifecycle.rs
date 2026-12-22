@@ -112,14 +112,19 @@ impl Session {
     /// 请求终止会话：置退出标志、断开输出通道并向子进程发信号。
     pub fn request_exit(&mut self) {
         // 等待线程已回收子进程时不再发信号：PID 可能已被复用，直杀会误伤无关进程。
-        let already_exited = self.exited.swap(true, Ordering::AcqRel);
+        // 只看「是否回收」：PTY EOF（子进程关掉 tty 后继续运行）不等于退出，
+        // 此时关闭会话仍必须把进程组杀掉，否则它永远留在后台。
+        let already_reaped = self.child_reaped.load(Ordering::Acquire);
+        let already_requested = std::mem::replace(&mut self.termination_requested, true);
+        // 仍要置位退出标志：读取线程与回写路径据此停下。
+        self.exited.store(true, Ordering::Release);
         // 先断开输出通道：flume 旧接收端一析构，阻塞的 `output_tx.send` 即返回
         // Err 走到「output channel closed」退出分支，等待线程也随 exited 标志退出。
         // 换入的是空通道，故 `poll_pty_output` 等后续调用仍安全。自然退出后
         // 也要断开：读取线程可能正卡在满通道的 send 上。
         self.output_rx = flume::bounded::<Vec<u8>>(OUTPUT_CHANNEL_BOUND).1;
         let pid = self.pty.child_pid();
-        if already_exited || pid.as_raw() <= 0 {
+        if already_reaped || already_requested || pid.as_raw() <= 0 {
             return;
         }
         // 优先组杀：`kill(-pgid)` 把信号发给整个前台进程组，使 shell 的子进程
@@ -208,6 +213,12 @@ impl Session {
     pub fn signal_child(&self, signal: i32) -> bool {
         let pid = self.pty.child_pid();
         if pid.as_raw() <= 0 {
+            return false;
+        }
+        // 已回收的 PID 可能被复用：此时无论前台组还是子进程组都不可信，
+        // 宁可报告未送达，也不把信号打到无关进程。
+        if self.child_reaped.load(Ordering::Acquire) {
+            log::debug!("signal_child: child {} already reaped", pid.as_raw());
             return false;
         }
         let Ok(signal) = nix::sys::signal::Signal::try_from(signal) else {

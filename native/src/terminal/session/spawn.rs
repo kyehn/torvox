@@ -197,9 +197,17 @@ impl Session {
 
         let exit_code = Arc::clone(&session.exit_code);
         let exited_wait = exited;
+        let child_reaped_wait = Arc::clone(&session.child_reaped);
         let wait_handle = std::thread::spawn(move || {
             log::info!("wait thread: waiting for child pid={child_pid}");
-            let result = nix::sys::wait::waitpid(child_pid, None);
+            // EINTR：等待期间被信号打断不是失败，重试直到拿到真实状态；否则一次
+            // 打断就把退出码记成「未知」，UI 显示错误的退出结果。
+            let result = loop {
+                match nix::sys::wait::waitpid(child_pid, None) {
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    other => break other,
+                }
+            };
             // execve 真失败只有子进程自己知道：它把 errno 写进了回报管道。
             // 退出码不作数——正常收尾（组杀 SIGHUP）时 shell 退出码是 129，
             // 与「errno=29」的旧编码撞车，会把正常路径误报成 execve 失败。
@@ -232,6 +240,9 @@ impl Session {
                     *exit_code.lock() = ExitCodeSlot::Unknown;
                 }
             }
+            // 先标回收、再标 exited：request_exit 的杀进程判定只看前者，
+            // 退出上报看后者 + 退出码槽（此刻已写入）。
+            child_reaped_wait.store(true, Ordering::Release);
             exited_wait.store(true, Ordering::Release);
         });
 
@@ -258,6 +269,7 @@ impl Session {
         let scrollback_lines = validated_scrollback_lines(scrollback_lines);
         log::info!("Session::spawn_with_pty: creating Arc/Channel");
         let exited = Arc::new(AtomicBool::new(false));
+        let child_reaped = Arc::new(AtomicBool::new(false));
         let exit_reported = Arc::new(AtomicBool::new(false));
         let clipboard_text = Arc::new(Mutex::new(VecDeque::new()));
         let clipboard_read = Arc::new(Mutex::new(VecDeque::new()));
@@ -283,6 +295,8 @@ impl Session {
             output_tx,
             output_rx,
             exited,
+            child_reaped,
+            termination_requested: false,
             exit_reported,
             clipboard_text,
             clipboard_read,

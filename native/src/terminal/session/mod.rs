@@ -164,6 +164,14 @@ pub struct Session {
     output_rx: Receiver<Vec<u8>>,
     // ── 事件状态（Kotlin 经 push_event 轮询） ────────────────────────
     exited: Arc<AtomicBool>,
+    /// 子进程已被 `waitpid` 回收：只有等待线程置位。
+    ///
+    /// 与 `exited` 分开：`exited` 还包含 PTY EOF/EIO（子进程关掉 tty 后可能继续运行），
+    /// 关闭会话时的信号与 PID 复用判定只能看「是否真的回收」。
+    child_reaped: Arc<AtomicBool>,
+    /// `request_exit` 是否已发过终止信号：重复拆卸短路，避免同一目标收到两轮
+    /// HUP/CONT/KILL 与两次宽限等待。
+    termination_requested: bool,
     /// 后台（非活跃）会话的 Exit 事件推入事件队列后置位，使 pollEvent 的逐帧扫描
     /// 只上报一次。
     exit_reported: Arc<AtomicBool>,
