@@ -60,13 +60,6 @@ import terminal.emulator.runtime.LogLevel
 import terminal.emulator.settings.SettingsRepository.SettingsState
 
 /** 设置总览里的分类页。 */
-private enum class SettingsPage(@StringRes val titleRes: Int, val rowTag: String, val icon: ImageVector) {
-    APPEARANCE(R.string.appearance, "SettingsRow_Appearance", Icons.Default.Palette),
-    THEME(R.string.theme_settings, "SettingsRow_Theme", Icons.Default.DarkMode),
-    TERMINAL(R.string.terminal, "SettingsRow_Terminal", Icons.Default.Terminal),
-    BOOTSTRAP(R.string.bootstrap, "SettingsRow_Bootstrap", Icons.Default.Download),
-}
-
 @Composable
 fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: TerminalViewModel = hiltViewModel()) {
     val isExpanded = rememberIsExpandedScreen()
@@ -251,7 +244,7 @@ private fun SettingsTopBar(title: String, onNavigateUp: (() -> Unit)?) {
 }
 
 @Composable
-private fun SettingsOverviewList(
+internal fun SettingsOverviewList(
     selectedPage: SettingsPage?,
     onPageSelected: (SettingsPage) -> Unit,
     logLevel: Int,
@@ -268,6 +261,7 @@ private fun SettingsOverviewList(
                 SettingsNavigationRow(
                     title = stringResource(page.titleRes),
                     onClick = { onPageSelected(page) },
+                    supportingText = stringResource(page.summaryRes),
                     leadingIcon = page.icon,
                     selected = if (selectedPage == null) null else selectedPage == page,
                     modifier = Modifier.testTag(page.rowTag),

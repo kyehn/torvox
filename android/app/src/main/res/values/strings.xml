@@ -10,6 +10,10 @@
     <string name="theme_settings">Theme</string>
     <string name="system">System</string>
     <string name="appearance">Appearance</string>
+    <string name="appearance_summary">Font family, font size and terminal metrics</string>
+    <string name="theme_summary">App theme and terminal colors</string>
+    <string name="terminal_summary">Shell entries, prompt marks and remote control</string>
+    <string name="bootstrap_summary">Bootstrap package source and installation</string>
     <string name="font_size">Font size</string>
     <string name="font_family">Font</string>
     <string name="select_font_family">Select font</string>

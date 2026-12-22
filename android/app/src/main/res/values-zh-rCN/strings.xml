@@ -10,6 +10,10 @@
     <string name="theme_settings">主题</string>
     <string name="system">系统</string>
     <string name="appearance">外观</string>
+    <string name="appearance_summary">字体族、字号与终端度量</string>
+    <string name="theme_summary">应用主题与终端配色</string>
+    <string name="terminal_summary">Shell 入口、提示标记与远程控制</string>
+    <string name="bootstrap_summary">引导包来源与安装</string>
     <string name="font_size">字体大小</string>
     <string name="font_family">字体</string>
     <string name="select_font_family">选择字体</string>
