@@ -2,7 +2,9 @@ package terminal.emulator.installer
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,6 +19,8 @@ class BootstrapDownloader(
     private val context: Context,
     private val onProgress: BootstrapProgressCallback? = null,
     internal val client: OkHttpClient = defaultClient(),
+    /** 下载总时限（毫秒）。构造参数只为测试能注入短期限，生产用默认值。 */
+    private val maxDownloadDurationMs: Long = MAX_DOWNLOAD_DURATION_MS,
 ) {
     companion object {
         private const val TAG = "BootstrapDownloader"
@@ -25,6 +29,12 @@ class BootstrapDownloader(
         private const val FILE_URL_SCHEME = "file://"
         private const val NETWORK_CONNECT_TIMEOUT_MS = 30_000L
         private const val NETWORK_READ_TIMEOUT_MS = 300_000L
+
+        /**
+         * 下载总时限：慢速滴漏的服务器每次读都在 readTimeout 之内，单靠读超时永远
+         * 结束不了下载。引导包是数十 MB 量级，15 分钟对最慢的移动网络也足够宽裕。
+         */
+        private const val MAX_DOWNLOAD_DURATION_MS = 15 * 60_000L
         private const val PROGRESS_PERCENT_STEP = 2
 
         /**
@@ -92,8 +102,16 @@ class BootstrapDownloader(
                 )
             }
             val request = Request.Builder().url(url).build()
+            val call = client.newCall(request)
+            val startedAtNanos = System.nanoTime()
+            // 协程取消必须传到 OkHttp：阻塞在读上的线程不会自己看 isActive，
+            // 不 cancel 就要等满 readTimeout（5 分钟）才释放，安装锁跟着卡住。
+            val cancelOnCancellation =
+                currentCoroutineContext().job.invokeOnCompletion { cause ->
+                    if (cause is CancellationException) call.cancel()
+                }
             try {
-                client.newCall(request).execute().use { response ->
+                call.execute().use { response ->
                     // 重定向绕过防护：okhttp 默认跟随跨协议重定向（https -> http），
                     // 这会架空上方的 https 检查。zip 会被执行（postinst），
                     // 故最终 URL 也必须是 https。
@@ -129,6 +147,15 @@ class BootstrapDownloader(
                                     output = output,
                                     shouldAbort = { !isActive },
                                     onCopied = { copied ->
+                                        // 总时限：滴漏服务器每次读都在 readTimeout 内，
+                                        // 只看读超时永远结束不了下载。
+                                        if ((System.nanoTime() - startedAtNanos) / 1_000_000L >
+                                            maxDownloadDurationMs
+                                        ) {
+                                            throw IOException(
+                                                "Bootstrap download exceeded ${maxDownloadDurationMs}ms",
+                                            )
+                                        }
                                         total = copied
                                         val percent =
                                             if (contentLength > 0L) {
@@ -168,6 +195,8 @@ class BootstrapDownloader(
                 // （含任何 token/查询参数），而此日志可能被崩溃报告器采集。
                 LogUtil.error("BootstrapDownloader", "Download failed: ${exception.javaClass.simpleName}")
                 Result.failure(exception)
+            } finally {
+                cancelOnCancellation.dispose()
             }
         }
 }

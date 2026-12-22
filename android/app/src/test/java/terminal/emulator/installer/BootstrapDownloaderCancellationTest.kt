@@ -53,6 +53,28 @@ class BootstrapDownloaderCancellationTest {
         assertTrue("取消不得记 error：${errors.map { it.msg }}", errors.isEmpty())
     }
 
+    /**
+     * 总时限：滴漏服务器每次读都在 readTimeout 之内，只靠读超时永远结束不了下载。
+     * 注入短期限（生产 15 分钟）后必须在期限内失败，而不是无限拷贝。
+     */
+    @Test
+    fun `a slow drip is stopped by the total deadline`() = runBlocking {
+        val client = OkHttpClient
+            .Builder()
+            .addInterceptor { chain -> endlessResponse(chain.request()) }
+            .build()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val downloader = BootstrapDownloader(context, client = client, maxDownloadDurationMs = 50)
+
+        val result = downloader.download(BOOTSTRAP_URL, "test")
+
+        assertTrue("总时限到点必须失败", result.isFailure)
+        assertTrue(
+            "错误须说明是总时限：${result.exceptionOrNull()?.message}",
+            result.exceptionOrNull()?.message?.contains("exceeded") == true,
+        )
+    }
+
     /** 每次读出一块就返回、永不结束，给取消留出确定的窗口。 */
     private fun endlessResponse(request: Request): Response = Response
         .Builder()
