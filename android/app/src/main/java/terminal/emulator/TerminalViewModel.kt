@@ -1580,11 +1580,13 @@ constructor(
                     sessionId != null ->
                         runtime.kittySessionId(sessionId)
                             ?: throw KittyRemoteException("会话不存在: $sessionId")
+
                     // 配置色与窗口无关：没有活动会话时任取一个存活会话。
                     configured ->
                         runtime.state.value.activeSessionId.takeIf { it != 0L }
                             ?: runtime.state.value.sessionIds.firstOrNull()
                             ?: throw KittyRemoteException("没有可用的会话")
+
                     else -> runtime.state.value.activeSessionId
                 }
             val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("没有活动会话")

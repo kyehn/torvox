@@ -294,8 +294,7 @@ fn answer_job_sender() -> Option<std::sync::mpsc::SyncSender<ClipboardAnswerJob>
 fn ensure_answer_writer() -> std::sync::mpsc::SyncSender<ClipboardAnswerJob> {
     CLIPBOARD_ANSWER_JOBS
         .get_or_init(|| {
-            let (sender, receiver) =
-                std::sync::mpsc::sync_channel(CLIPBOARD_ANSWER_QUEUE_CAPACITY);
+            let (sender, receiver) = std::sync::mpsc::sync_channel(CLIPBOARD_ANSWER_QUEUE_CAPACITY);
             std::thread::spawn(move || answer_writer_loop(receiver));
             sender
         })
@@ -372,9 +371,15 @@ mod tests {
     #[test]
     fn a_full_answer_queue_drops_instead_of_blocking() {
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        assert!(enqueue_answer_job(&sender, (1, "c".to_string(), Some("a".to_string()))));
+        assert!(enqueue_answer_job(
+            &sender,
+            (1, "c".to_string(), Some("a".to_string()))
+        ));
         // 不消费：第二次入队必须立即返回 false（drop 最旧也无从谈起，不能卡住）。
-        assert!(!enqueue_answer_job(&sender, (1, "c".to_string(), Some("b".to_string()))));
+        assert!(!enqueue_answer_job(
+            &sender,
+            (1, "c".to_string(), Some("b".to_string()))
+        ));
         drop(receiver);
         assert!(!enqueue_answer_job(&sender, (1, "c".to_string(), None)));
     }
