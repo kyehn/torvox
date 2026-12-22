@@ -729,6 +729,10 @@ constructor(
             LogUtil.error("TerminalViewModel", "clear app data incomplete, undeleted or unreadable: $survivors")
             return
         }
+        // 设置已回默认，必须重新下发给原生：否则主题、字号与字族仍停在清除前，
+        // 界面与设置分家。
+        runCatchingCancellable { runtime.applySettings() }
+            .onFailure { LogUtil.error("TerminalViewModel", "clear app data failed to reapply settings", it) }
         transientMessages.send(context.getString(R.string.clear_app_data_done))
     }
 

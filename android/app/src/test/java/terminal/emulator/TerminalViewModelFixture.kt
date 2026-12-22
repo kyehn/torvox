@@ -81,8 +81,8 @@ internal fun createViewModelWithSettings(
     settingsRepository: SettingsRepository,
     settingsWriteQueue: SettingsWriteQueue,
     transientMessages: TransientMessageChannel,
+    runtime: TerminalRuntime = mockk(relaxed = true),
 ): TerminalViewModel {
-    val runtime = mockk<TerminalRuntime>(relaxed = true)
     every { runtime.state } returns MutableStateFlow(RuntimeState())
     // 强调色流必须是真流：relaxed mock 给的是「永不返回也不抛」的挂起函数替身，
     // ViewModel 的收集协程会在启动瞬间抛出 KotlinNothingValueException，

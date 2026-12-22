@@ -7,15 +7,18 @@ import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import terminal.emulator.bridge.Bridge
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.util.TerminalDispatchers
+import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -107,6 +110,59 @@ class FontManagerTest {
             assertEquals(listOf(FIRST_SIZE, SECOND_SIZE), writes.toList())
         } finally {
             releaseFirstWrite.countDown()
+        }
+    }
+
+    /**
+     * 状态发射触发的重应用必须串行且在锁内读取最新字族：并发重应用时锁外读到的旧值
+     * 可能在新值之后到达 bridge，把用户刚选的字族覆盖回去。
+     */
+    @Test
+    fun `stored font reapplication never overwrites a newer family with a stale read`() = runBlocking {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val secondApplied = CountDownLatch(1)
+        val applied = CopyOnWriteArrayList<String>()
+        val family = MutableStateFlow("Old")
+        val bridge = mockk<Bridge>(relaxed = true)
+        coEvery { bridge.setFontFamily(any()) } coAnswers {
+            val requested = firstArg<String>()
+            if (requested == "Old") {
+                firstStarted.countDown()
+                releaseFirst.await(5, TimeUnit.SECONDS)
+            } else if (requested == "New") {
+                secondApplied.countDown()
+            }
+            applied += requested
+            true
+        }
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.bridge() } returns bridge
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        every { settingsRepository.fontFamily } returns family
+        val context = mockk<Context>(relaxed = true)
+        every { context.filesDir } returns File("/nonexistent-torvox-font-test")
+        val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
+        val manager = FontManager(
+            runtime = runtime,
+            settingsRepository = settingsRepository,
+            context = context,
+            scope = scope,
+            messages = TransientMessageChannel(),
+            writeQueue = SettingsWriteQueue(),
+        )
+        try {
+            manager.applyStoredFontSettings()
+            assertTrue("首次应用未开始", firstStarted.await(5, TimeUnit.SECONDS))
+            family.value = "New"
+            manager.applyStoredFontSettings()
+            Thread.sleep(200)
+            releaseFirst.countDown()
+            assertTrue("新字族未应用", secondApplied.await(5, TimeUnit.SECONDS))
+            assertEquals(listOf("Old", "New"), applied.toList())
+        } finally {
+            releaseFirst.countDown()
+            scope.cancel()
         }
     }
 

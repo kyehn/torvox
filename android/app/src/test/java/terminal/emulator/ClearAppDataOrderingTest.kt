@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.test.core.app.ApplicationProvider
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -21,15 +22,18 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.settings.SettingsDataStoreProvider
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.SettingsWriteQueue
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 清除应用数据与设置写入的先后。
@@ -141,6 +145,28 @@ class ClearAppDataOrderingTest {
             EDITED_URL,
             withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
         )
+    }
+
+    @Test
+    fun `clearing app data reapplies default settings to native sessions`() = runBlocking {
+        val messages = TransientMessageChannel()
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        val reapplied = AtomicInteger()
+        coEvery { runtime.applySettings() } coAnswers { reapplied.incrementAndGet() }
+        val viewModel =
+            createViewModelWithSettings(
+                context = ApplicationProvider.getApplicationContext(),
+                settingsRepository = repository,
+                settingsWriteQueue = queue,
+                transientMessages = messages,
+                runtime = runtime,
+            )
+        val clearReported = CompletableDeferred<String>()
+        val collector = collectClearReported(this, messages, clearReported)
+        viewModel.clearAppData()
+        withTimeout(10_000) { clearReported.await() }
+        collector.cancel()
+        assertTrue("清除设置后未重新下发原生设置", reapplied.get() >= 1)
     }
 
     /**

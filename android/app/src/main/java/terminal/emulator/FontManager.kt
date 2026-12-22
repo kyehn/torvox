@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.FontInfo
 import terminal.emulator.runtime.LogUtil
@@ -77,6 +79,9 @@ internal class FontManager(
      */
     private var fontLoadJob: Job? = null
 
+    /** 串行化所有字族/字号应用，避免状态发射的重应用与设置提交交叉覆盖。 */
+    private val fontApplyMutex = Mutex()
+
     /**
      * 把用户投放目录注册到 bridge，使其字体在 bridge 上可见
      * （重复注册为空操作）；主/次路径都纳入。
@@ -96,21 +101,25 @@ internal class FontManager(
      */
     fun applyStoredFontSettings() {
         scope.launch(TerminalDispatchers.inputOutput) {
-            val bridge = runtime.bridge()
-            if (bridge == null) {
-                // 会话已登记但 bridge 尚未就绪（spawn 前的瞬间）：跳过本轮，
-                // 后续状态更新会再次触发本函数。
-                return@launch
+            fontApplyMutex.withLock {
+                val bridge = runtime.bridge()
+                if (bridge == null) {
+                    // 会话已登记但 bridge 尚未就绪（spawn 前的瞬间）：跳过本轮，
+                    // 后续状态更新会再次触发本函数。
+                    return@withLock
+                }
+                // 先注册用户投放目录再应用。
+                registerUserFontDirs(bridge)
+                // 在锁内读取最新设置：状态发射可能积压多个重应用，锁外读到的旧值
+                // 会覆盖刚提交的新字族。
+                val storedFamily = settingsRepository.fontFamily.first()
+                clearUnknownFontFamily(
+                    storedFamily,
+                    bridge.setFontFamily(
+                        resolveEffectiveFontFamily(storedFamily),
+                    ),
+                )
             }
-            // 先注册用户投放目录再应用。
-            registerUserFontDirs(bridge)
-            val storedFamily = settingsRepository.fontFamily.first()
-            clearUnknownFontFamily(
-                storedFamily,
-                bridge.setFontFamily(
-                    resolveEffectiveFontFamily(storedFamily),
-                ),
-            )
         }
     }
 
@@ -192,8 +201,10 @@ internal class FontManager(
      */
     fun setFontSize(size: Float) {
         writeQueue.submit {
-            settingsRepository.setFontSize(size)
-            runtime.applyFontSettings()
+            fontApplyMutex.withLock {
+                settingsRepository.setFontSize(size)
+                runtime.applyFontSettings()
+            }
             publishFontState(runtime.bridge())
         }
     }
@@ -203,11 +214,14 @@ internal class FontManager(
         writeQueue.submit {
             try {
                 LogUtil.debug("FontManager", "Setting font family: $family")
-                settingsRepository.setFontFamily(family)
-                val applied = runtime.applyFontSettings()
-                val bridge = runtime.bridge()
-                clearUnknownFontFamily(family, applied)
-                publishFontState(bridge)
+                val applied =
+                    fontApplyMutex.withLock {
+                        settingsRepository.setFontFamily(family)
+                        val result = runtime.applyFontSettings()
+                        clearUnknownFontFamily(family, result)
+                        publishFontState(runtime.bridge())
+                        result
+                    }
                 LogUtil.debug("FontManager", "Font applied: ${_defaultFontName.value}")
                 val message =
                     if (applied == false) {
