@@ -122,6 +122,18 @@ class DocumentWatcherTest {
         assertEquals("同一目录的多条事件必须合并成一次列表通知", 1, children.hits.size)
     }
 
+    @Test
+    fun `document event burst folds into a directory notification instead of unbounded fan-out`() {
+        val children = observe(DocumentsContract.buildChildDocumentsUri(authority, "terminal_home"))
+        val folded = observe(DocumentsContract.buildDocumentUri(authority, "f-999.txt"))
+
+        repeat(1000) { watcher.onDirectoryEvent("terminal_home", FileObserver.ATTRIB, "f-$it.txt") }
+        advanceUntil(listOf(children))
+
+        assertTrue("折叠后仍必须刷新目录列表", children.hits.isNotEmpty())
+        assertEquals("超出窗口配额的条目不得逐条广播", emptyList<String>(), folded.hits)
+    }
+
     /**
      * 只改内容的写入（终端侧 `>>`、`sed -i`）内核只报 MODIFY，不改 inode 元数据。
      * 监视集必须含它，否则列表的大小/时间列停在旧值。

@@ -58,6 +58,14 @@ internal class DocumentWatcher(private val context: Context, private val rootDir
         /** 命名空间事件：只有它们改变目录的**条目列表**，属性事件只改单个条目的元数据。 */
         const val NAMESPACE_EVENTS =
             FileObserver.CREATE or FileObserver.DELETE or FileObserver.MOVED_FROM or FileObserver.MOVED_TO
+
+        /**
+         * 合并窗口内待播报的条目级通知上限。批量操作（解压大目录、`git checkout`）
+         * 在窗口内可产生任意多条事件；不封顶会让待播报集合无界增长，并在窗口到期后
+         * 逐条发起海量 Binder 广播。超限的条目事件折叠为目录列表通知（客户端刷新
+         * 列表即可看到新元数据），单轮广播量因此有界。
+         */
+        const val MAX_PENDING_DOCUMENTS = 256
     }
 
     /** 监视中的目录：绝对路径 → 观察者；按访问顺序淘汰最久未用者。 */
@@ -165,12 +173,18 @@ internal class DocumentWatcher(private val context: Context, private val rootDir
         synchronized(lock) {
             if (event and NAMESPACE_EVENTS != 0) pendingChildren += directoryDocId
             if (name != null) {
-                pendingDocuments +=
+                val documentDocId =
                     if (directoryDocId == TerminalDocumentsProvider.ROOT_ID) {
                         name
                     } else {
                         "$directoryDocId/$name"
                     }
+                if (pendingDocuments.size < MAX_PENDING_DOCUMENTS) {
+                    pendingDocuments += documentDocId
+                } else {
+                    // 超出窗口配额：折叠为目录列表通知，保证列表刷新且广播量有界。
+                    pendingChildren += directoryDocId
+                }
             }
             if (!flushScheduled) {
                 flushScheduled = true

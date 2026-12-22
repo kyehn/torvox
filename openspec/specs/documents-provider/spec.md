@@ -475,3 +475,25 @@ inode，站外目标 MUST NOT 被读进家目录。
 
 - **WHEN** 根目录里有用户自己的 `config.rollback`
 - **THEN** `queryChildDocuments` 与搜索 MUST 返回该条目
+
+### Requirement: 搜索遍历预算覆盖待遍历队列
+
+搜索 MUST 用流式目录枚举（`DirectoryStream`）按剩余预算入队，MUST NOT 为单个目录
+一次性列出全部条目再整体入队：仅限制「已出队」数量的预算挡不住单目录的百万级条目，
+会在入队时耗尽内存。已出队与待出队条目总数 MUST 不超过遍历上限，超限 MUST 标记
+截断并停止入队。
+
+#### Scenario: 单目录条目超过遍历预算
+
+- **WHEN** 家目录下一个目录含有的条目数超过搜索遍历上限
+- **THEN** 搜索 MUST 在预算处停止入队并记录截断，MUST NOT 把该目录的全部条目复制进待遍历队列
+
+### Requirement: 变更广播的待播报集合有界
+
+合并窗口内待广播的条目级通知 MUST 有上限；超过上限的条目事件 MUST 折叠为所在目录
+的列表通知，MUST NOT 无界累积待播报集合或逐条发起海量 Binder 广播。
+
+#### Scenario: 窗口内条目事件洪泛
+
+- **WHEN** 合并窗口内同一目录产生超过上限的条目事件
+- **THEN** 超出配额的条目 MUST NOT 各自广播，目录列表通知 MUST 照常发出以刷新客户端

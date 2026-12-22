@@ -608,13 +608,32 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                 if (canonical != rootPath && current.name.lowercase(Locale.ROOT).contains(needle)) {
                     queries.addDocRow(cursor, current, rootDir, columns)
                 }
-                val children = current.listFiles()
-                if (children == null) {
-                    // 列举失败不是「空目录」：这一支的条目搜不到，必须留证据，
-                    // 否则用户只看到「文件不存在」。
-                    LogUtil.warn(TAG, "querySearchDocuments: cannot list '${current.name}'; subtree skipped")
+                // 用 DirectoryStream 流式枚举并按剩余预算入队：`listFiles()` 会为
+                // 单目录一次性分配完整数组，且全量入队会让「按出队计」的遍历上限
+                // 挡不住单目录的百万级条目。预算覆盖已出队与待出队的总和。
+                val remainingBudget = MAX_SEARCH_VISITS - visits - pending.size
+                if (remainingBudget <= 0) {
+                    truncated = true
                 } else {
-                    children.forEach { pending.addLast(it) }
+                    try {
+                        Files.newDirectoryStream(current.toPath()).use { children ->
+                            for (child in children) {
+                                if (pending.size >= remainingBudget) {
+                                    truncated = true
+                                    break
+                                }
+                                pending.addLast(child.toFile())
+                            }
+                        }
+                    } catch (error: Exception) {
+                        // 列举失败不是「空目录」：这一支的条目搜不到，必须留证据，
+                        // 否则用户只看到「文件不存在」。
+                        LogUtil.warn(
+                            TAG,
+                            "querySearchDocuments: cannot list '${current.name}'; subtree skipped",
+                            error,
+                        )
+                    }
                 }
             } else if (current.name.lowercase(Locale.ROOT).contains(needle)) {
                 queries.addDocRow(cursor, current, rootDir, columns)

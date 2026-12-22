@@ -21,6 +21,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowCloseGuard
+import org.robolectric.shadows.ShadowLog
+import terminal.emulator.runtime.LogLevel
+import terminal.emulator.runtime.LogUtil
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
@@ -694,6 +697,30 @@ class DocumentsProviderTest {
             it.moveToFirst()
             val name = it.getString(it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME))
             assertEquals("MeetingNotes.txt", name)
+        }
+    }
+
+    @Test
+    fun querySearchDocuments_caps_pending_queue_for_huge_single_directory() {
+        val provider = ensureProvider()
+        val huge = java.io.File(rootDir(), "huge-budget-dir").apply { mkdirs() }
+        try {
+            repeat(20_001) { java.io.File(huge, "n$it").createNewFile() }
+            LogUtil.setLevel(LogLevel.DEBUG)
+            ShadowLog.clear()
+            try {
+                val cursor = requireNotNull(provider.querySearchDocuments("terminal_home", "no-such-match-zzz", null))
+                cursor.use { assertEquals(0, it.count) }
+                val logs = ShadowLog.getLogsForTag("TerminalDocumentsProvider")
+                assertTrue(
+                    "single directory exceeding the traversal budget must report truncation",
+                    logs.any { it.msg.contains("truncated") },
+                )
+            } finally {
+                LogUtil.setLevel(LogLevel.DEFAULT)
+            }
+        } finally {
+            huge.deleteRecursively()
         }
     }
 
