@@ -92,8 +92,17 @@ class SettingsRepositoryTest {
     fun `string setting round-trips`() = runTest {
         repository.appThemeMode.test {
             assertEquals(SettingsRepository.DEFAULT_FOLLOW_SYSTEM, awaitItem())
+            repository.setAppThemeMode("night")
+            assertEquals("night", awaitItem())
+        }
+    }
+
+    @Test
+    fun `unknown app theme mode normalizes to follow system`() = runTest {
+        repository.appThemeMode.test {
+            assertEquals(SettingsRepository.DEFAULT_FOLLOW_SYSTEM, awaitItem())
             repository.setAppThemeMode("dark")
-            assertEquals("dark", awaitItem())
+            assertEquals(SettingsRepository.DEFAULT_FOLLOW_SYSTEM, awaitItem())
         }
     }
 

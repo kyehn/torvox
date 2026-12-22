@@ -63,6 +63,12 @@ object AppThemeMode {
 
     /** 跟随系统日夜。 */
     const val FOLLOW_SYSTEM = "follow_system"
+
+    /** 落盘值归一：未知值按「跟随系统」处理，避免 UI 与配色分支各自漂移。 */
+    fun normalize(stored: String): String = when (stored) {
+        DAY, NIGHT, FOLLOW_SYSTEM -> stored
+        else -> FOLLOW_SYSTEM
+    }
 }
 
 /**
@@ -106,8 +112,9 @@ fun resolveTerminalThemeName(
 }
 
 /** 由应用主题模式设置解析应用的深色模式。 */
-fun resolveAppDarkMode(appThemeMode: String, systemDark: Boolean): Boolean = when (appThemeMode) {
-    AppThemeMode.NIGHT -> true
-    AppThemeMode.DAY -> false
-    else -> systemDark
-}
+fun resolveAppDarkMode(appThemeMode: String, systemDark: Boolean): Boolean =
+    when (AppThemeMode.normalize(appThemeMode)) {
+        AppThemeMode.NIGHT -> true
+        AppThemeMode.DAY -> false
+        else -> systemDark
+    }

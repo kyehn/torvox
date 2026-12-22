@@ -21,9 +21,10 @@ import terminal.emulator.theme.resolveAppDarkMode
 @ReadOnlyComposable
 fun resolveMaterialColorScheme(appThemeMode: String, systemDark: Boolean): ColorScheme {
     val context = LocalContext.current
-    val dark = resolveAppDarkMode(appThemeMode, systemDark)
+    val mode = AppThemeMode.normalize(appThemeMode)
+    val dark = resolveAppDarkMode(mode, systemDark)
     return when {
-        appThemeMode == AppThemeMode.FOLLOW_SYSTEM ->
+        mode == AppThemeMode.FOLLOW_SYSTEM ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
 
         dark -> darkColorScheme()

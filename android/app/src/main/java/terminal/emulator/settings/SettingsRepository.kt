@@ -286,7 +286,7 @@ constructor(
     val settings: Flow<SettingsState> =
         provider.dataStore.data.map { prefs ->
             SettingsState(
-                appThemeMode = prefs[Keys.APP_THEME_MODE] ?: DEFAULT_FOLLOW_SYSTEM,
+                appThemeMode = AppThemeMode.normalize(prefs[Keys.APP_THEME_MODE] ?: DEFAULT_FOLLOW_SYSTEM),
                 fontSize = prefs[Keys.FONT_SIZE] ?: defaultFontSize,
                 fontFamily = prefs[Keys.FONT_FAMILY] ?: "",
                 // 只有真正缺键时才查原生主题目录（elvis 右侧惰性求值）。
