@@ -250,8 +250,15 @@ internal class KittyCommandDispatcher(
         val hasMatch = payload.string("match") != null || payload.string("match_tab") != null
         var selected =
             when {
-                payload.boolean("self") == true -> sessions.filter { it.id == request.kittyWindowId }
+                payload.boolean("self") == true -> {
+                    val selfId = request.kittyWindowId ?: activeId
+                    sessions.filter { it.id == selfId }
+                }
+
+                payload.boolean("all") == true -> sessions
+
                 hasMatch -> filterByMatch(sessions, payload, ignore)
+
                 else -> sessions
             }
         if (payload.boolean("exclude_active") == true && activeId != null) {

@@ -86,6 +86,15 @@ class KittyRemoteCommandsTest {
         assertTrue(dispatch("ls", payload = """{"match":"cwd:/home"}""").let { lsIds(it) } == listOf(9L))
         assertTrue(dispatch("ls", payload = """{"match_tab":"title:^shell$"}""").let { lsIds(it) } == listOf(5L))
         assertTrue(dispatch("ls", payload = """{"self":true}""", windowId = 9L).let { lsIds(it) } == listOf(9L))
+        assertTrue(
+            "self 缺省来源窗口时回退活动会话",
+            dispatch("ls", payload = """{"self":true}""").let { lsIds(it) } == listOf(5L),
+        )
+        assertTrue(
+            "all 优先于 match",
+            dispatch("ls", payload = """{"all":true,"match":"id:999"}""").let { lsIds(it) } ==
+                listOf(5L, 9L),
+        )
         // 负数 id 与 kitty 一致：相对最大 id + 1 倒数（-1 是最大 id）。
         assertTrue(dispatch("ls", payload = """{"match":"id:-1"}""").let { lsIds(it) } == listOf(9L))
         assertTrue(
