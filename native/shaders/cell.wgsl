@@ -172,9 +172,10 @@ fn fs_main(
                     color = deco_color;
                 }
             } else if (f & 256u) != 0u {
-                // 双下划线：两条分开的细线，不再与单下划线重叠成一条粗线。
-                let line = deco_thickness * 0.35;
-                if abs(cell_uv.y - 0.86) < line || abs(cell_uv.y - 0.94) < line {
+                // 双下划线：两条分开的细线（82% 与 94%），每条至少半像素，
+                // 避免小字号下两条合并成一条粗带。
+                let line = max(deco_thickness * 0.35, 0.5 / max(quad_size.y, 1.0));
+                if abs(cell_uv.y - 0.82) < line || abs(cell_uv.y - 0.94) < line {
                     color = deco_color;
                 }
             } else if cell_uv.y > 1.0 - deco_thickness {
