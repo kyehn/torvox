@@ -154,14 +154,15 @@ internal fun parseXQueryColor(raw: String): Int? {
     val componentLength = colorChars / 3
     // 上游的 XQueryColor 记法每个分量 1..4 位十六进制。
     if (componentLength > 4) return null
-    val scale = 255.0 / ((1L shl (componentLength * 4)) - 1)
+    val max = (1L shl (componentLength * 4)) - 1
     val components = (0 until 3).map { index ->
         val start = skipInitial + index * (componentLength + skipBetween)
         text.substring(start, start + componentLength)
     }
     if (components.any { component -> component.any { it.digitToIntOrNull(16) == null } }) return null
-    val red = (components[0].toLong(16) * scale).toInt()
-    val green = (components[1].toLong(16) * scale).toInt()
-    val blue = (components[2].toLong(16) * scale).toInt()
+    fun scale(component: String): Int = ((component.toLong(16) * 255) / max).toInt()
+    val red = scale(components[0])
+    val green = scale(components[1])
+    val blue = scale(components[2])
     return (red shl 16) or (green shl 8) or blue
 }
