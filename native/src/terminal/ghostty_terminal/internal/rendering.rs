@@ -192,8 +192,15 @@ impl super::GhosttyTerminal {
             }
 
             // 行级选区范围（无选区时为 None）：每行一次 FFI，避免逐单元格查询。
+            // 读失败按「无选区」作答但必须出声：静默会让该行反白整行消失而无处可查。
             let row_selection = if selection_active {
-                row.selection().ok().flatten()
+                match row.selection() {
+                    Ok(selection) => selection,
+                    Err(error) => {
+                        log::warn!("build_cell_data: row selection query failed: {error}");
+                        None
+                    }
+                }
             } else {
                 None
             };
