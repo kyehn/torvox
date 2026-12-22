@@ -119,6 +119,26 @@ class KittyRemoteCommandsTest {
 
         val ignored = dispatch("get-colors", payload = """{"match":"id:999","ignore_no_match":true}""")
         assertTrue(ignored.ok())
+        assertEquals("", ignored.getValue("data").jsonPrimitive.content)
+        assertTrue("空匹配不得回退到活动会话", host.colorRequests.isEmpty())
+
+        val excluded = dispatch(
+            "get-colors",
+            payload = """{"match":"id:5","exclude_active":true,"ignore_no_match":true}""",
+        )
+        assertTrue(excluded.ok())
+        assertEquals("", excluded.getValue("data").jsonPrimitive.content)
+        assertTrue("exclude_active 排除后为空不得回退到活动会话", host.colorRequests.isEmpty())
+    }
+
+    @Test
+    fun `get-colors defaults to the active session`() = runTest {
+        host.colorLines = "background #101010"
+
+        val response = dispatch("get-colors")
+
+        assertEquals(host.colorLines, response.getValue("data").jsonPrimitive.content)
+        assertEquals(listOf(5L), host.colorTargets)
         assertEquals(listOf(false), host.colorRequests)
     }
 

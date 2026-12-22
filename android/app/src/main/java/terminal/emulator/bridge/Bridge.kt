@@ -894,6 +894,10 @@ class Bridge(private val config: TerminalConfig) {
     /** 当前终端调色板（kitty `get-colors` 行格式）；查询失败时为 null。 */
     fun terminalColors(): String? = onQuery("terminalColors", null) { NativeBridge.getTerminalColors(sessionId) }
 
+    /** 配置调色板（忽略运行期 OSC 4/10/11 覆写）；查询失败时为 null。 */
+    fun configuredTerminalColors(): String? =
+        onQuery("configuredTerminalColors", null) { NativeBridge.getConfiguredTerminalColors(sessionId) }
+
     /** 备用屏文本（回滚区或视口）；备用屏未激活时为 null。 */
     fun alternateText(scrollbackOnly: Boolean): String? =
         onQuery("alternateText", null) { NativeBridge.getAlternateText(sessionId, scrollbackOnly) }

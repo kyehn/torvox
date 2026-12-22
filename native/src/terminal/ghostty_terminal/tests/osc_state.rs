@@ -137,3 +137,32 @@ fn colors_query_reports_the_effective_palette() {
         "256 色全量输出，客户端据同名键读取"
     );
 }
+
+/// `get-colors --configured` 取配置调色板：忽略运行期 OSC 4/10/11 覆写。
+#[test]
+fn configured_colors_ignore_runtime_osc_overrides() {
+    let mut terminal_under_test = terminal();
+    let configured_before = terminal_under_test
+        .configured_colors()
+        .expect("configured colors query must answer");
+    let _ = query(&mut terminal_under_test, b"\x1b]11;#123456\x07");
+    let _ = query(&mut terminal_under_test, b"\x1b]4;1;#abcdef\x07");
+    let effective = terminal_under_test
+        .colors()
+        .expect("effective colors query must answer");
+    assert!(
+        effective.lines().any(|line| line == "background #123456"),
+        "OSC 11 覆写必须反映在实际调色板: {effective:?}"
+    );
+    assert!(
+        effective.lines().any(|line| line == "color1 #abcdef"),
+        "OSC 4 覆写必须反映在实际调色板: {effective:?}"
+    );
+    let configured_after = terminal_under_test
+        .configured_colors()
+        .expect("configured colors query must answer");
+    assert_eq!(
+        configured_before, configured_after,
+        "configured=true 必须忽略运行期 OSC 覆写"
+    );
+}

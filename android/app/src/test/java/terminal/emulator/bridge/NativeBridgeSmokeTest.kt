@@ -103,6 +103,17 @@ class NativeBridgeSmokeTest {
     }
 
     @Test
+    fun `getConfiguredTerminalColors reports the configured palette`() {
+        withSession { sessionId ->
+            val colors = requireNotNull(NativeBridge.getConfiguredTerminalColors(sessionId)) {
+                "configured terminal colors must be reported for a live session"
+            }
+            assertTrue("background line expected in $colors", colors.contains("background #"))
+            assertEquals(256, colors.lines().count { it.startsWith("color") })
+        }
+    }
+
+    @Test
     fun `initSession spawns a session and destroySession removes it`() {
         val before = NativeBridge.listSessions().size
         withSession { sessionId ->

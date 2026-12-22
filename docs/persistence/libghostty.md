@@ -53,10 +53,10 @@
 
 ### 2.1 终端与输出
 
-- `Terminal::{new, vt_write, resize, reset, rows, cols, total_rows, scrollback_rows, cursor_x, cursor_y, title, active_screen, is_cursor_visible, is_mouse_tracking, scrollbar, mode, set_mode, set_default_fg_color, set_default_bg_color, set_default_cursor_color, set_default_color_palette, default_color_palette, color_palette, set_default_cursor_style, set_scrollback_max_lines, set_scrollback_max_bytes, scroll_viewport, grid_ref, point_from_grid_ref, kitty_graphics, set_selection, selection, on_pty_write, on_bell, on_desktop_notification, on_clipboard_write, on_size}`。
+- `Terminal::{new, vt_write, resize, reset, rows, cols, total_rows, scrollback_rows, cursor_x, cursor_y, title, active_screen, is_cursor_visible, is_mouse_tracking, scrollbar, mode, set_mode, default_fg_color, set_default_fg_color, default_bg_color, set_default_bg_color, default_cursor_color, set_default_cursor_color, set_default_color_palette, default_color_palette, color_palette, set_default_cursor_style, set_scrollback_max_lines, set_scrollback_max_bytes, scroll_viewport, grid_ref, point_from_grid_ref, kitty_graphics, set_selection, selection, on_pty_write, on_bell, on_desktop_notification, on_clipboard_write, on_size}`。
 - `terminal::{ScrollViewport, CursorStyle}`（滚动 Top/Bottom/Delta 与主题光标 Block/Bar/Underline）、`mode::{Mode, Kind}`（模式位查询/设置，含 `BRACKETED_PASTE`/`FOCUS_EVENT`/`SYNC_OUTPUT`/`COLOR_SCHEME_REPORT`；`Mode::new`/`Kind::Dec` 仅测试使用）、`report::SizeReportSize`（`on_size` 回调回答 XTWINOPS）。
 - 剪贴板回调：`effect::ClipboardWrite` 及其 `location()`/`contents()`/`reply()` 方法、`effect::ClipboardLocation::{Standard, Primary, Selection}`、`effect::ClipboardWriteError::Busy`（通道满时回 `Err`，不静默）。`ClipboardContent`/`ClipboardContents` 两种类型不具名出现（contents 迭代产物直接按字段读 `mime`/`data`）。
-- 默认色与光标：`set_default_fg_color`/`set_default_bg_color`（主题推送；上游不处理 OSC 10/11 默认色，调色板覆盖 OSC 4 由上游处理）、`set_default_cursor_color`/`set_default_cursor_style`、`set_default_color_palette`/`default_color_palette`/`color_palette`。
+- 默认色与光标：`set_default_fg_color`/`set_default_bg_color`（主题推送；上游不处理 OSC 10/11 默认色，调色板覆盖 OSC 4 由上游处理）、`set_default_cursor_color`/`set_default_cursor_style`、`set_default_color_palette`/`default_color_palette`/`color_palette`。`default_fg_color`/`default_bg_color`/`default_cursor_color`/`default_color_palette` 用于 kitty `get-colors --configured`，跳过运行期 OSC 覆写。
 
 ### 2.2 渲染快照与单元提取
 

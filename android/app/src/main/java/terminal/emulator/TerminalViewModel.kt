@@ -1572,11 +1572,13 @@ constructor(
         }
 
         override fun colors(sessionId: Long?, configured: Boolean): String {
-            // 配置色与当前色同源：应用只有主题 + colors.properties 覆盖这一份调色板，
-            // 运行期 OSC 4/10/11 的改写体现在对应会话的当前色里。
+            // configured=true 取上游终端默认色（主题 + colors.properties），忽略 OSC 4/10/11
+            // 覆写；所有会话同源，故只需任意一个存活会话作查询载体。
             val target = sessionId?.let { runtime.kittySessionId(it) } ?: runtime.state.value.activeSessionId
             val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("没有活动会话")
-            return bridge.terminalColors() ?: throw KittyRemoteException("无法读取会话 $target 的调色板")
+            val colors =
+                if (configured) bridge.configuredTerminalColors() else bridge.terminalColors()
+            return colors ?: throw KittyRemoteException("无法读取会话 $target 的调色板")
         }
     }
 

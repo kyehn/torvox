@@ -420,8 +420,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_session
 
 /// 返回当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）。
 ///
-/// 色值来自渲染快照：主题与 `colors.properties` 覆盖由上游合并，Kotlin 侧不持有副本。
-/// 会话不存在或查询失败时返回 null。
+/// 色值来自渲染快照：主题与 `colors.properties` 覆盖由上游合并，运行期 OSC
+/// 4/10/11 覆写也已生效。会话不存在或查询失败时返回 null。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerminalColors<
     'local,
@@ -432,6 +432,21 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         query_text_or_null(env, session_id, GhosttyTerminal::colors_on)
+    })
+}
+
+/// 返回配置调色板（kitty `get-colors --configured` 的 `key #rrggbb` 行格式），
+/// 忽略运行期 OSC 4/10/11 覆写。会话不存在或查询失败时返回 null。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getConfiguredTerminalColors<
+    'local,
+>(
+    mut unowned_env: EnvUnowned<'local>,
+    _class: JClass<'local>,
+    session_id: jlong,
+) -> jstring {
+    jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        query_text_or_null(env, session_id, GhosttyTerminal::configured_colors_on)
     })
 }
 

@@ -167,6 +167,8 @@ pub enum Query {
     /// 当前终端调色板（主题与 `colors.properties` 覆盖合并后的实际颜色），
     /// 按 kitty `get-colors` 的 `key #rrggbb` 行格式返回；查询失败时为 None。
     GetColors(Sender<Option<String>>),
+    /// 配置调色板（忽略运行期 OSC 4/10/11 覆写），格式同 [`Query::GetColors`]。
+    GetConfiguredColors(Sender<Option<String>>),
     /// 读取视口内的全部文本。
     ReadVisibleText(Sender<String>),
     /// 备用屏文本：`scrollback_only` 为假取可见视口、为真取回滚区。

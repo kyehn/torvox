@@ -319,6 +319,7 @@ class KittyEndToEndInstrumentedTest {
             val secondWindow =
                 viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == second }?.windowId
                     ?: error("会话 $second 没有 kitty 窗口 id")
+            val configuredBefore = configuredColors()
             writeText(firstWindow, "printf '\\033]4;1;#ff0000\\007'\n")
             writeText(secondWindow, "printf '\\033]4;1;#00ff00\\007'\n")
             assertTrue(
@@ -327,6 +328,11 @@ class KittyEndToEndInstrumentedTest {
                     colorsOf(firstWindow).contains("color1 #ff0000") &&
                         colorsOf(secondWindow).contains("color1 #00ff00")
                 } != null,
+            )
+            assertEquals(
+                "configured=true 必须忽略运行期 OSC 4 覆写",
+                configuredBefore,
+                configuredColors(),
             )
         } finally {
             runBlocking {
@@ -419,6 +425,11 @@ class KittyEndToEndInstrumentedTest {
             ?.jsonPrimitive
             ?.content
             .orEmpty()
+
+    private fun configuredColors(): String = request("""{"cmd":"get-colors","payload":{"configured":true}}""")["data"]
+        ?.jsonPrimitive
+        ?.content
+        .orEmpty()
 
     private fun writeText(windowId: Long, command: String) {
         sendWithoutResponse(

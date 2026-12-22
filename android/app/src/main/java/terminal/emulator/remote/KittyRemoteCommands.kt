@@ -565,16 +565,21 @@ internal class KittyCommandDispatcher(
         // kitty 取**第一个**匹配窗口的当前颜色（rc/get_colors.py 的 windows[0]）：
         // OSC 4/10/11 的运行期改写只作用于该会话，不能拿活动会话的调色板顶替。
         // configured=true 时 kitty 忽略窗口，只回配置色；没有显式选择器时按活动会话。
-        val target =
+        // 显式选择器匹配为空（仅 ignore_no_match=true 会走到这里）必须返回空数据，
+        // 不能回退到活动会话——exclude_active 排除活动会话时同样如此。
+        val data =
             when {
-                configured -> null
-                hasExplicitSelection(payload) -> targetSessions(request).firstOrNull()?.id
-                else -> host.activeSessionId()
+                configured -> host.colors(null, true)
+
+                hasExplicitSelection(payload) ->
+                    targetSessions(request).firstOrNull()?.let { host.colors(it.id, false) } ?: ""
+
+                else -> host.colors(host.activeSessionId(), false)
             }
         // 官方客户端的 get-colors 响应把整段 `key #rrggbb` 文本放在 `data` 里原样打印。
         return buildJsonObject {
             put("ok", true)
-            put("data", host.colors(target, configured))
+            put("data", data)
         }
     }
 

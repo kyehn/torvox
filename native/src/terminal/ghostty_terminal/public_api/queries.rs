@@ -168,6 +168,21 @@ impl GhosttyTerminal {
         Self::query_on(query_tx, Query::GetColors, None, "colors")
     }
 
+    /// 配置调色板（忽略运行期 OSC 4/10/11 覆写），格式同 [`Self::colors`]。
+    pub fn configured_colors(&self) -> Option<String> {
+        Self::configured_colors_on(&self.query_tx)
+    }
+
+    /// [`Self::configured_colors`] 的通道外置版。
+    pub(crate) fn configured_colors_on(query_tx: &Sender<Query>) -> Option<String> {
+        Self::query_on(
+            query_tx,
+            Query::GetConfiguredColors,
+            None,
+            "configured_colors",
+        )
+    }
+
     /// 备用屏文本：`scrollback_only` 为真取回滚区，否则取可见视口。
     /// 备用屏未激活时为 None（上游只寻址活动屏）。
     pub fn alternate_text(&self, scrollback_only: bool) -> Option<String> {

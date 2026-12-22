@@ -112,15 +112,26 @@ impl super::GhosttyTerminal {
             }
             Query::GetColors(tx) => {
                 // 与 RenderCursor 同理：只更新渲染快照读调色板，不构建单元格数据。
-                // 快照里的颜色是主题与 colors.properties 覆盖合并后的**实际**调色板，
-                // Kotlin 侧不持有主题色副本。
+                // 快照里的颜色是主题与 colors.properties 覆盖合并后、再叠加 OSC
+                // 4/10/11 的运行期实际调色板。
                 let (render_state, _, _, _, _) = extractors.parts();
                 let colors = render_state
                     .update(terminal)
                     .ok()
                     .and_then(|snapshot| snapshot.colors().ok())
-                    .map(format_kitty_colors);
+                    .map(|colors| {
+                        format_kitty_colors(
+                            colors.background,
+                            colors.foreground,
+                            colors.cursor,
+                            &colors.palette,
+                        )
+                    });
                 try_send(&tx, colors, "get colors response send failed");
+            }
+            Query::GetConfiguredColors(tx) => {
+                let colors = configured_colors_impl(terminal);
+                try_send(&tx, colors, "get configured colors response send failed");
             }
             Query::RenderCursor(tx) => {
                 // 只更新快照取光标视口，**不**走 build_cell_data：本查询要的只是
@@ -574,19 +585,67 @@ impl super::GhosttyTerminal {
     }
 }
 
-/// 把渲染快照的调色板格式化为 kitty `get-colors` 的行格式（`key #rrggbb`）。
+/// 配置调色板：取上游终端默认色与默认 256 色盘（忽略 OSC 4/10/11 覆写）。
+fn configured_colors_impl(terminal: &Terminal<'_>) -> Option<String> {
+    let background = match terminal.default_bg_color() {
+        Ok(Some(color)) => color,
+        Ok(None) => {
+            log::error!("ghostty_terminal: default background color is unset");
+            return None;
+        }
+        Err(error) => {
+            log::error!("ghostty_terminal: default background color query failed: {error}");
+            return None;
+        }
+    };
+    let foreground = match terminal.default_fg_color() {
+        Ok(Some(color)) => color,
+        Ok(None) => {
+            log::error!("ghostty_terminal: default foreground color is unset");
+            return None;
+        }
+        Err(error) => {
+            log::error!("ghostty_terminal: default foreground color query failed: {error}");
+            return None;
+        }
+    };
+    let cursor = match terminal.default_cursor_color() {
+        Ok(cursor) => cursor,
+        Err(error) => {
+            log::error!("ghostty_terminal: default cursor color query failed: {error}");
+            return None;
+        }
+    };
+    let palette = match terminal.default_color_palette() {
+        Ok(palette) => palette,
+        Err(error) => {
+            log::error!("ghostty_terminal: default color palette query failed: {error}");
+            return None;
+        }
+    };
+    Some(format_kitty_colors(
+        background, foreground, cursor, &palette.0,
+    ))
+}
+
+/// 把调色板格式化为 kitty `get-colors` 的行格式（`key #rrggbb`）。
 ///
 /// 256 色全量输出：客户端按同名键读取，缺项会被当成未设置。
-fn format_kitty_colors(colors: libghostty_vt::render::Colors) -> String {
+fn format_kitty_colors(
+    background: libghostty_vt::color::Rgb,
+    foreground: libghostty_vt::color::Rgb,
+    cursor: Option<libghostty_vt::color::Rgb>,
+    palette: &[libghostty_vt::color::Rgb; 256],
+) -> String {
     let line = |key: &str, color: libghostty_vt::color::Rgb| {
         format!("{key} #{:02x}{:02x}{:02x}\n", color.r, color.g, color.b)
     };
-    let mut out = line("background", colors.background);
-    out.push_str(&line("foreground", colors.foreground));
-    if let Some(cursor) = colors.cursor {
+    let mut out = line("background", background);
+    out.push_str(&line("foreground", foreground));
+    if let Some(cursor) = cursor {
         out.push_str(&line("cursor", cursor));
     }
-    for (index, color) in colors.palette.iter().enumerate() {
+    for (index, color) in palette.iter().enumerate() {
         out.push_str(&line(&format!("color{index}"), *color));
     }
     out
