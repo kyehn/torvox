@@ -773,3 +773,15 @@ TTC 面索引无法指定时 MUST 记录错误，MUST NOT 误选首面。补充�
 
 - **WHEN** 主字体族与区域族声明了同一个字体文件
 - **THEN** 该文件在渲染字体库中只装入一次
+
+### Requirement: 单元格度量落在整数物理像素
+
+`cell_metrics` 返回的格宽与行高 MUST 使 `尺寸 × raster_scale` 落在整数物理像素上：
+布局按物理像素铺列，小数格宽会让第 N 列的采样相位随 N 漂移（字形边缘发虚、相邻格
+底色出现接缝）。取整 MUST 在物理尺度上做再除回逻辑尺度，MUST NOT 改动布局、PTY
+winsize 与 `fontInfo` 使用的逻辑口径。
+
+#### Scenario: 非整数逻辑格宽按物理像素取整
+
+- **WHEN** 逻辑格宽乘光栅缩放为 13.4 物理像素
+- **THEN** `cell_metrics` 返回 13.0 / raster_scale，列起点逐列对齐整物理像素
