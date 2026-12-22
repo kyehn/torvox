@@ -52,6 +52,18 @@ class ClipboardAccessTest {
     }
 
     @Test
+    @SuppressLint("DeprecatedCall")
+    fun `written clip is marked sensitive so the system hides its preview`() {
+        access.setClipboardText("secret-token")
+        val manager = ApplicationProvider.getApplicationContext<Context>()
+            .getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val sensitive =
+            manager.primaryClip?.description?.extras
+                ?.getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE)
+        assertEquals(true, sensitive)
+    }
+
+    @Test
     fun `empty clipboard reads as empty not failure`() {
         val result = access.clipboardText()
         assertTrue("空剪贴板不是读取失败", result.isSuccess)

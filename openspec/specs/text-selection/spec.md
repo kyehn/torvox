@@ -492,3 +492,14 @@ MUST NOT 用行列各自取极值得到的**包围盒角点**——原生按线�
 
 - **WHEN** 选中整个网格（从绝对行 0 到网格末行）
 - **THEN** 端点行号为 0 与 `回滚长度 + 网格行数 - 1`，MUST NOT 因视口滚动而被改写
+
+### Requirement: 写入剪贴板的内容标记为敏感
+
+终端选区复制与 OSC 52 写入 MUST 在 `ClipDescription` 的 extras 中设置
+`ClipDescription.EXTRA_IS_SENSITIVE`，使 Android 13+ 的剪贴板浮层不显示明文预览：
+终端内容可能是口令或令牌。旧版系统忽略该 extra。
+
+#### Scenario: 复制或 OSC 52 写入后系统不预览明文
+
+- **WHEN** 用户复制选区或远端经 OSC 52 写入剪贴板
+- **THEN** 写入的 `ClipData` 描述 extras 中 `EXTRA_IS_SENSITIVE` 为真

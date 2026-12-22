@@ -6,6 +6,7 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.PersistableBundle
 import terminal.emulator.util.runCatchingCancellable
 
 /**
@@ -58,7 +59,14 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
         // 若向上抛，渲染循环的外层 catch 会把它记成「pollAll failed」并把同帧
         // 后续的剪贴板读取应答一并丢弃——那才是真损失。
         try {
-            clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+            val clip = ClipData.newPlainText(label, text)
+            // 终端内容可能含口令、令牌等敏感信息：标记敏感使 Android 13+ 的剪贴板浮层
+            // 不显示明文预览。旧版系统忽略该 extra，无副作用。
+            clip.description.extras =
+                PersistableBundle().apply {
+                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                }
+            clipboard.setPrimaryClip(clip)
         } catch (exception: Exception) {
             // 只记异常类名：异常消息可能嵌入剪贴板文本。
             LogUtil.error(tag, "剪贴板写入失败: ${exception.javaClass.simpleName}")
