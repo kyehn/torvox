@@ -719,6 +719,8 @@ internal class KittyCommandDispatcher(
                 "stdin_source" to "none",
                 "logo_alpha" to "-1",
                 "os_window_state" to "normal",
+                // 上游 launch 默认不捕获输出；Go 客户端 omitempty 不省略，必发。
+                "capture_output" to "none",
             )
     }
 }

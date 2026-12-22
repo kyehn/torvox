@@ -184,7 +184,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: launch 的未支持字段
 
-`launch`／`new-window` 中未实现的字段 MUST 明确拒绝，MUST NOT 静默忽略。官方客户端总会发送的字段（`type`、`dock_edge`、`dock_size`、`location`、`stdin_source`、`logo_alpha`、`os_window_state`，`new-window` 另有 `window_type`）在其默认值时不请求额外行为，MUST 放行；非默认值（如 `hold=true`、`stdin_source=@screen`、`type=tab`、`location=vsplit`）MUST 返回 `ok=false`。
+`launch`／`new-window` 中未实现的字段 MUST 明确拒绝，MUST NOT 静默忽略。官方客户端总会发送的字段（`type`、`dock_edge`、`dock_size`、`location`、`stdin_source`、`logo_alpha`、`os_window_state`、`capture_output`，`new-window` 另有 `window_type`）在其默认值时不请求额外行为，MUST 放行；非默认值（如 `hold=true`、`stdin_source=@screen`、`type=tab`、`location=vsplit`、`capture_output=ansi`）MUST 返回 `ok=false`。
 
 #### Scenario: 请求无法兑现的字段
 

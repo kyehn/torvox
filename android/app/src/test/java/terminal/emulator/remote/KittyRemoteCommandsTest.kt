@@ -516,10 +516,14 @@ class KittyRemoteCommandsTest {
                 "launch",
                 payload =
                 """{"type":"window","dock_edge":"bottom","dock_size":"1","location":"default",""" +
-                    """"stdin_source":"none","logo_alpha":-1,"os_window_state":"normal"}""",
+                    """"stdin_source":"none","logo_alpha":-1,"os_window_state":"normal",""" +
+                    """"capture_output":"none"}""",
             )
 
         assertTrue(response.ok())
+        val captured = dispatch("launch", payload = """{"capture_output":"ansi"}""")
+        assertFalse("无法兑现的输出捕获必须明确拒绝", captured.ok())
+        assertTrue(captured.error().contains("capture_output"))
     }
 
     @Test

@@ -1574,7 +1574,19 @@ constructor(
         override fun colors(sessionId: Long?, configured: Boolean): String {
             // configured=true 取上游终端默认色（主题 + colors.properties），忽略 OSC 4/10/11
             // 覆写；所有会话同源，故只需任意一个存活会话作查询载体。
-            val target = sessionId?.let { runtime.kittySessionId(it) } ?: runtime.state.value.activeSessionId
+            val target =
+                when {
+                    // 显式指定却已失效时报错：静默回退活动会话会把别的会话调色板当成它的。
+                    sessionId != null ->
+                        runtime.kittySessionId(sessionId)
+                            ?: throw KittyRemoteException("会话不存在: $sessionId")
+                    // 配置色与窗口无关：没有活动会话时任取一个存活会话。
+                    configured ->
+                        runtime.state.value.activeSessionId.takeIf { it != 0L }
+                            ?: runtime.state.value.sessionIds.firstOrNull()
+                            ?: throw KittyRemoteException("没有可用的会话")
+                    else -> runtime.state.value.activeSessionId
+                }
             val bridge = runtime.bridgeFor(target) ?: throw KittyRemoteException("没有活动会话")
             val colors =
                 if (configured) bridge.configuredTerminalColors() else bridge.terminalColors()
