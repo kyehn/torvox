@@ -106,7 +106,9 @@ fn fs_main(
         let in_glyph = all(glyph_px >= vec2<f32>(0.0)) && all(glyph_px < glyph_size_px);
         if in_glyph {
             let corrected_uv = uv_offset + glyph_px / uniforms.atlas_size;
-            let texel = textureSample(atlas_texture, atlas_sampler, corrected_uv);
+            // 显式 LOD 0：这里处于按片元位置分支的非一致控制流中，WGSL 不允许
+            // 隐式求导的 textureSample；图集没有 mip 链，取 0 级与采样完全等价。
+            let texel = textureSampleLevel(atlas_texture, atlas_sampler, corrected_uv, 0.0);
             if color_bitmap {
                 // 彩色位图带独立 RGBA，不能用终端前景色替换 RGB。
                 // 预乘像素（COLR）RGB 已乘过 alpha，直接作墨迹；非预乘（CBDT/CBLC）
