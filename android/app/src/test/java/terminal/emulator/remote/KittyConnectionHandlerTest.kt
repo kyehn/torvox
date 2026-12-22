@@ -1,10 +1,13 @@
 package terminal.emulator.remote
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -139,9 +142,8 @@ class KittyConnectionHandlerTest {
         assertTrue(response.getValue("error").jsonPrimitive.content.contains("IllegalStateException"))
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `an async request does not block later requests on the same connection`() = runTest {
+    fun `an async request does not block later requests on the same connection`() = runBlocking {
         val gate = CompletableDeferred<KittyLaunchOutcome>()
         val gatedHost =
             object : KittyRemoteHost by host {
@@ -156,30 +158,97 @@ class KittyConnectionHandlerTest {
                 ): KittyLaunchOutcome = gate.await()
             }
         val output = ByteArrayOutputStream()
+        val input =
+            FrameThenBlockInputStream(
+                frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}""") +
+                    frame("""{"cmd":"ls"}"""),
+            )
         val serveJob =
-            launch {
-                KittyConnectionHandler(KittyCommandDispatcher(gatedHost)).serve(
-                    ByteArrayInputStream(
-                        frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}""") +
-                            frame("""{"cmd":"ls"}"""),
-                    ),
-                    output,
-                )
+            launch(Dispatchers.Default) {
+                KittyConnectionHandler(KittyCommandDispatcher(gatedHost)).serve(input, output)
             }
-        advanceUntilIdle()
+        try {
+            withTimeout(5_000) { input.waiting.await() }
 
-        // 等待子进程的 launch 尚未响应，其后的 ls 已经回写。
-        val beforeRelease = decode(output)
-        assertEquals(1, beforeRelease.size)
-        assertTrue(beforeRelease.single().ok())
+            // 等待子进程的 launch 尚未响应，其后的 ls 已经回写。
+            val beforeRelease = decode(output)
+            assertEquals(1, beforeRelease.size)
+            assertTrue(beforeRelease.single().ok())
 
-        gate.complete(KittyLaunchOutcome.Exited(5))
-        advanceUntilIdle()
-        serveJob.join()
-        val after = decode(output)
-        assertEquals(2, after.size)
-        assertEquals("5", after[1].getValue("data").jsonPrimitive.content)
-        assertEquals("abc", after[1].getValue("async").jsonPrimitive.content)
+            gate.complete(KittyLaunchOutcome.Exited(5))
+            withTimeout(5_000) {
+                while (decode(output).size < 2) delay(10)
+            }
+            input.release.complete(Unit)
+            withTimeout(5_000) { serveJob.join() }
+            val after = decode(output)
+            assertEquals(2, after.size)
+            assertEquals("5", after[1].getValue("data").jsonPrimitive.content)
+            assertEquals("abc", after[1].getValue("async").jsonPrimitive.content)
+        } finally {
+            input.release.complete(Unit)
+            serveJob.cancel()
+        }
+    }
+
+    @Test
+    fun `client disconnect cancels outstanding async requests and closes the connection`() = runBlocking {
+        val entered = CompletableDeferred<Unit>()
+        val releaseRead = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+        val hangingHost =
+            object : KittyRemoteHost by host {
+                override suspend fun launch(
+                    args: List<String>,
+                    cwd: String?,
+                    env: Map<String, String>,
+                    windowTitle: String?,
+                    tabTitle: String?,
+                    keepFocus: Boolean,
+                    waitForChildExit: Boolean,
+                ): KittyLaunchOutcome {
+                    entered.complete(Unit)
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        cancelled.complete(Unit)
+                    }
+                }
+            }
+        val request =
+            frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}""")
+        val input =
+            object : InputStream() {
+                private var sent = false
+
+                override fun read(): Int = error("unused")
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                    if (!sent) {
+                        check(length >= request.size)
+                        request.copyInto(buffer, offset)
+                        sent = true
+                        return request.size
+                    }
+                    runBlocking { releaseRead.await() }
+                    return -1
+                }
+            }
+        val output = ByteArrayOutputStream()
+        val serveJob =
+            launch(Dispatchers.Default) {
+                KittyConnectionHandler(KittyCommandDispatcher(hangingHost)).serve(input, output)
+            }
+        try {
+            withTimeout(5_000) { entered.await() }
+            releaseRead.complete(Unit)
+            withTimeout(5_000) { serveJob.join() }
+            withTimeout(5_000) { cancelled.await() }
+            assertEquals(0, decode(output).size)
+        } finally {
+            releaseRead.complete(Unit)
+            serveJob.cancel()
+        }
     }
 
     @Test
@@ -205,6 +274,27 @@ class KittyConnectionHandlerTest {
     private fun decode(output: ByteArrayOutputStream): List<JsonObject> = KittyProtocol.Decoder()
         .accept(output.toByteArray())
         .map { Json.parseToJsonElement(it.decodeToString()).jsonObject }
+
+    /** 交付全部字节后保持连接打开（阻塞读）直到测试释放，模拟等待异步响应的客户端。 */
+    private class FrameThenBlockInputStream(private val data: ByteArray) : InputStream() {
+        private var position = 0
+        val waiting = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+
+        override fun read(): Int = if (position >= data.size) -1 else data[position++].toInt() and 0xFF
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position < data.size) {
+                val count = minOf(length, data.size - position)
+                data.copyInto(buffer, offset, position, position + count)
+                position += count
+                return count
+            }
+            waiting.complete(Unit)
+            runBlocking { release.await() }
+            return -1
+        }
+    }
 
     /** 每次 read 最多返回 [chunk] 字节，用来精确复现半包边界。 */
     private class ChunkedInputStream(private val data: ByteArray, private val chunk: Int) : InputStream() {

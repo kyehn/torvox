@@ -2,6 +2,7 @@ package terminal.emulator.remote
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -12,6 +13,7 @@ import terminal.emulator.runtime.LogUtil
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import kotlin.coroutines.coroutineContext
 
 /**
  * 单条远程控制连接的请求循环：切帧（半包/粘包）、解析、分发、回写。
@@ -25,27 +27,36 @@ import java.io.OutputStream
  */
 internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispatcher) {
     suspend fun serve(input: InputStream, output: OutputStream) {
-        coroutineScope {
-            val writeLock = Mutex()
-            val decoder = KittyProtocol.Decoder()
-            val buffer = ByteArray(READ_BUFFER_SIZE)
-            while (true) {
-                val read =
-                    try {
-                        input.read(buffer)
-                    } catch (error: IOException) {
-                        LogUtil.warn(TAG, "request read failed: ${error.javaClass.simpleName}")
+        // 异步请求挂在独立的 SupervisorJob 下，不进入本连接的 coroutineScope：
+        // 否则客户端断开（读循环结束）时 coroutineScope 会等待仍在运行的长任务
+        // （如 launch --wait-for-child-to-exit），socket 与连接槽永不释放。
+        val asyncJob = SupervisorJob()
+        val asyncScope = CoroutineScope(coroutineContext + asyncJob)
+        try {
+            coroutineScope {
+                val writeLock = Mutex()
+                val decoder = KittyProtocol.Decoder()
+                val buffer = ByteArray(READ_BUFFER_SIZE)
+                while (true) {
+                    val read =
+                        try {
+                            input.read(buffer)
+                        } catch (error: IOException) {
+                            LogUtil.warn(TAG, "request read failed: ${error.javaClass.simpleName}")
+                            return@coroutineScope
+                        }
+                    if (read < 0) return@coroutineScope
+                    for (frame in decoder.accept(buffer.copyOf(read))) {
+                        handleFrame(frame, output, writeLock, asyncScope)
+                    }
+                    if (decoder.overflow) {
+                        writeLock.withLock { writeResponse(output, kittyErrorResponse("请求超过大小上限")) }
                         return@coroutineScope
                     }
-                if (read < 0) return@coroutineScope
-                for (frame in decoder.accept(buffer.copyOf(read))) {
-                    handleFrame(frame, output, writeLock, this)
-                }
-                if (decoder.overflow) {
-                    writeLock.withLock { writeResponse(output, kittyErrorResponse("请求超过大小上限")) }
-                    return@coroutineScope
                 }
             }
+        } finally {
+            asyncJob.cancel()
         }
     }
 
