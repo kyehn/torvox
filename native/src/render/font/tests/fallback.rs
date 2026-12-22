@@ -658,6 +658,25 @@ fn atlas_defrag_recovers_from_full_atlas() {
     );
 }
 
+/// 重入的重建必须被跳过：重建过程中再次分配失败时，嵌套重建只会重复工作并
+/// 可能递归到缓存字形数那么深。
+#[test]
+fn reentrant_atlas_rebuild_is_skipped() {
+    let mut pipeline = FontPipeline::new(64, 64, 14.0);
+    assert!(pipeline.glyph_information('A').is_some());
+    let generation = pipeline.atlas_generation();
+
+    pipeline.rebuilding_atlas.set(true);
+    pipeline.rebuild_atlas();
+    pipeline.rebuilding_atlas.set(false);
+
+    assert_eq!(
+        generation,
+        pipeline.atlas_generation(),
+        "重入的重建必须直接返回，不得重置图集或推进代际"
+    );
+}
+
 /// 回归钉：全库扫描的结论必须被记住——同一个码位只扫一次全库。
 ///
 /// `find_glyph_anywhere` 要遍历 fontdb 全部 face 并逐个 `with_face_data` 重建

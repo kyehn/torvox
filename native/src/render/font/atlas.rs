@@ -321,6 +321,12 @@ impl FontPipeline {
     }
 
     pub(super) fn rebuild_atlas(&mut self) {
+        // 重入闸门：重建期间重新入图若再次分配失败，嵌套重建只会重复同样的
+        // 工作并可能递归到缓存字形数那么深。跳过嵌套重建，该字形本次不放图集。
+        if self.rebuilding_atlas.replace(true) {
+            log::warn!("ATLAS_REBUILD: reentrant rebuild skipped");
+            return;
+        }
         let entries: Vec<(GlyphKey, GlyphInfo)> = self
             .caches
             .glyph_cache
@@ -345,6 +351,8 @@ impl FontPipeline {
         // 判据是 `!=`。saturating_add 一旦停在 u64::MAX 就不再变化，于是上一代的
         // 代际会与它判为相等、缓存里的旧 UV 被当成仍然有效；回绕则永不与前一值相同。
         self.atlas_generation = self.atlas_generation.wrapping_add(1);
+        // 循环里没有提前返回；panic 会中止渲染（不会带着 true 继续跑）。
+        self.rebuilding_atlas.set(false);
     }
 
     /// 图集代际：图集内容每次变化即推进，供增量上传门控。

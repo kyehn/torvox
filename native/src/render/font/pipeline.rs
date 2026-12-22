@@ -155,6 +155,12 @@ pub struct FontPipeline {
     /// 降到「不同字形数」，回归钉要能「数」它。
     #[cfg(test)]
     pub(crate) glyph_cache_lookups: u64,
+    /// 图集重建是否正在进行。
+    ///
+    /// 重建要逐个把缓存字形重新入图，入图又可能分配失败再次请求重建：没有闸门时
+    /// 就会递归，深度可达缓存字形数（栈溢出）。重入的那次直接跳过，该字形本次
+    /// 不放图集，下次请求时再试。
+    pub(crate) rebuilding_atlas: std::cell::Cell<bool>,
 }
 
 /// 字形位图在单元格内的竖向定位：返回 `(bearing_y, raw_bearing_y)`。
@@ -282,6 +288,7 @@ impl FontPipeline {
             metric_face_opens: 0,
             #[cfg(test)]
             glyph_cache_lookups: 0,
+            rebuilding_atlas: std::cell::Cell::new(false),
         };
 
         if pipeline.font_id.is_none() {
