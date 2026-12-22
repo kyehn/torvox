@@ -74,8 +74,21 @@ impl FontPipeline {
     }
 
     /// 读取缓存的单元格度量。渲染热路径专用，不做字体库查询。
+    ///
+    /// 返回值保证 `尺寸 × raster_scale` 落在整数物理像素上：布局按物理像素铺列，
+    /// 小数格宽会让第 N 列的采样相位随 N 漂移（字形边缘发虚、相邻格底色出现接缝）。
+    /// 取整在物理尺度上做，再除回逻辑尺度，故布局、PTY winsize 与 `font_info`
+    /// 看到的仍是同一份逻辑口径。
     pub fn cell_metrics(&self) -> (f32, f32) {
-        (self.cell_width, self.cell_height)
+        let scale = self.raster_scale;
+        if scale > 0.0 && scale.is_finite() {
+            (
+                (self.cell_width * scale).round() / scale,
+                (self.cell_height * scale).round() / scale,
+            )
+        } else {
+            (self.cell_width, self.cell_height)
+        }
     }
 
     /// 从主字体面读出单元格度量与基线度量。
@@ -211,9 +224,11 @@ mod tests {
             non_monospaced.len(),
             non_monospaced.join(" ")
         );
+        // 格宽按物理像素取整（raster_scale = 1 时即整数化），与字体表前进宽度
+        // 至多差半个像素：取整是为了让列起点落在整像素上。
         assert!(
-            (cell_width - advances[0]).abs() <= ADVANCE_TOLERANCE,
-            "格宽 {cell_width} 与字体表前进宽度 {} 不符",
+            (cell_width - advances[0].round()).abs() <= ADVANCE_TOLERANCE,
+            "格宽 {cell_width} 与字体表前进宽度 {} 取整后不符",
             advances[0]
         );
         assert_eq!(
