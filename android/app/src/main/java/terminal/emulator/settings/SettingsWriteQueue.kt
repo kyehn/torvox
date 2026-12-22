@@ -1,5 +1,6 @@
 package terminal.emulator.settings
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
@@ -23,9 +24,9 @@ private const val TAG = "SettingsWriteQueue"
  *
  * 由单例持有，作用域与应用同寿：ViewModel 被销毁时待写的设置变更仍能落盘。
  *
- * 消费者的异常不吞：任务抛出的异常照原样终止消费者（应用据此崩溃退出，与
- * 「不隐藏错误」一致），队列随即关闭，此后提交失败并被记下——一次失败不该让
- * 后续提交静默堆积。
+ * 可恢复异常逐任务隔离：一次写入失败（磁盘满、条目在点击与激活之间被删除）只记错误
+ * 日志并跳过，队列继续消费。不隔离时异常会终止消费者并关闭队列，此后所有设置变更
+ * 都静默不落盘；在 Android 上未捕获异常还会直接杀掉进程。
  */
 @Singleton
 class SettingsWriteQueue
@@ -39,7 +40,13 @@ constructor() {
         scope.launch(TerminalDispatchers.inputOutput) {
             try {
                 for (change in queue) {
-                    change()
+                    try {
+                        change()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        LogUtil.error(TAG, "设置变更执行失败，已跳过", error)
+                    }
                 }
             } finally {
                 queue.close()

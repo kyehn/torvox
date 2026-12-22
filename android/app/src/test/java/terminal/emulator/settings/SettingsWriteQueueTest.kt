@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -38,5 +39,16 @@ class SettingsWriteQueueTest {
         releaseFirst.countDown()
         assertTrue("第二次变更未执行", secondDone.await(5, TimeUnit.SECONDS))
         assertEquals(listOf(1, 2), order.toList())
+    }
+
+    /** 单次写入失败不得连坐：不隔离时异常终止消费者并关闭队列，后续变更永不执行。 */
+    @Test
+    fun `a failing change does not close the queue`() {
+        val laterDone = CountDownLatch(1)
+        val queue = SettingsWriteQueue()
+        queue.submit { throw IOException("disk full") }
+        queue.submit { laterDone.countDown() }
+
+        assertTrue("失败的任务之后队列必须继续消费", laterDone.await(5, TimeUnit.SECONDS))
     }
 }
