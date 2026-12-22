@@ -95,8 +95,8 @@ pub enum SessionError {
     #[error("session closed")]
     /// 会话已关闭。
     Closed,
-    #[error("invalid dimensions (zero or out of u16 range)")]
-    /// 网格尺寸非法（为零或超出 u16 范围）。
+    #[error("invalid dimensions (zero, out of u16 range, or grid too large)")]
+    /// 网格尺寸非法（为零、超出 u16 范围或总单元格数超上限）。
     InvalidDimensions,
 }
 
@@ -121,8 +121,12 @@ impl SessionError {
     }
 }
 
+/// 网格总单元格上限：`u16` 允许 65535×65535，上游网格会为此一次性分配数十亿个
+/// cell 直接 OOM。真实屏幕（含 8K 横屏）远低于此值；超限必须拒绝而不是接受后崩溃。
+const MAX_GRID_CELLS: u32 = 1_000_000;
+
 /// 网格尺寸的**唯一**合法性判据：PTY 的 `TIOCSWINSZ` 与上游 `Terminal` 都只收 `u16`，
-/// 0 行/0 列不成网格。
+/// 0 行/0 列不成网格，总单元格数不得超过 [`MAX_GRID_CELLS`]。
 ///
 /// 创建与缩放共用这一处：分头各写一份时，`spawn` 侧的 `as u16` 会把 70000 列悄悄截成
 /// 4464 列（截断后仍是「合法」尺寸，没有任何日志可循），而 `resize` 侧会如实拒绝——
@@ -133,7 +137,7 @@ pub(super) fn validated_grid(rows: u32, cols: u32) -> Result<(u16, u16), Session
     let (Ok(rows), Ok(cols)) = (u16::try_from(rows), u16::try_from(cols)) else {
         return Err(SessionError::InvalidDimensions);
     };
-    if rows == 0 || cols == 0 {
+    if rows == 0 || cols == 0 || u32::from(rows) * u32::from(cols) > MAX_GRID_CELLS {
         return Err(SessionError::InvalidDimensions);
     }
     Ok((rows, cols))

@@ -151,3 +151,25 @@ fn vt_thread_resize_failure_forces_the_next_resize_to_retry() {
         "VT 线程 resize 失败后，同尺寸的下一次必须真正重发（PTY 计数应 +1）"
     );
 }
+
+/// 网格总单元格数必须有上限：`u16` 允许 65535×65535，上游会直接分配数十亿个
+/// cell 把进程 OOM。超限必须在触及 PTY 与 Ghostty 之前拒绝。
+#[test]
+fn session_resize_rejects_oversized_grid() {
+    let (mut session, handle) = crate::terminal::mock_pty::mock_session();
+    let before = handle.resize_count();
+    for (rows, cols) in [
+        (1001u32, 1001u32),
+        (24, 70_000),
+        (u32::from(u16::MAX), u32::from(u16::MAX)),
+    ] {
+        assert!(
+            matches!(
+                session.resize(rows, cols),
+                Err(SessionError::InvalidDimensions)
+            ),
+            "{rows}x{cols} 必须被判为非法尺寸"
+        );
+    }
+    assert_eq!(handle.resize_count(), before, "非法尺寸不得下发到 PTY");
+}
