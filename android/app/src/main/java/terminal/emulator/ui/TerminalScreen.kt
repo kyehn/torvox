@@ -593,9 +593,33 @@ fun TerminalScreen(
                 recomputeSemanticNavigation()
             }
 
+            val lastSearchSessionId = remember { AtomicReference<Long?>(null) }
+
+            /** 空 needle 让上游搜索回到 idle：关闭搜索、查询失效或离开会话时不留旧命中。 */
+            suspend fun clearNativeSearch(sessionId: Long) {
+                val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
+                try {
+                    withContext(TerminalDispatchers.inputOutput) { bridge.searchSetNeedle("") }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: Exception) {
+                    LogUtil.warn("TerminalScreen", "clearing native search failed: ${error.message}")
+                }
+            }
+
             LaunchedEffect(state.activeSessionId) {
+                val currentSessionId = state.activeSessionId
+                val previousSessionId = lastSearchSessionId.getAndSet(currentSessionId)
                 showTextSearch = false
                 searchState = SearchState()
+                searchDebouncer.cancel()
+                searchJobHolder.get()?.cancel()
+                surfaceRef.value?.clearSearchHighlights()
+                // 离开的会话仍持有自己的原生搜索器（needle 与命中随输出持续同步）：
+                // 用会话 id 定向清空，不能拿切换后的活动会话顶替。
+                if (previousSessionId != null && previousSessionId != currentSessionId) {
+                    scope.launch { clearNativeSearch(previousSessionId) }
+                }
                 resyncSurfaceScrollOffset()
             }
 
@@ -618,28 +642,17 @@ fun TerminalScreen(
                 }
             }
 
-            /** 空 needle 让上游搜索回到 idle：关闭搜索或查询失效时不留旧命中。 */
-            suspend fun clearNativeSearch() {
-                val bridge = viewModel.runtime.bridge() ?: return
-                try {
-                    withContext(TerminalDispatchers.inputOutput) { bridge.searchSetNeedle("") }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    LogUtil.warn("TerminalScreen", "clearing native search failed: ${error.message}")
-                }
-            }
-
             suspend fun performSearch() {
+                val sessionId = viewModel.runtime.inputTargetSessionId
                 val query = searchState.query
                 if (query.isEmpty()) {
                     searchState = searchState.copy(resultCount = 0, selectedMatch = null)
-                    clearNativeSearch()
+                    clearNativeSearch(sessionId)
                     return
                 }
                 surfaceRef.value?.finishComposing()
                 val bridge =
-                    viewModel.runtime.bridge()
+                    viewModel.runtime.bridgeFor(sessionId)
                         ?: run {
                             searchState = searchState.copy(resultCount = 0, selectedMatch = null)
                             return
@@ -650,6 +663,8 @@ fun TerminalScreen(
                     withContext(TerminalDispatchers.inputOutput) {
                         bridge.searchSetNeedle(query)
                     }
+                // 提取期间已切换会话：结果属于旧会话，不得回填到新会话的搜索框。
+                if (viewModel.runtime.inputTargetSessionId != sessionId) return
                 // 换 needle 即重启搜索，上一次的选中态作废（上游不保留旧命中）。
                 searchState = searchState.copy(resultCount = total, currentIndex = 0, selectedMatch = null)
             }
@@ -665,14 +680,17 @@ fun TerminalScreen(
 
             /** 上一个/下一个：导航由上游完成，视口由 centerSelectedRow 居中。 */
             suspend fun selectSearchMatch(forward: Boolean) {
-                val bridge = viewModel.runtime.bridge() ?: return
+                val sessionId = viewModel.runtime.inputTargetSessionId
+                val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
                 val selection =
                     withContext(TerminalDispatchers.inputOutput) {
                         bridge.searchSelect(forward)
                     } ?: run {
+                        if (viewModel.runtime.inputTargetSessionId != sessionId) return
                         searchState = searchState.copy(selectedMatch = null)
                         return
                     }
+                if (viewModel.runtime.inputTargetSessionId != sessionId) return
                 searchState =
                     searchState.copy(
                         currentIndex = selection.index,
@@ -993,9 +1011,10 @@ fun TerminalScreen(
                                             currentIndex = 0,
                                             selectedMatch = null,
                                         )
+                                    val sessionId = viewModel.runtime.inputTargetSessionId
                                     searchJobHolder.get()?.cancel()
                                     searchDebouncer.cancel()
-                                    searchJobHolder.set(scope.launch { clearNativeSearch() })
+                                    searchJobHolder.set(scope.launch { clearNativeSearch(sessionId) })
                                 } else {
                                     searchState = searchState.copy(query = coerced)
                                     searchJobHolder.get()?.cancel()
@@ -1026,7 +1045,8 @@ fun TerminalScreen(
                                 searchDebouncer.cancel()
                                 searchJobHolder.get()?.cancel()
                                 surfaceRef.value?.clearSearchHighlights()
-                                searchJobHolder.set(scope.launch { clearNativeSearch() })
+                                val sessionId = viewModel.runtime.inputTargetSessionId
+                                searchJobHolder.set(scope.launch { clearNativeSearch(sessionId) })
                             },
                             modifier = Modifier.testTag("TextSearchBar"),
                         )
