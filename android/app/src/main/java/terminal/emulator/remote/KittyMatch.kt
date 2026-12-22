@@ -54,13 +54,45 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
         }
 
         private fun textMatch(expression: String, field: String, valueOf: (KittySession) -> String): KittyMatch {
+            val raw = expression.substringAfter(':')
+            if (raw.length > MAX_PATTERN_LENGTH) {
+                throw KittyRemoteException(
+                    "match $field 正则过长（${raw.length} > $MAX_PATTERN_LENGTH）: $expression",
+                )
+            }
+            val translated = translatePythonRegex(raw, field)
             val regex =
                 try {
-                    Regex(expression.substringAfter(':'))
+                    Regex(translated)
                 } catch (error: IllegalArgumentException) {
                     throw KittyRemoteException("match $field 正则无效: $expression (${error.message})")
                 }
             return KittyMatch { sessions -> sessions.filter { regex.containsMatchIn(valueOf(it)) } }
         }
+
+        /**
+         * 把 kitty（Python `re`）最常用的方言差异转成 Java 写法。
+         *
+         * - `(?P<name>…)` → `(?<name>…)`，`(?P=name)` → `\k<name>`：命名组与反向引用。
+         * - `\Z` → `\z`：Python 的 `\Z` 是串尾；Java 的 `\Z` 允许末尾终止符之前。
+         *
+         * 其余构造按 Java 方言原样编译；两边差异在此之外只影响生僻写法。
+         */
+        private fun translatePythonRegex(pattern: String, field: String): String {
+            var translated = pattern.replace("(?P<", "(?<")
+            translated = NAMED_BACKREF.replace(translated) { match ->
+                "\\k<${match.groupValues[1]}>"
+            }
+            translated = translated.replace("\\Z", "\\z")
+            if (translated.contains("(?P")) {
+                throw KittyRemoteException("match $field 不支持的正则构造: $pattern")
+            }
+            return translated
+        }
+
+        /** 上限只为挡住病态输入：正常匹配表达式只有几十个字符。 */
+        private const val MAX_PATTERN_LENGTH = 4096
+
+        private val NAMED_BACKREF = Regex("\\(\\?P=([A-Za-z_][A-Za-z0-9_]*)\\)")
     }
 }

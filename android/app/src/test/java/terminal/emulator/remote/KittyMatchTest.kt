@@ -1,0 +1,51 @@
+package terminal.emulator.remote
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** `match` 正则：Python 方言的最小等价转换与上限。 */
+class KittyMatchTest {
+    private fun session(id: Long, title: String = "", cwd: String = "", cmdline: List<String> = emptyList()) =
+        KittySession(id = id, title = title, cmdline = cmdline, cwd = cwd, pid = 0, isFocused = false, rows = 24)
+
+    private val sessions = listOf(session(1, title = "shell"), session(2, title = "editor"))
+
+    @Test
+    fun `python named groups are translated`() {
+        val match = KittyMatch.parse("title:(?P<first>sh)ell")
+
+        assertEquals(listOf(1L), match.select(sessions).map { it.id })
+    }
+
+    @Test
+    fun `python named backreference syntax is translated`() {
+        val match = KittyMatch.parse("title:(?P<w>l)(?P=w)")
+
+        assertEquals(listOf(1L), match.select(sessions).map { it.id })
+    }
+
+    @Test
+    fun `python Z anchors at the very end of the string`() {
+        val match = KittyMatch.parse("title:hello\\Z")
+
+        // Java 的 \Z 允许末尾换行之前，Python 的 \Z 不允许：翻译必须保住 Python 语义。
+        assertTrue(match.select(listOf(session(3, title = "hello"))).isNotEmpty())
+        assertTrue(match.select(listOf(session(4, title = "hello\n"))).isEmpty())
+    }
+
+    @Test
+    fun `an oversized pattern is rejected`() {
+        assertThrows(KittyRemoteException::class.java) {
+            KittyMatch.parse("title:" + "a".repeat(5000))
+        }
+    }
+
+    @Test
+    fun `an untranslatable python construct is rejected explicitly`() {
+        assertThrows(KittyRemoteException::class.java) {
+            KittyMatch.parse("title:(?P>name)")
+        }
+    }
+}
