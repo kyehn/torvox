@@ -367,3 +367,19 @@ MUST 覆盖「基础字符 + VS16」整段，MUST NOT 只覆盖变体选择符�
 
 - **WHEN** 整形 `❤️`（U+2764 U+FE0F）而宿主/设备有彩色 emoji 字体
 - **THEN** 首字形来自 emoji 族，MUST NOT 与 `❤`（无 VS16）的字体相同
+
+### Requirement: 双宽单元内的字形水平居中
+
+双宽单元（`CellData.width` 为 2）的字形位图 MUST 在 2 格盒内水平居中，MUST NOT
+贴着字体自带的左边距左对齐：回退字形的位图通常比两格窄，贴左会让字看起来偏左。
+位图比盒还宽时 MUST 保留原左边距（居中会把两侧都裁掉）。单宽单元 MUST NOT 受影响。
+
+#### Scenario: 双宽汉字居中
+
+- **WHEN** 宽字符单元的位图窄于两格盒宽
+- **THEN** 字形实例的左边距为 `(盒宽 - 位图宽) / 2`，而不是字体自带的 left side bearing
+
+#### Scenario: 单宽字形保持原左边距
+
+- **WHEN** 单宽单元的字符有非零 left side bearing
+- **THEN** 字形实例的左边距等于该 bearing，不被居中逻辑改写

@@ -249,6 +249,8 @@ pub struct GlyphDraw {
     pub bearing_x: f32,
     /// 字形上边距（物理像素）：基线偏移由此推出。
     pub placement_top: f32,
+    /// 字形位图宽（物理像素）。
+    pub width_px: f32,
     /// 字形位图高（物理像素）。
     pub height_px: f32,
     /// 是否按彩色位图的 RGBA 合成，而非前景/背景覆盖率混合。

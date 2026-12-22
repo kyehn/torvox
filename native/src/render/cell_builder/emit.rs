@@ -347,8 +347,15 @@ pub(super) fn append_row_instances(
             None => font_pipeline.glyph_draw_memoized(character, cell_bold, cell_italic),
         };
         if let Some(draw) = draw {
-            let (atlas_offset, atlas_size, bearing_x) =
-                (draw.atlas_offset, draw.atlas_size, draw.bearing_x);
+            let (atlas_offset, atlas_size) = (draw.atlas_offset, draw.atlas_size);
+            // 双宽单元的字形位图在整格内水平居中：CJK/emoji 回退字形的位图通常比
+            // 两格窄，贴左边缘会让字看起来偏左。位图比盒还宽时保留原左边距
+            // （居中会把两侧都裁掉）。
+            let bearing_x = if cell_span > 1.0 && draw.width_px < quad_size[0] {
+                (quad_size[0] - draw.width_px) / 2.0
+            } else {
+                draw.bearing_x
+            };
             // 字形位图宽度单位为物理像素（已乘 raster_scale）；带粗/斜属性时位图可能
             // 比单元格更宽，那部分由行末的溢出四边形承载（本格四边形保持单元格几何）。
             // 字形位图高度单位为物理像素（已乘 raster_scale）

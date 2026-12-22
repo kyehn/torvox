@@ -453,6 +453,7 @@ impl FontPipeline {
             atlas_size,
             bearing_x,
             placement_top: info.placement.top as f32,
+            width_px: info.width as f32,
             height_px: info.height as f32,
             is_color: info.is_color,
             premultiplied_alpha: info.premultiplied_alpha,

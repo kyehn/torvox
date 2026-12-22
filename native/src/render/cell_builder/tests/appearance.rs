@@ -330,6 +330,86 @@ fn block_cursor_quad_is_the_whole_cell() {
     }
 }
 
+/// 双宽单元的字形位图在 2 格盒内水平居中，而不是贴着左边缘。
+///
+/// 判别力：回退字形的位图通常比两格窄，贴左时左边距等于字体自带的 left side
+/// bearing（CJK 常为 0）；居中是 `(盒宽 - 位图宽) / 2`。两条断言都要有：
+/// 只断言「不等于原左边距」会在位图恰好居中时误判，只断言居中值则说明不了
+/// 旧行为被改掉。
+#[test]
+fn wide_cell_centers_the_glyph_bitmap() {
+    const FG: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+    const BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+    let cell_width = 1024.0 / 80.0;
+    let mut font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
+    let glyph = font_pipeline
+        .glyph_information('中')
+        .expect("CJK 字形必须可解析");
+    let mut cache = CachedInstances::new(24, 80);
+    let mut cell = cell_data(0, 0, '中', FG, BG, 0);
+    cell.width = 2;
+    let built = cache.rebuild(
+        &[cell],
+        CellInstanceConfig {
+            rows: 24,
+            cols: 80,
+            grid_cell_width: cell_width,
+            grid_cell_height: 1024.0 / 24.0,
+            cursor: CellCursor::default(),
+            search_highlights: &[],
+            default_background: [0.0; 4],
+        },
+        &mut font_pipeline,
+        None,
+    );
+    assert!(built.is_some(), "build should succeed");
+    let instance = cache
+        .instances()
+        .iter()
+        .find(|instance| instance.atlas_size[0] > 0.0)
+        .expect("宽字符必须发出字形实例");
+    let expected = (cell_width * 2.0 - glyph.width as f32) / 2.0;
+    assert!(
+        (instance.bearing[0] - expected).abs() < 0.01,
+        "双宽字形必须居中：bearing={} expected={expected}",
+        instance.bearing[0]
+    );
+}
+
+/// 单宽单元不得被居中逻辑影响：左边距仍是字体自带的 left side bearing。
+#[test]
+fn narrow_cell_keeps_the_font_side_bearing() {
+    const FG: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+    const BG: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+    let mut font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
+    let glyph = font_pipeline.glyph_information('H').expect("H 必须可解析");
+    let mut cache = CachedInstances::new(24, 80);
+    let built = cache.rebuild(
+        &[cell_data(0, 0, 'H', FG, BG, 0)],
+        CellInstanceConfig {
+            rows: 24,
+            cols: 80,
+            grid_cell_width: 1024.0 / 80.0,
+            grid_cell_height: 1024.0 / 24.0,
+            cursor: CellCursor::default(),
+            search_highlights: &[],
+            default_background: [0.0; 4],
+        },
+        &mut font_pipeline,
+        None,
+    );
+    assert!(built.is_some(), "build should succeed");
+    let instance = cache
+        .instances()
+        .iter()
+        .find(|instance| instance.atlas_size[0] > 0.0)
+        .expect("H 必须发出字形实例");
+    assert!(
+        (instance.bearing[0] - glyph.placement.left as f32).abs() < 0.01,
+        "单宽字形的左边距必须原样保留"
+    );
+}
+
 /// 空单元格（空格）只发背景四边形，绝不发字形实例。
 #[test]
 fn empty_cell_emits_background_quad() {
