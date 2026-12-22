@@ -551,6 +551,36 @@ fn reserved_extra_env_is_rejected_before_spawn() {
 }
 
 #[test]
+fn malformed_extra_env_is_rejected_before_spawn() {
+    for (key, value) in [
+        ("", "x"),
+        ("A=B", "x"),
+        ("A\0B", "x"),
+        ("A\nB", "x"),
+        ("A", "x\0y"),
+        ("A", "x\ny"),
+    ] {
+        let env = ShellEnv {
+            extra_env: vec![(key.to_string(), value.to_string())],
+            ..Default::default()
+        };
+        let rejected = super::env::validate_extra_env(&env);
+        assert!(
+            matches!(&rejected, Err(crate::terminal::pty::PtyError::InvalidEnvVar(name)) if name == key),
+            "非法键值 {key:?}={value:?} 必须被拒绝: {rejected:?}"
+        );
+    }
+    let empty_value = ShellEnv {
+        extra_env: vec![("EMPTY_VALUE".to_string(), String::new())],
+        ..Default::default()
+    };
+    assert!(
+        super::env::validate_extra_env(&empty_value).is_ok(),
+        "空值本身是合法环境变量"
+    );
+}
+
+#[test]
 fn base_env_is_minimal_set() {
     // 固定契约：宿主环境为空时 `base_env` 只产出 TERM/COLORTERM/LANG；
     // 无 PREFIX 时不产出 PREFIX/TMPDIR（规范未声明无引导程序会话的取值）。

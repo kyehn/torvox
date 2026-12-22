@@ -1466,7 +1466,7 @@ constructor(
                 }
             }
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
-            // 会话已退出时没有可保留焦点的窗口，跳过（注释与既有语义如此）。
+            // 会话已退出时没有可保留焦点的窗口，跳过。
             if (newSessionId != null && keepFocus && previousActive != 0L && previousActive != newSessionId &&
                 runtime.kittyWindows().any { it.sessionId == previousActive } &&
                 !switchSessionAwait(previousActive)

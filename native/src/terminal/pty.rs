@@ -131,6 +131,9 @@ pub enum PtyError {
     #[error("extra env var is reserved by the terminal: {0}")]
     /// 远程控制附加的环境变量覆盖了应用管理的变量。
     ReservedEnvVar(String),
+    #[error("malformed extra env var: {0}")]
+    /// 远程控制附加的环境变量键值含非法字符（空键、`=`、NUL 或换行）。
+    InvalidEnvVar(String),
     #[error("fcntl failed: {0}")]
     /// fcntl 调用失败。
     Fcntl(nix::errno::Errno),

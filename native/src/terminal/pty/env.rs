@@ -124,7 +124,16 @@ pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
         extra_env: Vec::new(),
         ..env.clone()
     });
-    for (key, _) in &env.extra_env {
+    for (key, value) in &env.extra_env {
+        // 键值以 `key=value` 拼成 C 字符串交给 execve：空键、缺 `=` 分隔的键、
+        // NUL 或换行都会让子进程看到错位或截断的变量，必须在 fork 前拒绝。
+        if key.is_empty()
+            || key.chars().any(|ch| matches!(ch, '=' | '\0' | '\n'))
+            || value.chars().any(|ch| matches!(ch, '\0' | '\n'))
+        {
+            log::error!("malformed extra env var {key:?}");
+            return Err(PtyError::InvalidEnvVar(key.clone()));
+        }
         let reserved = builtin.iter().any(|(existing, _)| existing == key)
             || key.starts_with("LD_")
             || key.starts_with("KITTY_")
