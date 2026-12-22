@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 
 use super::{
-    Arc, BatchState, Command, CommandOutcome, CommandState, CursorStyle, DEFAULT_CELL_HEIGHT,
-    DEFAULT_CELL_WIDTH, GridSnapshot, Ordering, RenderExtractors, RunConfig, Terminal,
-    ViewportTarget, input_filter, kitty, mark_grid_dirty, snapshot_needs_rebuild, try_send,
+    Arc, BatchState, Command, CommandOutcome, CommandState, CursorStyle, GridSnapshot, Ordering,
+    RenderExtractors, RunConfig, Terminal, ViewportTarget, input_filter, kitty, mark_grid_dirty,
+    snapshot_needs_rebuild, try_send,
 };
 
 // ── 命令派发 ───────────────────────────────────────────────────
@@ -257,7 +257,12 @@ impl super::GhosttyTerminal {
             log::error!("ghostty_terminal: resize rejected — dimensions out of u16 range");
             return CommandOutcome::EndBatch;
         };
-        if let Err(error) = terminal.resize(cols, rows, DEFAULT_CELL_WIDTH, DEFAULT_CELL_HEIGHT) {
+        // 网格尺寸变化不改字形度量：沿用当前单元格像素几何，不重置回默认 8×16。
+        // 重置会让 XTWINOPS 尺寸应答与 kitty 放置几何在下次 SetCellPixelSize 之前
+        // 全都按默认值算（大字号/高 DPI 下图像与鼠标映射明显错位）。
+        let cell_width = config.cell_size_px.0.load(Ordering::Acquire);
+        let cell_height = config.cell_size_px.1.load(Ordering::Acquire);
+        if let Err(error) = terminal.resize(cols, rows, cell_width, cell_height) {
             // 网格没改成，但 `Session::resize` 已按「命令已入队」把缓存
             // 尺寸发布成新值、并把 `grid_dirty` 清了——同尺寸的下次 resize
             // 因此会短路，两者永久分歧。置位标记让那次重试真正发生。
@@ -267,15 +272,6 @@ impl super::GhosttyTerminal {
             );
         } else {
             config.resize_failed.store(false, Ordering::Release);
-            // 整网重调回填默认几何，XTWINOPS 应答与上游实际一致。
-            config
-                .cell_size_px
-                .0
-                .store(DEFAULT_CELL_WIDTH, Ordering::Release);
-            config
-                .cell_size_px
-                .1
-                .store(DEFAULT_CELL_HEIGHT, Ordering::Release);
         }
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);
         // 行数变化时行区间整体错位，缓存不可复用。

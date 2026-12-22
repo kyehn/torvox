@@ -21,10 +21,10 @@ use libghostty_vt::selection::{Order, Selection};
 use super::commands::{Command, PasteMode, Query, RunConfig, ViewportTarget};
 use super::frame_mailbox::FrameMailbox;
 use super::types::{
-    CellData, CellSnapshot, CursorInfo, CursorStyle, DEFAULT_CELL_HEIGHT, DEFAULT_CELL_WIDTH,
-    DISCONNECTED_COLS, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
-    DISCONNECTED_ROWS, DumpedGrid, GridSnapshot, KGP_STORAGE_LIMIT, KittyGraphicsImageData,
-    KittyPlacementFrame, MAX_GRAPHEME_CLUSTERS, MAX_GRAPHEME_EXTRA, SearchMatch, SearchSelection,
+    CellData, CellSnapshot, CursorInfo, CursorStyle, DISCONNECTED_COLS,
+    DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y, DISCONNECTED_ROWS,
+    DumpedGrid, GridSnapshot, KGP_STORAGE_LIMIT, KittyGraphicsImageData, KittyPlacementFrame,
+    MAX_GRAPHEME_CLUSTERS, MAX_GRAPHEME_EXTRA, SearchMatch, SearchSelection,
     SearchViewportHighlights,
 };
 use flume::Sender;

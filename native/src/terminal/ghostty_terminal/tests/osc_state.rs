@@ -106,6 +106,26 @@ fn theme_brightness_change_is_reported_when_mode_2031_is_set() {
     );
 }
 
+/// XTWINOPS 14t 的单元格几何必须取真实字形度量：resize 重调网格不改变字号，
+/// 不得把几何重置回默认 8×16（否则图像放置与鼠标像素映射在大字号下错位）。
+#[test]
+fn resize_keeps_the_cell_pixel_size_for_size_reports() {
+    let mut terminal_under_test = terminal();
+    assert!(
+        terminal_under_test.set_cell_pixel_size(10, 20),
+        "几何设置必须入队"
+    );
+    assert!(terminal_under_test.resize(30, 100), "网格调整必须入队");
+    terminal_under_test.flush();
+
+    let reply = query(&mut terminal_under_test, b"\x1b[14t");
+
+    assert!(
+        reply.contains("4;600;1000"),
+        "14t 应答必须是 30 行 × 20 像素与 100 列 × 10 像素，实际 {reply:?}"
+    );
+}
+
 /// 明暗未变的换主题不得再发 2031 上报：重复通知会被程序当成一次变化，
 /// 触发多余的重查/重绘。
 #[test]

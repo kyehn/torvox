@@ -406,8 +406,8 @@ pub(crate) struct RunConfig {
     /// 上游 OSC 9/777 通知队列（VT 线程推送，调用方轮询）：桌面通知。
     /// 有界丢弃（满时丢最旧）——VT 线程永不阻塞；收割方逐帧转成带会话归属的通知事件。
     pub(crate) notification_queue: Arc<NotificationQueue>,
-    /// 当前单元格像素几何（XTWINOPS 14/16t 应答用）：Resize 回填默认值，
-    /// `SetCellPixelSize` 回填真实字形度量；回调经此共享，无锁读取。
+    /// 当前单元格像素几何（XTWINOPS 14/16t 应答用）：`SetCellPixelSize` 写真实
+    /// 字形度量，Resize 保持不重置；回调经此共享，无锁读取。
     pub(crate) cell_size_px: Arc<(AtomicU32, AtomicU32)>,
     /// 单元帧邮箱：VT 线程在网格变化时构建并写入 `Vec<CellData>`，
     /// 即线程拆分架构的数据路径（会话线程 → Vec<CellData> → 渲染线程）。
