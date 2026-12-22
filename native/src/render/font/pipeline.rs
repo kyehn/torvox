@@ -334,7 +334,7 @@ impl FontPipeline {
     }
 
     /// 清空整形/字形标识缓存。字体族或语言变化使码位到字形号的映射失效后调用。
-    fn clear_identity_caches(&mut self) {
+    pub(super) fn clear_identity_caches(&mut self) {
         self.caches.shape_cache.clear();
         self.caches.cjk_glyph_cache.clear();
         // 负缓存与 cjk_glyph_cache 同批失效：二者都依赖「当前库有哪些面」，换字体、
