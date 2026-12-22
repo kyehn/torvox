@@ -23,6 +23,7 @@ struct EffectHandlers {
     truncation_log: crate::slow_log::CountedLogThrottle,
     drop_log: crate::slow_log::CountedLogThrottle,
     unsupported_mime_log: crate::slow_log::CountedLogThrottle,
+    invalid_utf8_log: crate::slow_log::CountedLogThrottle,
 }
 
 impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
@@ -120,6 +121,14 @@ impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
         // 上限取「远超任何真实剪贴板内容、又不至于拖垮进程」的量级，并在
         // 截断时显式记录——静默截断只会让用户拿到半个剪贴板却不知为何。
         let (payload, truncated) = truncate_clipboard_payload(payload);
+        // 非 UTF-8 字节按 lossy 写进剪贴板只会把乱码交给用户并覆盖原内容，
+        // 明确按 InvalidData 拒绝，与二进制 MIME 同口径。
+        if std::str::from_utf8(payload).is_err() {
+            warn_clipboard_invalid_utf8(&self.invalid_utf8_log);
+            return write
+                .reply(Err(libghostty_vt::effect::ClipboardWriteError::InvalidData))
+                .finish();
+        }
         let text = String::from_utf8_lossy(payload).into_owned();
         if truncated {
             warn_payload_truncated(&self.truncation_log);
@@ -455,6 +464,7 @@ impl super::GhosttyTerminal {
             truncation_log: crate::slow_log::CountedLogThrottle::new(),
             drop_log: crate::slow_log::CountedLogThrottle::new(),
             unsupported_mime_log: crate::slow_log::CountedLogThrottle::new(),
+            invalid_utf8_log: crate::slow_log::CountedLogThrottle::new(),
         })?;
         // 链式登记：任一项失败即整体失败，宿主本身仍留在终端里，
         // 已登记的回调照常工作（与逐项注册时代语义一致）。
@@ -610,6 +620,17 @@ pub(super) fn warn_clipboard_unsupported_mime(
     let count = unsupported_log.record()?;
     log::warn!(
         "clipboard write rejected: no text MIME representation; rejected {count} writes in window"
+    );
+    Some(count)
+}
+
+/// 记一次剪贴板写入因非 UTF-8 文本被拒；闸门放行时输出窗口内累计的次数。
+pub(super) fn warn_clipboard_invalid_utf8(
+    invalid_log: &crate::slow_log::CountedLogThrottle,
+) -> Option<u32> {
+    let count = invalid_log.record()?;
+    log::warn!(
+        "clipboard write rejected: text payload is not valid UTF-8; rejected {count} writes in window"
     );
     Some(count)
 }

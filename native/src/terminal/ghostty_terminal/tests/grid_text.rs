@@ -1098,6 +1098,20 @@ fn kitty_clipboard_write_binary_only_is_rejected() {
     );
 }
 
+/// 剪贴板写入的文本负载不是合法 UTF-8 时 MUST 拒绝，不得 lossy 成乱码覆盖剪贴板。
+#[test]
+fn clipboard_write_invalid_utf8_is_rejected() {
+    let mut terminal_under_test = terminal();
+    // OSC 52 写 c；base64 `//8=` 解码为 0xFF 0xFF，不是合法 UTF-8。
+    terminal_under_test.vt_write(b"\x1b]52;c;//8=\x1b\\");
+    terminal_under_test.flush();
+    assert_eq!(
+        terminal_under_test.poll_clipboard_event(),
+        None,
+        "非 UTF-8 负载不得产生剪贴板事件"
+    );
+}
+
 /// OSC 5522 同时带 text/html 与 text/plain 时 MUST 取精确的 text/plain。
 #[test]
 fn kitty_clipboard_write_prefers_plain_text_over_html() {

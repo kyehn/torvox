@@ -527,3 +527,15 @@ MUST NOT 原样放行。
 
 - **WHEN** 会话以区间内的回滚行数创建（如 50000 行）
 - **THEN** 该会话的回滚行数 MUST 按传入值生效，MUST NOT 被收窄成默认行数
+
+### Requirement: 剪贴板写入拒绝二进制与非 UTF-8 负载
+
+剪贴板写入（OSC 52 与 OSC 5522）MUST 只接受文本表示：没有任何 `text/*` MIME
+表示时 MUST 按 `Unsupported` 拒绝；文本负载不是合法 UTF-8 时 MUST 按 `InvalidData`
+拒绝。两者 MUST NOT 产生剪贴板事件、MUST NOT 以 lossy 转码把乱码写进剪贴板覆盖
+原内容。
+
+#### Scenario: 非 UTF-8 文本负载被拒绝
+
+- **WHEN** 客户端写入的文本负载含非法 UTF-8 字节（如 OSC 52 的 `//8=`）
+- **THEN** 上游收到错误应答，剪贴板内容不变，不产生剪贴板事件
