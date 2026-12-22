@@ -47,8 +47,15 @@ impl libghostty_vt::effect::OnProgressReport for EffectHandlers {
         _terminal: &'t Terminal<'_>,
         report: libghostty_vt::effect::ProgressReport<'t>,
     ) {
+        // 非法状态由程序输出驱动，可逐字节洪泛：告警按窗口汇总。
+        static PROGRESS_STATE_WARN: crate::slow_log::CountedLogThrottle =
+            crate::slow_log::CountedLogThrottle::new();
         let Ok(reported) = report.state() else {
-            log::warn!("ghostty_terminal: OSC 9;4 progress reported an unknown state");
+            if let Some(count) = PROGRESS_STATE_WARN.record() {
+                log::warn!(
+                    "ghostty_terminal: OSC 9;4 progress reported an unknown state ({count} in window)"
+                );
+            }
             return;
         };
         let state = match reported {
@@ -60,7 +67,11 @@ impl libghostty_vt::effect::OnProgressReport for EffectHandlers {
             }
             libghostty_vt::effect::ProgressState::Pause => super::super::ProgressState::Pause,
             _ => {
-                log::warn!("ghostty_terminal: OSC 9;4 progress state missing from this binding");
+                if let Some(count) = PROGRESS_STATE_WARN.record() {
+                    log::warn!(
+                        "ghostty_terminal: OSC 9;4 progress state missing from this binding ({count} in window)"
+                    );
+                }
                 return;
             }
         };

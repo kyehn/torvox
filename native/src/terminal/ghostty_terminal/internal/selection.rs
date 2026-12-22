@@ -204,6 +204,9 @@ impl super::GhosttyTerminal {
             }
         };
         let mut rows = Vec::new();
+        // 逐行读取失败会随行数刷屏：按窗口汇总，行号只在首条示例里给出。
+        static SEMANTIC_PROMPT_WARN: crate::slow_log::CountedLogThrottle =
+            crate::slow_log::CountedLogThrottle::new();
         for row in 0..total_rows {
             let prompt = Self::grid_ref_at(terminal, row, 0)
                 .and_then(|grid_ref| grid_ref.row().ok())
@@ -211,7 +214,13 @@ impl super::GhosttyTerminal {
             match prompt {
                 Some(libghostty_vt::screen::RowSemanticPrompt::Prompt) => rows.push(row),
                 Some(_) => {}
-                None => log::warn!("ghostty_terminal: semantic prompt read failed at row {row}"),
+                None => {
+                    if let Some(count) = SEMANTIC_PROMPT_WARN.record() {
+                        log::warn!(
+                            "ghostty_terminal: semantic prompt read failed at row {row} ({count} in window)"
+                        );
+                    }
+                }
             }
         }
         rows

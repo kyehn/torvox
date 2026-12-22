@@ -264,10 +264,15 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
         );
         if !is_font_size_selectable(size, max_size) {
             // warn 而非 error：捏合缩放的 preview 路径以动画帧率调用本函数，
-            // 一次越界会刷出每帧一条 error，把真正的错误日志淹掉。
-            log::warn!(
-                "setFontSizeInPlace: 字号 {size} 越界（合法区间 (0, {max_size}] sp，字形位图必须放进图集）"
-            );
+            // 一次越界会刷出每帧一条 error，把真正的错误日志淹掉；同一次捏合
+            // 里越界的帧更是连续出现，故再按窗口汇总。
+            static FONT_SIZE_RANGE_WARN: crate::slow_log::CountedLogThrottle =
+                crate::slow_log::CountedLogThrottle::new();
+            if let Some(count) = FONT_SIZE_RANGE_WARN.record() {
+                log::warn!(
+                    "setFontSizeInPlace: 字号 {size} 越界（合法区间 (0, {max_size}] sp，字形位图必须放进图集；{count} in window）"
+                );
+            }
             return Ok(());
         }
         // 同值跳过：手势 preview 高频推送同一字号时不清图集，
