@@ -587,7 +587,7 @@ internal class SelectionManager(
     fun clampSelectionToGrid(selection: SelectionState, rows: Int, cols: Int): SelectionState {
         val start = selection.start ?: return selection
         val end = selection.end ?: return selection
-        val maxRow = (cachedScrollbackLength + rows - 1).coerceAtLeast(0)
+        val maxRow = absoluteMaxRow(rows)
         val maxCol = (cols - 1).coerceAtLeast(0)
         return selection.copy(
             start =
