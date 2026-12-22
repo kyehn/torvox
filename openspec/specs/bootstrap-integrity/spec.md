@@ -71,3 +71,20 @@ MUST NOT 维护需要随归档版本同步更新的哈希常量。
 
 - **WHEN** 用户中止安装而下载正阻塞在读上
 - **THEN** 底层调用被取消，下载协程在短时间内结束，MUST NOT 等满读超时
+
+### Requirement: 元数据清单读取受累计字节上限约束
+
+归档内 `SYMLINKS.txt` 与 `EXECUTABLES.txt` 的读取 MUST 受统一的累计字节上限
+（`MAX_METADATA_BYTES`）约束，MUST NOT 按条目各自重置预算：重复的元数据条目
+各自受单次上限约束时，累计可达任意大小并在恶意归档上让进程 OOM。恰好达到上限
+MUST 允许，超限 MUST 拒绝并报错。
+
+#### Scenario: 重复清单条目累计超限
+
+- **WHEN** 恶意归档包含两个 `SYMLINKS.txt` 条目，合计超过 `MAX_METADATA_BYTES`
+- **THEN** 安装 MUST 拒绝并报错，不得把两份清单都读入内存
+
+#### Scenario: 恰好等于上限的清单
+
+- **WHEN** `EXECUTABLES.txt` 恰好为 `MAX_METADATA_BYTES` 字节
+- **THEN** 安装 MUST 接受该清单，不因差一判定误拒

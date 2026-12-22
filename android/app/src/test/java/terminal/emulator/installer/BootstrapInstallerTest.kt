@@ -17,6 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
 import java.util.zip.ZipEntry
@@ -63,6 +64,58 @@ class BootstrapInstallerTest {
         homeDir.deleteRecursively()
         stagingDir.deleteRecursively()
         zipFile.delete()
+    }
+
+    private fun zipStream(entries: List<Pair<String, ByteArray>>): ZipInputStream {
+        val bytes = ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { zip ->
+            for ((name, content) in entries) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(content)
+                zip.closeEntry()
+            }
+        }
+        return ZipInputStream(ByteArrayInputStream(bytes.toByteArray()))
+    }
+
+    private fun processEntries(entries: List<Pair<String, ByteArray>>): Pair<List<Pair<String, String>>, List<String>> {
+        val installer = BootstrapInstaller(prefixDir, homeDir, stagingDir)
+        val symlinks = mutableListOf<Pair<String, String>>()
+        val executables = mutableListOf<String>()
+        installer.processZipEntries(
+            zipStream(entries),
+            symlinks,
+            executables,
+            { false },
+            {},
+        )
+        return symlinks to executables
+    }
+
+    @Test
+    fun metadata_listing_at_exactly_the_limit_is_accepted() {
+        val limit = BootstrapInstaller.MAX_METADATA_BYTES
+        val (_, executables) = processEntries(listOf("EXECUTABLES.txt" to "a".repeat(limit).toByteArray()))
+        assertEquals(1, executables.size)
+    }
+
+    @Test
+    fun repeated_metadata_listings_share_one_total_limit() {
+        val chunk = "a".repeat(BootstrapInstaller.MAX_METADATA_BYTES / 2 + 1).toByteArray()
+        try {
+            processEntries(
+                listOf(
+                    "SYMLINKS.txt" to chunk,
+                    "EXECUTABLES.txt" to chunk,
+                ),
+            )
+            fail("repeated metadata listings must exceed the shared limit")
+        } catch (error: IOException) {
+            assertTrue(
+                "rejection must name the total limit: ${error.message}",
+                error.message?.contains("in total") == true,
+            )
+        }
     }
 
     private fun buildFakeBootstrapZip(withSymlinks: Boolean): File {

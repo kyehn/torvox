@@ -251,6 +251,8 @@ class BootstrapInstaller(
     ) {
         var entry = zipInputStream.nextEntry
         var entryIndex = 0
+        // 元数据清单的总预算：重复条目各自受单次上限约束时，累计可达任意大小。
+        var metadataBytes = 0
         while (entry != null) {
             // 解压是同步 IO，withContext 的调度点够不着这里：不主动检查取消，
             // 用户取消后仍会解压完并换入 prefix。
@@ -264,26 +266,30 @@ class BootstrapInstaller(
             if (escapesStagingDir(name) || (!entry.isDirectory && resolvesToStagingRoot(name))) {
                 throw IOException("Unsafe zip entry name: $name")
             }
-            if (name == "SYMLINKS.txt") {
-                // 有界读取：该条目是元数据，必须很小；
-                // 在恶意归档上无界 readBytes() 会让进程 OOM。
-                val bytes = zipInputStream.readAtMost(MAX_METADATA_BYTES)
-                if (bytes.size >= MAX_METADATA_BYTES) {
-                    throw IOException("SYMLINKS.txt exceeds $MAX_METADATA_BYTES bytes")
+            if (name == "SYMLINKS.txt" || name == "EXECUTABLES.txt") {
+                // 有界读取：清单是元数据，必须很小；上限按**累计**字节数计算，
+                // 重复条目不能各自重新获得一份预算。恰好上限允许，多读 1 字节
+                // 用于判别是否超限。
+                val remaining = MAX_METADATA_BYTES - metadataBytes
+                if (remaining < 0) {
+                    throw IOException("$name metadata exceeds $MAX_METADATA_BYTES bytes in total")
                 }
-                symlinks.addAll(parseSymlinks(bytes.decodeToString()))
-            } else if (name == "EXECUTABLES.txt") {
-                val bytes = zipInputStream.readAtMost(MAX_METADATA_BYTES)
-                if (bytes.size >= MAX_METADATA_BYTES) {
-                    throw IOException("EXECUTABLES.txt exceeds $MAX_METADATA_BYTES bytes")
+                val bytes = zipInputStream.readAtMost(remaining + 1)
+                if (bytes.size > remaining) {
+                    throw IOException("$name metadata exceeds $MAX_METADATA_BYTES bytes in total")
                 }
-                executables.addAll(
-                    bytes
-                        .decodeToString()
-                        .lines()
-                        .map { it.trim() }
-                        .filter { it.isNotEmpty() },
-                )
+                metadataBytes += bytes.size
+                if (name == "SYMLINKS.txt") {
+                    symlinks.addAll(parseSymlinks(bytes.decodeToString()))
+                } else {
+                    executables.addAll(
+                        bytes
+                            .decodeToString()
+                            .lines()
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() },
+                    )
+                }
             } else if (entry.isDirectory) {
                 File(stagingDir, name).mkdirs()
             } else {
