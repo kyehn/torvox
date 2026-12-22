@@ -29,6 +29,21 @@ fn needs_cjk_fallback(character: char) -> bool {
     )
 }
 
+/// 含 VS16（U+FE0F）的簇的字节区间：从基础字符起，到变体选择符结束。
+///
+/// 变体选择符单独成区没有意义——它修饰的是前一个字符，两者必须落在同一 span。
+fn emoji_presentation_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
+    let mut ranges = Vec::new();
+    let mut previous_start = 0;
+    for (index, character) in text.char_indices() {
+        if character == '\u{FE0F}' {
+            ranges.push(previous_start..index + character.len_utf8());
+        }
+        previous_start = index;
+    }
+    ranges
+}
+
 /// cosmic-text Metrics 的行高倍数。
 const DEFAULT_LINE_HEIGHT_RATIO: f32 = 1.2;
 
@@ -54,6 +69,15 @@ impl FontPipeline {
     ) -> Arc<[ShapedGlyphInfo]> {
         if text.is_empty() {
             return Arc::from([]);
+        }
+        // VS16（U+FE0F）要求 emoji 呈现：主字体常带单色字形，整形不会为变体
+        // 选择符换字体，故含 VS16 的簇必须显式挂上 emoji 族。
+        let emoji_ranges = emoji_presentation_ranges(text);
+        #[cfg(target_os = "android")]
+        if !emoji_ranges.is_empty() && super::font_db::load_emoji_faces(self.font_system.db_mut()) {
+            // 新字面让回退代际推进：旧整形缓存随之失配（键含代际）。
+            self.fallback_generation = self.fallback_generation.wrapping_add(1);
+            self.clear_identity_caches();
         }
         // 整形结果依赖字号/字体/光栅缩放/回退层：单文本键在任一维度
         // 变化时串味（旧字号的 glyph_id 与 x 偏移被复用，“d 像 a”类错字）。
@@ -107,25 +131,32 @@ impl FontPipeline {
             .style(style);
 
         buffer.set_text(text, &attrs, cosmic_text::Shaping::Advanced, None);
-        if !self.cjk_fallback_ids.is_empty() {
+        let emoji_families = if emoji_ranges.is_empty() {
+            Vec::new()
+        } else {
+            super::font_db::emoji_family_names(self.font_system.db())
+        };
+        if !self.cjk_fallback_ids.is_empty() || !emoji_families.is_empty() {
             // 只对真正的 CJK 段挂回退族：整段 0..len 会让 "hello中文" 的拉丁
             // 部分也走回退整形（多花开销且 IME 命中不了缓存）。
             let mut cjk_ranges: Vec<std::ops::Range<usize>> = Vec::new();
-            let mut start: Option<usize> = None;
-            for (byte_index, character) in text.char_indices() {
-                let is_cjk = needs_cjk_fallback(character);
-                if is_cjk {
-                    if start.is_none() {
-                        start = Some(byte_index);
+            if !self.cjk_fallback_ids.is_empty() {
+                let mut start: Option<usize> = None;
+                for (byte_index, character) in text.char_indices() {
+                    let is_cjk = needs_cjk_fallback(character);
+                    if is_cjk {
+                        if start.is_none() {
+                            start = Some(byte_index);
+                        }
+                    } else if let Some(range_start) = start.take() {
+                        cjk_ranges.push(range_start..byte_index);
                     }
-                } else if let Some(range_start) = start.take() {
-                    cjk_ranges.push(range_start..byte_index);
+                }
+                if let Some(range_start) = start {
+                    cjk_ranges.push(range_start..text.len());
                 }
             }
-            if let Some(range_start) = start {
-                cjk_ranges.push(range_start..text.len());
-            }
-            if !cjk_ranges.is_empty() {
+            if !cjk_ranges.is_empty() || !emoji_families.is_empty() {
                 let font_database = self.font_system.db();
                 let mut list = cosmic_text::AttrsList::new(&attrs);
                 // 倒序挂 span：AttrsList 的重叠区间后者覆盖前者，而光栅侧的回退链
@@ -145,6 +176,19 @@ impl FontPipeline {
                                     .style(style),
                             );
                         }
+                    }
+                }
+                // emoji span 最后挂：与 CJK 段重叠时（如 emoji 落在 CJK 区间内）
+                // 后者覆盖前者，emoji 呈现优先。
+                for family_name in &emoji_families {
+                    for range in &emoji_ranges {
+                        list.add_span(
+                            range.clone(),
+                            &cosmic_text::Attrs::new()
+                                .family(cosmic_text::Family::Name(family_name))
+                                .weight(weight)
+                                .style(style),
+                        );
                     }
                 }
                 for line in &mut buffer.lines {
@@ -400,5 +444,16 @@ mod tests {
         assert!(styles.contains(&(false, false)));
         assert!(styles.contains(&(true, false)));
         assert!(styles.contains(&(false, true)));
+    }
+
+    /// VS16 区间从基础字符起算，覆盖变体选择符本身。
+    #[test]
+    fn emoji_presentation_ranges_group_the_base_with_vs16() {
+        assert_eq!(emoji_presentation_ranges("a\u{FE0F}b"), vec![0..4]);
+        assert_eq!(
+            emoji_presentation_ranges("\u{2764}\u{FE0F}x\u{2600}\u{FE0F}"),
+            vec![0..6, 7..13]
+        );
+        assert!(emoji_presentation_ranges("no selector").is_empty());
     }
 }

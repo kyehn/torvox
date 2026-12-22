@@ -796,3 +796,27 @@ fn bitmap_equality_ignores_atlas_position_but_not_pixels() {
         &bitmap, 2, &first, &second
     ));
 }
+
+/// VS16 必须换到 emoji 呈现：主字体里的单色字形会把 emoji 抢走。
+///
+/// 判别力：没有 span 时 `❤` 与 `❤️` 整形出同一个单色字形、同一个字体 id
+/// （实测如此），断言字体 id 不同即钉住「变体选择符真的生效」。
+#[test]
+fn vs16_switches_to_the_emoji_presentation_font() {
+    let mut pipeline = FontPipeline::new(512, 512, 14.0);
+    let primary = pipeline.font_id.expect("宿主字体库应有主字体面");
+    // 取一个主字体确实覆盖的基础字符：宿主等宽字体不必覆盖全部 emoji 基础字符。
+    let base = ['\u{2764}', '\u{2600}', '\u{2699}']
+        .into_iter()
+        .find(|character| {
+            let run = pipeline.shape_run_styled(&character.to_string(), false, false);
+            run.len() == 1 && run[0].font_id == primary
+        })
+        .expect("宿主等宽字体应至少覆盖一个 emoji 基础字符");
+    let text_run = pipeline.shape_run_styled(&base.to_string(), false, false);
+    let emoji_run = pipeline.shape_run_styled(&format!("{base}\u{FE0F}"), false, false);
+    assert_ne!(
+        text_run[0].font_id, emoji_run[0].font_id,
+        "U+FE0F 必须把 {base:?} 换到 emoji 呈现的字体"
+    );
+}

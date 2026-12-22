@@ -355,3 +355,15 @@ face 并逐个 `with_face_data` 重建 charmap，是毫秒级开销。
 
 - **WHEN** 用户选定字体族或加载字体文件使主字面切换
 - **THEN** 实例缓存失效且请求新帧，终端以新字体渲染
+
+### Requirement: VS16 选择 emoji 呈现
+
+含 VS16（U+FE0F）的簇 MUST 挂上 emoji 族整形，MUST NOT 被主字体的单色字形抢占：
+变体选择符正是「要求 emoji 呈现」的声明。emoji 族在 Android 上按需补装
+（`lang="und-Zsye"` 声明的文件），补装后回退代际推进使旧整形缓存失配。emoji 族 span
+MUST 覆盖「基础字符 + VS16」整段，MUST NOT 只覆盖变体选择符本身。
+
+#### Scenario: 带 VS16 的心形走 emoji 字体
+
+- **WHEN** 整形 `❤️`（U+2764 U+FE0F）而宿主/设备有彩色 emoji 字体
+- **THEN** 首字形来自 emoji 族，MUST NOT 与 `❤`（无 VS16）的字体相同

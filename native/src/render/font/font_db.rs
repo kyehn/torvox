@@ -213,6 +213,51 @@ pub(crate) fn load_family_files(font_database: &mut fontdb::Database, files: &[S
     loaded > 0
 }
 
+/// 能渲出 emoji 呈现的族名（去重）。
+///
+/// 整形含 VS16（U+FE0F）的簇时挂上这些族：主字体里的单色字形会把 emoji 呈现
+/// 抢走（实测 `❤` 与 `❤️` 在整形后是同一个单色字形）。Android 上只认
+/// `fonts.xml` 里 `lang="und-Zsye"` 声明的文件对应的已装入面（它们按需补装，
+/// 未装入时结果为空）；宿主构建的字体库就是全系统字体，按字符覆盖判定。
+pub(crate) fn emoji_family_names(font_database: &fontdb::Database) -> Vec<String> {
+    #[cfg(target_os = "android")]
+    let declared: Vec<String> = system_fonts_xml_document_or_fatal()
+        .families
+        .lang_fallbacks
+        .iter()
+        .filter(|(lang, _)| lang == "und-Zsye")
+        .flat_map(|(_, files)| files.iter().map(|(filename, _)| filename.clone()))
+        .collect();
+
+    let mut names: Vec<String> = Vec::new();
+    for face in font_database.faces() {
+        #[cfg(target_os = "android")]
+        let is_emoji_face = face_source_path(face)
+            .and_then(|path| path.file_name())
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| {
+                declared
+                    .iter()
+                    .any(|declared| declared.eq_ignore_ascii_case(name))
+            });
+        #[cfg(not(target_os = "android"))]
+        let is_emoji_face = font_database
+            .with_face_data(face.id, |data, index| {
+                swash::FontRef::from_index(data, index as usize)
+                    .is_some_and(|font| font.charmap().map('\u{1F600}') != 0)
+            })
+            .unwrap_or(false);
+        if is_emoji_face {
+            for (family, _) in &face.families {
+                if !names.contains(family) {
+                    names.push(family.clone());
+                }
+            }
+        }
+    }
+    names
+}
+
 /// 按需装入 `lang="und-Zsye"` 的 emoji 族，返回是否新增了字体文件。
 ///
 /// 这些族不属于「无 name 无 lang」的符号层，也不属于当前区域族，故最小常驻库
