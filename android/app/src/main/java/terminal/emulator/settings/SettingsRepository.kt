@@ -475,10 +475,12 @@ constructor(
 
     /** 激活具名条目；激活只改命令，不改条目列表。 */
     suspend fun activateShellEntry(name: String) {
-        val entry = decodeShellEntries(provider.dataStore.data.first()[Keys.SHELL_ENTRIES])
-            .firstOrNull { it.name == name }
-            ?: throw IllegalArgumentException("Unknown shell entry: $name")
+        // 读取与写入放在同一事务里：先读后写会让条目在两步之间被删除时，
+        // 激活名指向一个已不存在的条目。
         provider.dataStore.edit { prefs ->
+            val entry =
+                decodeShellEntries(prefs[Keys.SHELL_ENTRIES]).firstOrNull { it.name == name }
+                    ?: throw IllegalArgumentException("Unknown shell entry: $name")
             prefs[Keys.SHELL] = entry.command
             prefs[Keys.SHELL_ACTIVE_NAME] = entry.name
         }
