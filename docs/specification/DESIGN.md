@@ -85,7 +85,7 @@
 
 ## 设置
 
-- 避免显示如“默认关闭”等无意义描述。
+- 避免显示如“默认关闭”等无意义描述。无二次确认机制。参考下面的文档：<https://developer.android.com/design/ui/mobile/guides/patterns/settings> <https://m1.material.io/patterns/settings.html> <https://material.io/foundations/layout/canonical-examples/list-detail>
 - **字体大小**：提供调节条，支持双指捏合缩放。默认字号按屏宽自适应，调节条的步长和范围必须合理并且是实际可设置数值，即渲染情况应该和设置 UI 一致。调节条与捏合缩放的精度和范围应当一致，精度为 1 sp。
 - **字体选择**：显示当前设置的主字体（默认使用 `/system/etc/fonts.xml` 的 monospace 字体），支持从字体列表中选择字体。
   - 完整字体列表只在实际显示字体列表时获取，字体列表需要被缓存直到应用关闭。
