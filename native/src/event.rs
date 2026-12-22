@@ -117,9 +117,21 @@ impl EventQueue {
         // parking_lot Mutex 无中毒，故无需恢复分支。
         let mut guard = self.inner.lock();
         if guard.len() >= MAX_QUEUED_EVENTS {
-            if let Some(idx) = guard.iter().position(is_evictable) {
+            // 队列只剩受保护事件时，Exit 仍须挤出一个位置：`exit_reported` 已锁存
+            // 且不重发，丢掉 Exit 就是永久泄漏会话。被挤掉的是最旧的 ClipboardRead
+            // ——它的远端本就在等一个可能永远不来的应答（槽位 2s 过期）。
+            let victim = guard.iter().position(is_evictable).or_else(|| {
+                matches!(event, Event::Exit { .. })
+                    .then(|| {
+                        guard
+                            .iter()
+                            .position(|queued| matches!(queued, Event::ClipboardRead { .. }))
+                    })
+                    .flatten()
+            });
+            if let Some(idx) = victim {
                 // 先记录**将被淘汰**的那个事件，移除之后它已不在队列里，取不到。
-                // 不能记队首：`Exit` 与 `ClipboardRead` 不可淘汰且常位于队首，
+                // 不能记队首：`Exit` 与 `ClipboardRead` 常位于队首，
                 // 照记队首会把「丢失剪贴板」报成从不淘汰的退出事件。
                 self.warn_overflow_once(&guard[idx]);
                 guard.remove(idx);
@@ -356,6 +368,38 @@ mod tests {
         // 首条丢弃即放行，窗口计数 1 已随那一行交出；其后两次攒在窗口里，
         // 待下次放行时一并交出——限频吞掉的是条数，不是次数。
         assert_eq!(queue.overflow_warn.pending_count(), 2);
+    }
+
+    /// 受保护事件占满队列时，Exit 仍必须挤出一个位置：`exit_reported` 已锁存且不重发，
+    /// 丢掉 Exit 就是永久泄漏会话；被挤出的是最旧的 ClipboardRead（其远端本就可能
+    /// 等不到应答，槽位 2s 过期）。
+    #[test]
+    fn exit_evicts_the_oldest_clipboard_read_when_only_protected_events_remain() {
+        let queue = EventQueue::new();
+        for request in 0..MAX_QUEUED_EVENTS {
+            queue.push(Event::ClipboardRead {
+                session_id: request as u64,
+                request_id: request as u64,
+                selection: "c".to_string(),
+            });
+        }
+        let exit = Event::Exit {
+            session_id: 7,
+            code: Some(1),
+        };
+        queue.push(exit.clone());
+
+        let popped: Vec<_> = (0..MAX_QUEUED_EVENTS).filter_map(|_| queue.pop()).collect();
+        assert_eq!(popped.len(), MAX_QUEUED_EVENTS, "队列长度不得增长");
+        assert!(popped.contains(&exit), "Exit 不得被剪贴板读请求挤掉");
+        assert!(
+            !popped.contains(&Event::ClipboardRead {
+                session_id: 0,
+                request_id: 0,
+                selection: "c".to_string(),
+            }),
+            "被挤出的是最旧的读请求"
+        );
     }
 
     #[test]

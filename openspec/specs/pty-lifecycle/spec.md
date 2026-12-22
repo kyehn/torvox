@@ -411,6 +411,19 @@ MUST 只写「每帧排空」这一约束，MUST NOT 声称别的机制（如下
 
 - **WHEN** 渲染暂停或削减期间读请求持续退回会话队列
 - **THEN** 队列长度 MUST 不超过上限，超出的按丢最旧处理并记限频告警
+
+### Requirement: 剪贴板读事件不得挤掉退出事件
+
+事件队列满且只剩受保护事件（`Exit`/`ClipboardRead`）时，新 `Exit` MUST 淘汰最旧的
+`ClipboardRead` 入队，MUST NOT 被丢弃：`exit_reported` 在推入时即锁存且不会重发，丢失
+`Exit` 即永久泄漏会话。被淘汰的读请求 MUST 记限频告警。队列只剩 `Exit` 时丢弃新事件并
+限频告警。
+
+#### Scenario: 读请求洪泛下退出事件仍到达
+
+- **WHEN** 事件队列被上千条 `ClipboardRead` 填满，随后一个会话退出
+- **THEN** `Exit` 事件 MUST 入队（淘汰一条最旧读请求），MUST NOT 丢失
+
 - **AND** 只约束到达路径则退回的请求逐帧净增，内存无界增长
 
 ### Requirement: OSC 52 读取应答的负载须有上界
