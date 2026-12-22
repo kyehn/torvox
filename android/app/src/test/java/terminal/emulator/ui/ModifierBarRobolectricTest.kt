@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -13,6 +15,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
@@ -104,6 +107,21 @@ class ModifierBarRobolectricTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `key exposes a button click action for TalkBack activation`() {
+        var clicks = 0
+        setClickCountingBar { _, _ ->
+            clicks++
+            true
+        }
+        composeRule.onNodeWithTag("Key_ESC").assertHasClickAction()
+        composeRule
+            .onNodeWithTag("Key_ESC")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        org.junit.Assert.assertEquals("semantics click must fire the key", 1, clicks)
     }
 
     @Test

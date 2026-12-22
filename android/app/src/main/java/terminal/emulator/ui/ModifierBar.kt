@@ -53,7 +53,10 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -1043,11 +1046,18 @@ private fun RowScope.ExtraKeyButton(
                     RoundedCornerShape(4.dp),
                 ),
             ).then(
-                Modifier.semantics {
+                Modifier.semantics(mergeDescendants = true) {
                     if (contentDescription != null) this.contentDescription = contentDescription
                     // 切换类按键（CTRL/ALT/FN）暴露其置起状态，
                     // 使 UI 测试（与无障碍）无需探测颜色即可验证切换。
                     selected = modifierState != null && modifierState != ModifierState.Off
+                    // 自定义 pointerInput 不产生可点击语义：TalkBack 需要按钮角色与
+                    // 点击动作才能聚焦并双击激活按键。
+                    role = Role.Button
+                    onClick(label = text) {
+                        currentOnClick()
+                        true
+                    }
                 },
             ).graphicsLayer {
                 scaleX = scale
