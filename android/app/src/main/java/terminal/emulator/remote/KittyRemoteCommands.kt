@@ -377,9 +377,13 @@ internal class KittyCommandDispatcher(
         payload.requireAllowedFields(request.cmd, SEND_TEXT_FIELDS)
         payload.validateSelectorTypes()
         // 官方客户端把文本放在 `data`，带 `text:` / `base64:` 编码前缀；
-        // 纯 `text` 字段是旧式兼容形式。
+        // 纯 `text` 字段是旧式兼容形式。两者并存时不能静默丢掉其一。
         val data = payload.string("data")
-        val raw = data ?: payload.string("text")
+        val text = payload.string("text")
+        if (data != null && text != null) {
+            throw KittyRemoteException("send-text 的 data 与 text 只能给一个")
+        }
+        val raw = data ?: text
             ?: throw KittyRemoteException("send-text 缺少 data")
         val bytes =
             when {
@@ -589,7 +593,13 @@ internal class KittyCommandDispatcher(
         // 不能回退到活动会话——exclude_active 排除活动会话时同样如此。
         val data =
             when {
-                configured -> host.colors(null, true)
+                configured -> {
+                    // configured=true 忽略窗口，但非法的匹配表达式仍是非法请求：
+                    // 静默忽略会让客户端以为选择器生效了。
+                    payload.string("match")?.let { KittyMatch.parse(it) }
+                    payload.string("match_tab")?.let { KittyMatch.parse(it) }
+                    host.colors(null, true)
+                }
 
                 hasExplicitSelection(payload) ->
                     targetSessions(request).firstOrNull()?.let { host.colors(it.id, false) } ?: ""

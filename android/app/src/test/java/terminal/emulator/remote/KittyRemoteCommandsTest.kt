@@ -271,6 +271,24 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `send-text rejects data and text together`() = runTest {
+        val response = dispatch("send-text", payload = """{"match":"id:5","data":"text:x","text":"y"}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("只能给一个"))
+        assertTrue(host.written.isEmpty())
+    }
+
+    @Test
+    fun `configured get-colors still rejects a malformed match expression`() = runTest {
+        val response = dispatch("get-colors", payload = """{"configured":true,"match":"bogus:1"}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("bogus"))
+        assertTrue(host.colorRequests.isEmpty())
+    }
+
+    @Test
     fun `send-text writes raw bytes to every matched session`() = runTest {
         val response =
             dispatch("send-text", payload = """{"all":true,"text":"echo hi","bracketed_paste":"enable"}""")
