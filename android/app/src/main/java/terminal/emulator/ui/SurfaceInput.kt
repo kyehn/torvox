@@ -165,6 +165,7 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
         longPressDragging = false
         longPressDragStarted = false
         wheelForwarded = false
+        scaleGestureSeen = false
         isAfterLongPress = false
         lastMouseButton = 0
         if (surface.handleDragController.state != HandleDrag.NONE) {
@@ -187,6 +188,15 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
     // ⑥ 双指缩放状态：手势以已渲染字号为锚，每次 onScale 插值；
     // 预览推入度量而不 resize，onScaleEnd 时终结一次。
     private var zoomActive = false
+
+    /**
+     * 本次触摸序列里出现过双指缩放。
+     *
+     * 缩放期间及同一序列随后的惯性段都不得再走本地滚动：两指移动的平均焦点同样
+     * 驱动 `GestureDetector` 的 onScroll/onFling，不拦就是「一边缩放一边滚屏」。
+     * 只在 onDown（下一序列开始）与取消时复位，使抬手后的惯性段也一并让位。
+     */
+    private var scaleGestureSeen = false
     private var zoomBaseFontSizeSp = 0f
     private var lastZoomPreviewNanos = 0L
 
@@ -219,6 +229,7 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             override fun onDown(motionEvent: MotionEvent): Boolean {
                 // 手势开始时重置滚轮转发标记：惯性段只属于做出转发的那次手势。
                 wheelForwarded = false
+                scaleGestureSeen = false
                 // 手势开始时重置「刚经历过长按」标记：长按抬手时 `GestureDetector`
                 // 不回调 `onSingleTapUp`（长按取代轻击），故 `onSingleTapUp` 里那次
                 // 复位不会发生——标记会跨手势残留，把**下一次**轻击吞掉（长按选词后
@@ -250,6 +261,8 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             ): Boolean {
                 // 选词中移动由 ACTION_MOVE 长按拖动分支消费；此处吞掉避免双路径竞争致摇晃。
                 if (surface.isSelectingText) return true
+                // 双指缩放序列里的平均焦点位移不是滚动意图：既不转发滚轮也不滚本地回滚。
+                if (scaleGestureSeen) return true
                 // 触摸拖动 = 应用滚动：应用启用鼠标上报时经 Ghostty 鼠标编码器
                 // 把每个滚过的行转发成一个滚轮事件，对标 termux TerminalView 的
                 // scrolledWithFinger——yazi 等主屏 TUI 里拖动即应用内滚动。
@@ -332,6 +345,8 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             ): Boolean {
                 // 选词中 fling 同样吞掉，避免落到滚动路径致视口跳变。
                 if (surface.isSelectingText) return true
+                // 缩放序列的惯性段属于缩放：抬手时两指速度会合成一次 fling，必须丢掉。
+                if (scaleGestureSeen) return true
                 // 本次手势的拖动已把滚轮转发给应用：惯性段属于应用，
                 // 直接吞掉，绝不让本地回滚接管（见 onScroll 的 wheelForwarded）。
                 if (wheelForwarded) return true
@@ -462,6 +477,7 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
                     if (surface.isSelectingText) return false
+                    scaleGestureSeen = true
                     zoomBaseFontSizeSp = surface.viewModel?.runtime?.appliedFontSizeSp() ?: return false
                     zoomActive = true
                     // scaleFactor 同时充当长按守卫：双指缩放占用触摸序列期间，onLongPress 会跳过。
