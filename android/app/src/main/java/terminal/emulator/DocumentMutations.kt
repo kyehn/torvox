@@ -360,6 +360,9 @@ internal class DocumentMutations(
      * 把源文件的权限位原样写到目标上。
      */
     private fun copyRegularFile(source: File, target: File) {
+        // 只复制普通文件：FIFO/设备/套接字一打开就阻塞（FIFO 读要等写端），
+        // SAF 复制会永久挂住一个 Binder 线程。符号链接在上层单独处理。
+        if (!source.isFile) throw IOException("Not a regular file: '${source.path}'")
         source.copyTo(target)
         copyPermissions(source, target)
     }

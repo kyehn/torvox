@@ -1175,6 +1175,55 @@ class DocumentsProviderTest {
         }
     }
 
+    /**
+     * FIFO 不是普通文件：复制与缩略图必须在打开前明确拒绝，而不是永久挂住一个
+     * Binder 线程（FIFO 读要等写端）。在看门狗线程里跑：回归时用例在期限内判红，
+     * 而不是把整个测试套件挂死。
+     */
+    @Test
+    fun fifo_copy_and_thumbnail_are_rejected_without_blocking() {
+        val provider = ensureProvider()
+        val fifo = java.io.File(rootDir(), "pipe.png")
+        assertEquals(0, ProcessBuilder("mkfifo", fifo.absolutePath).start().waitFor())
+        java.io.File(rootDir(), "dest").mkdirs()
+        val executor =
+            java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+                Thread(runnable, "fifo-probe").apply { isDaemon = true }
+            }
+        try {
+            val copy =
+                executor.submit<String> {
+                    try {
+                        provider.copyDocument("pipe.png", "dest")
+                        "returned"
+                    } catch (error: java.io.IOException) {
+                        "io"
+                    }
+                }
+            assertEquals(
+                "复制必须明确失败而不是挂起",
+                "io",
+                copy.get(10, java.util.concurrent.TimeUnit.SECONDS),
+            )
+            val thumbnail =
+                executor.submit<String> {
+                    try {
+                        provider.openDocumentThumbnail("pipe.png", null, null).close()
+                        "opened"
+                    } catch (error: java.io.FileNotFoundException) {
+                        "missing"
+                    }
+                }
+            assertEquals(
+                "缩略图必须明确失败而不是挂起",
+                "missing",
+                thumbnail.get(10, java.util.concurrent.TimeUnit.SECONDS),
+            )
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
     @Test
     fun copyDocument_duplicates_file_content() {
         val provider = ensureProvider()

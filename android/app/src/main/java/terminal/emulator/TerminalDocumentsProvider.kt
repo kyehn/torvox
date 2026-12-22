@@ -489,6 +489,8 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         signal?.throwIfCanceled()
         val rootDir = queries.rootDir()
         val file = queries.resolveLinkEntry(documentId, rootDir)
+        // 非普通文件（FIFO 等）打开即阻塞 Binder 线程：明确拒绝，不挂起。
+        if (!file.isFile) throw FileNotFoundException("Not a regular file: $documentId")
         val parcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
         return AssetFileDescriptor(parcelFileDescriptor, 0, file.length())
     }
