@@ -116,10 +116,16 @@ fn fs_main(
                 // 下游 ALPHA_BLENDING 会再乘一次 src.a，不除则背景透明（如只画墨迹的
                 // 溢出四边形）时墨迹被二次乘 alpha 而偏暗。背景不透明时 out_alpha = 1，
                 // 与直接合成逐项一致。
-                let out_alpha = background.a + texel.a * (1.0 - background.a);
                 let ink_rgb = select(texel.rgb * texel.a, texel.rgb, premultiplied_alpha);
-                let premult_rgb = background.rgb * background.a * (1.0 - texel.a) + ink_rgb;
-                color = vec4<f32>(premult_rgb / max(out_alpha, 1e-6), out_alpha);
+                if ink_only {
+                    // 叠加层（组合记号、ZWJ 表情、COLR 层）只画墨迹：不得铺底色，
+                    // 否则整格背景会盖住下面已绘制的主体字形。
+                    color = vec4<f32>(ink_rgb / max(texel.a, 1e-6), texel.a);
+                } else {
+                    let out_alpha = background.a + texel.a * (1.0 - background.a);
+                    let premult_rgb = background.rgb * background.a * (1.0 - texel.a) + ink_rgb;
+                    color = vec4<f32>(premult_rgb / max(out_alpha, 1e-6), out_alpha);
+                }
             } else if ink_only {
                 // 墨迹直接叠在已有像素上（邻格背景已在画面里）。
                 color = vec4<f32>(foreground.rgb, foreground.a * texel.r);

@@ -139,6 +139,11 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         overlay.quad_size[0], cell_width,
         "加宽叠加四边形会把叠加层底色铺到邻格",
     );
+    assert_ne!(
+        overlay.flags as u32 & crate::render::INSTANCE_INK_ONLY,
+        0,
+        "叠加层只画墨迹，不得铺底色盖住主体字形",
+    );
     let overlay_overflow = font_pipeline
         .glyph_overflow_instance(&overlay)
         .expect("叠加字形的溢出部分同样要有补充四边形");

@@ -1219,6 +1219,54 @@ fn colr_premultiplied_rgba_is_not_multiplied_twice() {
     );
 }
 
+/// 只画墨迹的彩色叠加层不得铺自己的底色盖住下面已绘制的主体字形。
+#[test]
+fn color_overlay_ink_only_keeps_the_base_layer_visible() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    let mut atlas = vec![0_u8; 256 * 256 * 4];
+    atlas[..4].copy_from_slice(&[200, 100, 50, 128]);
+    context.upload_atlas(&atlas, 256, 256, None);
+    let quad = |foreground: [f32; 4], background: [f32; 4], atlas_size: [f32; 2], flags: u32| {
+        crate::render::CellInstance {
+            quad_origin: [0.0, 0.0],
+            atlas_offset: [0.0, 0.0],
+            atlas_size,
+            foreground,
+            background,
+            underline_color: [1.0; 4],
+            quad_size: [1.0, 1.0],
+            flags: flags as f32,
+            bearing: [0.0, 0.0],
+        }
+    };
+    let base = quad([1.0; 4], [0.0, 0.0, 1.0, 1.0], [0.0; 2], 0);
+    let overlay = quad(
+        [1.0; 4],
+        [1.0, 0.0, 0.0, 1.0],
+        [1.0 / 256.0, 1.0 / 256.0],
+        crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_INK_ONLY,
+    );
+    let frame = context
+        .render_to_buffer(&[base, overlay], &[])
+        .expect("readback");
+    let alpha = 128.0 / 255.0;
+    let expected = [
+        200.0 * alpha,
+        100.0 * alpha,
+        50.0 * alpha + 255.0 * (1.0 - alpha),
+    ];
+    for (channel, expected) in expected.into_iter().enumerate() {
+        let actual = frame[channel] as f32;
+        assert!(
+            (actual - expected).abs() <= 2.0,
+            "通道 {channel}：期望 {expected:.1}（叠加层墨迹叠在蓝底上），实际 {actual}（红底是否盖住了主体？）",
+        );
+    }
+}
+
 /// 透明底上的彩色合成夹具：上传单像素 atlas，用透明底渲染一个彩色实例。
 /// 返回帧字节；清除色从无字形覆盖的画面角落读取，不硬编码。
 fn color_over_transparent(atlas_rgba: [u8; 4], flags: u32) -> Vec<u8> {

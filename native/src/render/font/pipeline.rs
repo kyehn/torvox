@@ -488,7 +488,9 @@ impl FontPipeline {
             background: quad.background,
             underline_color: quad.deco,
             quad_size: quad.size,
-            flags: (quad.flags as u32 | draw.instance_flags()) as f32,
+            // 叠加层只画墨迹：铺格底色或重复画装饰线会盖住主体字形。
+            flags: (quad.flags as u32 | draw.instance_flags() | crate::render::INSTANCE_INK_ONLY)
+                as f32,
             bearing: [draw.bearing_x, bearing_y],
         }
     }
