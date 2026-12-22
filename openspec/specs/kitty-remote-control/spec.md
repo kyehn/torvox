@@ -54,6 +54,8 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 停止监听 MUST 取消所有在途请求并关闭现有连接：取消 MUST NOT 被写成业务错误响应，accept 循环在绑定后、任务登记前的停止竞争 MUST 自行退出并释放 socket。
 
+客户端断开（读循环结束）时 MUST 取消该连接上尚未完成的异步请求，连接槽与 socket MUST 随读循环结束释放，MUST NOT 等待仍在运行的异步任务（如 `launch --wait-for-child-to-exit`）；异步任务的取消同样 MUST NOT 写成业务错误响应。
+
 ### Requirement: 会话寻址
 
 `match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。

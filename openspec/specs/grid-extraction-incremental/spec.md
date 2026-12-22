@@ -12,32 +12,16 @@ Ghostty，网格未变的行占绝大多数；`RenderState` 由上游持有跨�
 
 ## Requirements
 
-### Requirement: 渲染状态跨帧复用且逐帧标记已消费
+### Requirement: 渲染状态与迭代器跨帧复用
 
 `RenderState`、行迭代器与单元迭代器 MUST 由 VT 线程在循环内持有并跨帧复用，MUST NOT
 在每次网格抽取时新建。上游的行级脏判定依赖 `RenderState` 持有的上次快照状态；每次
 新建会使尺寸前提恒为初值，`update` 退化为全量重建，行级脏标记恒为真。
 
-cell-data 帧抽取完成后 MUST 调用上游的快照 clean 标记，把已消费状态归还给下一次
-`update`。上游的脏状态是「自上次 clean 起」的累积：不标记 clean 则状态永远停在全脏，
-后续每一帧都报全部行脏，行级判定与全量重建等价。该调用 MUST 在该帧的行数据全部读出
-之后、下一次 `update` 之前完成，MUST NOT 跳过。
-
-`build_snapshot` 快照抽取 MUST 与 `build_cell_data` 共用同一套 `RenderState` 与迭代器，
-MUST NOT 另建 `RenderState`：终端的全局脏位由 `RenderState::update` 消费，独立实例会
-吃掉同批写入的脏位，使随后的 cell-data 帧看不到变化而沿用旧行缓存。快照抽取后
-MUST NOT 调用 clean，脏行留给 cell-data 帧重抽并更新行缓存。快照路径的 `update` 或
-行迭代失败 MUST 使行缓存整体失效。
-
-#### Scenario: 迭代器生命周期的显式声明
-
-- **WHEN** 跨函数传递渲染状态与行/格迭代器
-- **THEN** 三者 MUST 声明与 `Terminal<'alloc, 'cb>` 相同的具名生命周期 `'alloc`；迭代器创建失败 MUST 在 VT 线程启动阶段暴露，MUST NOT 延后到首次渲染才出声
-
-以引用的形式跨函数传递这些对象时，MUST 为迭代器声明同一个具名生命周期
-（`RenderState<'alloc>`、`RowIterator<'alloc>`、`CellIterator<'alloc>`，与
-`Terminal<'alloc, 'cb>` 的 `'alloc` 对齐）。上游 `Terminal` 对 `'alloc` 不变，
-省略生命周期会因不变性检查而无法编译；这不是「必须每次调用新建」的理由，而是
+以引用的形式跨函数传递这些对象时，MUST 为迭代器声明与 `Terminal<'alloc, 'cb>`
+相同的具名生命周期（`RenderState<'alloc>`、`RowIterator<'alloc>`、
+`CellIterator<'alloc>`，与 `Terminal` 的 `'alloc` 对齐）。上游 `Terminal` 对 `'alloc`
+不变，省略生命周期会因不变性检查而无法编译；这不是「必须每次调用新建」的理由，而是
 签名写法问题。
 
 迭代器创建失败 MUST 在 VT 线程启动阶段即暴露，MUST NOT 以「本帧返回空网格」的形式
@@ -48,16 +32,6 @@ MUST NOT 调用 clean，脏行留给 cell-data 帧重抽并更新行缓存。快
 - **WHEN** 连续两次抽取之间网格尺寸未变且仅一行发生变化
 - **THEN** 第二次抽取的行级脏判定只标记该行，其余行判为干净
 
-#### Scenario: 同批写入后取快照不吞掉 cell-data 变化
-
-- **WHEN** 同一批命令先写入新输出、再取网格快照，批尾发布 cell-data 帧
-- **THEN** 快照看到新输出，cell-data 帧 MUST 判为变化并包含同一新输出，MUST NOT 沿用旧行缓存
-
-#### Scenario: 未标记 clean 则脏状态不重置
-
-- **WHEN** 连续多帧抽取之间均未调用快照 clean 标记
-- **THEN** 每帧的行级脏判定仍为全脏，增量路径退化为全量重建
-
 #### Scenario: 具名生命周期使跨函数传递可编译
 
 - **WHEN** 抽取逻辑被提取为接收终端与三个迭代器的独立函数
@@ -67,6 +41,31 @@ MUST NOT 调用 clean，脏行留给 cell-data 帧重抽并更新行缓存。快
 
 - **WHEN** 行迭代器或单元迭代器分配失败
 - **THEN** 失败在 VT 线程启动阶段出声，线程不进入以空网格继续渲染的状态
+
+### Requirement: 帧抽取完成后标记快照已消费
+
+cell-data 帧抽取完成后 MUST 调用上游的快照 clean 标记，把已消费状态归还给下一次
+`update`。上游的脏状态是「自上次 clean 起」的累积：不标记 clean 则状态永远停在全脏，
+后续每一帧都报全部行脏，行级判定与全量重建等价。该调用 MUST 在该帧的行数据全部读出
+之后、下一次 `update` 之前完成，MUST NOT 跳过。
+
+#### Scenario: 未标记 clean 则脏状态不重置
+
+- **WHEN** 连续多帧抽取之间均未调用快照 clean 标记
+- **THEN** 每帧的行级脏判定仍为全脏，增量路径退化为全量重建
+
+### Requirement: 快照抽取与 cell-data 共用渲染状态
+
+`build_snapshot` 快照抽取 MUST 与 `build_cell_data` 共用同一套 `RenderState` 与迭代器，
+MUST NOT 另建 `RenderState`：终端的全局脏位由 `RenderState::update` 消费，独立实例会
+吃掉同批写入的脏位，使随后的 cell-data 帧看不到变化而沿用旧行缓存。快照抽取后
+MUST NOT 调用 clean，脏行留给 cell-data 帧重抽并更新行缓存。快照路径的 `update` 或
+行迭代失败 MUST 使行缓存整体失效。
+
+#### Scenario: 同批写入后取快照不吞掉 cell-data 变化
+
+- **WHEN** 同一批命令先写入新输出、再取网格快照，批尾发布 cell-data 帧
+- **THEN** 快照看到新输出，cell-data 帧 MUST 判为变化并包含同一新输出，MUST NOT 沿用旧行缓存
 
 ### Requirement: 干净行跳过逐格抽取
 
