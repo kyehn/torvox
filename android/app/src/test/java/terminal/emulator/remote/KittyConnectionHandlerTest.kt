@@ -26,6 +26,26 @@ class KittyConnectionHandlerTest {
     private val host = FakeKittyHost()
     private val handler = KittyConnectionHandler(KittyCommandDispatcher(host))
 
+    /** 响应上限在写出处统一执行：任何命令的超大响应都换成明确错误。 */
+    @Test
+    fun `an oversized response is replaced by an explicit error`() {
+        val oversized =
+            JsonObject(
+                mapOf(
+                    "ok" to kotlinx.serialization.json.JsonPrimitive(true),
+                    "data" to
+                        kotlinx.serialization.json.JsonPrimitive(
+                            "x".repeat(KittyProtocol.MAX_FRAME_BYTES),
+                        ),
+                ),
+            )
+
+        val capped = cappedResponse(oversized)
+
+        assertFalse(capped.getValue("ok").jsonPrimitive.boolean)
+        assertTrue(capped.getValue("error").jsonPrimitive.content.contains("大小上限"))
+    }
+
     private fun frame(json: String): ByteArray = KittyProtocol.encodeFrame(json)
 
     private suspend fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {

@@ -38,6 +38,13 @@ class KittyLaunchCommandTest {
     }
 
     @Test
+    fun `an argv element containing NUL is rejected`() {
+        assertThrows(KittyRemoteException::class.java) {
+            kittyLaunchCommand(listOf("/system/bin/sh", "-c", "safe\u0000; rm -rf /"))
+        }
+    }
+
+    @Test
     fun `env rejects malformed and reserved entries`() {
         for (key in listOf(
             "HOME",

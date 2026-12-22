@@ -1688,7 +1688,7 @@ constructor(
     private fun processCmdline(pid: Long): List<String> {
         if (pid <= 0L) return emptyList()
         return try {
-            File("/proc/$pid/cmdline").readBytes().decodeToString().split('\u0000').filter { it.isNotEmpty() }
+            parseProcCmdline(File("/proc/$pid/cmdline").readBytes())
         } catch (error: IOException) {
             emptyList()
         }
@@ -1698,4 +1698,15 @@ constructor(
         // 监听端归运行期（进程级）：这里不停止它，否则新活动刚启动的实例会被旧实例清掉。
         super.onCleared()
     }
+}
+
+/**
+ * 解析 `/proc/<pid>/cmdline`：NUL 分隔、末尾带终止符。
+ *
+ * 只去掉末尾的终止符：中间的空串是合法的 argv 项（`execve` 允许空参数），
+ * 逐个过滤会把它删掉，`ls` 报出的 cmdline 便与真实 argv 不符。
+ */
+internal fun parseProcCmdline(raw: ByteArray): List<String> {
+    val parts = raw.decodeToString().split('\u0000')
+    return if (parts.lastOrNull()?.isEmpty() == true) parts.dropLast(1) else parts
 }

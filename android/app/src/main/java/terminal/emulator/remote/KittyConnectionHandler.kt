@@ -120,8 +120,9 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
     }
 
     private fun writeResponse(output: OutputStream, response: JsonObject) {
+        val frame = KittyProtocol.encodeFrame(cappedResponse(response).toString())
         try {
-            output.write(KittyProtocol.encodeFrame(response.toString()))
+            output.write(frame)
             output.flush()
         } catch (error: IOException) {
             LogUtil.warn(TAG, "response write failed: ${error.javaClass.simpleName}")
@@ -137,3 +138,16 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         const val SUPPORTED_PROTOCOL_MINOR = 26
     }
 }
+
+/**
+ * 响应体超过协议上限时换成错误响应。
+ *
+ * 上限在写出处统一执行，对所有命令生效：`ls` 的会话元数据、标题与 `cmdline`
+ * 同样可能很长，只有 `get-text` 自查会漏掉它们。
+ */
+internal fun cappedResponse(response: JsonObject): JsonObject =
+    if (response.toString().toByteArray(Charsets.UTF_8).size > KittyProtocol.MAX_FRAME_BYTES) {
+        kittyErrorResponse("响应超过大小上限")
+    } else {
+        response
+    }

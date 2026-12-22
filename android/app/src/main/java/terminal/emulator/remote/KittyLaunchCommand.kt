@@ -13,6 +13,10 @@ import terminal.emulator.runtime.InputMedia
  */
 internal fun kittyLaunchCommand(args: List<String>): String? {
     if (args.isEmpty()) return null
+    // 原生 spawn 按 C 字符串接收命令行：NUL 会把请求截断成另一条命令。
+    if (args.any { it.contains('\u0000') }) {
+        throw KittyRemoteException("launch 的 args 含非法 NUL")
+    }
     val quoted = args.joinToString(" ") { InputMedia.shellQuote(it) }
     return if ('/' in args.first()) {
         quoted
