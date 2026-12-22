@@ -246,6 +246,31 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `a failing target does not stop the remaining targets and is reported`() = runTest {
+        host.failingSessions = setOf(5L)
+
+        val response = dispatch("send-text", payload = """{"all":true,"text":"x"}""")
+
+        assertFalse(response.ok())
+        assertTrue("错误必须指明失败的会话", response.error().contains("5"))
+        assertEquals(
+            "失败目标之后的目标仍必须收到文本",
+            listOf(5L, 9L),
+            host.written.map { it.first },
+        )
+    }
+
+    @Test
+    fun `all targets are attempted before reporting a signal failure`() = runTest {
+        host.failingSessions = setOf(5L)
+
+        val response = dispatch("signal-child", payload = """{"all":true,"signals":["SIGINT"]}""")
+
+        assertFalse(response.ok())
+        assertEquals(listOf(5L to "SIGINT", 9L to "SIGINT"), host.signals)
+    }
+
+    @Test
     fun `send-text writes raw bytes to every matched session`() = runTest {
         val response =
             dispatch("send-text", payload = """{"all":true,"text":"echo hi","bracketed_paste":"enable"}""")
@@ -617,14 +642,17 @@ internal class FakeKittyHost : KittyRemoteHost {
         return launchOutcome
     }
 
+    /** 这些会话的动作返回失败（模拟会话在快照之后被关闭）。 */
+    var failingSessions: Set<Long> = emptySet()
+
     override fun writeBytes(sessionId: Long, bytes: ByteArray, bracketedPaste: KittyBracketedPaste): Boolean {
         written += Triple(sessionId, bytes.decodeToString(), bracketedPaste)
-        return true
+        return sessionId !in failingSessions
     }
 
     override fun sendKeys(sessionId: Long, keys: List<String>): Boolean {
         sentKeys += sessionId to keys
-        return true
+        return sessionId !in failingSessions
     }
 
     override fun scrollLines(sessionId: Long, lines: Int): Boolean {
@@ -646,7 +674,7 @@ internal class FakeKittyHost : KittyRemoteHost {
 
     override fun signal(sessionId: Long, signalName: String): Boolean {
         signals += sessionId to signalName
-        return true
+        return sessionId !in failingSessions
     }
 
     override fun text(sessionId: Long, extent: String): String = textOverride ?: "text:$sessionId:$extent"

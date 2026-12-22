@@ -402,10 +402,13 @@ internal class KittyCommandDispatcher(
             }
         // `disable` 原样写入；`auto` 由原生按终端模式 2004 决定包裹或透传；
         // `enable` 强制包裹——与 kitty `send-text` 一致，不在这里维护第二份模式判断。
-        for (session in targetSessions(request)) {
-            if (!host.writeBytes(session.id, bytes, bracketed)) {
-                throw KittyRemoteException("写入会话 ${session.id} 失败")
-            }
+        // 逐个目标都尝试：遇到第一个失败就停，会让其后目标完全收不到文本，而错误
+        // 只报一个 id，客户端既不知道哪些已生效，也无法安全重试（重试会重复写入）。
+        val failed = targetSessions(request).filterNot { session ->
+            host.writeBytes(session.id, bytes, bracketed)
+        }
+        if (failed.isNotEmpty()) {
+            throw KittyRemoteException("写入失败: ${failed.joinToString { it.id.toString() }}")
         }
         return kittyOkResponse()
     }
@@ -422,10 +425,10 @@ internal class KittyCommandDispatcher(
         payload.validateSelectorTypes()
         val keys = payload.stringList("keys") ?: throw KittyRemoteException("send-key 缺少 keys")
         if (keys.isEmpty()) throw KittyRemoteException("send-key 的 keys 为空")
-        for (session in targetSessions(request)) {
-            if (!host.sendKeys(session.id, keys)) {
-                throw KittyRemoteException("会话 ${session.id} 的按键发送失败")
-            }
+        // 与 send-text 同一口径：全部目标都尝试后再汇总失败。
+        val failed = targetSessions(request).filterNot { session -> host.sendKeys(session.id, keys) }
+        if (failed.isNotEmpty()) {
+            throw KittyRemoteException("按键发送失败: ${failed.joinToString { it.id.toString() }}")
         }
         return kittyOkResponse()
     }
@@ -437,12 +440,17 @@ internal class KittyCommandDispatcher(
         payload.validateSelectorTypes()
         val signalNames = payload.stringList("signals") ?: listOf("SIGINT")
         if (signalNames.isEmpty()) throw KittyRemoteException("signal-child 的 signals 为空")
+        // 全部目标与信号都尝试后汇总：部分送达必须让客户端看见是哪些。
+        val failed = mutableListOf<String>()
         for (session in targetSessions(request)) {
             for (signalName in signalNames) {
                 if (!host.signal(session.id, signalName)) {
-                    throw KittyRemoteException("会话 ${session.id} 的信号 $signalName 发送失败")
+                    failed += "${session.id}/$signalName"
                 }
             }
+        }
+        if (failed.isNotEmpty()) {
+            throw KittyRemoteException("信号发送失败: ${failed.joinToString()}")
         }
         return kittyOkResponse()
     }
@@ -452,25 +460,30 @@ internal class KittyCommandDispatcher(
         payload.requireAllowedFields(request.cmd, SCROLL_FIELDS)
         payload.validateSelectorTypes()
         val amount = payload["amount"] ?: throw KittyRemoteException("scroll-window 缺少 amount")
-        for (session in targetSessions(request)) {
-            val handled =
-                when {
-                    amount is JsonArray -> scrollByAmount(session, amount)
-
-                    amount is JsonPrimitive && amount.isString && amount.content == "start" ->
-                        host.scrollToStart(session.id)
-
-                    amount is JsonPrimitive && amount.isString && amount.content == "end" ->
-                        host.scrollToEnd(session.id)
-
-                    amount is JsonPrimitive && !amount.isString && amount.intOrNull != null ->
-                        host.scrollLines(session.id, amount.intOrNull ?: 0)
-
-                    else -> throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位] 或 start/end")
-                }
-            if (!handled) throw KittyRemoteException("滚动失败：只支持活动会话 ${session.id}")
+        // 全部目标都尝试后再汇总：只有活动会话能滚动，部分成功必须如实报出。
+        val failed = targetSessions(request).filterNot { session -> scrollOne(session, amount) }
+        if (failed.isNotEmpty()) {
+            throw KittyRemoteException(
+                "滚动失败（只支持活动会话）: ${failed.joinToString { it.id.toString() }}",
+            )
         }
         return kittyOkResponse()
+    }
+
+    /** 对单个会话执行滚动；金额解析失败抛错，宿主拒绝时返回 false。 */
+    private fun scrollOne(session: KittySession, amount: JsonElement): Boolean = when {
+        amount is JsonArray -> scrollByAmount(session, amount)
+
+        amount is JsonPrimitive && amount.isString && amount.content == "start" ->
+            host.scrollToStart(session.id)
+
+        amount is JsonPrimitive && amount.isString && amount.content == "end" ->
+            host.scrollToEnd(session.id)
+
+        amount is JsonPrimitive && !amount.isString && amount.intOrNull != null ->
+            host.scrollLines(session.id, amount.intOrNull ?: 0)
+
+        else -> throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位] 或 start/end")
     }
 
     /**

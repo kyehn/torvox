@@ -125,6 +125,17 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 客户端请求 `send-key` 且 `match` 为 `id:<窗口 id>`
 - **THEN** 只有该会话的 PTY 收到按键编码
 
+### Requirement: 多目标写入命令全部尝试后汇总失败
+
+多目标的写入/控制命令 MUST 对全部目标都尝试，MUST NOT 在第一个失败处停止：随后以一条
+`ok=false` 汇总失败目标。半途而止会让其余目标收不到动作，而客户端既不知道哪些已生效，
+也无法安全重试（重试会重复写入已成功的目标）。
+
+#### Scenario: 一个目标失败不阻止其余目标
+
+- **WHEN** `send-text` 匹配两个会话且第一个写入失败
+- **THEN** 第二个会话仍收到文本，响应为 `ok=false` 且错误列出失败的会话
+
 ### Requirement: send-text 的数据编码
 
 `send-text` MUST 接受官方客户端的 `data` 字段：`text:` 前缀为 UTF-8 文本、`base64:` 前缀为标准 base64，非法 base64 MUST 报错。其他前缀（如广播会话的 `session:`）MUST 明确拒绝，MUST NOT 当作普通文本写入。
