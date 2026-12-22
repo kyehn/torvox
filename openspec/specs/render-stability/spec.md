@@ -1498,10 +1498,19 @@ VT 线程 MUST 在持续输出下持续发布帧：命令批有界（见 `vt-que
 0x38）在部分设备的分配器上根本申请不到。设备只报告这类格式时 MUST 报错，MUST NOT
 带着不可分配的格式去配置交换链。
 
+窗口缓冲格式被固定为 RGBA 字节序（`WINDOW_FORMAT_RGBA_8888`），故 8 位 RGBA 族内部
+MUST 按字节序兼容性排序：`Rgba8Unorm` → `Rgba8UnormSrgb` → `Bgra8Unorm` →
+`Bgra8UnormSrgb`。sRGB 只影响 gamma，字节序错了却是红蓝互换。
+
 #### Scenario: 设备把 R8 排在首位
 
 - **WHEN** 适配器报告的表面格式以 `R8Unorm` 开头且同时含 `Rgba8Unorm`
 - **THEN** 交换链格式 MUST 取 `Rgba8Unorm`，MUST NOT 取 `R8Unorm`
+
+#### Scenario: RGBA-sRGB 优先于 BGRA
+
+- **WHEN** 适配器同时报告 `Bgra8Unorm` 与 `Rgba8UnormSrgb`
+- **THEN** 交换链格式 MUST 取 `Rgba8UnormSrgb`（与窗口缓冲同为 RGBA 字节序）
 
 #### Scenario: 只剩单通道格式
 

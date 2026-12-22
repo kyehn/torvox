@@ -44,6 +44,17 @@ mod surface_format_selection {
         assert_eq!(selected, TextureFormat::Rgba8UnormSrgb);
     }
 
+    /// 窗口缓冲固定为 RGBA 字节序：RGBA 的 sRGB 格式必须优先于 BGRA（红蓝互换）。
+    #[test]
+    fn rgba_srgb_is_preferred_over_bgra() {
+        let selected = Renderer::select_surface_format(&caps(vec![
+            TextureFormat::Bgra8Unorm,
+            TextureFormat::Rgba8UnormSrgb,
+        ]))
+        .expect("candidate present");
+        assert_eq!(selected, TextureFormat::Rgba8UnormSrgb);
+    }
+
     /// 回归钉：只有单通道格式时报错，绝不把 R8 当交换链格式。
     ///
     /// 0x38 是 `AHARDWAREBUFFER_FORMAT_R8_UNORM`——Mali 的分配器只支持 AIDL 分配器，

@@ -74,61 +74,46 @@ impl Renderer {
     /// `1x1x1 / format 0x38 / usage 0xb00`。配置成 `Rgba8Unorm` 时同样出现，
     /// 条目数只随表面格式查询次数变，见 `openspec/specs/logcat-hygiene`。
     ///
-    /// 取舍顺序：Rgba8Unorm（与 `SurfaceFlinger` 默认 `RGBA_8888` 原生对应，无需 sRGB 视图）
-    /// → 其它非 sRGB 的 RGBA/BGRA 8 位 → sRGB 的 RGBA/BGRA 8 位 → 任意非 sRGB 的
-    /// 多通道格式 → 任意多通道格式。**单通道与双通道格式一律不选**：颜色渲染不出来。
+    /// 取舍顺序（按与窗口缓冲格式的兼容性排）：`Rgba8Unorm` → `Rgba8UnormSrgb` →
+    /// `Bgra8Unorm` → `Bgra8UnormSrgb` → 任意非 sRGB 的多通道格式 → 任意多通道格式。
+    /// **单通道与双通道格式一律不选**：颜色渲染不出来。
+    ///
+    /// 窗口缓冲格式在挂载路径被固定为 [`WINDOW_FORMAT_RGBA_8888`]（RGBA 字节序），
+    /// 故 RGBA 族必须整体排在 BGRA 之前：`Rgba8UnormSrgb` 只是 gamma 不同，像素
+    /// 布局与窗口缓冲一致；`Bgra8Unorm` 虽不是 sRGB，字节序却是错的（红蓝互换）。
+    /// 此前「先选非 sRGB 的 RGBA 族」会把 BGRA 排到 RGBA-sRGB 前面，与此约定矛盾。
+    ///
     /// 每一档退化都记一条日志，避免「用了个奇怪格式」这件事再次无声发生。
     ///
-    /// 首选的 `Rgba8Unorm` 与窗口缓冲格式 [`WINDOW_FORMAT_RGBA_8888`] 一一对应
-    /// （`VK_FORMAT_R8G8B8A8_UNORM`）：窗口缓冲格式与交换链格式必须同格式，否则呈现
-    /// 的像素布局与写入布局不一致。
     /// 与 `select_present_mode` 同理：唯一调用方 `attach_surface` 仅 Android 存在，
     /// 故限定为 Android 生产构建 + 测试，而非加 `allow(dead_code)`。
     #[cfg(any(target_os = "android", test))]
     pub(crate) fn select_surface_format(
         caps: &wgpu::SurfaceCapabilities,
     ) -> Result<wgpu::TextureFormat, GpuError> {
-        let rgba_family = |candidate: &wgpu::TextureFormat| {
-            matches!(
-                candidate,
-                wgpu::TextureFormat::Rgba8Unorm
-                    | wgpu::TextureFormat::Bgra8Unorm
-                    | wgpu::TextureFormat::Rgba8UnormSrgb
-                    | wgpu::TextureFormat::Bgra8UnormSrgb
-            )
-        };
+        const PREFERRED: [wgpu::TextureFormat; 4] = [
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureFormat::Bgra8Unorm,
+            wgpu::TextureFormat::Bgra8UnormSrgb,
+        ];
+        for (rank, preferred) in PREFERRED.iter().enumerate() {
+            if let Some(format) = caps
+                .formats
+                .iter()
+                .copied()
+                .find(|candidate| candidate == preferred)
+            {
+                if rank > 0 {
+                    log::warn!(
+                        "attach_surface: 设备未提供 Rgba8Unorm，交换链退到 {format:?}（窗口缓冲固定为 RGBA 字节序）"
+                    );
+                }
+                return Ok(format);
+            }
+        }
         // 交换链目标至少要三个分量：R8（1 分量）与 RG8（2 分量）渲染不出颜色。
         let carries_color = |candidate: &wgpu::TextureFormat| candidate.components() >= 3;
-        if let Some(format) = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|candidate| *candidate == wgpu::TextureFormat::Rgba8Unorm)
-        {
-            return Ok(format);
-        }
-        if let Some(format) = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|candidate| rgba_family(candidate) && !candidate.has_srgb_suffix())
-        {
-            log::warn!("attach_surface: 设备未提供 Rgba8Unorm，退到交换链格式 {format:?}");
-            return Ok(format);
-        }
-        // 宁可要 sRGB 的 RGBA8，也不要非 RGBA 族：单通道目标渲染出来只有灰度，
-        // gamma 不对只是偏亮/偏暗，颜色正确性远比 gamma 重要。
-        if let Some(format) = caps
-            .formats
-            .iter()
-            .copied()
-            .find(|candidate| rgba_family(candidate))
-        {
-            log::warn!(
-                "attach_surface: 只有 sRGB 的 RGBA8 可用，交换链退到 {format:?}（gamma 会偏）"
-            );
-            return Ok(format);
-        }
         if let Some(format) = caps
             .formats
             .iter()
