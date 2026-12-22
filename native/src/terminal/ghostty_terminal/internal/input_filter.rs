@@ -23,10 +23,11 @@
 //! 可见放置会随旧行滚进回滚区，此后清屏不再撤下它们。撤下命令由调用方
 //! 依据终端里的放置状态生成（见 `kitty::clear_delete_commands`）。
 //!
-//! 两处（DECSACE 与清屏标记）都只在「本块内完整出现」时处理：CSI 跨块拆分时
-//! 原样透传，交给上游的增量解析器续接——宁可漏掉一次过滤，也不冒破坏字节流的风险。
+//! 两处（DECSACE 与清屏标记）只在「本块内完整出现」时处理；块尾不完整的 CSI
+//! 前缀由 [`FilteredInput::carry`] 扣留到下一块拼回再判（上限
+//! [`CSI_CARRY_LIMIT`]），避免清屏序列被读边界切开时漏标。
 //!
-//! Kitty APC 是例外：判定它要读整条控制数据，而探测被 PTY 读边界拆开时上游
+//! Kitty APC 同理：判定它要读整条控制数据，而探测被 PTY 读边界拆开时上游
 //! 会为它记两条警告。故块尾未结束的 APC 前缀由 [`FilteredInput::carry`] 交给
 //! 调用方扣留，下一块拼接后重新判定（上限 [`KITTY_CARRY_LIMIT`]，超限即是
 //! 从不代答的 direct 大图，直接透传）。
@@ -76,6 +77,10 @@ pub(crate) struct FilteredInput<'a> {
 /// 块尾扣留的上限：能力探测只有几十字节，超过这个长度仍未结束的 APC 必是
 /// direct 介质的大图（本层从不代答 direct），扣留只会把大图推迟到下一块才显示。
 const KITTY_CARRY_LIMIT: usize = 4096;
+
+/// 块尾扣留的 CSI 前缀上限：合法 CSI 的参数远短于此，超长的参数流直接透传，
+/// 不为它把整块输出推迟到下一块。
+const CSI_CARRY_LIMIT: usize = 64;
 
 /// 清屏序列的种类。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -148,6 +153,11 @@ pub(crate) fn filter_input<'a>(
                         payload.extend_from_slice(&data[index..end]);
                     }
                     index = end;
+                } else if is_incomplete_csi_prefix(&data[index..]) {
+                    // 清屏序列可能正被读边界切开：扣留前缀，下一块拼回后再判定。
+                    // 直接透传会让后半块里的 `J` 不再被认作清屏（漏标）。
+                    carry = &data[index..];
+                    index = data.len();
                 } else {
                     payload.extend_from_slice(&data[index..]);
                     index = data.len();
@@ -163,23 +173,32 @@ pub(crate) fn filter_input<'a>(
                 }
             }
             Some(b'_') if data.get(index + 2).copied() == Some(b'G') => {
-                if let Some((content, end)) = find_kitty_apc(data, index) {
-                    match kitty_probe(&data[content.0..content.1], capabilities) {
-                        KittyProbe::Pass => payload.extend_from_slice(&data[index..end]),
-                        KittyProbe::Answer(response) => {
-                            if let Some(response) = response {
-                                responses.push(response);
+                match find_kitty_apc(data, index) {
+                    KittyApc::Complete(content, end) => {
+                        match kitty_probe(&data[content.0..content.1], capabilities) {
+                            KittyProbe::Pass => payload.extend_from_slice(&data[index..end]),
+                            KittyProbe::Answer(response) => {
+                                if let Some(response) = response {
+                                    responses.push(response);
+                                }
                             }
                         }
+                        index = end;
                     }
-                    index = end;
-                } else {
-                    if data.len() - index <= KITTY_CARRY_LIMIT {
-                        carry = &data[index..];
-                    } else {
-                        payload.extend_from_slice(&data[index..]);
+                    // 中止的 APC 上游整条丢弃且不执行命令：本层不代答，只透传已见
+                    // 部分，并从中止字节继续扫描（其后可能是清屏序列）。
+                    KittyApc::Aborted(abort) => {
+                        payload.extend_from_slice(&data[index..abort]);
+                        index = abort;
                     }
-                    index = data.len();
+                    KittyApc::Unterminated => {
+                        if data.len() - index <= KITTY_CARRY_LIMIT {
+                            carry = &data[index..];
+                        } else {
+                            payload.extend_from_slice(&data[index..]);
+                        }
+                        index = data.len();
+                    }
                 }
             }
             Some(b'_' | b'P' | b'^' | b'X') => match find_string_end(data, index + 2, false) {
@@ -226,11 +245,13 @@ enum CsiKind {
 
 /// 解析一帧内的 CSI 序列：`ESC [` + 参数字节 + 中间字节 + 终字节。
 ///
-/// 返回（序列结束位置，序列种类）；序列不完整或不合法时返回 `None`，
-/// 由调用方原样透传。
+/// 返回（序列结束位置，序列种类）；序列在本块内没有终字节（不完整）时返回 `None`，
+/// 由调用方原样透传剩余字节。前缀之后出现数字或分隔符的序列上游整条忽略，这里
+/// 仍要返回它的结束位置（`Pass`）——否则整块扫描会在这里停下，同块其后的清屏
+/// 标记与 Kitty 探测全部漏判。
 ///
-/// 字节划分与上游一致：数字与分号是参数，私有前缀（`?`）与 `0x20..=0x2F`
-/// 是中间字节；中间字节之后再出现数字、子参数（`:`）的序列上游整条忽略。
+/// 字节划分与上游一致：数字与分号是参数，子参数（`:`）同属参数分隔，
+/// 私有前缀（`?`）与 `0x20..=0x2F` 是中间字节。
 fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
     let mut index = start + 2;
     // 参数：分号隔开的若干个数字，值只关心「只有一个参数」的情形。
@@ -241,14 +262,15 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
     let mut intermediate_count = 0usize;
     let mut only_star = true;
     let mut has_question = false;
-    // 上游在中间字节之后只收中间字节，出现数字即整条忽略。
+    // 上游在中间字节之后只收中间字节，出现数字或分隔符即整条忽略。
     let mut after_intermediate = false;
+    let mut ignored_by_upstream = false;
     while index < data.len() {
         let byte = data[index];
         match byte {
             0x30..=0x39 => {
                 if after_intermediate {
-                    return None;
+                    ignored_by_upstream = true;
                 }
                 if !has_param_bytes && separators == 0 {
                     param_value = 0;
@@ -262,14 +284,15 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
                     .saturating_add(u32::from(byte - b'0'));
                 has_param_bytes = true;
             }
-            0x3b => {
+            // 分号与子参数（`:`）：多参数序列不可能是清屏/DECSACE，
+            // 故只记分隔、不参与匹配。SGR 的真彩色常用 `38:2::r:g:b`。
+            0x3b | 0x3a => {
                 if after_intermediate {
-                    return None;
+                    ignored_by_upstream = true;
                 }
                 separators += 1;
                 param_value = 0;
             }
-            0x3a => return None,
             0x3c..=0x3f => {
                 // 私有前缀：上游按中间字节收，且不打断参数。
                 intermediate_count += 1;
@@ -293,6 +316,9 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
     if !matches!(final_byte, 0x40..=0x7e) {
         return None;
     }
+    if ignored_by_upstream {
+        return Some((index + 1, CsiKind::Pass));
+    }
     // DECSACE：`CSI <参数> * x`，中间字节只有 `*`（kitty 的 `CSI 2*x` 与
     // `CSI *x` 都落在这里）。
     if final_byte == b'x' && intermediate_count == 1 && only_star {
@@ -314,15 +340,31 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
     Some((index + 1, CsiKind::Pass))
 }
 
+/// 是否是块尾不完整的 CSI 前缀：`ESC [` 之后全是参数/中间字节。
+///
+/// 含终字节的序列由 [`parse_csi`] 返回 `Some`，不会走到这里；出现 C0 控制字节等
+/// 非法字节时也不是「不完整」，照常透传。
+fn is_incomplete_csi_prefix(tail: &[u8]) -> bool {
+    tail.len() >= 2
+        && tail.starts_with(&[0x1b, b'['])
+        && tail.len() <= CSI_CARRY_LIMIT
+        && tail[2..].iter().all(|byte| matches!(byte, 0x20..=0x3f))
+}
+
 /// 找到字符串序列（OSC / DCS / APC / PM / SOS）的结束位置。
 ///
 /// `allow_bel` 为真时 BEL 也算结束（OSC 允许 BEL 终止，其余字符串序列只有 ST）。
+///
+/// 与上游解析器一致：ESC 一律终止字符串（转到 escape 态），`ESC \` 是 ST、整体消费，
+/// 裸 ESC 只返回其位置、留给下一轮按新序列扫描；CAN（0x18）与 SUB（0x1A）同样中止。
+/// 不认这些终止符会让扫描把终止之后的清屏标记吞进「字符串」里而漏判。
 fn find_string_end(data: &[u8], start: usize, allow_bel: bool) -> Option<usize> {
     let mut index = start;
     while index < data.len() {
         match data[index] {
             0x07 if allow_bel => return Some(index + 1),
             0x1b if data.get(index + 1).copied() == Some(0x5c) => return Some(index + 2),
+            0x1b | 0x18 | 0x1a => return Some(index),
             _ => index += 1,
         }
     }
@@ -330,18 +372,30 @@ fn find_string_end(data: &[u8], start: usize, allow_bel: bool) -> Option<usize> 
 }
 
 /// Kitty 图形协议的 APC 段：`ESC _ G <控制数据>;<载荷> ESC \`。
-///
-/// 返回（内容区间，整段结束位置）；不完整时返回 `None`。
-fn find_kitty_apc(data: &[u8], start: usize) -> Option<((usize, usize), usize)> {
+enum KittyApc {
+    /// 完整（以 ST 结束）：内容区间与整段结束位置。
+    Complete((usize, usize), usize),
+    /// 被 ESC/CAN/SUB 中止（上游同样在此终止字符串）：中止字节位置，
+    /// 该字节起留给下一轮扫描。
+    Aborted(usize),
+    /// 本块内没有结束。
+    Unterminated,
+}
+
+fn find_kitty_apc(data: &[u8], start: usize) -> KittyApc {
     let content_start = start + 3;
     let mut index = content_start;
     while index < data.len() {
-        if data[index] == 0x1b && data.get(index + 1).copied() == Some(0x5c) {
-            return Some(((content_start, index), index + 2));
+        match data[index] {
+            0x1b if data.get(index + 1).copied() == Some(0x5c) => {
+                return KittyApc::Complete((content_start, index), index + 2);
+            }
+            // 与上游解析器一致：裸 ESC、CAN、SUB 都中止字符串。
+            0x1b | 0x18 | 0x1a => return KittyApc::Aborted(index),
+            _ => index += 1,
         }
-        index += 1;
     }
-    None
+    KittyApc::Unterminated
 }
 
 /// Kitty 命令是否在本层代答。

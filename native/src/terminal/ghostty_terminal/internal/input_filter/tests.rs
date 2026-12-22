@@ -90,6 +90,94 @@ fn erase_with_space_before_final_is_not_reported() {
     assert!(clears.is_empty(), "上游忽略的清屏不得触发撤下");
 }
 
+/// 子参数（真彩色 SGR 的 `:`）之后的同块清屏仍必须被标出。
+///
+/// 回归背景：解析器遇到 `:` 曾直接返回「不完整」，调用方把整块剩余字节透传后
+/// 停止扫描——同块的 ED2/ED3 标记与 Kitty 探测全部漏判，图像在清屏后复活。
+#[test]
+fn clears_after_a_colon_csi_are_still_reported() {
+    let (payload, clears) = filter_clears(b"\x1b[38:2::255:0:0m\x1b[2J");
+    assert_eq!(payload, b"\x1b[38:2::255:0:0m\x1b[2J", "SGR 原样透传");
+    assert_eq!(
+        clears,
+        [Clear {
+            offset: 16,
+            kind: ClearKind::Display,
+        }],
+        "冒号子参数不得让扫描停下"
+    );
+}
+
+/// 上游会整条忽略的 CSI（中间字节后又出现数字）同样不得让扫描停下。
+#[test]
+fn clears_after_an_upstream_ignored_csi_are_still_reported() {
+    let (_, clears) = filter_clears(b"\x1b[1 2J\x1b[3J");
+    assert_eq!(
+        clears,
+        [Clear {
+            offset: 6,
+            kind: ClearKind::Scrollback,
+        }],
+        "被上游忽略的序列之后，清回滚仍必须被标出"
+    );
+}
+
+/// 字符串内的裸 ESC 在上游即中止字符串：其后的清屏必须照常标记，
+/// 不能被当作字符串内容吞掉。
+#[test]
+fn a_clear_after_an_aborted_osc_is_reported() {
+    let (_, clears) = filter_clears(b"\x1b]0;title\x1b[3J");
+    assert_eq!(
+        clears,
+        [Clear {
+            offset: 9,
+            kind: ClearKind::Scrollback,
+        }],
+        "ESC 中止 OSC 后，清回滚仍必须被标出"
+    );
+}
+
+/// 中止的 Kitty APC 已见部分透传，其后的清屏继续扫描。
+#[test]
+fn a_clear_after_an_aborted_kitty_apc_is_reported() {
+    let (payload, clears) = filter_clears(b"\x1b_Gi=1\x1b[3J");
+    assert_eq!(payload, b"\x1b_Gi=1\x1b[3J", "中止的 APC 字节原样透传");
+    assert_eq!(
+        clears,
+        [Clear {
+            offset: 6,
+            kind: ClearKind::Scrollback,
+        }],
+        "APC 中止后，清回滚仍必须被标出"
+    );
+}
+
+/// 清屏序列被读边界切开时不得漏标：CSI 前缀跨块时扣留，拼回后照常判定。
+#[test]
+fn a_csi_split_across_blocks_still_reports_the_clear() {
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let first = filter_input(b"text\x1b[2", capabilities);
+    assert_eq!(
+        first.carry.as_ref(),
+        b"\x1b[2",
+        "不完整的 CSI 必须扣留到下一块"
+    );
+
+    let joined = [first.carry.as_ref(), b"Jmore"].concat();
+    let second = filter_input(&joined, capabilities);
+    assert_eq!(
+        second.clears,
+        [Clear {
+            offset: 0,
+            kind: ClearKind::Display,
+        }],
+        "拼回后的 ED2 必须被标出"
+    );
+}
+
 #[test]
 fn decape_reset_is_removed() {
     let (payload, responses) = filter(b"before\x1b[*xafter");
@@ -119,16 +207,23 @@ fn csi_with_other_intermediate_is_not_decape() {
 }
 
 #[test]
-fn decape_inside_osc_string_is_preserved() {
-    // OSC 字符串内容里含 DECSACE 字节形时不得误伤：字符串整段透传。
+fn decape_after_an_escape_inside_osc_is_filtered_like_upstream() {
+    // 上游解析器把字符串内的 ESC 当作终止（转到 escape 态）：其后的 `ESC[*x`
+    // 是真正的 DECSACE，必须照常过滤；它不再是 OSC 内容。
     let (payload, _) = filter(b"\x1b]0;title \x1b[*x still title\x07after");
-    assert_eq!(payload, b"\x1b]0;title \x1b[*x still title\x07after");
+    assert_eq!(payload, b"\x1b]0;title  still title\x07after");
 }
 
 #[test]
-fn incomplete_csi_at_chunk_end_is_passed_through() {
-    let (payload, _) = filter(b"text\x1b[2*");
-    assert_eq!(payload, b"text\x1b[2*");
+fn incomplete_csi_at_chunk_end_is_carried() {
+    // 不完整的 CSI 扣留到下一块，清屏序列被读边界切开时才不会漏标。
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let filtered = filter_input(b"text\x1b[2*", capabilities);
+    assert_eq!(filtered.payload.as_ref(), b"text");
+    assert_eq!(filtered.carry.as_ref(), b"\x1b[2*");
 }
 
 /// 超长数字参数不得让整帧解析崩掉：参数位数不受限，裸算在 debug 构建下溢出即
