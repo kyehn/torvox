@@ -198,7 +198,13 @@ impl ReadScan {
                 if byte == b';' {
                     self.buf.push(byte);
                     self.state = ReadState::Question;
-                } else if byte == 0x07 || byte == 0x1B || !is_selection_byte(byte) {
+                } else if byte == 0x1B {
+                    // ESC 中止未完成的 OSC。已暂存的前缀若先透传、扫描器再重启，
+                    // 后面的读取请求被吞掉时 VT 会停在未终止的 OSC 里吞掉后续文本；
+                    // 整段原样透传（扫描器回地面态），宁可不应答也不破坏解析状态。
+                    self.buf.push(byte);
+                    self.drain(&mut snapshot.filtered);
+                } else if byte == 0x07 || !is_selection_byte(byte) {
                     // 选择器名只收字母数字与 `?`（上游 `ClipboardLocation` 也只产出
                     // `c`/`p`/`s`）。此前这里把 `\r`、`\n`、`\x0c` 等控制字节一并收下，
                     // 而应答是逐字节拼进 `ESC ] 52 ; <sel> ; <base64> BEL` 写回 PTY 的：
@@ -240,7 +246,10 @@ impl ReadScan {
                 if byte == b'\\' {
                     self.emit(snapshot);
                 } else {
-                    self.pass_through(byte, &mut snapshot.filtered);
+                    // ESC 已中止原 OSC；这里不能重启扫描再吞后续读取（前缀已透传
+                    // 会留下悬挂的 ESC），整段原样交给 VT 并回地面态。
+                    self.buf.push(byte);
+                    self.drain(&mut snapshot.filtered);
                 }
             }
         }
@@ -503,6 +512,29 @@ mod tests {
                 "控制字节 {injected:#04x} 不得被当作选择器收下"
             );
             assert_eq!(snapshot.filtered, input, "非读取请求必须整段原样透传给上游");
+        }
+    }
+
+    /// OSC 序列中遇到 ESC 中止后紧跟的读取请求不得被吞掉而留下未终止前缀：
+    /// 前缀已透传给 VT 时再吞读取会让 VT 停在 OSC 里吞掉后续输出。
+    /// 整段原样透传（拒绝应答）是保解析状态一致的降级。
+    #[test]
+    fn esc_aborted_osc_does_not_swallow_following_read() {
+        for input in [
+            b"\x1b]52;c\x1b]52;c;?\x07After".as_slice(),
+            b"\x1b]52;c;?\x1b\x1b]52;c;?\x07After".as_slice(),
+        ] {
+            let mut processor = OutputProcessor::new();
+            let snapshot = processor.process(input);
+            assert_eq!(
+                snapshot.clipboard_reads.as_slice(),
+                [] as [String; 0],
+                "ESC 中止后的读取不得被收割：{input:?}"
+            );
+            assert_eq!(
+                snapshot.filtered, input,
+                "中止序列与后续输出必须原样透传，不能留下悬挂前缀：{input:?}"
+            );
         }
     }
 
