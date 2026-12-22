@@ -66,7 +66,8 @@ pub enum CursorStyle {
 
 /// `CellData::flags` 的位定义，是样式打包器、GPU 单元构建器与 `cell.wgsl` 共享的
 /// 单一来源。须与 `pack_style_flags` 和 `shaders/cell.wgsl` 保持一致（着色器读
-/// 3/5/6/7/8 位作装饰；第 4 位 blink 与第 9 位 conceal 仅透传信息，着色器忽略）。
+/// 3/5/6/7/8 位作装饰，12/13/14 位为波浪/点状/虚线下划线；第 4 位 blink 与
+/// 第 9 位 conceal 仅透传信息，着色器忽略）。
 pub mod cell_flags {
     /// 粗体位（第 0 位）。
     pub const BOLD: u32 = 0;
