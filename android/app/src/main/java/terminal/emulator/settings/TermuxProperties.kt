@@ -293,6 +293,14 @@ internal object TermuxPropertiesParser {
             return parsed
         }
 
+        /** 枚举键：大小写不敏感；未知取值保留 [default] 并记错。 */
+        fun <T> choice(key: String, default: T, options: Map<String, T>): T {
+            val raw = values[key] ?: return default
+            val selected = options[raw.lowercase()]
+            if (selected == null) errors += "$key: '$raw' is unknown; keeping $default"
+            return selected ?: default
+        }
+
         // 默认值只有一个来源：data class 的默认实例。此处再抄一份字面量时，改默认值
         // （例如边距从 3 改成 5）只有一处生效，另一处继续吐旧值，两份配置在
         // 「没写这个键」与「写了合法值」之间出现说不清的分叉。
@@ -351,34 +359,27 @@ internal object TermuxPropertiesParser {
                     TermuxProperties.MARGIN_RANGE,
                 ),
                 bellCharacter =
-                when ((values["bell-character"] ?: "vibrate").lowercase()) {
-                    "vibrate" -> BellCharacter.VIBRATE
-
-                    "beep" -> BellCharacter.BEEP
-
-                    "ignore" -> BellCharacter.IGNORE
-
-                    else -> {
-                        errors += "bell-character: '${values["bell-character"]}' is unknown; keeping vibrate"
-                        BellCharacter.VIBRATE
-                    }
-                },
+                choice(
+                    "bell-character",
+                    defaults.bellCharacter,
+                    mapOf(
+                        "vibrate" to BellCharacter.VIBRATE,
+                        "beep" to BellCharacter.BEEP,
+                        "ignore" to BellCharacter.IGNORE,
+                    ),
+                ),
+                // 只接受上游声明的取值：别名（如光标样式的 `beam`）不是配置契约，
+                // 多认一个值就多一份与上游不一致的可能。
                 terminalCursorStyle =
-                when ((values["terminal-cursor-style"] ?: "block").lowercase()) {
-                    "block" -> TerminalCursorStyle.BLOCK
-
-                    // 只接受上游的三个取值：别名（如 `beam`）不是配置契约，
-                    // 多认一个值就多一份与上游不一致的可能。
-                    "bar" -> TerminalCursorStyle.BAR
-
-                    "underline" -> TerminalCursorStyle.UNDERLINE
-
-                    else -> {
-                        errors +=
-                            "terminal-cursor-style: '${values["terminal-cursor-style"]}' is unknown; keeping block"
-                        TerminalCursorStyle.BLOCK
-                    }
-                },
+                choice(
+                    "terminal-cursor-style",
+                    defaults.terminalCursorStyle,
+                    mapOf(
+                        "block" to TerminalCursorStyle.BLOCK,
+                        "bar" to TerminalCursorStyle.BAR,
+                        "underline" to TerminalCursorStyle.UNDERLINE,
+                    ),
+                ),
                 terminalTranscriptRows =
                 integer(
                     "terminal-transcript-rows",
@@ -392,58 +393,46 @@ internal object TermuxPropertiesParser {
                     TermuxProperties.TOOLBAR_HEIGHT_SCALE_RANGE,
                 ),
                 extraKeysStyle =
-                when ((values["extra-keys-style"] ?: "default").lowercase()) {
-                    "default" -> ExtraKeysStyle.DEFAULT
-
-                    "arrows-only" -> ExtraKeysStyle.ARROWS_ONLY
-
-                    "arrows-all" -> ExtraKeysStyle.ARROWS_ALL
-
-                    "all" -> ExtraKeysStyle.ALL
-
-                    "none" -> ExtraKeysStyle.NONE
-
-                    else -> {
-                        errors += "extra-keys-style: '${values["extra-keys-style"]}' is unknown; using default"
-                        ExtraKeysStyle.DEFAULT
-                    }
-                },
+                choice(
+                    "extra-keys-style",
+                    defaults.extraKeysStyle,
+                    mapOf(
+                        "default" to ExtraKeysStyle.DEFAULT,
+                        "arrows-only" to ExtraKeysStyle.ARROWS_ONLY,
+                        "arrows-all" to ExtraKeysStyle.ARROWS_ALL,
+                        "all" to ExtraKeysStyle.ALL,
+                        "none" to ExtraKeysStyle.NONE,
+                    ),
+                ),
                 extraKeys = extraKeys,
                 defaultWorkingDirectory = values["default-working-directory"]?.trim().orEmpty(),
                 backKey =
-                when ((values["back-key"] ?: "back").lowercase()) {
-                    "back" -> BackKeyBehaviour.BACK
-
-                    "escape" -> BackKeyBehaviour.ESCAPE
-
-                    else -> {
-                        errors += "back-key: '${values["back-key"]}' is unknown; keeping back"
-                        BackKeyBehaviour.BACK
-                    }
-                },
+                choice(
+                    "back-key",
+                    defaults.backKey,
+                    mapOf(
+                        "back" to BackKeyBehaviour.BACK,
+                        "escape" to BackKeyBehaviour.ESCAPE,
+                    ),
+                ),
                 volumeKeys =
-                when ((values["volume-keys"] ?: "virtual").lowercase()) {
-                    "virtual" -> VolumeKeysBehaviour.VIRTUAL
-
-                    "volume" -> VolumeKeysBehaviour.VOLUME
-
-                    else -> {
-                        errors += "volume-keys: '${values["volume-keys"]}' is unknown; keeping virtual"
-                        VolumeKeysBehaviour.VIRTUAL
-                    }
-                },
+                choice(
+                    "volume-keys",
+                    defaults.volumeKeys,
+                    mapOf(
+                        "virtual" to VolumeKeysBehaviour.VIRTUAL,
+                        "volume" to VolumeKeysBehaviour.VOLUME,
+                    ),
+                ),
                 softKeyboardToggleBehaviour =
-                when ((values["soft-keyboard-toggle-behaviour"] ?: "show/hide").lowercase()) {
-                    "show/hide" -> SoftKeyboardToggleBehaviour.SHOW_HIDE
-
-                    "enable/disable" -> SoftKeyboardToggleBehaviour.ENABLE_DISABLE
-
-                    else -> {
-                        errors +=
-                            "soft-keyboard-toggle-behaviour: '${values["soft-keyboard-toggle-behaviour"]}' is unknown; using show/hide"
-                        SoftKeyboardToggleBehaviour.SHOW_HIDE
-                    }
-                },
+                choice(
+                    "soft-keyboard-toggle-behaviour",
+                    defaults.softKeyboardToggleBehaviour,
+                    mapOf(
+                        "show/hide" to SoftKeyboardToggleBehaviour.SHOW_HIDE,
+                        "enable/disable" to SoftKeyboardToggleBehaviour.ENABLE_DISABLE,
+                    ),
+                ),
                 sessionShortcuts = sessionShortcuts,
             )
         return TermuxPropertiesLoad(properties, errors)
