@@ -1,11 +1,8 @@
 package terminal.emulator.ui
 
-// 设置界面的共享构件。收敛了此前各设置项重复的行骨架
-// （滑块行、选择器行与分区卡片——每处都有相同的
-// isSmallScreen/labelStyle/valueStyle/color 逻辑）。参照 ghostty-android 的声明式 Setting 模式。
+// 设置界面的共享构件：Material 3 列表项（开关行、导航行、滑块行）、分区标题与单选对话框。
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,17 +10,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
@@ -33,17 +37,16 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.collections.immutable.ImmutableList
 import terminal.emulator.R
 import terminal.emulator.bridge.CjkState
 import terminal.emulator.bridge.FontInfo
@@ -51,6 +54,9 @@ import java.util.Locale
 
 /** 设置界面进入紧凑模式的屏幕宽度阈值。 */
 val SMALL_SCREEN_WIDTH_DP = 400.dp
+
+/** 展开式双栏布局（列表-详情）的屏幕宽度阈值。 */
+val EXPANDED_SCREEN_WIDTH_DP = 840.dp
 
 /** 便捷方法：当前屏幕是否偏窄（紧凑布局）。 */
 @Composable
@@ -64,28 +70,31 @@ fun rememberIsSmallScreen(): Boolean {
     return screenWidthDp < SMALL_SCREEN_WIDTH_DP
 }
 
-/** 设置响应式样式：小屏标记与标题/数值文本样式，三处行骨架共用。 */
+/** 当前屏幕是否宽到足以并排显示设置总览与详情（Material 3 列表-详情布局）。 */
 @Composable
 @ReadOnlyComposable
-private fun rememberSettingsResponsiveStyles(): Triple<Boolean, TextStyle, TextStyle> {
-    val isSmallScreen = rememberIsSmallScreen()
-    val labelStyle =
-        if (isSmallScreen) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
-    val valueStyle =
-        if (isSmallScreen) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
-    return Triple(isSmallScreen, labelStyle, valueStyle)
+fun rememberIsExpandedScreen(): Boolean {
+    val screenWidthDp =
+        with(LocalDensity.current) {
+            LocalWindowInfo.current.containerSize.width
+                .toDp()
+        }
+    return screenWidthDp >= EXPANDED_SCREEN_WIDTH_DP
 }
 
-/** 传递到设置各行的颜色集合，取代 5 个参数的层层传递。 */
-data class SettingsColors(
-    val textColor: Color,
-    val secondaryText: Color,
-    val accentColor: Color,
-    val cardBackground: Color,
-)
+/** 设置分区标题。 */
+@Composable
+internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+    )
+}
 
 /**
- * 滑块行：标题 + 格式化数值 + 带强调色的滑块。[enabled] 为假时滑块置灰、数值文本暗淡 50% 且忽略改动。
+ * 滑块行：标题 + 格式化数值 + 滑块。[enabled] 为假时滑块置灰且忽略改动。
  * lint 按函数名标记弃用，实际调用的 SliderState 重载并未弃用（Kotlin 编译器无告警）。
  */
 @Composable
@@ -95,15 +104,13 @@ fun SettingsSliderRow(
     value: Float,
     valueRange: ClosedFloatingPointRange<Float>,
     steps: Int,
-    colors: SettingsColors,
     onValueChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     valueFormatter: (Float) -> String = { "%.0f".format(Locale.US, it) },
     enabled: Boolean = true,
     onValueChangeFinished: () -> Unit = {},
 ) {
-    val (_, labelStyle, valueStyle) = rememberSettingsResponsiveStyles()
-    Column(modifier = modifier) {
+    Column(modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -111,8 +118,8 @@ fun SettingsSliderRow(
         ) {
             Text(
                 text = title,
-                style = labelStyle,
-                color = colors.textColor,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -120,8 +127,8 @@ fun SettingsSliderRow(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = valueFormatter(value),
-                style = valueStyle,
-                color = colors.secondaryText.copy(alpha = if (enabled) 1f else 0.5f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
             )
         }
         // 新版 Material3 的滑块以状态承载刻度与区间：外部值（拖动结果、设置改写）
@@ -141,195 +148,154 @@ fun SettingsSliderRow(
                 }
             },
             onValueChangeFinished = { if (enabled) onValueChangeFinished() },
-            colors = SliderDefaults.colors(thumbColor = colors.accentColor, activeTrackColor = colors.accentColor),
-        )
-    }
-}
-
-/** 设置分区卡片容器：圆角底色 + 内边距，各分区共用同一套留白。 */
-@Composable
-internal fun SettingsCard(cardBackground: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
-    val isSmallScreen = rememberIsSmallScreen()
-    Column(
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(if (isSmallScreen) 8.dp else 12.dp))
-            .background(cardBackground)
-            .padding(if (isSmallScreen) 12.dp else 16.dp),
-    ) {
-        content()
-    }
-}
-
-/**
- * 开关行：标题 + 强调色开关。所有设置开关共用同一套配色与布局，
- * 检查与关闭状态的对比度一致。
- */
-@Composable
-internal fun SettingsSwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    colors: SettingsColors,
-    modifier: Modifier = Modifier,
-    testTag: String? = null,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.textColor,
-            modifier = Modifier.weight(1f),
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = if (testTag != null) Modifier.testTag(testTag) else Modifier,
+            enabled = enabled,
             colors =
-            SwitchDefaults.colors(
-                checkedThumbColor = Color.White,
-                checkedTrackColor = colors.accentColor,
-                uncheckedThumbColor = colors.textColor.copy(alpha = 0.6f),
-                uncheckedTrackColor = colors.cardBackground,
+            SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
             ),
         )
     }
 }
 
-/** 分区标题。 */
-@Composable
-internal fun SectionHeader(title: String, textColor: Color) {
-    val isSmallScreen = rememberIsSmallScreen()
-    Text(
-        text = title,
-        style =
-        if (isSmallScreen) {
-            MaterialTheme.typography.titleSmall
-        } else {
-            MaterialTheme.typography.titleMedium
-        },
-        fontWeight = FontWeight.Bold,
-        color = textColor,
-        modifier = Modifier.padding(vertical = 4.dp),
-    )
-}
-
 /**
- * 选择器行（卡片式）：标题 + 当前值 +「更改」，点开选择对话框。
- *
- * 字体选择与日志等级共用这一套外观：两者都是「一项多值」的设置，外观不一致
- * 会让人以为它们不是同一类控件（用户反馈：日志等级应与字体选择同样式）。
- *
- * @param title 行标题；为 null 时不画标题（分区标题已经说明这一项是什么）
- * @param rowBackground 选择器行的底色：分区卡片内的块状选择器用页面底色，
- *   与卡片底色拉开层次（与字体选择一致）
- * @param testTag 挂在**可点击的行**上：调用方要按 tag 点它
+ * 开关行：标题（可带说明）+ 开关。整行可点击切换，避免把点击区限制在右侧小控件上；
+ * 开关本身不接收点击，避免重复语义与双击切换。
  */
 @Composable
-internal fun SettingsPickerRow(
-    title: String?,
-    value: String,
-    rowBackground: Color,
-    colors: SettingsColors,
-    onOpen: () -> Unit,
-    testTag: String? = null,
-) {
-    val (isSmallScreen, labelStyle, _) = rememberSettingsResponsiveStyles()
-    Column {
-        if (title != null) {
-            Text(
-                text = title,
-                style = labelStyle,
-                color = colors.textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-        }
-        Row(
-            modifier =
-            Modifier
-                .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(rowBackground)
-                .clickable(onClick = onOpen)
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = value,
-                color = colors.textColor,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = stringResource(R.string.change),
-                color = colors.accentColor,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-/**
- * 选择对话框：标题 + 一列选项，选中项高亮并加粗。
- *
- * 选项是 (键, 标签) 对：键用于回调（字体族名、日志等级名），标签是显示文本。
- */
-@Composable
-internal fun SettingsPickerDialog(
+internal fun SettingsSwitchRow(
     title: String,
-    options: ImmutableList<Pair<String, String>>,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    enabled: Boolean = true,
+) {
+    ListItem(
+        supportingContent = supportingText?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
+        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
+    ) { Text(title) }
+}
+
+/** 可点击的导航/选择行：图标 + 标题 + 状态摘要 + 右箭头。 */
+@Composable
+internal fun SettingsNavigationRow(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    supportingText: String? = null,
+    leadingIcon: ImageVector? = null,
+    selected: Boolean? = null,
+) {
+    val interaction =
+        if (selected != null) {
+            Modifier.selectable(selected = selected, role = Role.Button, onClick = onClick)
+        } else {
+            Modifier.clickable(role = Role.Button, onClick = onClick)
+        }
+    ListItem(
+        supportingContent =
+        supportingText?.takeIf { it.isNotEmpty() }?.let {
+            {
+                Text(
+                    text = it,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        leadingContent =
+        leadingIcon?.let {
+            {
+                Icon(
+                    imageVector = it,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+            )
+        },
+        colors =
+        ListItemDefaults.colors(
+            containerColor =
+            if (selected == true) {
+                MaterialTheme.colorScheme.secondaryContainer
+            } else {
+                Color.Transparent
+            },
+        ),
+        modifier = modifier.fillMaxWidth().then(interaction),
+    ) { Text(title) }
+}
+
+/**
+ * 单选对话框：标题 + 一列单选项（Material 3 建议多选设置在对话框/子页用单选按钮）。
+ *
+ * 选项是 (键, 标签) 对：键用于回调（字体族名、主题模式、日志等级名），标签是显示文本。
+ */
+@Composable
+internal fun SettingsSingleChoiceDialog(
+    title: String,
+    options: List<Pair<String, String>>,
     selectedKey: String,
-    colors: SettingsColors,
     onSelected: (String) -> Unit,
     onDismiss: () -> Unit,
     testTag: String,
+    description: String? = null,
+    optionTestTagPrefix: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title, color = colors.textColor) },
+        title = { Text(title) },
         text = {
-            LazyColumn(
-                modifier = Modifier.testTag(testTag),
-            ) {
+            LazyColumn(modifier = Modifier.testTag(testTag).heightIn(max = 480.dp)) {
+                if (!description.isNullOrEmpty()) {
+                    item {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                    }
+                }
                 items(options, key = { it.first }) { (key, label) ->
                     val isSelected = key == selectedKey
                     Row(
                         modifier =
                         Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .clickable { onSelected(key) }
-                            .background(
-                                if (isSelected) {
-                                    colors.accentColor.copy(alpha = 0.2f)
+                            .then(
+                                if (optionTestTagPrefix != null) {
+                                    Modifier.testTag("$optionTestTagPrefix$key")
                                 } else {
-                                    Color.Transparent
+                                    Modifier
                                 },
-                            ).padding(horizontal = 12.dp, vertical = 10.dp),
+                            )
+                            .selectable(selected = isSelected, role = Role.RadioButton) { onSelected(key) }
+                            .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = label,
-                            color = if (isSelected) colors.accentColor else colors.textColor,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                        )
+                        RadioButton(selected = isSelected, onClick = null)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(text = label, style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel), color = colors.textColor) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
-        containerColor = colors.cardBackground,
     )
 }
 
@@ -363,7 +329,7 @@ internal fun CjkFallbackMissingWarning() {
  * 报成故障。判定规则见 [terminal.emulator.bridge.FontInfo.isCjkFallbackMissing]。
  */
 @Composable
-internal fun CjkFallbackStatusLine(fontInfo: FontInfo, secondaryText: Color) {
+internal fun CjkFallbackStatusLine(fontInfo: FontInfo) {
     val cjkText = fontInfo.cjkFallbackText()
     // 缺失判定、文字颜色与警告行必须同源：三者若各判一次，「按状态判缺失」与
     // 「按族名判缺失」的差异就会让界面自相矛盾（黑字写着「未检测到」、却不给警告）。
@@ -383,7 +349,7 @@ internal fun CjkFallbackStatusLine(fontInfo: FontInfo, secondaryText: Color) {
     Text(
         text = statusLine,
         style = MaterialTheme.typography.bodySmall,
-        color = if (missing) WARNING_ORANGE else secondaryText,
+        color = if (missing) WARNING_ORANGE else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("CjkFallbackStatusLine"),
     )
     if (missing) {

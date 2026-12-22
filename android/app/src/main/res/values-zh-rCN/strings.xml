@@ -7,10 +7,11 @@
     <string name="back">返回</string>
 
     <!-- Appearance -->
+    <string name="theme_settings">主题</string>
+    <string name="system">系统</string>
     <string name="appearance">外观</string>
     <string name="font_size">字体大小</string>
     <string name="font_family">字体</string>
-    <string name="change">更改</string>
     <string name="select_font_family">选择字体</string>
     <string name="copy">复制</string>
     <string name="paste">粘贴</string>
@@ -109,8 +110,6 @@
     <string name="byte_unit_kb">%1$d KB</string>
     <string name="byte_unit_mb">%1$d MB</string>
     <string name="clear_app_data">清除应用数据</string>
-    <string name="clear_app_data_action">清除</string>
-    <string name="clear_app_data_confirm">确定要清除所有应用数据吗？此操作无法撤销。设置将被永久删除，运行中的会话会结束。引导程序文件和主目录不受影响。</string>
     <string name="clear_app_data_desc">重置所有设置并结束运行中的会话。不会删除引导程序文件或主目录。</string>
     <string name="clear_app_data_done">应用数据已清除。请重新启动应用以完成完全重置。</string>
     <string name="font_applied">字体已应用：%1$s</string>
@@ -155,11 +154,13 @@
     <string name="session_progress_percent">任务已完成 %1$d%%</string>
     <string name="session_progress_error">任务出错</string>
     <string name="session_progress_paused">任务已暂停</string>
+    <string name="shell_entries">Shell 启动入口</string>
+    <string name="osc133_section">OSC 133</string>
+    <string name="osc133_dependency_hint">开启 OSC 133 语义提示后可配置跳转按钮。</string>
     <string name="config_files">配置文件</string>
     <string name="config_files_desc">使用外部编辑器修改终端配置文件。重启应用后生效。</string>
     <string name="config_termux_properties">termux.properties</string>
     <string name="config_colors_properties">colors.properties</string>
-    <string name="config_edit">编辑</string>
     <string name="config_edit_failed">无法打开配置文件：%1$s</string>
     <string name="config_edit_unavailable">没有可用于编辑配置文件的应用</string>
 </resources>

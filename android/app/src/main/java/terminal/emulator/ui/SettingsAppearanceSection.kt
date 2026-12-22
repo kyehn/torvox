@@ -1,8 +1,10 @@
 package terminal.emulator.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -41,10 +42,6 @@ internal fun AppearanceSectionContent(
     onFontSizeCommitted: (Float) -> Unit,
     onFontFamilySelected: (String) -> Unit,
     onFontsVisible: () -> Unit,
-    textColor: Color,
-    secondaryText: Color,
-    accentColor: Color,
-    backgroundColor: Color,
 ) {
     // 拖动过程只走轻量路径做预览（setFontSizeInPlace + 单元格度量刷新，
     // 不写 DataStore、不重排网格）；数值在松手时一次性提交。
@@ -77,18 +74,11 @@ internal fun AppearanceSectionContent(
             onValueChangeFinished = { onFontSizeCommitted(sliderFontSize) },
             spToPxScale = spToPxScale,
             screenWidthDp = screenWidthDp,
-            textColor = textColor,
-            secondaryText = secondaryText,
-            accentColor = accentColor,
         )
-        Spacer(modifier = Modifier.height(12.dp))
         SystemFontSelector(
             selectedFamily = fontFamily,
             onFamilySelected = onFontFamilySelected,
             onFontsVisible = onFontsVisible,
-            textColor = textColor,
-            cardBackground = backgroundColor,
-            accentColor = accentColor,
             fonts = availableFonts.toImmutableList(),
             defaultFontName = defaultFontName,
         )
@@ -99,10 +89,7 @@ internal fun AppearanceSectionContent(
             // 一个实际并未渲染的字号（越界存量值的情形）。
             fontSize = sliderFontSize,
             spToPxScale = spToPxScale,
-            textColor = textColor,
-            secondaryText = secondaryText,
         )
-        Spacer(modifier = Modifier.height(12.dp))
     }
 }
 
@@ -112,9 +99,6 @@ private fun FontSizeSlider(
     onValueChange: (Float) -> Unit,
     spToPxScale: Float,
     screenWidthDp: Float,
-    textColor: Color,
-    secondaryText: Color,
-    accentColor: Color,
     modifier: Modifier = Modifier,
     onValueChangeFinished: () -> Unit = {},
 ) {
@@ -124,8 +108,6 @@ private fun FontSizeSlider(
         valueRange =
         SettingsRepository.FONT_SIZE_MIN_SP..SettingsRepository.fontSizeMaxSp(spToPxScale, screenWidthDp),
         steps = SettingsRepository.fontSizeRangeSteps(spToPxScale, screenWidthDp),
-        colors =
-        SettingsColors(textColor, secondaryText, accentColor, cardBackground = Color.Transparent),
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
         modifier = modifier,
@@ -138,8 +120,6 @@ private fun FontInfoSectionIfAvailable(
     defaultFontName: String,
     fontSize: Float,
     spToPxScale: Float,
-    textColor: Color,
-    secondaryText: Color,
 ) {
     if (fontInfo != null || defaultFontName.isNotEmpty()) {
         Spacer(modifier = Modifier.height(8.dp))
@@ -147,8 +127,6 @@ private fun FontInfoSectionIfAvailable(
             FontInfoSection(
                 fontInfo = fontInfo,
                 pixelPerSp = spToPxScale,
-                textColor = textColor,
-                secondaryText = secondaryText,
             )
         } else {
             // 原生尚未上报度量时，只用设置里的字体族名与字号占位，不伪造单元格尺寸。
@@ -167,8 +145,6 @@ private fun FontInfoSectionIfAvailable(
                     fontSizeSp = fontSize,
                 ),
                 pixelPerSp = spToPxScale,
-                textColor = textColor,
-                secondaryText = secondaryText,
             )
         }
     }
@@ -179,42 +155,33 @@ private fun SystemFontSelector(
     selectedFamily: String,
     onFamilySelected: (String) -> Unit,
     onFontsVisible: () -> Unit,
-    textColor: Color,
-    cardBackground: Color,
-    accentColor: Color,
     fonts: ImmutableList<String> = persistentListOf(),
     defaultFontName: String = "",
 ) {
     // 保持传入顺序（fonts.xml 文档顺序在前），只做精确去重。
     val systemFonts = remember(fonts) { fonts.distinct() }
     val displayName = defaultFontName.ifEmpty { systemFonts.firstOrNull() ?: "" }
-    var showFontPicker by remember { mutableStateOf(false) }
-    val colors = SettingsColors(textColor, textColor.copy(alpha = 0.6f), accentColor, cardBackground)
+    val currentFamily = selectedFamily.ifEmpty { displayName }
+    var showFontPicker by rememberSaveable { mutableStateOf(false) }
 
-    Column {
-        Spacer(modifier = Modifier.height(4.dp))
-        SettingsPickerRow(
-            title = stringResource(R.string.font_family),
-            value = if (selectedFamily.isEmpty()) displayName else selectedFamily,
-            rowBackground = cardBackground,
-            colors = colors,
-            onOpen = {
-                showFontPicker = true
-                // 完整字体列表只在此刻真正要显示时才枚举（DESIGN 字体节）：
-                // 外观项本身只显示当前族，而 LazyColumn 项每次滚进滚出都会重组，
-                // 挂在组合上等于每滚一次就重跑一轮 JNI 列举 + 目录注册。
-                onFontsVisible()
-            },
-            testTag = "FontFamilySelector",
-        )
-    }
+    SettingsNavigationRow(
+        title = stringResource(R.string.font_family),
+        supportingText = currentFamily,
+        onClick = {
+            showFontPicker = true
+            // 完整字体列表只在此刻真正要显示时才枚举（DESIGN 字体节）：
+            // 外观项本身只显示当前族，而 LazyColumn 项每次滚进滚出都会重组，
+            // 挂在组合上等于每滚一次就重跑一轮 JNI 列举 + 目录注册。
+            onFontsVisible()
+        },
+        modifier = Modifier.testTag("FontFamilySelector"),
+    )
 
     if (showFontPicker) {
-        SettingsPickerDialog(
+        SettingsSingleChoiceDialog(
             title = stringResource(R.string.select_font_family),
-            options = systemFonts.map { it to it }.toImmutableList(),
-            selectedKey = selectedFamily,
-            colors = colors,
+            options = systemFonts.map { it to it },
+            selectedKey = currentFamily,
             onSelected = { font ->
                 onFamilySelected(font)
                 showFontPicker = false
@@ -226,18 +193,22 @@ private fun SystemFontSelector(
 }
 
 @Composable
-private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float, textColor: Color, secondaryText: Color) {
-    Column(modifier = Modifier.testTag("FontInfoSection")) {
+private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
+    val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(
+        modifier = Modifier.testTag("FontInfoSection").padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         if (fontInfo.activeName.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.font_info_active, fontInfo.activeName),
                 style = MaterialTheme.typography.bodyMedium,
-                color = textColor,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
         // CJK 状态行与缺失警告同出一处（见 CjkFallbackStatusLine）：
         // 同一事实发两次会让人以为是两个问题。
-        CjkFallbackStatusLine(fontInfo = fontInfo, secondaryText = secondaryText)
+        CjkFallbackStatusLine(fontInfo = fontInfo)
         if (fontInfo.otherFamilies.isNotEmpty()) {
             Text(
                 text = stringResource(R.string.font_info_other_families, fontInfo.otherFamilies.joinToString(", ")),

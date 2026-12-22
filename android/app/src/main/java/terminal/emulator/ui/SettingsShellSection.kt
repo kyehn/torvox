@@ -1,19 +1,18 @@
 package terminal.emulator.ui
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,9 +21,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import terminal.emulator.R
 import terminal.emulator.settings.ShellEntry
@@ -37,69 +37,77 @@ internal fun TerminalConfigSection(
     onShellEntrySaved: (String, String) -> Unit,
     onShellEntryRemoved: (String) -> Unit,
     onShellEntryActivated: (String) -> Unit,
-    textColor: Color,
-    accentColor: Color,
-    cardBackground: Color,
-    sectionTitleColor: Color,
 ) {
     Column {
-        SectionHeader(stringResource(R.string.terminal), sectionTitleColor)
-        SettingsCard(cardBackground) {
-            if (shellEntries.isEmpty()) {
-                Text(stringResource(R.string.shell_entries_empty), color = textColor)
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-            shellEntries.forEach { entry ->
-                val active = entry.name == activeShellName
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, style = MaterialTheme.typography.bodyLarge, color = textColor)
-                        Text(entry.command, style = MaterialTheme.typography.bodySmall, color = textColor)
-                    }
-                    Button(
-                        onClick = { onShellEntryActivated(entry.name) },
-                        enabled = !active,
-                        colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                        modifier = Modifier.testTag("ShellActivate-${entry.name}"),
-                    ) {
-                        val actionLabel =
-                            stringResource(if (active) R.string.shell_entry_active else R.string.shell_entry_activate)
-                        Text(actionLabel)
-                    }
-                    IconButton(onClick = { onShellEntryRemoved(entry.name) }) {
-                        Icon(
-                            Icons.Default.Delete,
-                            contentDescription = stringResource(R.string.shell_entry_delete),
-                            tint = textColor,
-                        )
-                    }
+        SettingsSectionHeader(stringResource(R.string.shell_entries))
+        if (shellEntries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.shell_entries_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        shellEntries.forEach { entry ->
+            val active = entry.name == activeShellName
+            val actionLabel =
+                stringResource(if (active) R.string.shell_entry_active else R.string.shell_entry_activate)
+            Row(
+                modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = active,
+                    onClick = { if (!active) onShellEntryActivated(entry.name) },
+                    modifier =
+                    Modifier
+                        .testTag("ShellActivate-${entry.name}")
+                        .semantics { contentDescription = actionLabel },
+                )
+                Column(
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = entry.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = entry.command,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = { onShellEntryRemoved(entry.name) }) {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = stringResource(R.string.shell_entry_delete),
+                    )
                 }
             }
-            ShellEntryInput(onSaved = onShellEntrySaved, textColor = textColor, accentColor = accentColor)
         }
+        ShellEntryInput(onSaved = onShellEntrySaved)
     }
 }
 
 @Composable
-private fun ShellEntryInput(onSaved: (String, String) -> Unit, textColor: Color, accentColor: Color) {
+private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var command by rememberSaveable { mutableStateOf("") }
-    val fieldColors =
-        OutlinedTextFieldDefaults.colors(
-            focusedTextColor = textColor,
-            unfocusedTextColor = textColor,
-            cursorColor = accentColor,
-            focusedBorderColor = accentColor,
-            unfocusedBorderColor = textColor.copy(alpha = 0.5f),
-        )
-    Column {
+    Column(
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it },
             label = { Text(stringResource(R.string.shell_entry_name)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryName"),
-            colors = fieldColors,
         )
         OutlinedTextField(
             value = command,
@@ -107,9 +115,7 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit, textColor: Color,
             label = { Text(stringResource(R.string.shell_entry_command)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryInput"),
-            colors = fieldColors,
         )
-        Spacer(modifier = Modifier.height(8.dp))
         Button(
             onClick = {
                 // 只校验名称：名称是入口的标识（唯一且非空），命令行按规范原样保存，
@@ -121,7 +127,6 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit, textColor: Color,
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("ShellEntrySaveButton"),
-            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
         ) {
             Text(stringResource(R.string.shell_entry_add))
         }

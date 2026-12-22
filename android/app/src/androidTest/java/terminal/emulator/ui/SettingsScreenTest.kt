@@ -18,6 +18,7 @@ import terminal.emulator.R
 import terminal.emulator.appString
 import terminal.emulator.closeSettingsOverlay
 import terminal.emulator.openSettings
+import terminal.emulator.openSettingsPage
 import terminal.emulator.waitForSession
 
 class SettingsScreenTest : ComposeTerminalLogcatTest() {
@@ -53,11 +54,13 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
 
     @Test
     fun settings_screen_shows_font_size_slider() {
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
         composeTestRule.onNodeWithTag("FontSizeSlider").assertIsDisplayed()
     }
 
     @Test
     fun settings_screen_switches_day_theme() {
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         // 日间主题行只在「日夜切换」开启时渲染（模式跨测试持久化，先确保打开）。
         composeTestRule
             .onNodeWithTag("SettingsLazyColumn")
@@ -79,27 +82,30 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
 
     @Test
     fun settings_screen_displays_font_list() {
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
         composeTestRule.onNodeWithTag("FontSizeSlider").assertExists()
     }
 
     @Test
     fun settings_screen_shows_terminal_section_titles() {
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText(appString(R.string.theme)))
         composeTestRule.onNodeWithText(appString(R.string.theme)).assertIsDisplayed()
-        composeTestRule.onNodeWithTag(
-            "SettingsLazyColumn",
-        ).performScrollToNode(hasText(appString(R.string.software_theme)))
+        composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasTestTag("AppThemeSelector"))
         composeTestRule.onNodeWithText(appString(R.string.software_theme)).assertIsDisplayed()
-        // 软件主题有「跟随系统」选项；断言存在即可。
-        assertTrue(
-            composeTestRule.onAllNodes(hasText(appString(R.string.follow_system))).fetchSemanticsNodes().isNotEmpty(),
-        )
+        // 软件主题的「跟随系统」选项在单选对话框里。
+        composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
+        composeTestRule.waitForIdle()
     }
 
     @Test
     fun theme_switch_changes_terminal_appearance() {
         composeTestRule.waitForSession()
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         // Pin day/night switching off so exactly one ThemeSelector renders (the
         // mode persists in DataStore across tests).
         composeTestRule
@@ -122,14 +128,7 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
         composeTestRule.onNodeWithTag("SettingsLazyColumn").performScrollToNode(hasText(defaultNightName))
         composeTestRule.onNodeWithText(defaultNightName).performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("SettingsBackButton").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule
-                .onAllNodes(hasTestTag("TerminalScreen"), useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        composeTestRule.closeSettingsOverlay()
         composeTestRule.onNodeWithTag("TerminalScreen").assertIsDisplayed()
     }
 }

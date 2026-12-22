@@ -3,7 +3,6 @@ package terminal.emulator.ui
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -36,14 +35,6 @@ class SettingsSliderRowRobolectricTest {
 
     private val sliderMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo)
 
-    private val colors =
-        SettingsColors(
-            textColor = Color.White,
-            secondaryText = Color.LightGray,
-            accentColor = Color.Cyan,
-            cardBackground = Color.Transparent,
-        )
-
     /** 读取滑块当前的语义信息（值、区间、步数）。 */
     private fun sliderRangeInfo(): ProgressBarRangeInfo {
         val info =
@@ -68,7 +59,6 @@ class SettingsSliderRowRobolectricTest {
                     value = valueHolder.value,
                     valueRange = range,
                     steps = steps,
-                    colors = colors,
                     enabled = enabled,
                     onValueChange = onValueChange,
                 )
@@ -117,7 +107,6 @@ class SettingsSliderRowRobolectricTest {
                     value = value.value,
                     valueRange = range.value,
                     steps = steps.value,
-                    colors = colors,
                     onValueChange = {},
                 )
             }
@@ -152,10 +141,6 @@ class SettingsSliderRowRobolectricTest {
                     onFontSizeCommitted = {},
                     onFontFamilySelected = {},
                     onFontsVisible = {},
-                    textColor = Color.White,
-                    secondaryText = Color.LightGray,
-                    accentColor = Color.Cyan,
-                    backgroundColor = Color.Transparent,
                 )
             }
         }

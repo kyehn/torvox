@@ -1,7 +1,6 @@
 package terminal.emulator.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -37,7 +36,7 @@ class CjkFallbackStatusRobolectricTest {
     private fun showStatus(fontInfo: FontInfo) {
         composeRule.setContent {
             MaterialTheme {
-                CjkFallbackStatusLine(fontInfo = fontInfo, secondaryText = Color.Gray)
+                CjkFallbackStatusLine(fontInfo = fontInfo)
             }
         }
     }

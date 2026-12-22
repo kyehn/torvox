@@ -51,6 +51,7 @@ class FontSwitchInstrumentedTest : ComposeTerminalLogcatTest() {
     /** 字体选择器入口：设置页滚动到该节点后点击。 */
     private fun openFontPicker() {
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
         composeTestRule.onNodeWithTag("SettingsLazyColumn")
             .performScrollToNode(hasTestTag("FontFamilySelector"))
         composeTestRule.onNodeWithTag("FontFamilySelector").performClick()
@@ -60,6 +61,7 @@ class FontSwitchInstrumentedTest : ComposeTerminalLogcatTest() {
     @Test
     fun settings_shows_font_family_section() {
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
         composeTestRule.onNodeWithTag("SettingsLazyColumn")
             .performScrollToNode(hasTestTag("FontFamilySelector"))
         composeTestRule.onNodeWithTag("FontFamilySelector").assertIsDisplayed()

@@ -7,10 +7,11 @@
     <string name="back">Back</string>
 
     <!-- Appearance -->
+    <string name="theme_settings">Theme</string>
+    <string name="system">System</string>
     <string name="appearance">Appearance</string>
     <string name="font_size">Font size</string>
     <string name="font_family">Font</string>
-    <string name="change">Change</string>
     <string name="select_font_family">Select font</string>
     <string name="copy">Copy</string>
     <string name="paste">Paste</string>
@@ -109,8 +110,6 @@
     <string name="byte_unit_kb">%1$d KB</string>
     <string name="byte_unit_mb">%1$d MB</string>
     <string name="clear_app_data">Clear app data</string>
-    <string name="clear_app_data_action">Clear</string>
-    <string name="clear_app_data_confirm">Clear all app data? This cannot be undone. Settings will be deleted permanently and running sessions will end. Bootstrap files and the home directory are not affected.</string>
     <string name="clear_app_data_desc">Reset all settings and end running sessions. Bootstrap files and the home directory are not deleted.</string>
     <string name="clear_app_data_done">App data cleared. Restart the app to complete the reset.</string>
     <string name="font_applied">Font applied: %1$s</string>
@@ -155,11 +154,13 @@
     <string name="shell_entry_activate">Activate</string>
     <string name="shell_entry_active">Active</string>
     <string name="shell_entry_delete">Delete</string>
+    <string name="shell_entries">Shell startup entries</string>
+    <string name="osc133_section">OSC 133</string>
+    <string name="osc133_dependency_hint">Enable OSC 133 semantic prompts to configure the navigation buttons.</string>
     <string name="config_files">Config files</string>
     <string name="config_files_desc">Edit terminal configuration files with an external editor. Changes apply after restarting the app.</string>
     <string name="config_termux_properties">termux.properties</string>
     <string name="config_colors_properties">colors.properties</string>
-    <string name="config_edit">Edit</string>
     <string name="config_edit_failed">Could not open configuration file: %1$s</string>
     <string name="config_edit_unavailable">No app available to edit configuration files</string>
 </resources>

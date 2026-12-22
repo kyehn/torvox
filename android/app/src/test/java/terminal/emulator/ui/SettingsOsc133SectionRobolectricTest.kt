@@ -1,7 +1,6 @@
 package terminal.emulator.ui
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -25,11 +24,11 @@ class SettingsOsc133SectionRobolectricTest {
 
     private val toggles = mutableListOf<String>()
 
-    private fun showSection() {
+    private fun showSection(enabled: Boolean = true) {
         composeRule.setContent {
             MaterialTheme {
                 Osc133SemanticPromptSection(
-                    enabled = false,
+                    enabled = enabled,
                     onEnabledChange = { toggles += "master:$it" },
                     previousButton = false,
                     onPreviousButtonChange = { toggles += "previous:$it" },
@@ -37,12 +36,19 @@ class SettingsOsc133SectionRobolectricTest {
                     onNextButtonChange = { toggles += "next:$it" },
                     backToBottomButton = false,
                     onBackToBottomButtonChange = { toggles += "backToBottom:$it" },
-                    textColor = Color.Unspecified,
-                    cardBackground = Color.Unspecified,
-                    sectionTitleColor = Color.Unspecified,
                 )
             }
         }
+    }
+
+    @Test
+    fun `navigation switches ignore clicks while semantic prompts are disabled`() {
+        showSection(enabled = false)
+        composeRule.onNodeWithTag("Osc133PreviousButtonSwitch").performClick()
+        composeRule.onNodeWithTag("Osc133NextButtonSwitch").performClick()
+        composeRule.onNodeWithTag("Osc133BackToBottomButtonSwitch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(emptyList<String>(), toggles)
     }
 
     @Test
@@ -57,7 +63,7 @@ class SettingsOsc133SectionRobolectricTest {
 
     @Test
     fun `master switch is independent from navigation switches`() {
-        showSection()
+        showSection(enabled = false)
         composeRule.onNodeWithTag("Osc133SemanticPromptSwitch").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("master:true"), toggles)

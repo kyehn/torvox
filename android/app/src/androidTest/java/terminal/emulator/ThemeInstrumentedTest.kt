@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import org.junit.After
@@ -29,6 +30,7 @@ class ThemeInstrumentedTest : ComposeTerminalLogcatTest() {
             themeState = activity.terminalViewModel.settings.value
         }
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
     }
 
     /**
@@ -85,9 +87,13 @@ class ThemeInstrumentedTest : ComposeTerminalLogcatTest() {
     fun settingsShowsAppThemeSelector() {
         scrollToNode("AppThemeSelector")
         composeTestRule.onNodeWithTag("AppThemeSelector").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("AppTheme_day").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppTheme_night").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
+        composeTestRule.waitForIdle()
     }
 
     @Test

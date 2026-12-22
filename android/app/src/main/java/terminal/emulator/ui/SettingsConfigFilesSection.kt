@@ -2,17 +2,12 @@ package terminal.emulator.ui
 
 import android.content.ActivityNotFoundException
 import android.widget.Toast
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -23,14 +18,7 @@ import terminal.emulator.TerminalConfigFile
 
 /** 配置文件入口：经外部编辑器编辑 `termux.properties` 与 `colors.properties`。 */
 @Composable
-internal fun ConfigFilesSection(
-    textColor: Color,
-    secondaryText: Color,
-    cardBackground: Color,
-    sectionTitleColor: Color,
-    termuxPropertiesPath: String? = null,
-    colorsPropertiesPath: String? = null,
-) {
+internal fun ConfigFilesSection(termuxPropertiesPath: String? = null, colorsPropertiesPath: String? = null) {
     val context = LocalContext.current
     val failureTemplate = stringResource(R.string.config_edit_failed)
     val unavailable = stringResource(R.string.config_edit_unavailable)
@@ -50,44 +38,22 @@ internal fun ConfigFilesSection(
         }
     }
     Column {
-        SectionHeader(stringResource(R.string.config_files), sectionTitleColor)
-        SettingsCard(cardBackground) {
-            Text(
-                text = stringResource(R.string.config_files_desc),
-                style = MaterialTheme.typography.bodySmall,
-                color = secondaryText,
-            )
-            ConfigFileRow(
-                title = stringResource(R.string.config_termux_properties),
-                textColor = textColor,
-                testTag = "EditTermuxProperties",
-                onEdit = { open(TerminalConfigFile.TERMUX_PROPERTIES) },
-            )
-            ConfigFileRow(
-                title = stringResource(R.string.config_colors_properties),
-                textColor = textColor,
-                testTag = "EditColorsProperties",
-                onEdit = { open(TerminalConfigFile.COLORS_PROPERTIES) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ConfigFileRow(title: String, textColor: Color, testTag: String, onEdit: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+        SettingsSectionHeader(stringResource(R.string.config_files))
         Text(
-            text = title,
-            style = MaterialTheme.typography.bodyLarge,
-            color = textColor,
-            modifier = Modifier.weight(1f),
+            text = stringResource(R.string.config_files_desc),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
         )
-        TextButton(onClick = onEdit, modifier = Modifier.testTag(testTag)) {
-            Text(stringResource(R.string.config_edit), color = MaterialTheme.colorScheme.primary)
-        }
+        SettingsNavigationRow(
+            title = stringResource(R.string.config_termux_properties),
+            onClick = { open(TerminalConfigFile.TERMUX_PROPERTIES) },
+            modifier = Modifier.testTag("EditTermuxProperties"),
+        )
+        SettingsNavigationRow(
+            title = stringResource(R.string.config_colors_properties),
+            onClick = { open(TerminalConfigFile.COLORS_PROPERTIES) },
+            modifier = Modifier.testTag("EditColorsProperties"),
+        )
     }
 }

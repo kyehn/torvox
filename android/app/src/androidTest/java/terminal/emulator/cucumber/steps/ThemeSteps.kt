@@ -6,12 +6,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.espresso.Espresso
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
 import org.junit.Assert.assertTrue
 import terminal.emulator.assertTerminalScreenDisplayed
+import terminal.emulator.closeSettingsOverlay
 import terminal.emulator.cucumber.ComposeRuleHolder
+import terminal.emulator.openSettingsPage
 import terminal.emulator.runtime.ThemeRepository
 import terminal.emulator.waitForSession
 import terminal.emulator.waitForTerminalScreenNode
@@ -41,6 +42,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
                 it != before.first && it != before.second && it != before.third
             } ?: "catppuccin_mocha"
         selectedThemeName = target
+        composeRuleHolder.composeRule.openSettingsPage("SettingsRow_Theme")
         composeRuleHolder.composeRule
             .onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true)
             .performScrollToNode(hasTestTag("ThemeSelector"))
@@ -69,8 +71,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
             "点击 $target 后主题状态应变为该主题，实际 $after",
             after.first == target || after.second == target || after.third == target,
         )
-        Espresso.pressBack()
-        composeRuleHolder.composeRule.waitForIdle()
+        composeRuleHolder.composeRule.closeSettingsOverlay()
         composeRuleHolder.composeRule.waitForTerminalScreenNode(5_000)
         composeRuleHolder.composeRule.assertTerminalScreenDisplayed()
     }

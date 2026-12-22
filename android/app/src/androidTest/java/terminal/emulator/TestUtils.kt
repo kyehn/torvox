@@ -13,6 +13,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -454,10 +455,45 @@ fun AndroidComposeTestRule<*, *>.sessionIndex(sessionId: Long): Int {
  */
 fun AndroidComposeTestRule<*, *>.closeSettingsOverlay() {
     if (!probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() }) return
-    onNodeWithTag("SettingsBackButton").performClick()
+    // 紧凑详情页的返回箭头先回设置总览，再点一次才退出设置；宽屏双栏一次即退出。
+    repeat(4) {
+        if (!probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() }) {
+            return
+        }
+        if (probeAssertion { onNodeWithTag("SettingsBackButton", useUnmergedTree = true).assertExists() }) {
+            onNodeWithTag("SettingsBackButton").performClick()
+        } else {
+            UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()).pressBack()
+        }
+        waitForIdle()
+    }
     waitUntil(timeoutMillis = 10_000) {
         probeAssertion { onNodeWithTag("TerminalScreen").assertIsDisplayed() }
     }
+}
+
+/**
+ * 打开设置总览中的某个分类页（如 `SettingsRow_Theme`）。
+ *
+ * 宽屏双栏下总览始终在场，直接点击分类行；紧凑屏若已停在其他详情页，先点顶部
+ * 返回箭头回总览，再点击分类行。分类行未出现在语义树时（被滚出视口）会先滚到它。
+ */
+fun AndroidComposeTestRule<*, *>.openSettingsPage(rowTag: String) {
+    if (probeAssertion { onNodeWithTag(rowTag, useUnmergedTree = true).assertExists() }.not()) {
+        if (probeAssertion { onNodeWithTag("SettingsBackButton", useUnmergedTree = true).assertExists() }) {
+            onNodeWithTag("SettingsBackButton").performClick()
+            waitForIdle()
+        }
+    }
+    val listTag =
+        if (probeAssertion { onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true).assertExists() }) {
+            "SettingsLazyColumn"
+        } else {
+            "SettingsNavList"
+        }
+    onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(rowTag))
+    onNodeWithTag(rowTag, useUnmergedTree = true).performClick()
+    waitForIdle()
 }
 
 fun AndroidComposeTestRule<*, *>.openSettings() {

@@ -99,17 +99,10 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     @Test
     fun behavior_font_picker_opens_with_change_button() {
         composeTestRule.openSettings()
-        // 字体区：标题“字体”，按钮“更改”，对话框标题“选择字体”。
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
+        // 字体区：导航行标题“字体”，点开是单选对话框“选择字体”。
         scrollSettingsTo(hasTestTag("FontFamilySelector"))
-        // 「更改」在字体行内定位：日志等级行用同一措辞（两者外观一致），
-        // 全屏找「更改」会命中多个节点。
-        //
-        // 该行整行可点，且行上的 `clickable` 会把子文本并进同一语义节点，
-        // 故「更改」不是独立节点：按 tag 找行、再断言行内含该文案。
-        composeTestRule
-            .onNodeWithTag("FontFamilySelector")
-            .assert(hasText(appString(R.string.change)))
-            .performClick()
+        composeTestRule.onNodeWithTag("FontFamilySelector").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(appString(R.string.select_font_family)).assertIsDisplayed()
     }
@@ -171,6 +164,7 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     @Test
     fun behavior_settings_theme_names_visible() {
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         scrollSettingsTo(hasTestTag("ThemeSelector"))
         // 主题是横向列表：窄屏（CI 320×640）一次只容得下两三张卡，纵向滚动够不到
         // 右侧主题——必须横向滚到目标卡片再断言其可见（主题名在预览卡下方）。
@@ -185,6 +179,7 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     @Test
     fun behavior_settings_bootstrap_action_buttons() {
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Bootstrap")
         // 预设行在安装按钮上方：先滚到预设断言，再滚到按钮断言（一次只保证一项在
         // 视口内，同时断言两项在窄屏上恒失败）。
         scrollSettingsTo(hasTestTag("BootstrapPreset_TermuxDefault"))
@@ -203,6 +198,7 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
     @Test
     fun behavior_settings_shell_entry_empty_until_saved() {
         composeTestRule.openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Terminal")
         // 入口列表默认空：未配置时显示提示，两个输入框都不预填路径。
         scrollSettingsTo(hasText(appString(R.string.shell_entries_empty)))
         composeTestRule.onNodeWithText(appString(R.string.shell_entries_empty)).assertIsDisplayed()

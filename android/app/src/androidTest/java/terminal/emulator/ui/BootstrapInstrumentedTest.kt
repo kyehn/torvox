@@ -14,6 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import terminal.emulator.ComposeTerminalLogcatTest
 import terminal.emulator.closeSettingsOverlay
+import terminal.emulator.openSettingsPage
 
 @RunWith(AndroidJUnit4::class)
 class BootstrapInstrumentedTest : ComposeTerminalLogcatTest() {
@@ -29,6 +30,7 @@ class BootstrapInstrumentedTest : ComposeTerminalLogcatTest() {
     }
 
     private fun scrollToBootstrapSection() {
+        composeTestRule.openSettingsPage("SettingsRow_Bootstrap")
         composeTestRule
             .onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true)
             .performScrollToNode(

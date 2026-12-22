@@ -10,8 +10,10 @@ import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
 import org.junit.Assert.assertTrue
 import terminal.emulator.assertTerminalScreenDisplayed
+import terminal.emulator.closeSettingsOverlay
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.openSettings
+import terminal.emulator.openSettingsPage
 import terminal.emulator.waitForTerminalScreenNode
 import javax.inject.Inject
 
@@ -35,6 +37,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         composeRuleHolder.composeRule
             .onNodeWithTag("SettingsScreen", useUnmergedTree = true)
             .assertIsDisplayed()
+        composeRuleHolder.composeRule.openSettingsPage("SettingsRow_Appearance")
         composeRuleHolder.composeRule
             .onNodeWithTag("FontSizeSlider", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -45,6 +48,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         composeRuleHolder.composeRule
             .onNodeWithTag("SettingsScreen", useUnmergedTree = true)
             .assertIsDisplayed()
+        composeRuleHolder.composeRule.openSettingsPage("SettingsRow_Appearance")
         composeRuleHolder.composeRule
             .onNodeWithTag("FontSizeSlider", useUnmergedTree = true)
             .assertIsDisplayed()
@@ -65,10 +69,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
 
     @Then("^终端字号变为预期值$")
     fun terminalFontSizeReachesExpected() {
-        composeRuleHolder.composeRule
-            .onNodeWithTag("SettingsBackButton", useUnmergedTree = true)
-            .performClick()
-        composeRuleHolder.composeRule.waitForIdle()
+        composeRuleHolder.composeRule.closeSettingsOverlay()
         composeRuleHolder.composeRule.waitForTerminalScreenNode(5_000)
         composeRuleHolder.composeRule.assertTerminalScreenDisplayed()
         // 真断言：手势必须真正驱动设置值，而不只是界面仍在。

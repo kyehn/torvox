@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -14,6 +15,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import terminal.emulator.openSettingsPage
 
 @RunWith(AndroidJUnit4::class)
 class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
@@ -91,8 +93,15 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
     fun settings_screen_sections_displayed() {
         openSettings()
 
+        composeTestRule.onNodeWithTag("SettingsRow_Appearance").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SettingsRow_Theme").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SettingsRow_Terminal").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("SettingsRow_Bootstrap").assertIsDisplayed()
+
+        composeTestRule.openSettingsPage("SettingsRow_Appearance")
         scrollToNode("FontSizeSlider")
         composeTestRule.onNodeWithTag("FontSizeSlider", useUnmergedTree = false).assertIsDisplayed()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         scrollToNode("AppThemeSelector")
         composeTestRule.onNodeWithTag("AppThemeSelector", useUnmergedTree = false).assertIsDisplayed()
         scrollToNode("TerminalThemeModeSelector")
@@ -119,6 +128,7 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
     @Test
     fun settings_theme_example_displays() {
         openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         scrollToNode("ThemeSelector")
         // themeMode=follow_system renders two theme selector rows (Day and
         // Night previews) — assert on the first of them.
@@ -128,10 +138,17 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
     @Test
     fun app_theme_day_night_buttons_displayed() {
         openSettings()
+        composeTestRule.openSettingsPage("SettingsRow_Theme")
         scrollToNode("AppThemeSelector")
+        composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodes(hasTestTag("AppTheme_day")).fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithTag("AppTheme_day").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppTheme_night").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
+        device.waitForIdle(500)
     }
 
     @Test
