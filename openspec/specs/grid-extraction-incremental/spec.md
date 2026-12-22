@@ -18,10 +18,16 @@ Ghostty，网格未变的行占绝大多数；`RenderState` 由上游持有跨�
 在每次网格抽取时新建。上游的行级脏判定依赖 `RenderState` 持有的上次快照状态；每次
 新建会使尺寸前提恒为初值，`update` 退化为全量重建，行级脏标记恒为真。
 
-每次抽取完成后 MUST 调用上游的快照 clean 标记，把已消费状态归还给下一次 `update`。
-上游的脏状态是「自上次 clean 起」的累积：不标记 clean 则状态永远停在全脏，后续每一帧
-都报全部行脏，行级判定与全量重建等价。该调用 MUST 在该帧的行数据全部读出之后、
-下一次 `update` 之前完成，MUST NOT 跳过。
+cell-data 帧抽取完成后 MUST 调用上游的快照 clean 标记，把已消费状态归还给下一次
+`update`。上游的脏状态是「自上次 clean 起」的累积：不标记 clean 则状态永远停在全脏，
+后续每一帧都报全部行脏，行级判定与全量重建等价。该调用 MUST 在该帧的行数据全部读出
+之后、下一次 `update` 之前完成，MUST NOT 跳过。
+
+`build_snapshot` 快照抽取 MUST 与 `build_cell_data` 共用同一套 `RenderState` 与迭代器，
+MUST NOT 另建 `RenderState`：终端的全局脏位由 `RenderState::update` 消费，独立实例会
+吃掉同批写入的脏位，使随后的 cell-data 帧看不到变化而沿用旧行缓存。快照抽取后
+MUST NOT 调用 clean，脏行留给 cell-data 帧重抽并更新行缓存。快照路径的 `update` 或
+行迭代失败 MUST 使行缓存整体失效。
 
 #### Scenario: 迭代器生命周期的显式声明
 
@@ -41,6 +47,11 @@ Ghostty，网格未变的行占绝大多数；`RenderState` 由上游持有跨�
 
 - **WHEN** 连续两次抽取之间网格尺寸未变且仅一行发生变化
 - **THEN** 第二次抽取的行级脏判定只标记该行，其余行判为干净
+
+#### Scenario: 同批写入后取快照不吞掉 cell-data 变化
+
+- **WHEN** 同一批命令先写入新输出、再取网格快照，批尾发布 cell-data 帧
+- **THEN** 快照看到新输出，cell-data 帧 MUST 判为变化并包含同一新输出，MUST NOT 沿用旧行缓存
 
 #### Scenario: 未标记 clean 则脏状态不重置
 

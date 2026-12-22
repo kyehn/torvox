@@ -1,8 +1,8 @@
 use super::{
     Arc, AtomicBool, CellData, CellSnapshot, CursorInfo, CursorStyle, DumpedGrid, FrameMailbox,
     GridSnapshot, MAX_GRAPHEME_CLUSTERS, MAX_GRAPHEME_EXTRA, Ordering, Point, PointCoordinate,
-    RenderExtractors, RowCache, RunConfig, Terminal, create_render_iterators, cursor_in_viewport,
-    grid_cols, grid_rows, scrollback_len, viewport_row,
+    RenderExtractors, RowCache, RunConfig, Terminal, cursor_in_viewport, grid_cols, grid_rows,
+    scrollback_len, viewport_row,
 };
 use libghostty_vt::screen::{CellContentTag, CellWide};
 use libghostty_vt::style::Underline;
@@ -525,29 +525,28 @@ impl super::GhosttyTerminal {
         flags
     }
 
-    pub(crate) fn build_snapshot(
+    pub(crate) fn build_snapshot<'alloc>(
         terminal: &Terminal<'_>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
+        extractors: &mut RenderExtractors<'alloc>,
     ) -> GridSnapshot {
         let rows = grid_rows(terminal);
         let cols = grid_cols(terminal);
         let size = (rows * cols) as usize;
         let mut cells = Vec::with_capacity(size);
 
-        // 独立的 RenderState 与迭代器：快照路径每次整帧重建，不做行级缓存，
-        // 故不复用 `build_cell_data` 跨帧持有的那一套。上游的脏状态按实例保存
-        // （见 render.rs 模块文档「dirty tracking」），两套实例互不消费对方的
-        // 脏标记——共用会使行级判定读到已被快照路径 `clean` 清掉的状态。
-        let Some((mut render_state, mut row_iter, mut cell_iter)) = create_render_iterators()
-        else {
-            return GridSnapshot::fallback(rows, cols);
-        };
+        // 与 build_cell_data 共用同一套 RenderState/迭代器：终端脏位是全局的，
+        // 由 RenderState::update 消费；独立实例会把同一批写入的脏位吃掉，使
+        // 随后的 build_cell_data 收不到变化而沿用旧行缓存。快照抽取后不 clean，
+        // 脏行留给 cell-data 帧重抽并更新行缓存。
+        let (render_state, row_iter, cell_iter, _image_iter, row_cache) = extractors.parts();
 
         let snapshot = match render_state.update(terminal) {
             Ok(render_snapshot) => render_snapshot,
             Err(update_error) => {
                 log::error!("build_snapshot: render_state.update failed: {update_error}");
+                row_cache.invalidate();
                 return GridSnapshot::fallback(rows, cols);
             }
         };
@@ -556,6 +555,7 @@ impl super::GhosttyTerminal {
             Ok(row_iterator) => row_iterator,
             Err(row_error) => {
                 log::error!("build_snapshot: row_iter.update failed: {row_error}");
+                row_cache.invalidate();
                 return GridSnapshot::fallback(rows, cols);
             }
         };

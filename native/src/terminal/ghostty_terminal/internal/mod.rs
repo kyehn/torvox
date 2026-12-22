@@ -315,7 +315,7 @@ fn mark_grid_dirty(grid_dirty: &mut bool, cached_all_text: &mut Option<String>) 
 /// 四者与 VT 线程同生命周期，不逐帧新建：上游 [`RenderState`] 跨帧持有上次快照
 /// 状态，逐帧新建会使 `rows = 0` 初值把每次 [`RenderState::update`] 判为
 /// 「维度变化 → 全量重建」，行级脏标记恒为全脏。`RowCache` 只服务于
-/// [`Self::build_cell_data`]（快照路径整帧重建，不做行级缓存）。
+/// [`Self::build_cell_data`]（两条路径共用同一套迭代器与上游脏状态）。
 pub(crate) struct RenderExtractors<'alloc> {
     render_state: RenderState<'alloc>,
     row_iter: RowIterator<'alloc>,
@@ -703,41 +703,6 @@ fn synchronized_output_hold(
 
 /// 保持超过该时长即视为程序已放弃 ESU（上游推荐 1 秒）。
 const SYNC_OUTPUT_HOLD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// 创建三个逐帧渲染迭代器。
-/// 任一创建失败即记日志并返回 `None`。
-///
-/// 迭代器与 VT 线程同生命周期（见 [`Self::run`] 的持有点），不逐帧新建：上游
-/// [`RenderState`] 跨帧持有上次快照状态，逐帧新建会使其 `rows = 0` 初值把每次
-/// [`RenderState::update`] 判为「维度变化」而重建全部行，行级脏跟踪恒为全脏。
-fn create_render_iterators() -> Option<(
-    RenderState<'static>,
-    RowIterator<'static>,
-    CellIterator<'static>,
-)> {
-    let render_state = match RenderState::new() {
-        Ok(initialized_state) => initialized_state,
-        Err(state_error) => {
-            log::error!("create_render_iterators: RenderState::new() failed: {state_error}");
-            return None;
-        }
-    };
-    let row_iter = match RowIterator::new() {
-        Ok(initialized_rows) => initialized_rows,
-        Err(row_error) => {
-            log::error!("create_render_iterators: RowIterator::new() failed: {row_error}");
-            return None;
-        }
-    };
-    let cell_iter = match CellIterator::new() {
-        Ok(initialized_cells) => initialized_cells,
-        Err(cell_error) => {
-            log::error!("create_render_iterators: CellIterator::new() failed: {cell_error}");
-            return None;
-        }
-    };
-    Some((render_state, row_iter, cell_iter))
-}
 
 /// 决定 VT 线程是否必须从终端重建网格快照，而非克隆上一次建好的缓存快照。
 ///

@@ -306,6 +306,54 @@ pub(crate) fn row_cache_shares_the_published_frame() {
     );
 }
 
+/// 同批写入后取快照，不得吃掉共享渲染状态的脏位导致随后 cell-data 帧漏更新。
+///
+/// 判别力：`build_snapshot` 若另建 `RenderState`，其 `update` 会消费终端的全局
+/// 脏位；`build_cell_data` 随后看不到变化，复用旧行缓存并跳过推送。
+#[test]
+pub(crate) fn snapshot_shares_render_state_with_cell_data() {
+    let mut terminal = Terminal::new(10, 5).expect("terminal");
+    let mut extractors = RenderExtractors::new().expect("extractors");
+    let alt_screen = Arc::new(AtomicBool::new(false));
+    let mouse_tracking = Arc::new(AtomicBool::new(false));
+    let mirrors = super::rendering::ScreenMirrors {
+        alt_screen: &alt_screen,
+        mouse_tracking: &mouse_tracking,
+    };
+    let foreground = [1.0; 4];
+    let background = [0.0, 0.0, 0.0, 1.0];
+
+    // 首帧建立行缓存并清掉初始脏位。
+    GhosttyTerminal::build_cell_data(&terminal, foreground, background, &mirrors, &mut extractors)
+        .expect("initial cell data");
+
+    // 模拟同批先 Write 再 TakeSnapshot 的同步顺序。
+    terminal.vt_write(b"X");
+    let snapshot =
+        GhosttyTerminal::build_snapshot(&terminal, foreground, background, &mut extractors);
+    assert_eq!(
+        snapshot.cells[0].codepoint,
+        u32::from('X'),
+        "快照必须看到同批写入"
+    );
+
+    let (cells, _, changed) = GhosttyTerminal::build_cell_data(
+        &terminal,
+        foreground,
+        background,
+        &mirrors,
+        &mut extractors,
+    )
+    .expect("cell data after snapshot");
+    assert!(changed, "写入后的 cell-data 帧必须判为变化并推送");
+    assert!(
+        cells
+            .iter()
+            .any(|cell| cell.row == 0 && cell.col == 0 && cell.codepoint == u32::from('X')),
+        "快照后的 cell-data 仍须包含新写入的 X"
+    );
+}
+
 /// 上游迭代器构造失败必须让 `RenderExtractors::new()` 交出 `None`。
 ///
 /// 判别力：构造失败若被折成「带着空迭代器继续」，VT 线程会以空网格继续渲染，

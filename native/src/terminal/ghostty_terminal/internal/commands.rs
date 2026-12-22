@@ -76,7 +76,7 @@ impl super::GhosttyTerminal {
                 CommandOutcome::Continue
             }
             Command::TakeSnapshot { tx } => {
-                Self::apply_snapshot(tx, terminal, state);
+                Self::apply_snapshot(tx, terminal, extractors, state);
                 CommandOutcome::Continue
             }
             Command::Terminate => CommandOutcome::Terminate,
@@ -402,16 +402,21 @@ impl super::GhosttyTerminal {
     /// 取当前视口的网格快照。
     ///
     /// 网格未变则克隆上次建好的缓存，省下逐格 ghostty FFI 重建。
-    fn apply_snapshot(
+    fn apply_snapshot<'term>(
         tx: flume::Sender<Arc<GridSnapshot>>,
         terminal: &Terminal<'_>,
+        extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
     ) {
         let needs_rebuild =
             snapshot_needs_rebuild(state.grid_dirty, state.cached_snapshot.is_some());
         let snapshot = if needs_rebuild {
-            let snap =
-                Self::build_snapshot(terminal, state.default_foreground, state.default_background);
+            let snap = Self::build_snapshot(
+                terminal,
+                state.default_foreground,
+                state.default_background,
+                extractors,
+            );
             let cached = Arc::new(snap);
             state.cached_snapshot = Some(Arc::clone(&cached));
             state.grid_dirty = false;
