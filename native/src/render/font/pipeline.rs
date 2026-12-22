@@ -940,12 +940,16 @@ impl FontPipeline {
     }
 
     /// 按字体 id 与字形号取字形信息（供叠加层与上游字形号直查）。
+    ///
+    /// `character` 是字形所属簇的基础字符：COBRA v1 的平台补充光栅按码位请求，
+    /// 丢掉它会让整形字形拿不到彩色光栅，图集重建后也会消失。
     pub fn glyph_information_for_glyph(
         &mut self,
         font_id: fontdb::ID,
         glyph_id: u16,
+        character: char,
     ) -> Option<GlyphInfo> {
-        self.glyph_information_from_font(font_id, '\0', glyph_id)
+        self.glyph_information_from_font(font_id, character, glyph_id)
     }
 }
 

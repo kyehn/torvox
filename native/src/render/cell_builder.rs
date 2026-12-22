@@ -884,13 +884,19 @@ fn warm_frame_glyphs(
             match shaped.len() {
                 1 => {
                     let glyph = &shaped[0];
-                    let _ =
-                        font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id);
+                    let _ = font_pipeline.glyph_information_for_glyph(
+                        glyph.font_id,
+                        glyph.glyph_id,
+                        character,
+                    );
                 }
                 len if len > 1 => {
                     for glyph in shaped.iter().skip(1) {
-                        let _ = font_pipeline
-                            .glyph_information_for_glyph(glyph.font_id, glyph.glyph_id);
+                        let _ = font_pipeline.glyph_information_for_glyph(
+                            glyph.font_id,
+                            glyph.glyph_id,
+                            character,
+                        );
                     }
                 }
                 _ => {

@@ -14,6 +14,9 @@ pub(super) const GLYPH_CACHE_EVICTION_DIVISOR: usize = 4;
 /// 诊断同口径限频，并把窗口内的累计次数一并交出。
 static OVERSIZED_GLYPH_LOG: CountedLogThrottle = CountedLogThrottle::new();
 
+/// 只给字形号、没有码位而无法做 COLR v1 平台光栅的告警闸门。
+static COLR_MISSING_CHARACTER_LOG: CountedLogThrottle = CountedLogThrottle::new();
+
 /// 图集每个像素的字节数（RGBA）。
 pub(crate) const ATLAS_BYTES_PER_PIXEL: usize = 4;
 
@@ -120,13 +123,25 @@ impl FontPipeline {
                 .as_ref()
                 .is_none_or(|image| image.placement.width == 0 || image.placement.height == 0)
         {
-            #[cfg(target_os = "android")]
-            {
-                Some(self.rasterize_colr_v1(font_id, character, raster_size)?)
-            }
-            #[cfg(not(target_os = "android"))]
-            {
+            // 平台补充光栅按**码位**请求；没有码位（纯字形号直查）时不能拿
+            // U+0000 去问，否则会得到一个毫不相干的字形。此时保持空图，
+            // 该字形本帧不画，可查、不冒充。
+            if character == '\0' {
+                if let Some(count) = COLR_MISSING_CHARACTER_LOG.record() {
+                    log::warn!(
+                        "COLR v1: 字形需要码位才能补充光栅，但请求只给了字形号（{count} 次）"
+                    );
+                }
                 image
+            } else {
+                #[cfg(target_os = "android")]
+                {
+                    Some(self.rasterize_colr_v1(font_id, character, raster_size)?)
+                }
+                #[cfg(not(target_os = "android"))]
+                {
+                    image
+                }
             }
         } else {
             image

@@ -336,7 +336,7 @@ pub(super) fn append_row_instances(
             .filter(|glyphs| glyphs.len() == 1)
             .and_then(|glyphs| glyphs.first())
             .and_then(|glyph| {
-                font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id)
+                font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id, character)
             });
         let has_merged_glyph = merged_cluster_glyph.is_some();
         // 走查表备忘：逐单元的 LRU 查表是发射段的主要成本（实测 ASCII 10ns、
@@ -409,9 +409,11 @@ pub(super) fn append_row_instances(
                 && glyphs.len() > 1
             {
                 for glyph in &glyphs[1..] {
-                    if let Some(info) =
-                        font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id)
-                    {
+                    if let Some(info) = font_pipeline.glyph_information_for_glyph(
+                        glyph.font_id,
+                        glyph.glyph_id,
+                        character,
+                    ) {
                         let shaped_origin = [
                             quad_origin[0] + glyph.x_offset,
                             quad_origin[1] + glyph.y_offset,

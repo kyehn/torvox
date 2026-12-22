@@ -820,3 +820,19 @@ fn vs16_switches_to_the_emoji_presentation_font() {
         "U+FE0F 必须把 {base:?} 换到 emoji 呈现的字体"
     );
 }
+
+/// 整形字形直查必须带上簇的基础字符：COLR v1 的平台补充光栅按码位请求，
+/// 丢成 NUL 就光栅不出彩色字形，图集重建后也会消失。
+#[test]
+fn shaped_glyph_lookup_keeps_the_cluster_character() {
+    let mut pipeline = FontPipeline::new(512, 512, 14.0);
+    let shaped = pipeline.shape_run_styled("\u{2764}\u{FE0F}", false, false);
+    let glyph = shaped.first().expect("VS16 簇必须整形出字形");
+    let info = pipeline
+        .glyph_information_for_glyph(glyph.font_id, glyph.glyph_id, '\u{2764}')
+        .expect("整形字形必须可光栅化");
+    assert_eq!(
+        info.character, '\u{2764}',
+        "COLR v1 平台光栅按码位请求，字符不得丢成 NUL"
+    );
+}
