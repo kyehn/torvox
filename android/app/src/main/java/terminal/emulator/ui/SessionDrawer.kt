@@ -246,7 +246,7 @@ private fun AddSessionButton(
                 Box(
                     modifier =
                     Modifier
-                        .size(30.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                         .clickable(onClick = onExpand)
                         .testTag("AddSessionMenuButton"),
@@ -363,6 +363,7 @@ private fun SessionItem(
     textColor: Color,
 ) {
     val itemBackgroundColor = if (isActive) surface else Color.Transparent
+    val closeDescription = stringResource(R.string.cd_close_session)
     val labelColor = if (isActive) textColor else textColor.copy(alpha = 0.7f)
 
     Row(
@@ -400,15 +401,18 @@ private fun SessionItem(
         }
         Icon(
             imageVector = Icons.Default.Close,
-            contentDescription = stringResource(R.string.cd_close_session),
+            contentDescription = null,
             tint = textColor.copy(alpha = 0.6f),
+            // 视觉 18dp，可点区域 48dp：低于 Material 最小触摸目标时，手指很难点中。
+            // 描述挂在可点节点上（而不是内层图标），读屏与测试按描述找到的就是能点的那一个。
             modifier =
             Modifier
-                .size(18.dp)
+                .size(48.dp)
                 .clip(CircleShape)
                 .testTag(closeTestTag)
                 .clickable(onClick = onClose)
-                .padding(2.dp),
+                .semantics { contentDescription = closeDescription }
+                .padding(15.dp),
         )
     }
 }
