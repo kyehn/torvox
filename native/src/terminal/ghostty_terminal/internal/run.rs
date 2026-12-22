@@ -22,6 +22,7 @@ struct EffectHandlers {
     cell_size_px: Arc<(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32)>,
     truncation_log: crate::slow_log::CountedLogThrottle,
     drop_log: crate::slow_log::CountedLogThrottle,
+    unsupported_mime_log: crate::slow_log::CountedLogThrottle,
 }
 
 impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
@@ -87,18 +88,33 @@ impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
             libghostty_vt::effect::ClipboardLocation::Selection => "s",
         }
         .to_string();
-        let mut fallback: Option<&[u8]> = None;
-        let mut chosen: Option<&[u8]> = None;
+        // 同一逻辑值可带多份 MIME 表示（OSC 5522）：纯文本剪贴板优先取精确的
+        // `text/plain`，其次才接受其它 `text/*`。二进制表示（image/png 等）按
+        // lossy 转码写进剪贴板只会把乱码交给用户，明确拒绝。
+        let mut any_contents = false;
+        let mut plain: Option<&[u8]> = None;
+        let mut other_text: Option<&[u8]> = None;
         for content in write.contents() {
-            if fallback.is_none() {
-                fallback = Some(content.data);
-            }
-            if content.mime.starts_with(b"text/") {
-                chosen = Some(content.data);
+            any_contents = true;
+            if content.mime == b"text/plain" {
+                plain = Some(content.data);
                 break;
             }
+            if other_text.is_none() && content.mime.starts_with(b"text/") {
+                other_text = Some(content.data);
+            }
         }
-        let payload = chosen.or(fallback).unwrap_or(&[]);
+        let payload = match plain.or(other_text) {
+            Some(data) => data,
+            // 空 contents 表示清空目标剪贴板。
+            None if !any_contents => &[],
+            None => {
+                warn_clipboard_unsupported_mime(&self.unsupported_mime_log);
+                return write
+                    .reply(Err(libghostty_vt::effect::ClipboardWriteError::Unsupported))
+                    .finish();
+            }
+        };
         // OSC 52 的负载由被测程序任意大，而下游是 `String` 事件、事件队列与
         // Kotlin 侧剪贴板：一份几十 MB 的负载会一路复制到 UI 线程并撑爆内存。
         // 上限取「远超任何真实剪贴板内容、又不至于拖垮进程」的量级，并在
@@ -438,6 +454,7 @@ impl super::GhosttyTerminal {
             // 逐条告警会把 logcat 刷满，而窗口内发生了多少次正是排障要的形状。
             truncation_log: crate::slow_log::CountedLogThrottle::new(),
             drop_log: crate::slow_log::CountedLogThrottle::new(),
+            unsupported_mime_log: crate::slow_log::CountedLogThrottle::new(),
         })?;
         // 链式登记：任一项失败即整体失败，宿主本身仍留在终端里，
         // 已登记的回调照常工作（与逐项注册时代语义一致）。
@@ -582,6 +599,17 @@ pub(super) fn warn_payload_truncated(
     log::warn!(
         "OSC 52 clipboard payload truncated to {MAX_CLIPBOARD_PAYLOAD_BYTES} bytes; \
          truncated {count} payloads in window"
+    );
+    Some(count)
+}
+
+/// 记一次剪贴板写入被拒（没有任何文本 MIME 表示）；闸门放行时输出窗口内累计的次数。
+pub(super) fn warn_clipboard_unsupported_mime(
+    unsupported_log: &crate::slow_log::CountedLogThrottle,
+) -> Option<u32> {
+    let count = unsupported_log.record()?;
+    log::warn!(
+        "clipboard write rejected: no text MIME representation; rejected {count} writes in window"
     );
     Some(count)
 }

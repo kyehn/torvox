@@ -1081,3 +1081,35 @@ fn alternate_text_requires_the_alternate_screen() {
         "刚进入备用屏时内容还在视口，不应出现在回滚区: {scrollback:?}"
     );
 }
+
+/// OSC 5522 写入只有二进制 MIME 时 MUST 拒绝，不得按 lossy 文本覆盖剪贴板。
+#[test]
+fn kitty_clipboard_write_binary_only_is_rejected() {
+    let mut terminal_under_test = terminal();
+    // type=write 开事务，wdata 带 image/png，再提交。
+    terminal_under_test.vt_write(b"\x1b]5522;type=write:id=1\x1b\\");
+    terminal_under_test.vt_write(b"\x1b]5522;type=wdata:mime=aW1hZ2UvcG5n;AAECAw==\x1b\\");
+    terminal_under_test.vt_write(b"\x1b]5522;type=wdata\x1b\\");
+    terminal_under_test.flush();
+    assert_eq!(
+        terminal_under_test.poll_clipboard_event(),
+        None,
+        "只有二进制表示的写入不得产生剪贴板文本事件"
+    );
+}
+
+/// OSC 5522 同时带 text/html 与 text/plain 时 MUST 取精确的 text/plain。
+#[test]
+fn kitty_clipboard_write_prefers_plain_text_over_html() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"\x1b]5522;type=write:id=2\x1b\\");
+    terminal_under_test.vt_write(b"\x1b]5522;type=wdata:mime=dGV4dC9odG1s;PGI+aGk8L2I+\x1b\\");
+    terminal_under_test.vt_write(b"\x1b]5522;type=wdata:mime=dGV4dC9wbGFpbg==;cGxhaW4=\x1b\\");
+    terminal_under_test.vt_write(b"\x1b]5522;type=wdata\x1b\\");
+    terminal_under_test.flush();
+    assert_eq!(
+        terminal_under_test.poll_clipboard_event(),
+        Some(("c".to_string(), "plain".to_string())),
+        "剪贴板文本必须取 text/plain 而非 HTML 标记"
+    );
+}
