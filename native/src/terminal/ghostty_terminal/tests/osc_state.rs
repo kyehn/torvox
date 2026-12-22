@@ -106,6 +106,28 @@ fn theme_brightness_change_is_reported_when_mode_2031_is_set() {
     );
 }
 
+/// 明暗未变的换主题不得再发 2031 上报：重复通知会被程序当成一次变化，
+/// 触发多余的重查/重绘。
+#[test]
+fn same_brightness_theme_change_is_not_reported_twice() {
+    let mut terminal_under_test = terminal();
+    let _ = query(&mut terminal_under_test, b"\x1b[?2031h");
+    terminal_under_test.set_theme(crate::terminal::theme::default_light());
+    terminal_under_test.flush();
+    let first = String::from_utf8_lossy(&terminal_under_test.drain_pty_write_responses().concat())
+        .into_owned();
+    assert!(
+        first.contains("\x1b[?997;2n"),
+        "首次明暗变化必须上报，实际 {first:?}"
+    );
+
+    terminal_under_test.set_theme(crate::terminal::theme::default_light());
+    terminal_under_test.flush();
+    let second = String::from_utf8_lossy(&terminal_under_test.drain_pty_write_responses().concat())
+        .into_owned();
+    assert!(second.is_empty(), "明暗未变不得重复上报，实际 {second:?}");
+}
+
 /// kitty `get-colors` 查询：调色板来自渲染快照（主题与 `colors.properties` 覆盖
 /// 合并后的单一来源），而不是 Kotlin 侧另存的副本。
 #[test]

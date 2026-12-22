@@ -155,7 +155,12 @@ impl super::GhosttyTerminal {
         Self::apply_theme(terminal, palette);
         // 明暗按**合并后**的背景亮度判定：深色主题被 `colors.properties` 覆盖成浅色
         // 背景时，仍须向 PTY 上报日间模式。
-        Self::report_color_scheme_on_change(terminal, config, palette.is_dark());
+        Self::report_color_scheme_on_change(
+            terminal,
+            config,
+            palette.is_dark(),
+            &mut state.last_reported_dark,
+        );
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);
         extractors.invalidate_row_cache();
         state.cell_data_dirty = true;
@@ -197,11 +202,20 @@ impl super::GhosttyTerminal {
     /// 上游只在查询（`CSI ? 996 n`）时作答，不会因默认色改变而主动上报；而
     /// shell/编辑器跟随系统明暗靠的正是 2031 模式下的这条**主动**通知。门控在
     /// 模式位上：程序没声明关心明暗时不得往它的输入流里塞未经请求的字节。
-    fn report_color_scheme_on_change(terminal: &Terminal<'_>, config: &RunConfig, dark: bool) {
+    fn report_color_scheme_on_change(
+        terminal: &Terminal<'_>,
+        config: &RunConfig,
+        dark: bool,
+        last_reported: &mut Option<bool>,
+    ) {
         use libghostty_vt::mode::Mode;
         use libghostty_vt::report::ColorScheme;
         match terminal.mode(Mode::COLOR_SCHEME_REPORT) {
             Ok(true) => {
+                // 明暗没变就不发：重复上报会被程序当成一次变化，触发多余的重查/重绘。
+                if *last_reported == Some(dark) {
+                    return;
+                }
                 let scheme = if dark {
                     ColorScheme::Dark
                 } else {
@@ -215,6 +229,7 @@ impl super::GhosttyTerminal {
                         return;
                     }
                 };
+                *last_reported = Some(dark);
                 config.response_buffer.lock().push(report);
             }
             Ok(false) => {}

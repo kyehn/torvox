@@ -169,6 +169,11 @@ struct CommandState {
     /// 探测被 PTY 读边界拆开时，只有拼回整条才能判定介质；直接透传会让上游
     /// 处理未过滤的探测并记 `W/kitty_gfx`。上限与扣留规则由输入过滤器裁决。
     vt_carry: Vec<u8>,
+    /// 最后一次真正发给程序的明暗（`CSI ? 997`）取值。
+    ///
+    /// 只在值变化时上报：每次换主题都发一遍是伪造的「变化」通知，监听 2031 的
+    /// shell/编辑器会因此重查或重绘。初值取构造时主题，不把同一取值再报一次。
+    last_reported_dark: Option<bool>,
 }
 
 impl CommandState {
@@ -184,6 +189,7 @@ impl CommandState {
             cell_data_dirty: true,
             synchronized_output_held_since: None,
             vt_carry: Vec::new(),
+            last_reported_dark: Some(palette.is_dark()),
         }
     }
 }
