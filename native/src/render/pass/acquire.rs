@@ -14,6 +14,8 @@ static ACQUIRE_BUSY_THROTTLE: SlowLogThrottle = SlowLogThrottle::new();
 static ACQUIRE_PANIC_THROTTLE: SlowLogThrottle = SlowLogThrottle::new();
 /// 取纹理超时的限频闸门（慢 SurfaceFlinger/SwiftShader 下可逐帧命中）。
 static ACQUIRE_TIMEOUT_THROTTLE: SlowLogThrottle = SlowLogThrottle::new();
+/// 取到次优纹理的限频闸门：配置持续次优时每帧都会命中。
+static SUBOPTIMAL_THROTTLE: SlowLogThrottle = SlowLogThrottle::new();
 /// 取纹理期限（约 6 个 vsync）。两条取纹理路径共用一个值，理由相同：都在持有全局
 /// `RENDER_STATE` 的临界区内，而 UI 线程（`surfaceChanged`、`setViewportScrollPx`、
 /// `setTheme`、`setFontSizeInPlace`、`applySearchHighlights`）会争这把锁——期限就是
@@ -343,6 +345,8 @@ pub(super) fn acquire_worker_tx() -> &'static SyncSender<AcquireRequest> {
 pub(crate) enum AcquireOutcome {
     /// 拿到可呈现纹理。
     Acquired(wgpu::SurfaceTexture),
+    /// 拿到纹理但 surface 配置已不再最优：本帧照常用，下次取纹理前重配交换链。
+    AcquiredSuboptimal(wgpu::SurfaceTexture),
     /// 本帧跳过：工作线程忙/已死、取纹理超时或呈现缺失，下一帧重试。
     Skipped,
     /// surface 级失败：已原地 `reconfigure`，本帧丢弃。
@@ -352,7 +356,7 @@ pub(crate) enum AcquireOutcome {
 impl AcquireOutcome {
     pub(crate) fn into_texture(self) -> Option<wgpu::SurfaceTexture> {
         match self {
-            Self::Acquired(texture) => Some(texture),
+            Self::Acquired(texture) | Self::AcquiredSuboptimal(texture) => Some(texture),
             Self::Skipped | Self::SurfaceLost => None,
         }
     }
@@ -360,7 +364,7 @@ impl AcquireOutcome {
 
 impl Renderer {
     /// surface 失效时重配（Lost/Outdated 的统一恢复）。
-    fn reconfigure_surface(
+    pub(crate) fn reconfigure_surface(
         surface: &wgpu::Surface<'static>,
         surface_config: Option<&wgpu::SurfaceConfiguration>,
         device: &wgpu::Device,
@@ -427,8 +431,17 @@ impl Renderer {
 
         match response_receiver.recv_timeout(deadline) {
             Ok(Ok(result)) => match result {
-                wgpu::CurrentSurfaceTexture::Success(tex)
-                | wgpu::CurrentSurfaceTexture::Suboptimal(tex) => AcquireOutcome::Acquired(tex),
+                wgpu::CurrentSurfaceTexture::Success(tex) => AcquireOutcome::Acquired(tex),
+                // 次优：纹理可用，但配置已不再最优。不在持有在途纹理时重配
+                // （重配销毁旧交换链，之后呈现即悬垂），改为下一帧取纹理前重配。
+                wgpu::CurrentSurfaceTexture::Suboptimal(tex) => {
+                    if SUBOPTIMAL_THROTTLE.should_log() {
+                        log::warn!(
+                            "acquire_texture: surface is suboptimal; reconfiguring before the next acquire"
+                        );
+                    }
+                    AcquireOutcome::AcquiredSuboptimal(tex)
+                }
                 wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
                     Self::reconfigure_surface(surface, self.surface_config.as_ref(), &self.device);
                     AcquireOutcome::SurfaceLost

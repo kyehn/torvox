@@ -76,8 +76,16 @@ impl Renderer {
         self.ensure_kgp_pipeline(config_width, config_height);
 
         let surface = std::sync::Arc::clone(self.surface.as_ref()?);
+        // 上一帧取到次优纹理：此刻没有在途纹理，重配交换链是安全的。
+        // 在持有在途纹理时重配会销毁旧交换链，之后呈现即悬垂。
+        if std::mem::take(&mut self.surface_reconfigure_pending) {
+            Self::reconfigure_surface(&surface, self.surface_config.as_ref(), &self.device);
+        }
         let mut outcome =
             self.acquire_texture(&surface, config_width, config_height, ACQUIRE_TIMEOUT);
+        if matches!(outcome, AcquireOutcome::AcquiredSuboptimal(_)) {
+            self.surface_reconfigure_pending = true;
+        }
         if self.surface_loss_injected {
             log::warn!("surface loss injected for test; this frame reports a surface failure");
             outcome = AcquireOutcome::SurfaceLost;
@@ -93,7 +101,9 @@ impl Renderer {
                     );
                 }
             }
-            AcquireOutcome::Acquired(_) | AcquireOutcome::SurfaceLost => {
+            AcquireOutcome::Acquired(_)
+            | AcquireOutcome::AcquiredSuboptimal(_)
+            | AcquireOutcome::SurfaceLost => {
                 self.consecutive_skip_frames = 0;
             }
         }
@@ -251,6 +261,7 @@ impl Renderer {
             consecutive_skip_frames: 0,
             surface_invalidated: false,
             surface_loss_injected: false,
+            surface_reconfigure_pending: false,
             cell_pipeline: None,
             quad_vertex_buffer,
             cell_bind_group: None,

@@ -86,6 +86,8 @@ pub struct Renderer {
     /// 只经进程内 JNI 暴露，无生产调用方；由调用方显式关闭。
     /// `pub(crate)`：`pass::frame` 的 `warmup` 须与 `begin_frame` 同口径跳过取纹理。
     pub(crate) surface_loss_injected: bool,
+    /// 上一帧取到次优纹理：下一次取纹理前要重配交换链（不能在持有在途纹理时重配）。
+    pub(crate) surface_reconfigure_pending: bool,
     pub(crate) cell_pipeline: Option<wgpu::RenderPipeline>,
     pub(crate) quad_vertex_buffer: wgpu::Buffer,
     pub(crate) cell_bind_group: Option<wgpu::BindGroup>,
