@@ -38,7 +38,12 @@ internal data class KittySession(
     val rows: Int,
     /** 视口列数：`ls` 的 `columns`。 */
     val cols: Int,
+    /** 前台进程组里的进程快照（`ls` 的 `foreground_processes`）。 */
+    val foregroundProcesses: List<KittyForegroundProcess> = emptyList(),
 )
+
+/** `ls` 里 `foreground_processes` 的一项。 */
+internal data class KittyForegroundProcess(val pid: Long, val cmdline: List<String>)
 
 /**
  * 监听端依赖的后端能力。

@@ -226,16 +226,31 @@ impl Session {
             return false;
         };
         let own_pgid = nix::unistd::getpgid(None).ok();
-        let foreground = self
-            .pty
-            .master_borrowed_fd()
-            .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
-            .filter(|pgid| pgid.as_raw() > 1 && Some(*pgid) != own_pgid);
-        let target = match foreground {
-            Some(pgid) => nix::unistd::Pid::from_raw(-pgid.as_raw()),
+        let target = match self.foreground_process_group_excluding(own_pgid) {
+            Some(pgid) => nix::unistd::Pid::from_raw(-pgid),
             None => exit_signal_target(pid, nix::unistd::getpgid(Some(pid)).ok(), own_pgid),
         };
         deliver_signal(target, signal, "signal-child")
+    }
+
+    /// 会话的前台进程组 id（内核按作业控制维护 `tcgetpgrp`），供 `signal-child`
+    /// 与 `ls` 的 `foreground_processes` 共用。
+    ///
+    /// 过滤 `<= 1`（init/无控制终端）与本进程自己的组：前台组恰好是应用自身时
+    /// 调用方绝不能对它下手。子进程已回收时不返回任何组（PID 可能已被复用）。
+    pub fn foreground_process_group(&self) -> Option<i32> {
+        if self.child_reaped.load(Ordering::Acquire) {
+            return None;
+        }
+        self.foreground_process_group_excluding(nix::unistd::getpgid(None).ok())
+    }
+
+    fn foreground_process_group_excluding(&self, own_pgid: Option<nix::unistd::Pid>) -> Option<i32> {
+        self.pty
+            .master_borrowed_fd()
+            .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
+            .filter(|pgid| pgid.as_raw() > 1 && Some(*pgid) != own_pgid)
+            .map(|pgid| pgid.as_raw())
     }
 }
 

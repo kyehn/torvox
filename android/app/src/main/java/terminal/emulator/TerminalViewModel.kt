@@ -34,6 +34,7 @@ import terminal.emulator.input.toggled
 import terminal.emulator.installer.BootstrapProgress
 import terminal.emulator.remote.KittyBracketedPaste
 import terminal.emulator.remote.KittyCommandDispatcher
+import terminal.emulator.remote.KittyForegroundProcess
 import terminal.emulator.remote.KittyLaunchOutcome
 import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
@@ -1427,6 +1428,7 @@ constructor(
                     isFocused = window.isActive,
                     rows = runtime.state.value.rows,
                     cols = runtime.state.value.cols,
+                    foregroundProcesses = foregroundProcesses(window.sessionId),
                 )
             }
         }
@@ -1697,6 +1699,26 @@ constructor(
         } catch (error: IOException) {
             emptyList()
         }
+    }
+
+    /**
+     * 前台进程组里的进程快照（`ls` 的 `foreground_processes`）。
+     *
+     * 进程组 id 来自内核的 `tcgetpgrp`；组里可能已换过成员（组长退出很常见），
+     * 故只报能读到的组长：读不到就为空列表，不编造。
+     */
+    private fun foregroundProcesses(sessionId: Long): List<KittyForegroundProcess> {
+        val pgid =
+            try {
+                NativeBridge.sessionForegroundProcessGroup(sessionId)
+            } catch (error: IllegalStateException) {
+                LogUtil.warn("TerminalViewModel", "kitty ls: 会话 $sessionId 已销毁")
+                return emptyList()
+            }
+        if (pgid <= 0) return emptyList()
+        val cmdline = processCmdline(pgid.toLong())
+        if (cmdline.isEmpty()) return emptyList()
+        return listOf(KittyForegroundProcess(pid = pgid.toLong(), cmdline = cmdline))
     }
 
     override fun onCleared() {

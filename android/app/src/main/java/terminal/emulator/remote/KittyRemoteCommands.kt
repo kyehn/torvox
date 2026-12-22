@@ -291,6 +291,17 @@ internal class KittyCommandDispatcher(
         put("is_self", selfWindowId != null && selfWindowId == session.id)
         put("lines", session.rows)
         put("columns", session.cols)
+        put(
+            "foreground_processes",
+            JsonArray(
+                session.foregroundProcesses.map { process ->
+                    buildJsonObject {
+                        put("pid", process.pid)
+                        put("cmdline", JsonArray(process.cmdline.map { JsonPrimitive(it) }))
+                    }
+                },
+            ),
+        )
     }
 
     /**

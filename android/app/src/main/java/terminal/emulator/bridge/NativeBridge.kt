@@ -120,6 +120,9 @@ object NativeBridge {
     /** 向会话 shell 进程组发送信号；未知会话抛 `IllegalStateException`，返回是否送达。 */
     @JvmStatic external fun sessionSignal(sessionId: Long, signal: Int): Boolean
 
+    /** 会话前台进程组 id（`ls` 的 `foreground_processes`）；无前台作业或未知会话时为 -1。 */
+    @JvmStatic external fun sessionForegroundProcessGroup(sessionId: Long): Int
+
     /** 当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）；查询失败返回 null。 */
     @JvmStatic external fun getTerminalColors(sessionId: Long): String?
 

@@ -262,6 +262,26 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_session
 }
 
 // ══════════════════════════════════════════════════════════════════════════
+// JNI 导出：sessionForegroundProcessGroup
+// ══════════════════════════════════════════════════════════════════════════
+
+/// 会话前台进程组 id（`ls` 的 `foreground_processes` 取数口）；无前台作业、
+/// 子进程已回收或会话不存在时为 -1。不抛错：这是只读展示字段。
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_sessionForegroundProcessGroup(
+    mut unowned_env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    session_id: jlong,
+) -> jint {
+    jni_export_guard!(&mut unowned_env, -1, |_env| {
+        let Some(session) = session_handle(session_id as u64) else {
+            return Ok(-1);
+        };
+        session.lock().foreground_process_group().unwrap_or(-1)
+    })
+}
+
+// ══════════════════════════════════════════════════════════════════════════
 // JNI 导出：destroySession
 // ══════════════════════════════════════════════════════════════════════════
 

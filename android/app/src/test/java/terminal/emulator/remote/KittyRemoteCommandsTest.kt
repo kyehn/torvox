@@ -56,6 +56,18 @@ class KittyRemoteCommandsTest {
         assertEquals(listOf(5L, 9L), windows.map { it.getValue("id").jsonPrimitive.long })
         assertEquals(listOf(24, 24), windows.map { it.getValue("lines").jsonPrimitive.int })
         assertEquals(listOf(80, 80), windows.map { it.getValue("columns").jsonPrimitive.int })
+        val foreground =
+            windows.map { window ->
+                window.getValue("foreground_processes").jsonArray.map { process ->
+                    process.jsonObject.getValue("pid").jsonPrimitive.long to
+                        process.jsonObject.getValue("cmdline").jsonArray.map { it.jsonPrimitive.content }
+                }
+            }
+        assertEquals(
+            "前台进程组按窗口上报，取不到时为空",
+            listOf(listOf(100L to listOf("vim", "a.txt")), emptyList()),
+            foreground,
+        )
         assertEquals(
             "只有来源窗口是 self",
             listOf(false, true),
@@ -691,6 +703,7 @@ internal class FakeKittyHost : KittyRemoteHost {
                 isFocused = true,
                 rows = 24,
                 cols = 80,
+                foregroundProcesses = listOf(KittyForegroundProcess(pid = 100, cmdline = listOf("vim", "a.txt"))),
             ),
             KittySession(
                 id = 9L,
