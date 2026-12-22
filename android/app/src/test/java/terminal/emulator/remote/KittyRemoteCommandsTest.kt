@@ -87,8 +87,17 @@ class KittyRemoteCommandsTest {
         assertTrue(dispatch("ls", payload = """{"match_tab":"title:^shell$"}""").let { lsIds(it) } == listOf(5L))
         assertTrue(dispatch("ls", payload = """{"self":true}""", windowId = 9L).let { lsIds(it) } == listOf(9L))
         assertTrue(
-            "self 缺省来源窗口时回退活动会话",
-            dispatch("ls", payload = """{"self":true}""").let { lsIds(it) } == listOf(5L),
+            "self 缺省来源窗口时结果为空，不得顶替活动会话",
+            dispatch("ls", payload = """{"self":true}""").let { lsIds(it) }.isEmpty(),
+        )
+        assertTrue(
+            "match_tab 覆盖 match 的结果而不是取交集",
+            dispatch("ls", payload = """{"match":"cwd:/home","match_tab":"title:^shell$"}""")
+                .let { lsIds(it) } == listOf(5L),
+        )
+        assertFalse(
+            "match 无匹配时即使有 match_tab 也必须报错",
+            dispatch("ls", payload = """{"match":"id:999","match_tab":"title:^shell$"}""").ok(),
         )
         assertTrue(
             "all 优先于 match",
@@ -552,6 +561,15 @@ class KittyRemoteCommandsTest {
         assertTrue(host.launchedArgs.isEmpty())
     }
 
+    /**
+     * 官方客户端（kitten 0.51.1）实际发出的默认载荷：
+     *
+     * `launch` 为 `{"dock_edge":"bottom","dock_size":"1","location":"default",
+     * "logo_alpha":-1,"os_window_state":"normal","stdin_source":"none","type":"window"}`
+     * （顶层恒带 `async`）；`new-window` 只带 `{"window_type":"kitty"}`。
+     * 载荷由 `kitten @ …` 连到假 RC socket 实测抓取。`capture-output` 是同一放行集里
+     * 的另一个默认字段（老版本客户端会带上），一并覆盖。
+     */
     @Test
     fun `launch accepts the fields the official client always sends at their defaults`() = runTest {
         val response =

@@ -251,8 +251,10 @@ internal class KittyCommandDispatcher(
         var selected =
             when {
                 payload.boolean("self") == true -> {
-                    val selfId = request.kittyWindowId ?: activeId
-                    sessions.filter { it.id == selfId }
+                    // 与 kitty rc/ls.py 一致：self 只匹配来源窗口；没有来源窗口时
+                    // 结果为空，不得静默顶替成活动会话。
+                    val selfId = request.kittyWindowId
+                    if (selfId == null) emptyList() else sessions.filter { it.id == selfId }
                 }
 
                 payload.boolean("all") == true -> sessions
@@ -326,21 +328,21 @@ internal class KittyCommandDispatcher(
     }
 
     /**
-     * 依次应用 `match`（窗口）与 `match_tab`（标签）过滤；两个条件同时给出时取交集。
+     * 应用 `match`（窗口）与 `match_tab`（标签）过滤。
+     *
+     * 与 kitty `windows_for_payload` 一致：两个条件同时给出时 `match_tab` **覆盖**
+     * `match` 的结果（不是取交集），但 `match` 仍先校验非空并在无匹配时抛错。
      * 过滤结果为空且未要求 `ignore_no_match` 时抛错。
      */
     private fun filterByMatch(sessions: List<KittySession>, payload: JsonObject, ignore: Boolean): List<KittySession> {
         var result = sessions
         val match = payload.string("match")
         if (match != null) {
-            result = matchSessions(match, result, ignore)
+            result = matchSessions(match, sessions, ignore)
         }
         val matchTab = payload.string("match_tab")
         if (matchTab != null) {
-            val tabMatched = matchSessions(matchTab, sessions, ignore).map { it.id }.toSet()
-            val filtered = result.filter { it.id in tabMatched }
-            if (filtered.isEmpty() && !ignore) throw KittyRemoteException("没有匹配的会话: $matchTab")
-            result = filtered
+            result = matchSessions(matchTab, sessions, ignore)
         }
         return result
     }
