@@ -127,13 +127,15 @@ class FontManagerTest {
         val bridge = mockk<Bridge>(relaxed = true)
         coEvery { bridge.setFontFamily(any()) } coAnswers {
             val requested = firstArg<String>()
+            // 先记录再放行：断言读的就是这份列表，latch 只表示「调用已发生」，
+            // 先 countDown 后 append 会让断言与写入赛跑（实测偶发 [Old]）。
+            applied += requested
             if (requested == "Old") {
                 firstStarted.countDown()
                 releaseFirst.await(5, TimeUnit.SECONDS)
             } else if (requested == "New") {
                 secondApplied.countDown()
             }
-            applied += requested
             true
         }
         val runtime = mockk<TerminalRuntime>(relaxed = true)
