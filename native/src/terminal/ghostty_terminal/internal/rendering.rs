@@ -7,6 +7,10 @@ use super::{
 use libghostty_vt::screen::{CellContentTag, CellWide};
 use libghostty_vt::style::Underline;
 
+/// 行级选区读取失败的限频闸门：有选区时每帧每行都可能失败，逐条 warn 会刷屏。
+static ROW_SELECTION_FAILURE_LOG: crate::slow_log::CountedLogThrottle =
+    crate::slow_log::CountedLogThrottle::new();
+
 /// VT 线程每帧刷新的无锁屏幕状态镜像。
 ///
 /// Android 输入路径在每一次触摸/滚轮事件里都要读它（决定「转发给远端」还是
@@ -197,7 +201,11 @@ impl super::GhosttyTerminal {
                 match row.selection() {
                     Ok(selection) => selection,
                     Err(error) => {
-                        log::warn!("build_cell_data: row selection query failed: {error}");
+                        if let Some(failures) = ROW_SELECTION_FAILURE_LOG.record() {
+                            log::warn!(
+                                "build_cell_data: row selection query failed {failures} times in window: {error}"
+                            );
+                        }
                         None
                     }
                 }
