@@ -434,6 +434,22 @@ impl Session {
         if self.is_exited() {
             return Err(SessionError::Closed);
         }
+        // 前面的应答还没写完时不得直写插队：队首可能是上一条只写出一半的序列
+        // 尾巴，插进去会把两条转义序列拼坏，也会打乱应答顺序。此时排到队尾
+        // （受与逐帧收割相同的上限约束），由逐帧收割按序写出。
+        if !self.pty_write_back_queue.is_empty() {
+            self.pty_write_back_queue.push_back(response);
+            let overflow_reported = drop_excess_pty_responses(
+                &mut self.pty_write_back_queue,
+                &self.pty_write_back_drop_log,
+            );
+            if let Some(dropped_in_window) = overflow_reported {
+                log::error!(
+                    "session: dropped {dropped_in_window} VT responses, child is not reading stdin"
+                );
+            }
+            return Ok(());
+        }
         match self.pty.write_with_timeout_counted(&response, budget) {
             Some((_, Ok(()))) => Ok(()),
             Some((written, Err(error))) => {

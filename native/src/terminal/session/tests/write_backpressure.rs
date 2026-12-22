@@ -573,3 +573,42 @@ fn write_back_failures_are_aggregated_per_window() {
         "窗口内的再次失败不得再输出一行，但次数须攒着下次交出"
     );
 }
+
+/// 回归钉：写回队列非空时，OSC 52 应答不得直写插队。
+///
+/// 队首可能是上一条只写出一半的转义序列尾巴；插队会把两条序列拼坏并打乱应答顺序。
+#[test]
+fn clipboard_answers_queue_behind_pending_write_back() {
+    let (mut session, handle) = crate::terminal::mock_pty::mock_session();
+    session.pty_write_back_queue.push_back(b"\x1b[?".to_vec());
+
+    session
+        .answer_clipboard_read("c", "hello", std::time::Duration::from_millis(50))
+        .expect("enqueue must succeed");
+
+    assert_eq!(
+        session.pty_write_back_queue.len(),
+        2,
+        "应答须排在既有应答之后"
+    );
+    assert!(handle.written().is_empty(), "队列非空时不得直写 PTY");
+}
+
+/// 回归钉：排入写回队列的 OSC 52 应答同样受队列上限约束。
+#[test]
+fn clipboard_answers_are_capped_in_the_write_back_queue() {
+    let (mut session, _handle) = crate::terminal::mock_pty::mock_session();
+    for _ in 0..MAX_PENDING_PTY_WRITES {
+        session.pty_write_back_queue.push_back(b"x".to_vec());
+    }
+
+    session
+        .answer_clipboard_read("c", "hello", std::time::Duration::from_millis(50))
+        .expect("enqueue must succeed");
+
+    assert_eq!(
+        session.pty_write_back_queue.len(),
+        MAX_PENDING_PTY_WRITES,
+        "队列不得因应答入队而超出上限"
+    );
+}
