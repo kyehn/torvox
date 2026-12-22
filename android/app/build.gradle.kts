@@ -152,6 +152,8 @@ dependencies {
 
   implementation("de.peilicke.sascha:log4k:1.7.1")
   implementation("com.squareup.okhttp3:okhttp:5.5.1")
+  // match 表达式来自远程控制客户端：RE2/J 线性时间匹配，杜绝病态正则的回溯爆炸。
+  implementation("com.google.re2j:re2j:1.9")
   testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
   testImplementation("com.squareup.okhttp3:okhttp-tls:5.5.1")
   debugImplementation("com.squareup.leakcanary:leakcanary-android:3.0-alpha-9")

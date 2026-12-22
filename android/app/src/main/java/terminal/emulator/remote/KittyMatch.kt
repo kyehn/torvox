@@ -1,5 +1,8 @@
 package terminal.emulator.remote
 
+import com.google.re2j.Pattern
+import com.google.re2j.PatternSyntaxException
+
 /** kitty `match` 表达式：`field:query` 单项。
  *
  * 只实现本应用规范声明的子集：`id`、`title`、`cwd`、`cmdline`、`state:focused`
@@ -61,38 +64,32 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
                 )
             }
             val translated = translatePythonRegex(raw, field)
-            val regex =
+            val pattern =
                 try {
-                    Regex(translated)
-                } catch (error: IllegalArgumentException) {
+                    Pattern.compile(translated)
+                } catch (error: PatternSyntaxException) {
                     throw KittyRemoteException("match $field 正则无效: $expression (${error.message})")
                 }
-            return KittyMatch { sessions -> sessions.filter { regex.containsMatchIn(valueOf(it)) } }
+            return KittyMatch { sessions -> sessions.filter { pattern.matcher(valueOf(it)).find() } }
         }
 
         /**
-         * 把 kitty（Python `re`）最常用的方言差异转成 Java 写法。
+         * 把 kitty（Python `re`）最常用的方言差异转成 RE2 写法。
          *
-         * - `(?P<name>…)` → `(?<name>…)`，`(?P=name)` → `\k<name>`：命名组与反向引用。
-         * - `\Z` → `\z`：Python 的 `\Z` 是串尾；Java 的 `\Z` 允许末尾终止符之前。
+         * - `\Z` → `\z`：Python 的 `\Z` 是串尾；RE2 没有 `\Z`。
          *
-         * 其余构造按 Java 方言原样编译；两边差异在此之外只影响生僻写法。
+         * 反向引用与环视不受 RE2 支持（它们也是回溯爆炸的来源），由 RE2 明确拒绝。
          */
         private fun translatePythonRegex(pattern: String, field: String): String {
-            var translated = pattern.replace("(?P<", "(?<")
-            translated = NAMED_BACKREF.replace(translated) { match ->
-                "\\k<${match.groupValues[1]}>"
+            if (pattern.contains("(?P=") || pattern.contains("(?=") || pattern.contains("(?!") ||
+                pattern.contains("(?<=") || pattern.contains("(?<!")
+            ) {
+                throw KittyRemoteException("match $field 不支持反向引用或环视: $pattern")
             }
-            translated = translated.replace("\\Z", "\\z")
-            if (translated.contains("(?P")) {
-                throw KittyRemoteException("match $field 不支持的正则构造: $pattern")
-            }
-            return translated
+            return pattern.replace("\\Z", "\\z")
         }
 
         /** 上限只为挡住病态输入：正常匹配表达式只有几十个字符。 */
         private const val MAX_PATTERN_LENGTH = 4096
-
-        private val NAMED_BACKREF = Regex("\\(\\?P=([A-Za-z_][A-Za-z0-9_]*)\\)")
     }
 }

@@ -20,10 +20,21 @@ class KittyMatchTest {
     }
 
     @Test
-    fun `python named backreference syntax is translated`() {
-        val match = KittyMatch.parse("title:(?P<w>l)(?P=w)")
+    fun `backreferences are rejected explicitly instead of risking runaway backtracking`() {
+        assertThrows(KittyRemoteException::class.java) {
+            KittyMatch.parse("title:(?P<w>l)(?P=w)")
+        }
+    }
 
-        assertEquals(listOf(1L), match.select(sessions).map { it.id })
+    @Test
+    fun `pathological patterns match in linear time`() {
+        val match = KittyMatch.parse("title:(a+)+\$")
+        val longTitle = "a".repeat(20_000) + "b"
+
+        val started = System.nanoTime()
+        assertEquals(emptyList<Long>(), match.select(listOf(session(9, title = longTitle))).map { it.id })
+        val elapsedMs = (System.nanoTime() - started) / 1_000_000
+        assertTrue("线性时间匹配超时: ${elapsedMs}ms", elapsedMs < 1_000)
     }
 
     @Test

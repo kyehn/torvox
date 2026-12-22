@@ -58,7 +58,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 会话寻址
 
-`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
+`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`title`/`cwd`/`cmdline` 的正则以 RE2 线性时间引擎匹配，MUST NOT 出现回溯爆炸；不支持的反向引用与环视 MUST 明确报错。`self` MUST 按请求来源窗口（`kitty_window_id`）解析，缺省来源时回退活动会话。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
 
 #### Scenario: 按 id 匹配
 
