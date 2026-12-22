@@ -199,6 +199,7 @@ class KittyRemoteServerInstrumentedTest {
                 pid = 1L,
                 isFocused = true,
                 rows = 24,
+                cols = 80,
             ),
         )
 

@@ -227,7 +227,9 @@ internal class KittyCommandDispatcher(
         }
         val sessions = lsSessions(request)
         val activeId = host.activeSessionId()
-        val tabs = sessions.map { session -> tabJson(session, focused = session.id == activeId) }
+        val tabs = sessions.map { session ->
+            tabJson(session, focused = session.id == activeId, selfWindowId = request.kittyWindowId)
+        }
         val osWindow = buildJsonObject {
             put("id", OS_WINDOW_ID)
             put("is_focused", true)
@@ -269,15 +271,15 @@ internal class KittyCommandDispatcher(
         return selected
     }
 
-    private fun tabJson(session: KittySession, focused: Boolean): JsonObject = buildJsonObject {
+    private fun tabJson(session: KittySession, focused: Boolean, selfWindowId: Long?): JsonObject = buildJsonObject {
         put("id", session.id)
         put("title", session.title)
         put("is_focused", focused)
         put("is_active", focused)
-        put("windows", JsonArray(listOf(windowJson(session, focused))))
+        put("windows", JsonArray(listOf(windowJson(session, focused, selfWindowId))))
     }
 
-    private fun windowJson(session: KittySession, focused: Boolean): JsonObject = buildJsonObject {
+    private fun windowJson(session: KittySession, focused: Boolean, selfWindowId: Long?): JsonObject = buildJsonObject {
         put("id", session.id)
         put("title", session.title)
         put("pid", session.pid)
@@ -285,6 +287,10 @@ internal class KittyCommandDispatcher(
         put("cmdline", JsonArray(session.cmdline.map { JsonPrimitive(it) }))
         put("is_focused", focused)
         put("is_active", focused)
+        // `is_self`：请求来源窗口就是本窗口。没有来源窗口时全为 false（不猜成活动会话）。
+        put("is_self", selfWindowId != null && selfWindowId == session.id)
+        put("lines", session.rows)
+        put("columns", session.cols)
     }
 
     /**

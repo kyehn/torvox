@@ -35,6 +35,47 @@ class KittyRemoteCommandsTest {
 
     private fun JsonObject.error(): String = getValue("error").jsonPrimitive.content
 
+    /**
+     * 窗口条目带视口几何与来源标记：`lines`/`columns` 是会话当前网格，`is_self`
+     * 只在请求来源窗口等于该窗口时为真（无来源窗口时全为假，不猜成活动会话）。
+     */
+    @Test
+    fun `ls reports window geometry and whether it is the request source`() = runTest {
+        val response = dispatch("ls", payload = """{"all":true}""", windowId = 9L)
+
+        val windows =
+            Json
+                .parseToJsonElement(response.getValue("data").jsonPrimitive.content)
+                .jsonArray
+                .single()
+                .jsonObject
+                .getValue("tabs")
+                .jsonArray
+                .flatMap { it.jsonObject.getValue("windows").jsonArray }
+                .map { it.jsonObject }
+        assertEquals(listOf(5L, 9L), windows.map { it.getValue("id").jsonPrimitive.long })
+        assertEquals(listOf(24, 24), windows.map { it.getValue("lines").jsonPrimitive.int })
+        assertEquals(listOf(80, 80), windows.map { it.getValue("columns").jsonPrimitive.int })
+        assertEquals(
+            "只有来源窗口是 self",
+            listOf(false, true),
+            windows.map { it.getValue("is_self").jsonPrimitive.boolean },
+        )
+
+        val noSource = dispatch("ls", payload = """{"all":true}""")
+        val anySelf =
+            Json
+                .parseToJsonElement(noSource.getValue("data").jsonPrimitive.content)
+                .jsonArray
+                .single()
+                .jsonObject
+                .getValue("tabs")
+                .jsonArray
+                .flatMap { it.jsonObject.getValue("windows").jsonArray }
+                .any { it.jsonObject.getValue("is_self").jsonPrimitive.boolean }
+        assertFalse("没有来源窗口时不得猜测 self", anySelf)
+    }
+
     @Test
     fun `ls reports one tab per session and marks the active one focused`() = runTest {
         val response = dispatch("ls")
@@ -649,6 +690,7 @@ internal class FakeKittyHost : KittyRemoteHost {
                 pid = 42L,
                 isFocused = true,
                 rows = 24,
+                cols = 80,
             ),
             KittySession(
                 id = 9L,
@@ -658,6 +700,7 @@ internal class FakeKittyHost : KittyRemoteHost {
                 pid = 43L,
                 isFocused = false,
                 rows = 24,
+                cols = 80,
             ),
         )
     private val active: Long? = 5L

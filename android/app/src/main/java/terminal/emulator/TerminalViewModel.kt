@@ -1426,6 +1426,7 @@ constructor(
                     pid = pid,
                     isFocused = window.isActive,
                     rows = runtime.state.value.rows,
+                    cols = runtime.state.value.cols,
                 )
             }
         }

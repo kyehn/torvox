@@ -8,7 +8,16 @@ import org.junit.Test
 /** `match` 正则：Python 方言的最小等价转换与上限。 */
 class KittyMatchTest {
     private fun session(id: Long, title: String = "", cwd: String = "", cmdline: List<String> = emptyList()) =
-        KittySession(id = id, title = title, cmdline = cmdline, cwd = cwd, pid = 0, isFocused = false, rows = 24)
+        KittySession(
+            id = id,
+            title = title,
+            cmdline = cmdline,
+            cwd = cwd,
+            pid = 0,
+            isFocused = false,
+            rows = 24,
+            cols = 80,
+        )
 
     private val sessions = listOf(session(1, title = "shell"), session(2, title = "editor"))
 
