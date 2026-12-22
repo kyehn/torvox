@@ -17,8 +17,19 @@ type ClipboardAnswerJob = (u64, String, Option<String>);
 /// 一条读请求一个线程的做法每次请求要付一次线程创建（实测 26.5µs/次；洪泛时
 /// 每帧 8 条即 212µs 渲染线程时间，每秒 480 个线程），改为单线程消费后请求数
 /// 不再转化为线程数。
-static CLIPBOARD_ANSWER_JOBS: std::sync::OnceLock<std::sync::mpsc::Sender<ClipboardAnswerJob>> =
+static CLIPBOARD_ANSWER_JOBS: std::sync::OnceLock<std::sync::mpsc::SyncSender<ClipboardAnswerJob>> =
     std::sync::OnceLock::new();
+
+/// 应答队列容量：队列是内存的上界，必须显式封顶。
+///
+/// 洪泛时请求以数百条/秒产生，而子进程不读 stdin 时写回只有约 20 条/秒，无界队列
+/// 会持续增长，每条还持着完整的剪贴板文本。满时丢弃新应答并限频告警：宁可让那一条
+/// 远端等不到回答，也不让整个进程被队列吃光内存。
+const CLIPBOARD_ANSWER_QUEUE_CAPACITY: usize = 32;
+
+/// 应答队列满而丢弃的限频闸门（与写回失败的闸门分开：两者语义不同）。
+static CLIPBOARD_ANSWER_DROP_LOG: crate::slow_log::CountedLogThrottle =
+    crate::slow_log::CountedLogThrottle::new();
 
 /// 应答写线程的清扫间隔：超期未答复的槽位在这个节拍上被清掉。
 ///
@@ -241,28 +252,50 @@ fn deliver_host_answer(session_id: u64, request_id: u64, answer: Option<String>)
         log::error!("osc52: 应答写线程未启动，剪贴板应答无处可去");
         return false;
     };
-    if sender.send((session_id, slot.selection, answer)).is_err() {
-        // 写线程已退出（panic 带走或进程收尾）：应答无处可去，此后再来的答复同样
-        // 送不出去。记一条 error——「远端永远等不到应答」这件事必须在日志里出声，
-        // 不能静默丢弃后回报「已交付」。
-        log::error!("osc52: 应答写线程已退出，剪贴板应答无法写回");
-        return false;
+    enqueue_answer_job(&sender, (session_id, slot.selection, answer))
+}
+
+/// 入队一条应答；队列满时丢弃并限频告警，绝不阻塞答复线程（宿主 UI 线程）。
+///
+/// 返回 false 表示这条应答已不可能写回（队列满或写线程已退出）。
+fn enqueue_answer_job(
+    sender: &std::sync::mpsc::SyncSender<ClipboardAnswerJob>,
+    job: ClipboardAnswerJob,
+) -> bool {
+    match sender.try_send(job) {
+        Ok(()) => true,
+        Err(std::sync::mpsc::TrySendError::Full(_)) => {
+            if let Some(dropped) = CLIPBOARD_ANSWER_DROP_LOG.record() {
+                log::warn!(
+                    "osc52: 应答队列已满（{}），已丢弃 {dropped} 条剪贴板应答",
+                    CLIPBOARD_ANSWER_QUEUE_CAPACITY
+                );
+            }
+            false
+        }
+        Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+            // 写线程已退出（panic 带走或进程收尾）：应答无处可去，此后再来的答复同样
+            // 送不出去。记一条 error——「远端永远等不到应答」这件事必须在日志里出声，
+            // 不能静默丢弃后回报「已交付」。
+            log::error!("osc52: 应答写线程已退出，剪贴板应答无法写回");
+            false
+        }
     }
-    true
 }
 
 /// 应答队列的发送端；写线程尚未启动时为 `None`（此时不会有待答请求）。
-fn answer_job_sender() -> Option<std::sync::mpsc::Sender<ClipboardAnswerJob>> {
+fn answer_job_sender() -> Option<std::sync::mpsc::SyncSender<ClipboardAnswerJob>> {
     CLIPBOARD_ANSWER_JOBS.get().cloned()
 }
 
 /// 启动应答写线程（首次登记读请求时调用），返回应答队列的发送端。
 ///
 /// 进程内只起一个写线程：请求数不再转化为线程数。
-fn ensure_answer_writer() -> std::sync::mpsc::Sender<ClipboardAnswerJob> {
+fn ensure_answer_writer() -> std::sync::mpsc::SyncSender<ClipboardAnswerJob> {
     CLIPBOARD_ANSWER_JOBS
         .get_or_init(|| {
-            let (sender, receiver) = std::sync::mpsc::channel();
+            let (sender, receiver) =
+                std::sync::mpsc::sync_channel(CLIPBOARD_ANSWER_QUEUE_CAPACITY);
             std::thread::spawn(move || answer_writer_loop(receiver));
             sender
         })
@@ -331,9 +364,20 @@ mod tests {
 
     use super::{
         Event, SessionError, clipboard_write_back_session_gone, deliver_host_answer,
-        handle_clipboard_reads, log_clipboard_write_back_failure,
+        enqueue_answer_job, handle_clipboard_reads, log_clipboard_write_back_failure,
     };
     use crate::terminal::mock_pty::MockPtyHandle;
+
+    /// 队列有界：满时立即丢弃而不是阻塞答复线程，写线程退出后同样明确失败。
+    #[test]
+    fn a_full_answer_queue_drops_instead_of_blocking() {
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        assert!(enqueue_answer_job(&sender, (1, "c".to_string(), Some("a".to_string()))));
+        // 不消费：第二次入队必须立即返回 false（drop 最旧也无从谈起，不能卡住）。
+        assert!(!enqueue_answer_job(&sender, (1, "c".to_string(), Some("b".to_string()))));
+        drop(receiver);
+        assert!(!enqueue_answer_job(&sender, (1, "c".to_string(), None)));
+    }
 
     /// 宿主答复 "hello" 后的 OSC 52 应答帧（base64 编码负载）。
     const ANSWER_FRAME: &[u8] = b"\x1b]52;c;aGVsbG8=\x07";
