@@ -16,6 +16,9 @@ class HandlerDebounceScheduler(private val handler: Handler) : DebounceScheduler
     private var pendingRunnable: Runnable? = null
 
     override fun postDelayed(delayMillis: Long, action: () -> Unit) {
+        // 替换语义：旧动作必须从队列摘掉，否则它仍会执行（接口契约是「替换」，
+        // 只换引用不摘队列时旧动作照跑）。
+        pendingRunnable?.let { handler.removeCallbacks(it) }
         val runnable = Runnable { action() }
         pendingRunnable = runnable
         handler.postDelayed(runnable, delayMillis)
