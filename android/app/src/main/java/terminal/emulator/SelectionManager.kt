@@ -196,21 +196,37 @@ internal class SelectionManager(
     fun endSelection() {
         val current = terminalState.value.selection
         if (!current.active || current.start == null || current.end == null) return
-        val text = extractSelectedText(current)
-        // 仅当自读取以来选区未变才写入：并发的选区更新绝不能被陈旧文本覆盖。
-        // CAS 循环：compareAndSet 在状态仍属于我们时重试，
-        // 一旦有并发写入落地即中止——下方的原生边界同步只对真正提交的快照运行
-        // （没有可能跨重试泄漏的副作用标志）。
-        // 注意：extractSelectedText 自身也是跨快照读取 bridge 与 cols
-        // ——若 IO 协程在提取中途切换会话，这些同样可能陈旧；
-        // 结果受子串守卫限制，且除非本次 CAS 提交否则绝不写入。
-        val updated = current.copy(dragging = false, selectedText = text, menuDismissed = false)
-        while (true) {
-            val state = terminalState.value
-            if (state.selection != current) return
-            if (terminalState.compareAndSet(state, state.copy(selection = updated))) break
+        // 先提交「拖动结束、菜单出现」，文本交给后台提取：提取是一次同步 VT 查询，
+        // 大选区可达数百毫秒，在主线程做会卡住手势收尾。
+        val ended = current.copy(dragging = false, menuDismissed = false)
+        terminalState.update { state ->
+            if (state.selection == current) state.copy(selection = ended) else state
         }
+        extractSelectionTextInBackground(ended)
         publishNormalizedSelectionBounds(current.start, current.end)
+    }
+
+    /**
+     * 后台提取 [selection] 的文本，并在选区仍未被替换时写回。
+     *
+     * CAS 守卫：提取期间任何并发选区更新（新长按、切换会话清空、全选）都会让本次
+     * 结果作废，陈旧文本绝不覆盖新选区。
+     */
+    private fun extractSelectionTextInBackground(selection: SelectionState) {
+        scope.launch(TerminalDispatchers.inputOutput) {
+            val text = extractSelectedText(selection)
+            while (true) {
+                val state = terminalState.value
+                if (state.selection != selection) return@launch
+                if (terminalState.compareAndSet(
+                        state,
+                        state.copy(selection = state.selection.copy(selectedText = text)),
+                    )
+                ) {
+                    return@launch
+                }
+            }
+        }
     }
 
     /**
@@ -402,7 +418,7 @@ internal class SelectionManager(
         installSelectionBounds(bounds)
     }
 
-    /** 以有序边界 [startRow, startCol, endRow, endCol] 安装选区、重取文本并同步原生。 */
+    /** 以有序边界 [startRow, startCol, endRow, endCol] 安装选区、提取文本并同步原生。 */
     private fun installSelectionBounds(bounds: IntArray) {
         val selectionState =
             SelectionState(
@@ -411,8 +427,9 @@ internal class SelectionManager(
                 start = SelectionAnchor(row = bounds[0], col = bounds[1]),
                 end = SelectionAnchor(row = bounds[2], col = bounds[3]),
             )
-        val text = extractSelectedText(selectionState)
-        terminalState.update { it.copy(selection = selectionState.copy(selectedText = text)) }
+        // 文本随后台提取补上：与 endSelection 同一条 CAS 守卫（选区被替换即作废）。
+        terminalState.update { it.copy(selection = selectionState) }
+        extractSelectionTextInBackground(selectionState)
         syncSelectionToNative()
     }
 

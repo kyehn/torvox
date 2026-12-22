@@ -87,10 +87,12 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
             LogUtil.warn(TerminalSurface.TAG, "菜单跳过：选区无界")
             return
         }
-        // 文本区动作的显示判定与动作解析共用同一份文本（viewModel.selectionTextForAction
-        // → SelectionManager.resolvedSelectionText）。空文本的选区不再挂出「复制/分享」：
-        // 点下去只会静默返回，用户看到的是「按钮无效」，而这与「按不动」无法区分。
-        val hasCopyableText = surface.viewModel?.selectionTextForAction()?.isNotEmpty() == true
+        // 文本区动作的显示判定用本帧已缓存/后台提取到的文本：提取是一次同步 VT
+        // 查询，大选区可达数百毫秒，菜单显示路径绝不能在主线程做。文本尚未到达时
+        // 先不挂「复制/分享」，提取落地后的状态更新会让菜单重新显示。
+        // 动作解析仍走 resolvedSelectionText（按需重取），故不会出现「显示了却
+        // 复制到空串」的分叉。
+        val hasCopyableText = selection.selectedText.isNotEmpty()
         val semanticExpansionBounds = if (pasteOnly) null else surface.viewModel?.semanticExpansionBounds()
         val actions =
             menuActionsForSelection(
@@ -194,8 +196,8 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
 
     /** 选区可用菜单项：对标 termux 语义（COPY | SHARE | SELECT ALL | OPEN LINK，剪贴板有文本时提供 PASTE）。
      *
-     * [hasCopyableText] 由调用方用 [terminal.emulator.TerminalViewModel.selectionTextForAction]（即动作真正
-     * 复制的那份文本）求得：为空时 COPY/SHARE 不出现——它们是唯一的「点了没反应」入口。
+     * [hasCopyableText] 由调用方用当前选区已提取到的文本求得：为空时 COPY/SHARE 不出现
+     * ——它们是唯一的「点了没反应」入口；文本在后台提取落地后菜单会重新显示。
      */
     internal fun menuActionsForSelection(
         pasteOnly: Boolean,

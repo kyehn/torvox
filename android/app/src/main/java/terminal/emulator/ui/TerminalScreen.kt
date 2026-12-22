@@ -910,7 +910,14 @@ fun TerminalScreen(
                                 // Surface 承载的独立系统窗口，AndroidView 重建 SurfaceView 后
                                 // 旧 Surface 已脱离窗口，`showSelectionMenu` 会走「未附着」分支
                                 // 静默返回；key 不含它则 effect 不重启，菜单就此永久缺席。
-                                LaunchedEffect(selection.pasteOnly, selection.menuDismissed, menuSurface) {
+                                LaunchedEffect(
+                                    selection.pasteOnly,
+                                    selection.menuDismissed,
+                                    // 文本由后台提取补上：它落地后要重新显示菜单，
+                                    // 否则「复制/分享」永远赶不上第一次显示。
+                                    selection.selectedText,
+                                    menuSurface,
+                                ) {
                                     if (selection.menuDismissed) {
                                         menuSurface.hideSelectionMenu("selectionFlowDismissed")
                                     } else {
