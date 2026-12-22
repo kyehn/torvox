@@ -728,3 +728,60 @@ fn resolve_highlight_blends_on_resolved_background() {
     assert!((resolved.background[0] - alpha).abs() < 1e-6);
     assert_eq!(resolved.foreground, [1.0, 0.0, 0.0, 1.0], "低 alpha 不换色");
 }
+
+/// SGR 2 只压暗文字，背景保持不变。
+#[test]
+fn resolve_faint_dims_foreground_only() {
+    let resolved = resolve_cell(
+        [1.0, 0.8, 0.4, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        1 << cell_flags::FAINT,
+        CellCursor::default(),
+        false,
+        None,
+    );
+    assert_eq!(resolved.foreground, [0.5, 0.4, 0.2, 1.0]);
+    assert_eq!(
+        resolved.background,
+        [0.0, 0.0, 1.0, 1.0],
+        "暗淡不得改变背景"
+    );
+    assert_eq!(
+        resolved.underline_color, resolved.foreground,
+        "默认下划线色随文字一起变暗"
+    );
+}
+
+/// 反显格的默认下划线色跟随交换后的前景，而不是停在原前景上。
+#[test]
+fn resolve_reverse_default_underline_follows_foreground() {
+    let resolved = resolve_cell(
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        1 << cell_flags::REVERSE,
+        CellCursor::default(),
+        false,
+        None,
+    );
+    assert_eq!(resolved.foreground, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(
+        resolved.underline_color, resolved.foreground,
+        "反显后默认下划线色必须与文字同色"
+    );
+}
+
+/// 显式 SGR 58 下划线色独立于前景，反显与暗淡都不改它。
+#[test]
+fn resolve_explicit_underline_color_survives_reverse_and_faint() {
+    let mut cell = cell_data(
+        0,
+        0,
+        'A',
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        (1 << cell_flags::REVERSE) | (1 << cell_flags::FAINT),
+    );
+    cell.underline_color = [0.0, 1.0, 0.0, 1.0];
+    let resolved = resolve_cell_colors(&cell, CellCursor::default(), false, None);
+    assert_eq!(resolved.underline_color, [0.0, 1.0, 0.0, 1.0]);
+}

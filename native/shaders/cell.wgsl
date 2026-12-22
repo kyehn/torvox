@@ -152,9 +152,6 @@ fn fs_main(
         }
     }
 
-    if (f & 128u) != 0u {
-        color = vec4<f32>(color.rgb * 0.5, color.a);
-    }
-
+    // SGR 2 暗淡已在单元解析处只压暗前景与跟随前景的装饰线，背景不参与。
     return color;
 }

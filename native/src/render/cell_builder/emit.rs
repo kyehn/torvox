@@ -69,7 +69,7 @@ fn push_flat_instance(
     instances: &mut Vec<CellInstance>,
     origin: [f32; 2],
     size: [f32; 2],
-    cell_data_entry: &crate::terminal::ghostty_terminal::CellData,
+    underline_color: [f32; 4],
     foreground: [f32; 4],
     background: [f32; 4],
     flags: u32,
@@ -80,7 +80,7 @@ fn push_flat_instance(
         atlas_size: [0.0; 2],
         foreground,
         background,
-        underline_color: cell_data_entry.underline_color,
+        underline_color,
         quad_size: size,
         flags: flags as f32,
         bearing: [0.0; 2],
@@ -98,6 +98,8 @@ pub(super) struct ResolvedCellColors {
     pub(super) flags: u32,
     /// 是否为 SGR 8 隐藏单元：隐藏单元不发字形，只发背景四边形。
     pub(super) concealed: bool,
+    /// 生效的下划线（SGR 58）色：未显式设置时跟随解析后的前景色。
+    pub(super) underline_color: [f32; 4],
 }
 
 /// 解析一个单元的前景、背景与属性位。
@@ -116,6 +118,9 @@ pub(super) fn resolve_cell_colors(
 ) -> ResolvedCellColors {
     let mut foreground = cell.foreground;
     let mut background = cell.background;
+    // 未显式设置 SGR 58 时 underline_color 就是单元前景色，须随反显/高亮/光标一起变，
+    // 否则反显格的下划线用原前景色画在原背景上，可能完全不可见。
+    let underline_follows_foreground = cell.underline_color == cell.foreground;
     // SGR 7 反显：交换前景与背景
     // 检查反显属性（新布局中为第 2 位，与旧路径
     // pack_style_flags -> shader 所用的 `cell.reverse` 位位置一致）。
@@ -146,11 +151,23 @@ pub(super) fn resolve_cell_colors(
         background = cursor.color;
         foreground = text_color;
     }
+    // SGR 2 暗淡只压暗文字（及跟随前景的装饰线），背景不变。
+    if (cell.flags >> cell_flags::FAINT) & 1 == 1 {
+        foreground[0] *= 0.5;
+        foreground[1] *= 0.5;
+        foreground[2] *= 0.5;
+    }
+    let underline_color = if underline_follows_foreground {
+        foreground
+    } else {
+        cell.underline_color
+    };
     ResolvedCellColors {
         foreground,
         background,
         flags,
         concealed,
+        underline_color,
     }
 }
 
@@ -213,6 +230,7 @@ pub(super) fn append_row_instances(
             background: effective_background,
             flags: emitted_flags,
             concealed,
+            underline_color: effective_underline_color,
         } = colors;
         // 整格四边形：字形、空单元格背景与下划线光标宽度都取它；竖线/下划线
         // 光标标记由 [`cursor_marker_geometry`] 从它收缩。字形四边形**不**用
@@ -262,7 +280,7 @@ pub(super) fn append_row_instances(
                     instances,
                     quad_origin,
                     quad_size,
-                    cell_data_entry,
+                    effective_underline_color,
                     effective_foreground,
                     effective_background,
                     emitted_flags,
@@ -273,7 +291,7 @@ pub(super) fn append_row_instances(
                     instances,
                     marker_origin,
                     marker_size,
-                    cell_data_entry,
+                    effective_underline_color,
                     effective_foreground,
                     cursor.marker_background(),
                     emitted_flags,
@@ -351,7 +369,7 @@ pub(super) fn append_row_instances(
                 atlas_size,
                 foreground: effective_foreground,
                 background: effective_background,
-                underline_color: cell_data_entry.underline_color,
+                underline_color: effective_underline_color,
                 quad_size,
                 flags: (cell_data_entry.flags | draw.instance_flags()) as f32,
                 bearing: [bearing_x, bearing_y],
@@ -369,7 +387,7 @@ pub(super) fn append_row_instances(
                     instances,
                     marker_origin,
                     marker_size,
-                    cell_data_entry,
+                    effective_underline_color,
                     effective_foreground,
                     cursor.marker_background(),
                     cell_data_entry.flags,
@@ -398,7 +416,7 @@ pub(super) fn append_row_instances(
                                 size: quad_size,
                                 foreground: effective_foreground,
                                 background: effective_background,
-                                deco: cell_data_entry.underline_color,
+                                deco: effective_underline_color,
                                 flags: cell_data_entry.flags as f32,
                             },
                             cell_height,
@@ -424,7 +442,7 @@ pub(super) fn append_row_instances(
                             size: quad_size,
                             foreground: effective_foreground,
                             background: effective_background,
-                            deco: cell_data_entry.underline_color,
+                            deco: effective_underline_color,
                             flags: cell_data_entry.flags as f32,
                         },
                         cell_height,
@@ -446,7 +464,7 @@ pub(super) fn append_row_instances(
                 instances,
                 quad_origin,
                 quad_size,
-                cell_data_entry,
+                effective_underline_color,
                 effective_foreground,
                 effective_background,
                 cell_data_entry.flags,
@@ -456,7 +474,7 @@ pub(super) fn append_row_instances(
                     instances,
                     marker_origin,
                     marker_size,
-                    cell_data_entry,
+                    effective_underline_color,
                     effective_foreground,
                     cursor.marker_background(),
                     cell_data_entry.flags,
