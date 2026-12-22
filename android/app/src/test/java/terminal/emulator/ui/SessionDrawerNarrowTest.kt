@@ -256,8 +256,16 @@ class SessionDrawerNarrowTest {
     }
 
     @Test
+    fun expand_button_is_absent_when_no_inactive_entry_exists() {
+        setDrawer(shellEntries = listOf(ShellEntry("alpha", "/usr/bin/alpha")), activeShellName = "alpha")
+
+        composeRule.onNodeWithTag("AddSessionMenuButton").assertDoesNotExist()
+        composeRule.onNodeWithTag("AddSessionDivider").assertDoesNotExist()
+    }
+
+    @Test
     fun add_session_button_is_split_with_wider_main_area() {
-        setDrawer()
+        setDrawer(shellEntries = listOf(ShellEntry("alpha", "/usr/bin/alpha")))
         val outer = bounds("AddSessionButton")
         val main = bounds("AddSessionMainButton")
         val divider = bounds("AddSessionDivider")

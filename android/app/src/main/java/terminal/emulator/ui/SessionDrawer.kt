@@ -236,34 +236,37 @@ private fun AddSessionButton(
                 fontSize = 13.sp,
             )
         }
-        VerticalDivider(
-            modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
-            color = textColor.copy(alpha = 0.24f),
-        )
-        Box(contentAlignment = Alignment.Center) {
-            Box(
-                modifier =
-                Modifier
-                    .size(30.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onExpand)
-                    .testTag("AddSessionMenuButton"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Default.ArrowDropDown,
-                    contentDescription = stringResource(R.string.cd_new_session_entry_menu),
-                    tint = textColor,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
-                entries.forEach { entry ->
-                    DropdownMenuItem(
-                        text = { Text(entry.name, color = textColor) },
-                        onClick = { onEntrySelected(entry.command) },
+        // 没有可选的启动入口时不画分割线与拓展按钮：按钮点开是空菜单，等于死按钮。
+        if (entries.isNotEmpty()) {
+            VerticalDivider(
+                modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
+                color = textColor.copy(alpha = 0.24f),
+            )
+            Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier =
+                    Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onExpand)
+                        .testTag("AddSessionMenuButton"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ArrowDropDown,
+                        contentDescription = stringResource(R.string.cd_new_session_entry_menu),
+                        tint = textColor,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
+            }
+        }
+        DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
+            entries.forEach { entry ->
+                DropdownMenuItem(
+                    text = { Text(entry.name, color = textColor) },
+                    onClick = { onEntrySelected(entry.command) },
+                )
             }
         }
     }
