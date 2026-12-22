@@ -88,6 +88,12 @@ pub mod cell_flags {
     pub const DOUBLE_UNDERLINE: u32 = 8;
     /// 隐藏位（第 9 位）：仅透传信息，着色器忽略。
     pub const CONCEAL: u32 = 9;
+    /// 波浪下划线位（第 12 位，与 `INSTANCE_COLOR_BITMAP`/`INSTANCE_PREMULTIPLIED_ALPHA` 错开）。
+    pub const CURLY_UNDERLINE: u32 = 12;
+    /// 点状下划线位（第 13 位）。
+    pub const DOTTED_UNDERLINE: u32 = 13;
+    /// 虚线下划线位（第 14 位）。
+    pub const DASHED_UNDERLINE: u32 = 14;
 }
 
 /// 光标信息：与 `CellData` 一同发送的终端光标状态，供同帧渲染。由 `build_cell_data`

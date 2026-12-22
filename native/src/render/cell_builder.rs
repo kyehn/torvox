@@ -152,7 +152,10 @@ fn blank_cell_needs_quad(
     const DECORATIONS: u32 = (1 << cell_flags::UNDERLINE)
         | (1 << cell_flags::STRIKETHROUGH)
         | (1 << cell_flags::OVERLINE)
-        | (1 << cell_flags::DOUBLE_UNDERLINE);
+        | (1 << cell_flags::DOUBLE_UNDERLINE)
+        | (1 << cell_flags::CURLY_UNDERLINE)
+        | (1 << cell_flags::DOTTED_UNDERLINE)
+        | (1 << cell_flags::DASHED_UNDERLINE);
     is_cursor
         || flags & DECORATIONS != 0
         || background

@@ -531,8 +531,14 @@ impl super::GhosttyTerminal {
         if style.faint {
             flags |= 1 << cell_flags::FAINT;
         }
-        if style.underline == Underline::Double {
-            flags |= 1 << cell_flags::DOUBLE_UNDERLINE;
+        match style.underline {
+            Underline::Double => flags |= 1 << cell_flags::DOUBLE_UNDERLINE,
+            Underline::Curly => flags |= 1 << cell_flags::CURLY_UNDERLINE,
+            Underline::Dotted => flags |= 1 << cell_flags::DOTTED_UNDERLINE,
+            Underline::Dashed => flags |= 1 << cell_flags::DASHED_UNDERLINE,
+            Underline::None | Underline::Single => {}
+            // 上游新增的未知样式按单下划线绘制（UNDERLINE 位已置）。
+            _ => {}
         }
         if style.invisible {
             flags |= 1 << cell_flags::CONCEAL;

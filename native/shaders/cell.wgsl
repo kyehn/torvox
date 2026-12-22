@@ -142,7 +142,8 @@ fn fs_main(
     }
 
     let f = u32(flags);
-    let deco_thickness = 0.06;
+    // 装饰线厚度取格高 6%，且不薄于 1 物理像素（小字号下 6% 不足半像素会消失）。
+    let deco_thickness = max(0.06, 1.0 / max(quad_size.y, 1.0));
     if !ink_only {
         if (f & 64u) != 0u && cell_uv.y < deco_thickness {
             color = deco_color;
@@ -150,11 +151,35 @@ fn fs_main(
         if (f & 32u) != 0u && abs(cell_uv.y - 0.5) < deco_thickness * 0.5 {
             color = deco_color;
         }
-        if (f & 8u) != 0u && cell_uv.y > 1.0 - deco_thickness {
-            color = deco_color;
-        }
-        if (f & 256u) != 0u && abs(cell_uv.y - 0.92) < deco_thickness * 0.4 {
-            color = deco_color;
+        if (f & 8u) != 0u {
+            let x_px = cell_uv.x * quad_size.x;
+            if (f & 4096u) != 0u {
+                // 波浪下划线：沿 x 的周期波，幅度约一个线厚。
+                let wave_y = 0.90 + 0.035 * sin(x_px * 0.5);
+                if abs(cell_uv.y - wave_y) < deco_thickness * 0.4 {
+                    color = deco_color;
+                }
+            } else if (f & 8192u) != 0u {
+                // 点状下划线：短周期圆点（占空比 50%）。
+                let period = max(quad_size.y * 0.25, 2.0);
+                if fract(x_px / period) < 0.5 && cell_uv.y > 1.0 - deco_thickness {
+                    color = deco_color;
+                }
+            } else if (f & 16384u) != 0u {
+                // 虚线下划线：长周期短横（占空比 60%）。
+                let period = max(quad_size.y * 0.5, 4.0);
+                if fract(x_px / period) < 0.6 && cell_uv.y > 1.0 - deco_thickness {
+                    color = deco_color;
+                }
+            } else if (f & 256u) != 0u {
+                // 双下划线：两条分开的细线，不再与单下划线重叠成一条粗线。
+                let line = deco_thickness * 0.35;
+                if abs(cell_uv.y - 0.86) < line || abs(cell_uv.y - 0.94) < line {
+                    color = deco_color;
+                }
+            } else if cell_uv.y > 1.0 - deco_thickness {
+                color = deco_color;
+            }
         }
     }
 

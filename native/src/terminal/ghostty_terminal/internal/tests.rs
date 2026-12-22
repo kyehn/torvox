@@ -208,6 +208,21 @@ pub(crate) fn pack_style_flags_curly_dashed_dotted_keep_underline_without_double
             "double bit must stay clear"
         );
     }
+    for (underline, bit) in [
+        (Underline::Curly, cell_flags::CURLY_UNDERLINE),
+        (Underline::Dotted, cell_flags::DOTTED_UNDERLINE),
+        (Underline::Dashed, cell_flags::DASHED_UNDERLINE),
+    ] {
+        let style = Style {
+            underline,
+            ..Default::default()
+        };
+        assert_eq!(
+            GhosttyTerminal::pack_style_flags(&style) & (1 << bit),
+            1 << bit,
+            "{underline:?} must map to its own decoration bit"
+        );
+    }
 }
 
 /// 未超上限的 OSC 52 负载原样交付。
