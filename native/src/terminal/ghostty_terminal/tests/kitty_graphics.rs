@@ -358,6 +358,40 @@ fn erase_scrollback_keeps_the_visible_placement() {
     );
 }
 
+/// 同一块输入里「新建放置 → 滚入回滚 → ED3」：删除命令必须按清屏时的最新状态生成。
+///
+/// 回归背景：删除 id 列表曾按**整块写入前**的状态预计算，同块内新建的图像不在列表里；
+/// ED3 把它的锚点搬到屏幕左上角后，图像复活并盖住屏幕。
+#[test]
+fn erase_scrollback_in_the_same_block_removes_a_fresh_placement() {
+    let mut terminal = terminal();
+    terminal.set_cell_pixel_size(CELL_WIDTH, CELL_HEIGHT);
+    let mut block = Vec::new();
+    block.extend_from_slice(
+        format!("\x1b_Ga=T,f=100,s={CANVAS_WIDTH},v={CELL_HEIGHT},i=77,q=2;").as_bytes(),
+    );
+    block.extend_from_slice(
+        base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD_NO_PAD,
+            solid_png(CANVAS_WIDTH, CELL_HEIGHT),
+        )
+        .as_bytes(),
+    );
+    block.extend_from_slice(b"\x1b\\");
+    // 足够多的新行把图像连同旧行滚进回滚区。
+    for line_number in 0..40 {
+        block.extend_from_slice(format!("line {line_number}\n").as_bytes());
+    }
+    block.extend_from_slice(b"\x1b[3J");
+
+    terminal.pty_write(&block);
+    terminal.flush();
+    assert!(
+        terminal.take_kitty_placements().is_empty(),
+        "同块内新建并滚入回滚区的图像必须被 ED3 撤下，不得复活在屏幕左上角"
+    );
+}
+
 /// 构造一张纯色 PNG（RGBA）：扫描行用 stored 块的 zlib 流逐字节照抄。
 ///
 /// 夹具要的是「一张能被上游 PNG 解码器解出指定尺寸的图」，不是压缩率，故用

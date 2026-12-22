@@ -117,8 +117,9 @@ impl super::GhosttyTerminal {
             config.response_buffer.lock().push(response);
         }
         // 清屏前先撤下图像放置：撤下必须发生在清屏之前，否则清屏会把旧行连同
-        // 放置一起滚进回滚区，那时的放置已不在屏幕上，清屏撤不下它们。
-        terminal.vt_write(&kitty::with_clear_deletes(terminal, payload, &clears));
+        // 放置一起滚进回滚区，那时的放置已不在屏幕上，清屏撤不下它们。分段写入，
+        // 每段之后按最新状态生成删除命令（同块内新建的放置也要撤）。
+        kitty::write_with_clear_deletes(terminal, &payload, &clears);
         // 输出可能发生在同一批的滚动之后：此时待平移量描述的是旧网格，
         // 继续套用会跳过脏行判定、复用过期内容。
         extractors.clear_scroll_shift();

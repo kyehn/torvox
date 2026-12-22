@@ -1,4 +1,3 @@
-use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::input_filter::{Clear, ClearKind};
@@ -41,31 +40,26 @@ pub(crate) fn clear_delete_commands(terminal: &Terminal<'_>, kind: ClearKind) ->
     }
 }
 
-/// 清屏前置 kitty 删除命令后的透传载荷。
+/// 清屏前置 kitty 删除命令的透传写入。
 ///
-/// 删除命令插在清屏序列之前：撤下必须发生在清屏之前，否则清屏会先把旧行
-/// （连同图像放置）滚进回滚区，那时的放置已不在屏幕上，清屏便撤不下它们。
-pub(crate) fn with_clear_deletes<'a>(
-    terminal: &Terminal<'_>,
-    payload: Cow<'a, [u8]>,
+/// 按 clear 的偏移把载荷分段写入：每段写完后按终端**当时**的状态生成删除命令，
+/// 再写清屏序列本身。整块预计算会在同块内「先新建放置、再滚动、再清回滚」时漏掉
+/// 新建的图像，ED3 之后它的锚点被搬到屏幕左上角，图像复活并盖住屏幕。
+pub(crate) fn write_with_clear_deletes(
+    terminal: &mut Terminal<'_>,
+    payload: &[u8],
     clears: &[Clear],
-) -> Cow<'a, [u8]> {
-    if clears.is_empty() {
-        return payload;
-    }
-    let mut out = Vec::with_capacity(payload.len() + 64);
+) {
     let mut cursor = 0usize;
     for clear in clears {
+        terminal.vt_write(&payload[cursor..clear.offset]);
         let commands = clear_delete_commands(terminal, clear.kind);
-        if commands.is_empty() {
-            continue;
+        if !commands.is_empty() {
+            terminal.vt_write(&commands);
         }
-        out.extend_from_slice(&payload[cursor..clear.offset]);
-        out.extend_from_slice(&commands);
         cursor = clear.offset;
     }
-    out.extend_from_slice(&payload[cursor..]);
-    Cow::Owned(out)
+    terminal.vt_write(&payload[cursor..]);
 }
 
 /// 撤下锚在回滚区的放置：按图像 id 逐个删除。
