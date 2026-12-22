@@ -366,6 +366,9 @@ impl super::GhosttyTerminal {
         terminal.reset();
         // 显式清除终端持有的活动选区（幂等，不依赖上游副作用）。
         let _ = terminal.set_selection(None);
+        // 块尾扣留的前缀属于重置前的字节流：留着会拼到重置后的输出上，
+        // 把一条不完整的旧序列变成真的转义序列（或吞掉新输出的字节）。
+        state.vt_carry.clear();
         state.cached_snapshot = None;
         state.last_cell_data_push = None;
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);

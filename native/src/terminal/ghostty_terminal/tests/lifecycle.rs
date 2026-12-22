@@ -1308,3 +1308,21 @@ fn vt_busy_marker_tracks_work_in_flight() {
         std::thread::sleep(Duration::from_millis(5));
     }
 }
+
+/// 手动重置必须丢弃块尾扣留的 CSI 前缀。
+///
+/// 判别力：不丢弃时，重置前扣留的 `ESC[*` 会拼到重置后的 `x` 上变成 DECSACE
+/// 并被过滤，`x` 永远到不了屏幕。
+#[test]
+fn reset_discards_a_carried_csi_prefix() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.pty_write(b"\x1b[*");
+    terminal_under_test.reset();
+    terminal_under_test.pty_write(b"x");
+    terminal_under_test.flush();
+
+    assert!(
+        terminal_under_test.read_visible_text().contains('x'),
+        "重置后旧的扣留前缀不得再参与拼接"
+    );
+}
