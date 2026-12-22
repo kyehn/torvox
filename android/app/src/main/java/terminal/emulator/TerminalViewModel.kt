@@ -370,6 +370,15 @@ constructor(
 
     companion object {
         private const val TIMEOUT_MILLIS = 5_000L
+
+        /**
+         * 会话总数上限。
+         *
+         * 每个会话占一条 PTY、一个 VT 线程与回滚缓冲；远程控制（`launch` 循环）与
+         * 反复的外部 Intent 都能无限新建，直到进程被 OOM 杀死。上限是安全阀，
+         * 不是精确配额（检查与创建之间存在竞态）。
+         */
+        internal const val MAX_SESSIONS = 64
     }
 
     /**
@@ -1063,6 +1072,17 @@ constructor(
             LogUtil.error(
                 "TerminalViewModel",
                 "createSession: surface became invalid before launch",
+            )
+            return null
+        }
+        // 会话总数上限：每个会话都带一条 PTY、一个 VT 线程与回滚缓冲，远程控制或
+        // 反复的外部 Intent 能无限建会话直到进程被 OOM 杀死。检查与创建之间有竞态，
+        // 并发创建可能多出几个——上限是安全阀而不是精确配额。
+        val sessionCount = runtime.state.value.sessionIds.size
+        if (sessionCount >= MAX_SESSIONS) {
+            LogUtil.error(
+                "TerminalViewModel",
+                "createSession: 会话数已达上限 $MAX_SESSIONS，拒绝新建",
             )
             return null
         }
