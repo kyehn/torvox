@@ -1083,3 +1083,21 @@ fn default_font_name_reports_the_family_in_use() {
         "默认族名 '{name}' 必须是设备上真实存在的等宽族"
     );
 }
+
+/// 格宽必须是整物理像素：布局按物理像素铺列，小数格宽会让第 N 列的采样
+/// 相位随 N 漂移（字形发虚、相邻格底色接缝）。
+#[test]
+fn cell_metrics_are_whole_physical_pixels() {
+    let mut pipeline = FontPipeline::new(1024, 1024, 14.0);
+    for scale in [1.0f32, 2.625, 3.0] {
+        pipeline.set_raster_scale(scale);
+        let (cell_width, cell_height) = pipeline.cell_metrics();
+        for (label, value) in [("width", cell_width), ("height", cell_height)] {
+            let physical = value * scale;
+            assert!(
+                (physical - physical.round()).abs() < 1e-3,
+                "scale {scale}: cell {label} {value} × scale = {physical} 必须是整数物理像素"
+            );
+        }
+    }
+}
