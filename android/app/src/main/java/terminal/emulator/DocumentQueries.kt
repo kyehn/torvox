@@ -15,6 +15,18 @@ import java.nio.file.attribute.BasicFileAttributes
 import java.util.Locale
 
 /**
+ * 是否是编辑器「替换保存」的让位文件：`<数字>.rollback`（如 `15398985.rollback`）。
+ *
+ * 只隐藏这个精确形状：任何 `*.rollback` 都隐藏会让用户自己的 `config.rollback`
+ * 备份在文件选择器里凭空消失。
+ */
+internal fun isEditorRollbackName(name: String): Boolean {
+    if (!name.endsWith(DocumentQueries.ROLLBACK_SUFFIX)) return false
+    val base = name.removeSuffix(DocumentQueries.ROLLBACK_SUFFIX)
+    return base.isNotEmpty() && base.all(Char::isDigit)
+}
+
+/**
  * 查询侧辅助：根目录解析、链接条目归一、行组装、MIME 判定。
  *
  * 从 [TerminalDocumentsProvider] 拆分出来，使提供者主体只剩 DocumentsProvider override 入口，函数数回到 detekt
@@ -110,7 +122,7 @@ internal class DocumentQueries(
             // 框架 W 级日志「DocumentsProvider: Failed during query ... no such
             // document '*.rollback'」。rename/delete 走 docId 直呼不经列表，
             // 隐藏它不影响编辑器的替换流程本身。
-            if (child.name.endsWith(ROLLBACK_SUFFIX)) {
+            if (isEditorRollbackName(child.name)) {
                 continue
             }
             val attributes =

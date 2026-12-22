@@ -459,3 +459,19 @@ inode，站外目标 MUST NOT 被读进家目录。
 
 - **WHEN** 规范路径解析失败
 - **THEN** 该次操作失败，MUST NOT 改用词面路径继续处理
+
+### Requirement: 只隐藏编辑器数字让位文件
+
+列表查询与搜索 MUST 只隐藏编辑器「替换保存」产生的数字让位文件 `<数字>.rollback`；
+其他 `*.rollback` 名字是用户自己的文件，MUST 照常可见：按后缀一律隐藏会让用户
+的备份在文件选择器里凭空消失。编辑器让位流程本身按 docId 直呼，不依赖列表可见。
+
+#### Scenario: 数字让位文件不出现在列表与搜索
+
+- **WHEN** 根目录里有 `15398985.rollback`
+- **THEN** `queryChildDocuments` 与搜索 MUST NOT 返回该条目
+
+#### Scenario: 用户同后缀备份照常可见
+
+- **WHEN** 根目录里有用户自己的 `config.rollback`
+- **THEN** `queryChildDocuments` 与搜索 MUST 返回该条目
