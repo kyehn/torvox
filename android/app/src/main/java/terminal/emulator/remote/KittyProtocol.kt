@@ -35,8 +35,17 @@ internal object KittyProtocol {
 
     /** 增量解码器：把字节流切为完整的帧负载，容忍半包与粘包。 */
     class Decoder {
-        private var buf = ByteArray(1 shl 12)
+        private var buf = ByteArray(INITIAL_CAPACITY)
         private var size = 0
+
+        /**
+         * 下一个 FRAME_END 的搜索起点（相对 [buf]）。
+         *
+         * 未收满的帧会在多次 [accept] 之间保留：没有这个偏移时每次喂入都从帧首重扫
+         * 整个已积累的负载，1 MiB 帧按 8 KiB 分片喂入即约 128 次 × 平均 512 KiB
+         * 的无效扫描。它只会前移；找不到帧起始或帧完成时归零。
+         */
+        private var endScanFrom = 0
 
         /** 一旦为真，说明帧超限，连接必须关闭。 */
         var overflow: Boolean = false
@@ -60,12 +69,15 @@ internal object KittyProtocol {
                 if (start < 0) {
                     // 尾部可能只是帧起始的一部分标记，保留它。
                     offset = maxOf(offset, size - PREFIX_KEEP)
+                    endScanFrom = 0
                     break
                 }
-                val end = indexOf(FRAME_END, start + FRAME_START.size)
+                val end = indexOf(FRAME_END, maxOf(start + FRAME_START.size, endScanFrom))
                 if (end < 0) {
                     if (size - start > MAX_FRAME_BYTES) overflow = true
                     offset = start
+                    // 重叠边界：只有最后一个 needle-1 字节起的匹配可能尚未检查。
+                    endScanFrom = maxOf(start + FRAME_START.size, size - (FRAME_END.size - 1))
                     break
                 }
                 val payloadSize = end - (start + FRAME_START.size)
@@ -76,6 +88,7 @@ internal object KittyProtocol {
                 }
                 frames.add(buf.copyOfRange(start + FRAME_START.size, end))
                 offset = end + FRAME_END.size
+                endScanFrom = 0
             }
             compact(offset)
             return frames
@@ -97,6 +110,11 @@ internal object KittyProtocol {
             if (drop <= 0) return
             System.arraycopy(buf, drop, buf, 0, size - drop)
             size -= drop
+            endScanFrom = maxOf(0, endScanFrom - drop)
+            // 大帧读完后收缩到实际需要的量级：缓冲只增不减会让长连接一直占着峰值。
+            if (buf.size > SHRINK_THRESHOLD && size <= buf.size / 4) {
+                buf = buf.copyOf(maxOf(INITIAL_CAPACITY, size * 2))
+            }
         }
 
         private fun ensureCapacity(need: Int) {
@@ -106,6 +124,9 @@ internal object KittyProtocol {
         }
 
         private companion object {
+            private const val INITIAL_CAPACITY = 1 shl 12
+            private const val SHRINK_THRESHOLD = 1 shl 18
+
             /** 帧起始标记的前缀最大长度（不含完整前缀本身）。 */
             // FRAME_START 是运行时构造的 val（byteArrayOf + 拼接），Kotlin 不允许
             // const val 引用非编译期常量，故这里只能是普通 val。

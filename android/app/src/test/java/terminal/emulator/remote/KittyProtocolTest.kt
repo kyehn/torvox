@@ -2,6 +2,7 @@ package terminal.emulator.remote
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -58,5 +59,24 @@ class KittyProtocolTest {
 
         assertTrue(head.isEmpty())
         assertArrayEquals("kept".toByteArray(), tail.single())
+    }
+
+    /** 大帧按小分片喂入：跨多次 accept 的续扫不得漏掉帧尾，也不得因重叠边界丢字节。 */
+    @Test
+    fun `a large frame split into many chunks decodes exactly once`() {
+        val body = "y".repeat(KittyProtocol.MAX_FRAME_BYTES - 1)
+        val input = frame(body)
+        val decoder = KittyProtocol.Decoder()
+        val decoded = mutableListOf<ByteArray>()
+        var position = 0
+        while (position < input.size) {
+            val end = minOf(position + 8192, input.size)
+            decoded += decoder.accept(input.copyOfRange(position, end))
+            position = end
+        }
+
+        assertEquals(1, decoded.size)
+        assertEquals(body, decoded.single().decodeToString())
+        assertFalse(decoder.overflow)
     }
 }
