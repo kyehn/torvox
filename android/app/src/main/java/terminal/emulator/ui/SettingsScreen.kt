@@ -58,7 +58,6 @@ import terminal.emulator.bridge.FontInfo
 import terminal.emulator.installer.BootstrapProgress
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.settings.SettingsRepository.SettingsState
-import terminal.emulator.settings.TermuxConfiguration
 
 /** 设置总览里的分类页。 */
 private enum class SettingsPage(@StringRes val titleRes: Int, val rowTag: String, val icon: ImageVector) {
@@ -85,7 +84,6 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
     val bootstrapRunning by viewModel.bootstrapRunning.collectAsStateWithLifecycle()
     val bootstrapResult by viewModel.bootstrapResult.collectAsStateWithLifecycle()
     val bootstrapProgress: BootstrapProgress? by viewModel.bootstrapProgress.collectAsStateWithLifecycle()
-    val termuxConfiguration by viewModel.termuxConfiguration.collectAsStateWithLifecycle()
     // 应用内瞬时提示：订阅 ViewModel 持有的通道并以 Snackbar 呈现。
     // 设置页只在覆盖层打开时在场，故与终端页不会同时呈现同一条消息。
     val snackbarHostState = remember { SnackbarHostState() }
@@ -153,7 +151,6 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     SettingsPage.TERMINAL ->
                         TerminalSettingsPage(
                             settings = settings,
-                            termuxConfiguration = termuxConfiguration,
                             onShellEntrySaved = { name, command -> viewModel.saveShellEntry(name, command) },
                             onShellEntryRemoved = { viewModel.removeShellEntry(it) },
                             onShellEntryActivated = { viewModel.activateShellEntry(it) },
@@ -370,7 +367,6 @@ private fun ThemeSettingsPage(
 @Composable
 private fun TerminalSettingsPage(
     settings: SettingsState,
-    termuxConfiguration: TermuxConfiguration,
     onShellEntrySaved: (String, String) -> Unit,
     onShellEntryRemoved: (String) -> Unit,
     onShellEntryActivated: (String) -> Unit,
@@ -391,12 +387,7 @@ private fun TerminalSettingsPage(
             )
         }
         item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
-        item {
-            ConfigFilesSection(
-                termuxPropertiesPath = termuxConfiguration.propertiesPath,
-                colorsPropertiesPath = termuxConfiguration.colorsPath,
-            )
-        }
+        item { ConfigFilesSection() }
         item { HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp)) }
         item {
             Osc133SemanticPromptSection(

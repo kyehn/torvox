@@ -18,19 +18,14 @@ import terminal.emulator.TerminalConfigFile
 
 /** 配置文件入口：经外部编辑器编辑 `termux.properties` 与 `colors.properties`。 */
 @Composable
-internal fun ConfigFilesSection(termuxPropertiesPath: String? = null, colorsPropertiesPath: String? = null) {
+internal fun ConfigFilesSection() {
     val context = LocalContext.current
     val failureTemplate = stringResource(R.string.config_edit_failed)
     val unavailable = stringResource(R.string.config_edit_unavailable)
     val open: (TerminalConfigFile) -> Unit = { config ->
-        // 编辑实际生效的那一份（可能在家目录的次路径），否则空的主路径会遮蔽原配置。
-        val existingPath =
-            when (config) {
-                TerminalConfigFile.TERMUX_PROPERTIES -> termuxPropertiesPath
-                TerminalConfigFile.COLORS_PROPERTIES -> colorsPropertiesPath
-            }
+        // 点击当下重新探测解析路径，不用启动时的旧缓存（避免遮蔽运行中写入的次路径配置）。
         try {
-            context.startActivity(ConfigFileEditor.editIntent(context, config, existingPath))
+            context.startActivity(ConfigFileEditor.editIntent(context, config))
         } catch (error: ActivityNotFoundException) {
             Toast.makeText(context, unavailable, Toast.LENGTH_LONG).show()
         } catch (error: Exception) {

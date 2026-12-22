@@ -70,6 +70,20 @@ class ConfigFileEditorTest {
     }
 
     @Test
+    fun `re-probes secondary config created after startup`() {
+        val secondary = File(home(), ".config/termux/termux.properties").apply {
+            checkNotNull(parentFile).mkdirs()
+            writeText("extra-keys = [['ESC']]\n")
+        }
+
+        val intent = ConfigFileEditor.editIntent(context, TerminalConfigFile.TERMUX_PROPERTIES)
+
+        assertEquals("extra-keys = [['ESC']]\n", secondary.readText())
+        assertEquals(".config/termux/termux.properties", DocumentsContract.getDocumentId(requireNotNull(intent.data)))
+        assertTrue(!File(home(), ".termux/termux.properties").exists())
+    }
+
+    @Test
     fun `edits the primary config file when it is the one in use`() {
         val primary = File(home(), ".termux/termux.properties").apply {
             checkNotNull(parentFile).mkdirs()

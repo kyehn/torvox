@@ -79,6 +79,35 @@ internal fun probeConfigFile(file: File, errors: MutableList<String>): ConfigFil
     return ConfigFileState.USABLE
 }
 
+/**
+ * 定位 `termux.properties`：主路径优先、次路径兜底。
+ *
+ * 主路径存在但不可用（符号链接、非常规文件、探测失败）时不回退次路径——两条路径
+ * 二选一，悄悄读另一份等于「读到的不是你写的」。
+ */
+internal fun locateTermuxPropertiesFile(home: File, errors: MutableList<String>): File? {
+    val primary = File(File(home, ".termux"), "termux.properties")
+    return when (probeConfigFile(primary, errors)) {
+        ConfigFileState.USABLE -> primary
+
+        // 主路径存在但不可用（符号链接、非常规文件、探测失败）：不看次路径——
+        // 两条路径二选一，悄悄去读次路径等于「读到的不是你写的」。探测失败时
+        // 同样不回退：无法确认主路径是否存在，回退可能读到另一份配置。
+        ConfigFileState.REJECTED -> null
+
+        ConfigFileState.ABSENT -> {
+            val secondary = File(File(home, ".config/termux"), "termux.properties")
+            if (probeConfigFile(secondary, errors) == ConfigFileState.USABLE) secondary else null
+        }
+    }
+}
+
+/** 定位 `colors.properties`：只有主路径，上游没有 `~/.config/termux/` 那一份。 */
+internal fun locateColorsPropertiesFile(home: File, errors: MutableList<String>): File? {
+    val file = File(File(home, ".termux"), "colors.properties")
+    return file.takeIf { probeConfigFile(it, errors) == ConfigFileState.USABLE }
+}
+
 /** 一次加载的完整结果：属性与来源，供设置页展示与诊断。 */
 data class TermuxConfiguration(
     val properties: TermuxProperties = TermuxProperties(),
@@ -124,7 +153,7 @@ constructor(@ApplicationContext private val context: Context) {
             withContext(TerminalDispatchers.inputOutput) {
                 val errors = mutableListOf<String>()
                 val home = File(context.filesDir, "home")
-                val propertiesFile = locate(home, "termux.properties", errors)
+                val propertiesFile = locateTermuxPropertiesFile(home, errors)
 
                 val properties =
                     if (propertiesFile == null) {
@@ -140,8 +169,7 @@ constructor(@ApplicationContext private val context: Context) {
                 // colors.properties 只有主路径：上游 `TermuxConstants` 里的
                 // `TERMUX_COLOR_PROPERTIES_FILE` 是 `~/.termux/colors.properties`，
                 // 没有 `~/.config/termux/` 那一份。
-                val colorsFile = File(File(home, ".termux"), "colors.properties")
-                    .takeIf { probeConfigFile(it, errors) == ConfigFileState.USABLE }
+                val colorsFile = locateColorsPropertiesFile(home, errors)
                 val colors =
                     if (colorsFile == null) {
                         ColorsProperties()
@@ -164,38 +192,6 @@ constructor(@ApplicationContext private val context: Context) {
                     )
             }
             loaded = true
-        }
-    }
-
-    /**
-     * 主路径优先、次路径兜底（与 termux 相同）：`~/.termux/termux.properties`
-     * 存在即用，否则 `~/.config/termux/termux.properties`。
-     *
-     * 只认**常规文件**且不跟随符号链接：这份文件由外部写入（`adb push`、SAF），
-     * 链接可以让读取跑到应用家目录之外，也可能指向一个设备；把它们当配置读进来只会
-     * 得到无法解释的行为。非常规文件（管道、目录）同样跳过。
-     *
-     * 主路径**存在但不是可读常规文件**时不再检查次路径：两条路径是二选一，
-     * 主路径摆着一个符号链接却悄悄去读别的文件，正是「读到的不是你写的」。
-     *
-     * 探测失败（路径非法、IO 错误、无权限）记入 [errors] 并按「主路径不可用」
-     * 处理：无法确认主路径是否存在时同样不回退次路径——回退后读到的可能不是用户
-     * 写的那份；规范要求这种情形用内置默认值。
-     */
-    private fun locate(home: File, name: String, errors: MutableList<String>): File? {
-        val primary = File(File(home, ".termux"), name)
-        return when (probeConfigFile(primary, errors)) {
-            ConfigFileState.USABLE -> primary
-
-            // 主路径存在但不可用（符号链接、非常规文件、探测失败）：不看次路径——
-            // 两条路径二选一，悄悄去读次路径等于「读到的不是你写的」。探测失败时
-            // 同样不回退：无法确认主路径是否存在，回退可能读到另一份配置。
-            ConfigFileState.REJECTED -> null
-
-            ConfigFileState.ABSENT -> {
-                val secondary = File(File(home, ".config/termux"), name)
-                if (probeConfigFile(secondary, errors) == ConfigFileState.USABLE) secondary else null
-            }
         }
     }
 
