@@ -59,6 +59,20 @@ class KittyLaunchCommandTest {
         assertThrows(KittyRemoteException::class.java) {
             validateKittyLaunchEnv(mapOf("A" to "line1\nline2"))
         }
+        assertThrows(KittyRemoteException::class.java) {
+            validateKittyLaunchEnv(mapOf("A" to "bad\u0000value"))
+        }
+        assertThrows(KittyRemoteException::class.java) {
+            validateKittyLaunchEnv(mapOf("BAD\u0000KEY" to "x"))
+        }
         validateKittyLaunchEnv(mapOf("REMOTE_VAR" to "a=b"))
+    }
+
+    @Test
+    fun `cwd must be absolute and free of NUL`() {
+        validateKittyLaunchCwd(null)
+        validateKittyLaunchCwd("/tmp")
+        assertThrows(KittyRemoteException::class.java) { validateKittyLaunchCwd("relative") }
+        assertThrows(KittyRemoteException::class.java) { validateKittyLaunchCwd("/tmp/\u0000x") }
     }
 }

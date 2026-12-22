@@ -41,6 +41,7 @@ import terminal.emulator.remote.KittyRemoteServer
 import terminal.emulator.remote.KittySession
 import terminal.emulator.remote.kittyLaunchCommand
 import terminal.emulator.remote.parseKittyKey
+import terminal.emulator.remote.validateKittyLaunchCwd
 import terminal.emulator.remote.validateKittyLaunchEnv
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
@@ -1430,11 +1431,9 @@ constructor(
             keepFocus: Boolean,
             waitForChildExit: Boolean,
         ): KittyLaunchOutcome {
-            if (cwd != null && !cwd.startsWith("/")) {
-                // 相对路径相对的是子进程（应用）的 cwd，而不是发起请求的 shell 的 cwd，
-                // 静默按错误目录启动比拒绝更糟。
-                throw KittyRemoteException("launch 的 cwd 必须是绝对路径: $cwd")
-            }
+            // 相对路径相对的是子进程（应用）的 cwd，而不是发起请求的 shell 的 cwd，
+            // 静默按错误目录启动比拒绝更糟。
+            validateKittyLaunchCwd(cwd)
             // 值里可以出现 `=`，但键与值都不能带换行：原生按换行分隔逐行解析。
             validateKittyLaunchEnv(env)
             // window_title / tab_title 是窗口与标签的标题；本应用每个会话就是一个
@@ -1467,8 +1466,9 @@ constructor(
                 }
             }
             // kitty `launch --keep-focus`：新窗口建出但不抢焦点，把活动会话切回原来的那个。
-            // 会话已退出时没有可保留焦点的窗口，跳过。
+            // 会话已退出时没有可保留焦点的窗口，跳过（注释与既有语义如此）。
             if (newSessionId != null && keepFocus && previousActive != 0L && previousActive != newSessionId &&
+                runtime.kittyWindows().any { it.sessionId == previousActive } &&
                 !switchSessionAwait(previousActive)
             ) {
                 throw KittyRemoteException("launch 无法恢复原活动会话: $previousActive")

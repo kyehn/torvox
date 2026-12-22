@@ -29,7 +29,11 @@ internal fun kittyLaunchCommand(args: List<String>): String? {
  */
 internal fun validateKittyLaunchEnv(env: Map<String, String>) {
     env.forEach { (key, value) ->
-        if (key.isEmpty() || key.contains('=') || key.contains('\n') || value.contains('\n')) {
+        if (key.isEmpty() || key.contains(
+                '=',
+            ) || key.contains('\u0000') || key.contains('\n') || value.contains('\n') ||
+            value.contains('\u0000')
+        ) {
             throw KittyRemoteException("launch 的 env 键值非法: $key")
         }
         if (key in RESERVED_SHELL_ENV_KEYS ||
@@ -45,3 +49,10 @@ internal fun validateKittyLaunchEnv(env: Map<String, String>) {
 
 private val RESERVED_SHELL_ENV_KEYS =
     setOf("TERM", "COLORTERM", "LANG", "PREFIX", "TMPDIR", "PATH", "HOME", "PWD", "ENV")
+
+/** launch 的 cwd：必须是绝对路径，且不含 NUL（原生按 C 字符串传给 chdir）。 */
+internal fun validateKittyLaunchCwd(cwd: String?) {
+    if (cwd == null) return
+    if (!cwd.startsWith("/")) throw KittyRemoteException("launch 的 cwd 必须是绝对路径: $cwd")
+    if (cwd.contains('\u0000')) throw KittyRemoteException("launch 的 cwd 含非法 NUL")
+}
