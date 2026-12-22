@@ -141,7 +141,7 @@ class FontManagerTest {
         val settingsRepository = mockk<SettingsRepository>(relaxed = true)
         every { settingsRepository.fontFamily } returns family
         val context = mockk<Context>(relaxed = true)
-        every { context.filesDir } returns File("/nonexistent-torvox-font-test")
+        every { context.filesDir } returns File("/nonexistent-font-test")
         val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
         val manager = FontManager(
             runtime = runtime,
