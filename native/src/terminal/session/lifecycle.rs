@@ -245,7 +245,10 @@ impl Session {
         self.foreground_process_group_excluding(nix::unistd::getpgid(None).ok())
     }
 
-    fn foreground_process_group_excluding(&self, own_pgid: Option<nix::unistd::Pid>) -> Option<i32> {
+    fn foreground_process_group_excluding(
+        &self,
+        own_pgid: Option<nix::unistd::Pid>,
+    ) -> Option<i32> {
         self.pty
             .master_borrowed_fd()
             .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
