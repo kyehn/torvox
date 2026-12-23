@@ -57,6 +57,35 @@ fn bold_italic_flags_reach_instance() {
     );
 }
 
+/// 负左边距字形向左溢出时同样生成只画墨迹的溢出四边形。
+#[test]
+fn left_overhanging_glyph_gets_ink_only_overflow_quad() {
+    let font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let instance = crate::render::CellInstance {
+        quad_origin: [cell_width, 0.0],
+        atlas_offset: [0.0, 0.0],
+        atlas_size: [16.0 / 1024.0, 16.0 / 1024.0],
+        foreground: [1.0; 4],
+        background: [0.0; 4],
+        underline_color: [0.0; 4],
+        quad_size: [cell_width, cell_height],
+        flags: 0.0,
+        bearing: [-4.0, 0.0],
+    };
+    let mut overflows = Vec::new();
+    font_pipeline.glyph_overflow_instances(&instance, &mut overflows);
+    let left = overflows
+        .iter()
+        .find(|quad| quad.quad_origin[0] < cell_width)
+        .expect("left overflow quad");
+    assert_eq!(left.quad_origin[0], cell_width - 4.0);
+    assert_eq!(left.quad_size[0], 4.0);
+    assert_eq!(left.bearing[0], 0.0);
+    assert_eq!(left.background, [0.0; 4]);
+    assert_ne!(left.flags as u32 & crate::render::INSTANCE_INK_ONLY, 0);
+}
+
 /// 合成粗体比单元格宽时：本格四边形保持单元格几何，溢出墨迹由行末的补充四边形承载。
 #[test]
 fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
@@ -144,8 +173,11 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         0,
         "叠加层只画墨迹，不得铺底色盖住主体字形",
     );
-    let overlay_overflow = font_pipeline
-        .glyph_overflow_instance(&overlay)
+    let mut overlay_overflows = Vec::new();
+    font_pipeline.glyph_overflow_instances(&overlay, &mut overlay_overflows);
+    let overlay_overflow = overlay_overflows
+        .first()
+        .copied()
         .expect("叠加字形的溢出部分同样要有补充四边形");
     assert_eq!(overlay_overflow.quad_origin[0], cell_width);
     assert_eq!(

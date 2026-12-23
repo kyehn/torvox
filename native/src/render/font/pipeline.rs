@@ -495,40 +495,58 @@ impl FontPipeline {
         }
     }
 
-    /// 字形位图宽于单元格时的溢出四边形：只画墨迹，不铺底色。
+    /// 字形位图超出单元格左右边界时的溢出四边形：只画墨迹，不铺底色。
     ///
-    /// 合成粗体/斜体的位图可能宽于单元格。溢出部分落在邻格里：铺本格的底色会把
-    /// 邻格染花，被邻格的背景四边形盖住则右侧墨迹消失（实测合成粗体右侧被裁）。
-    /// 故溢出部分单独成一个只画墨迹的四边形，由调用方排在本行其余实例之后绘制。
-    pub(crate) fn glyph_overflow_instance(
+    /// 合成粗体/斜体、带负左边距的字形都可能越出单元格。溢出部分落在邻格里：
+    /// 铺本格的底色会把邻格染花，被本格几何裁掉则墨迹缺笔（实测合成粗体右侧、
+    /// 斜体与负左边距字形左侧被裁）。故溢出部分按左右各拆成只画墨迹的四边形，
+    /// 由调用方排在本行其余实例之后绘制。
+    pub(crate) fn glyph_overflow_instances(
         &self,
         instance: &crate::render::CellInstance,
-    ) -> Option<crate::render::CellInstance> {
+        out: &mut Vec<crate::render::CellInstance>,
+    ) {
         if instance.atlas_size[0] <= 0.0 || instance.atlas_size[1] <= 0.0 {
-            return None;
+            return;
         }
         // 位图宽度（物理像素）：UV 尺寸乘图集像素宽。
         let bitmap_width = instance.atlas_size[0] * self.atlas_width as f32;
-        let cell_right = instance.quad_origin[0] + instance.quad_size[0];
-        let bitmap_right = instance.quad_origin[0] + instance.bearing[0] + bitmap_width;
-        if bitmap_right <= cell_right {
-            return None;
+        let cell_left = instance.quad_origin[0];
+        let cell_right = cell_left + instance.quad_size[0];
+        let bitmap_left = cell_left + instance.bearing[0];
+        let bitmap_right = bitmap_left + bitmap_width;
+        let ink_flags = ((instance.flags as u32) | crate::render::INSTANCE_INK_ONLY) as f32;
+        if bitmap_left < cell_left {
+            out.push(crate::render::CellInstance {
+                quad_origin: [bitmap_left, instance.quad_origin[1]],
+                atlas_offset: instance.atlas_offset,
+                atlas_size: instance.atlas_size,
+                foreground: instance.foreground,
+                background: [0.0; 4],
+                underline_color: instance.underline_color,
+                quad_size: [cell_left - bitmap_left, instance.quad_size[1]],
+                flags: ink_flags,
+                // 溢出四边形左缘即位图左缘：横向偏移为零。
+                bearing: [0.0, instance.bearing[1]],
+            });
         }
-        Some(crate::render::CellInstance {
-            quad_origin: [cell_right, instance.quad_origin[1]],
-            atlas_offset: instance.atlas_offset,
-            atlas_size: instance.atlas_size,
-            foreground: instance.foreground,
-            background: [0.0; 4],
-            underline_color: instance.underline_color,
-            quad_size: [bitmap_right - cell_right, instance.quad_size[1]],
-            flags: ((instance.flags as u32) | crate::render::INSTANCE_INK_ONLY) as f32,
-            // 位图的横向偏移相对溢出四边形左缘：本格左缘在其左侧一个单元宽处。
-            bearing: [
-                instance.bearing[0] - instance.quad_size[0],
-                instance.bearing[1],
-            ],
-        })
+        if bitmap_right > cell_right {
+            out.push(crate::render::CellInstance {
+                quad_origin: [cell_right, instance.quad_origin[1]],
+                atlas_offset: instance.atlas_offset,
+                atlas_size: instance.atlas_size,
+                foreground: instance.foreground,
+                background: [0.0; 4],
+                underline_color: instance.underline_color,
+                quad_size: [bitmap_right - cell_right, instance.quad_size[1]],
+                flags: ink_flags,
+                // 位图的横向偏移相对溢出四边形左缘：本格左缘在其左侧一个单元宽处。
+                bearing: [
+                    instance.bearing[0] - instance.quad_size[0],
+                    instance.bearing[1],
+                ],
+            });
+        }
     }
 
     /// 当前逻辑字号（sp）。

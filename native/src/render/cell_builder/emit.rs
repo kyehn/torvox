@@ -307,10 +307,8 @@ pub(super) fn append_row_instances(
         // styled 字面，否则合成）。
         let cell_bold = (cell_data_entry.flags >> cell_flags::BOLD) & 1 == 1;
         let cell_italic = (cell_data_entry.flags >> cell_flags::ITALIC) & 1 == 1;
-        // 带粗/斜属性的单元才需要溢出四边形：合成加粗把轮廓加宽、合成斜体把字形
-        // 顶部向右剪切，两者都把墨迹推到 advance（= 单元格宽）之外，裁掉即缺笔。
-        // 普通字形按历史口径裁在格内（与上游终端一致），故不产生补充四边形。
-        let styled = cell_bold || cell_italic;
+        // 任何字形位图越出单元格左右边界（合成粗斜体、负左边距字形）都需要
+        // 溢出四边形，否则超出部分被本格几何裁掉而缺笔。
         // 组合字形延续符的簇整形（组合记号、emoji ZWJ
         // 序列）：整簇只整形一次，使每个记号落到字体
         // 指定的位置。无附加符的单元完全跳过整形，
@@ -381,10 +379,7 @@ pub(super) fn append_row_instances(
                 flags: (cell_data_entry.flags | draw.instance_flags()) as f32,
                 bearing: [bearing_x, bearing_y],
             };
-            if styled && let Some(overflow) = font_pipeline.glyph_overflow_instance(&glyph_instance)
-            {
-                overflow_instances.push(overflow);
-            }
+            font_pipeline.glyph_overflow_instances(&glyph_instance, &mut overflow_instances);
             instances.push(glyph_instance);
 
             // 竖线/下划线光标：在字形之上追加细标记（原文颜色不动，
@@ -430,12 +425,8 @@ pub(super) fn append_row_instances(
                             },
                             cell_height,
                         );
-                        if styled
-                            && let Some(overflow) =
-                                font_pipeline.glyph_overflow_instance(&overlay_instance)
-                        {
-                            overflow_instances.push(overflow);
-                        }
+                        font_pipeline
+                            .glyph_overflow_instances(&overlay_instance, &mut overflow_instances);
                         instances.push(overlay_instance);
                     }
                 }
@@ -456,11 +447,7 @@ pub(super) fn append_row_instances(
                         },
                         cell_height,
                     ) {
-                        if styled
-                            && let Some(overflow) = font_pipeline.glyph_overflow_instance(&overlay)
-                        {
-                            overflow_instances.push(overflow);
-                        }
+                        font_pipeline.glyph_overflow_instances(&overlay, &mut overflow_instances);
                         instances.push(overlay);
                     }
                 }
