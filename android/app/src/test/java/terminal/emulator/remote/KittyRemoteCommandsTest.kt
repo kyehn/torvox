@@ -455,6 +455,21 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `scroll-window validates the amount even when no target matches`() = runTest {
+        // ignore_no_match 让目标集合为空：amount 的合法性不取决于有几个目标，
+        // 畸形请求不得因「没人可滚」而被静默当作成功。
+        val response =
+            dispatch(
+                "scroll-window",
+                payload = """{"match":"title:no-such-window","ignore_no_match":true,"amount":[1,"r"]}""",
+            )
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("r"))
+        assertTrue(host.scrolled.isEmpty())
+    }
+
+    @Test
     fun `signal-child defaults to SIGINT and forwards each name`() = runTest {
         val response = dispatch("signal-child", payload = """{"match":"id:5","signals":["SIGTERM","SIGCONT"]}""")
         assertTrue(response.ok())

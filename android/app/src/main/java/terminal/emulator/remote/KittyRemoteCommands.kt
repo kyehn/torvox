@@ -483,8 +483,11 @@ internal class KittyCommandDispatcher(
         payload.requireAllowedFields(request.cmd, SCROLL_FIELDS)
         payload.validateSelectorTypes()
         val amount = payload["amount"] ?: throw KittyRemoteException("scroll-window 缺少 amount")
+        // 先解析再取目标：amount 的合法性不取决于目标集合，零目标
+        // （ignore_no_match 过滤为空）时也必须报错，不能静默当作成功。
+        val scroll = parseScrollAmount(amount)
         // 全部目标都尝试后再汇总：只有活动会话能滚动，部分成功必须如实报出。
-        val failed = targetSessions(request).filterNot { session -> scrollOne(session, amount) }
+        val failed = targetSessions(request).filterNot(scroll)
         if (failed.isNotEmpty()) {
             throw KittyRemoteException(
                 "滚动失败（只支持活动会话）: ${failed.joinToString { it.id.toString() }}",
@@ -493,18 +496,18 @@ internal class KittyCommandDispatcher(
         return kittyOkResponse()
     }
 
-    /** 对单个会话执行滚动；金额解析失败抛错，宿主拒绝时返回 false。 */
-    private fun scrollOne(session: KittySession, amount: JsonElement): Boolean = when {
-        amount is JsonArray -> scrollByAmount(session, amount)
+    /** 解析 amount 为逐会话执行的滚动动作；宿主拒绝时动作返回 false。 */
+    private fun parseScrollAmount(amount: JsonElement): (KittySession) -> Boolean = when {
+        amount is JsonArray -> parseScrollByAmount(amount)
 
         amount is JsonPrimitive && amount.isString && amount.content == "start" ->
-            host.scrollToStart(session.id)
+            { session -> host.scrollToStart(session.id) }
 
         amount is JsonPrimitive && amount.isString && amount.content == "end" ->
-            host.scrollToEnd(session.id)
+            { session -> host.scrollToEnd(session.id) }
 
         amount is JsonPrimitive && !amount.isString && amount.intOrNull != null ->
-            host.scrollLines(session.id, amount.intOrNull ?: 0)
+            { session -> host.scrollLines(session.id, amount.intOrNull ?: 0) }
 
         else -> throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位] 或 start/end")
     }
@@ -513,8 +516,11 @@ internal class KittyCommandDispatcher(
      * 官方客户端的 `[数量, 单位]`：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；
      * 数量也可以是 `start`／`end`（此时单位为 null）。
      * `r`（滚动到提示）需要 OSC 133 定位，宿主没有该能力，明确拒绝而不是当行数处理。
+     *
+     * 与目标无关的校验都在这里完成（结构、单位、整数、范围）；只有 `p` 的行数折算
+     * 依赖目标会话的视口行数，留到动作执行时。
      */
-    private fun scrollByAmount(session: KittySession, amount: JsonArray): Boolean {
+    private fun parseScrollByAmount(amount: JsonArray): (KittySession) -> Boolean {
         if (amount.size != 2) throw KittyRemoteException("scroll-window 的 amount 必须是 [数量, 单位]")
         val numberElement = amount[0] as? JsonPrimitive
             ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
@@ -528,7 +534,11 @@ internal class KittyCommandDispatcher(
                     if (amount[1] !is JsonNull) {
                         throw KittyRemoteException("scroll-window 的 start/end 单位必须为 null")
                     }
-                    return if (value == "start") host.scrollToStart(session.id) else host.scrollToEnd(session.id)
+                    return if (value == "start") {
+                        { session -> host.scrollToStart(session.id) }
+                    } else {
+                        { session -> host.scrollToEnd(session.id) }
+                    }
                 }
 
                 else -> throw KittyRemoteException("scroll-window 的数量必须是数字")
@@ -537,26 +547,37 @@ internal class KittyCommandDispatcher(
         val number = value.toDoubleOrNull() ?: throw KittyRemoteException("scroll-window 的数量必须是数字")
         val unit = ((amount[1] as? JsonPrimitive)?.takeIf { it != JsonNull && it.isString })?.content
             ?: throw KittyRemoteException("scroll-window 的单位必须是字符串")
-        val lines =
-            when (unit) {
-                "l" -> scrollLineCount(number)
-
-                "p" -> scrollLineCount(number * session.rows)
-
-                "u" -> {
-                    // u 是「反向滚动」：把回滚区的行拉回屏幕顶部（向历史），与信号无关，
-                    // 且与 kitty 一致只接受整数。
-                    if (!number.isFinite() || number % 1.0 != 0.0) {
-                        throw KittyRemoteException("scroll-window 的 u 数量必须是整数: $value")
-                    }
-                    scrollLineCount(-abs(number))
-                }
-
-                "r" -> throw KittyRemoteException("scroll-window 的 r（滚动到提示）暂不支持")
-
-                else -> throw KittyRemoteException("scroll-window 的单位不受支持: $unit")
+        return when (unit) {
+            "l" -> {
+                val lines = scrollLineCount(number)
+                scrollLinesAction { lines }
             }
-        return lines == 0 || host.scrollLines(session.id, lines)
+
+            "p" -> scrollLinesAction { session -> scrollLineCount(number * session.rows) }
+
+            "u" -> {
+                // u 是「反向滚动」：把回滚区的行拉回屏幕顶部（向历史），与信号无关，
+                // 且与 kitty 一致只接受整数。
+                if (!number.isFinite() || number % 1.0 != 0.0) {
+                    throw KittyRemoteException("scroll-window 的 u 数量必须是整数: $value")
+                }
+                val lines = scrollLineCount(-abs(number))
+                scrollLinesAction { lines }
+            }
+
+            "r" -> throw KittyRemoteException("scroll-window 的 r（滚动到提示）暂不支持")
+
+            else -> throw KittyRemoteException("scroll-window 的单位不受支持: $unit")
+        }
+    }
+
+    /**
+     * 把「按会话折算行数」包装成滚动动作：行数为 0 时不触达宿主（与 kitty 一致），
+     * 否则返回宿主是否接受该次滚动。
+     */
+    private fun scrollLinesAction(linesOf: (KittySession) -> Int): (KittySession) -> Boolean = { session ->
+        val lines = linesOf(session)
+        lines == 0 || host.scrollLines(session.id, lines)
     }
 
     /** 把已按单位折算的行数转成整数；超出 Int 范围时明确报错而不是回绕。 */
