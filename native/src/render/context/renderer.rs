@@ -186,6 +186,9 @@ impl Drop for Renderer {
         self.cell_bind_group = None;
         self.instance_buffer = None;
         self.cell_pipeline = None;
+        self.cell_background_pipeline = None;
+        self.cell_elevated_background_pipeline = None;
+        self.cell_ink_pipeline = None;
         self.cell_uniform_buffer = None;
         self.atlas_view = None;
         self.atlas_sampler = None;
@@ -273,6 +276,9 @@ impl Renderer {
             surface_loss_injected: false,
             surface_reconfigure_pending: false,
             cell_pipeline: None,
+            cell_background_pipeline: None,
+            cell_elevated_background_pipeline: None,
+            cell_ink_pipeline: None,
             quad_vertex_buffer,
             cell_bind_group: None,
             cell_uniform_buffer: None,
@@ -545,6 +551,9 @@ impl Renderer {
             });
         if previous_format != self.pipeline_format {
             self.cell_pipeline = None;
+            self.cell_background_pipeline = None;
+            self.cell_elevated_background_pipeline = None;
+            self.cell_ink_pipeline = None;
             self.cell_bind_group = None;
             // Kitty 管线同样以 surface 格式为 color target：格式变化后若保留旧管线，
             // 绘制时附件格式与管线声明不符，每帧 wgpu 校验失败，Kitty 图像全部不可见。
@@ -874,7 +883,16 @@ impl Renderer {
                 surface_config.format
             });
         self.pipeline_format = format;
-        self.cell_pipeline = Some(Self::create_cell_pipeline(&self.device, format));
+        let [
+            cell_pipeline,
+            cell_background_pipeline,
+            cell_elevated_background_pipeline,
+            cell_ink_pipeline,
+        ] = Self::create_cell_pipelines(&self.device, format);
+        self.cell_pipeline = Some(cell_pipeline);
+        self.cell_background_pipeline = Some(cell_background_pipeline);
+        self.cell_elevated_background_pipeline = Some(cell_elevated_background_pipeline);
+        self.cell_ink_pipeline = Some(cell_ink_pipeline);
         // KGP 管线同样在这里建好：首幅 kitty 图像不再在渲染循环里编译着色器
         // （实测首图帧 draw 段多出约 27ms，恰好是一帧的慢帧阈值）。
         self.ensure_kgp_pipeline_created();

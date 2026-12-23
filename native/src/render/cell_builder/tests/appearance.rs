@@ -1,4 +1,5 @@
 use super::*;
+use crate::render::{INSTANCE_DEFAULT_BACKGROUND, INSTANCE_ELEVATED_BACKGROUND};
 
 /// 无反显/高亮时，普通单元保持自身颜色。
 #[test]
@@ -562,11 +563,47 @@ fn thin_cursor_on_tinted_blank_cell_keeps_cell_background() {
     let cell_height = 1024.0 / 24.0;
     assert_eq!(instances[0].background, tint, "cell tint must survive");
     assert_eq!(instances[0].quad_size, [cell_width, cell_height]);
-    assert_eq!(instances[0].flags, flags as f32, "decoration must survive");
+    assert_eq!(
+        instances[0].flags as u32 & 0xFFFF,
+        flags,
+        "decoration must survive"
+    );
+    assert_ne!(
+        instances[0].flags as u32 & crate::render::INSTANCE_ELEVATED_BACKGROUND,
+        0,
+        "光标所在格底色必须在普通负层图像之上重铺"
+    );
     assert!(
         instances[1].quad_size[0] < cell_width * 0.5,
         "second quad is the thin bar marker"
     );
+}
+
+/// 默认底色与光标/选区/高亮底色须分别打上游层位，供拆层通道决定丢弃。
+#[test]
+fn layer_flags_distinguish_default_and_elevated_backgrounds() {
+    let black = [0.0; 4];
+    let cells = vec![
+        cell_data(0, 0, 'A', [1.0; 4], black, 0),
+        cell_data(0, 1, 'B', [1.0; 4], black, 1 << cell_flags::SELECTED),
+        cell_data(0, 2, 'C', [1.0; 4], [0.2, 0.3, 0.4, 1.0], 0),
+    ];
+    let instances = build(&cells, CellCursor::default(), &[]);
+    assert_eq!(instances.len(), 3);
+    assert_ne!(
+        instances[0].flags as u32 & INSTANCE_DEFAULT_BACKGROUND,
+        0,
+        "普通文本格默认底色必须标记"
+    );
+    assert_eq!(instances[0].flags as u32 & INSTANCE_ELEVATED_BACKGROUND, 0);
+    assert_ne!(instances[1].flags as u32 & INSTANCE_DEFAULT_BACKGROUND, 0);
+    assert_ne!(
+        instances[1].flags as u32 & INSTANCE_ELEVATED_BACKGROUND,
+        0,
+        "选区反选格底色必须标记为高亮层"
+    );
+    assert_eq!(instances[2].flags as u32 & INSTANCE_DEFAULT_BACKGROUND, 0);
+    assert_eq!(instances[2].flags as u32 & INSTANCE_ELEVATED_BACKGROUND, 0);
 }
 
 /// 空白网格不再为每格发射背景四边形，实例数只随有效字符增长。

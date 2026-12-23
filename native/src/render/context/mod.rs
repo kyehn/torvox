@@ -91,6 +91,11 @@ pub struct Renderer {
     /// 上一帧取到次优纹理：下一次取纹理前要重配交换链（不能在持有在途纹理时重配）。
     pub(crate) surface_reconfigure_pending: bool,
     pub(crate) cell_pipeline: Option<wgpu::RenderPipeline>,
+    /// 负 z 图像夹层用的通道：普通非默认底色 / 光标、选区、搜索高亮底色 / 文字墨迹
+    /// （见 [`Self::cell_pipeline`] 的绘制顺序）。
+    pub(crate) cell_background_pipeline: Option<wgpu::RenderPipeline>,
+    pub(crate) cell_elevated_background_pipeline: Option<wgpu::RenderPipeline>,
+    pub(crate) cell_ink_pipeline: Option<wgpu::RenderPipeline>,
     pub(crate) quad_vertex_buffer: wgpu::Buffer,
     pub(crate) cell_bind_group: Option<wgpu::BindGroup>,
     pub(crate) cell_uniform_buffer: Option<wgpu::Buffer>,

@@ -809,7 +809,7 @@ fn all_static_pipelines_create_without_validation_errors() {
     let validation_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
 
-    let _ = crate::render::Renderer::create_cell_pipeline(&device, format);
+    let _ = crate::render::Renderer::create_cell_pipelines(&device, format);
     let _ = crate::render::Renderer::create_kgp_pipeline(&device, format);
 
     for (label, error) in [
@@ -965,11 +965,12 @@ fn kitty_frame(
     }
 }
 
-/// Kitty 图像的层叠次序必须生效：负层画在文字之下，层 0 画在文字之上。
+/// Kitty 图像的层叠次序必须生效：负层画在文字之下（但仍压在单元底色之上），
+/// 层 0 画在文字之上。
 ///
-/// 判别力：同一幅不透明红色图像盖住整个单元时，层 0 会把 'A' 完全盖掉
-/// （单元内处处是图像色）；负层则先画图像、再画 'A'，必须留下非图像色的墨迹像素，
-/// 且图像本身仍可见。
+/// 判别力：同一幅不透明红色图像盖住整个单元、单元底色不透明（真实终端情形，
+/// 透明底会让图像直接透出来而掩盖缺陷）时，层 0 会把 'A' 完全盖掉；负层则必须
+/// 先铺底色、再画图像、最后补文字墨迹：留下非图像色的墨迹像素，且图像本身仍可见。
 #[test]
 fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
     let Some((_instance, _adapter, device, queue)) = create_test_device() else {
@@ -980,7 +981,11 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
     let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
     font_pipeline.rasterize_ascii();
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
-    let text = build_single_cell_instance('A', cell_width, cell_height, &mut font_pipeline);
+    let mut text = build_single_cell_instance('A', cell_width, cell_height, &mut font_pipeline);
+    // 真实终端底色不透明：透明底会让图像直接透出来，掩盖「底色盖住负层图像」的缺陷。
+    for instance in &mut text {
+        instance.background = [0.0, 0.0, 0.0, 1.0];
+    }
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
     context.upload_atlas(
         font_pipeline.atlas_bitmap(),
@@ -1018,6 +1023,7 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
             context.set_kgp_atlas(&atlas, atlas_width, atlas_height),
             "图集必须装载成功"
         );
+
         context
             .render_to_buffer(text, &instances)
             .expect("readback")
@@ -1061,6 +1067,198 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
     }
     assert!(ink_pixels > 0, "负层图像先画，文字墨迹必须留在其上");
     assert!(image_pixels > 0, "图像本身仍必须可见");
+}
+
+/// 深负层（z < INT32_MIN/2）在默认底色之上、非默认底色之下：
+/// 普通文本格的默认底色不得盖住它。判别力：未给默认底色单元格打标时，
+/// 底色通道会整格铺不透明默认底色，红色图像像素为 0。
+#[test]
+fn kitty_deep_negative_image_shows_through_default_background_cells() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    context.set_background_color(libghostty_vt::color::Rgb { r: 0, g: 0, b: 0 });
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    font_pipeline.rasterize_ascii();
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let default_bg = [0.0, 0.0, 0.0, 1.0];
+    let cells = vec![crate::terminal::ghostty_terminal::CellData {
+        codepoint: 'A' as u32,
+        width: 1,
+        grapheme_extra: [0; 7],
+        foreground: [1.0; 4],
+        background: default_bg,
+        underline_color: [1.0; 4],
+        flags: 0,
+        row: 0,
+        col: 0,
+    }];
+    let mut cache = cell_builder::CachedInstances::new(1, 1);
+    let config = cell_builder::CellInstanceConfig {
+        rows: 1,
+        cols: 1,
+        grid_cell_width: cell_width,
+        grid_cell_height: cell_height,
+        cursor: test_cell_cursor(false),
+        search_highlights: &[],
+        default_background: default_bg,
+    };
+    assert!(
+        cache
+            .rebuild(&cells, config, &mut font_pipeline, None)
+            .is_some()
+    );
+    let text = cache.instances().to_vec();
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+
+    let mut image = kitty_frame(
+        0,
+        1,
+        1,
+        cell_width as u32,
+        cell_height as u32,
+        [255, 0, 0, 255],
+    );
+    image.layer = i32::MIN;
+    let images = [image];
+    let (atlas, atlas_width, atlas_height, _entries, instances) =
+        crate::render::kitty::pack_and_build(
+            &images,
+            cell_width,
+            cell_height,
+            context.max_texture_side(),
+        )
+        .expect("atlas");
+    assert!(context.set_kgp_atlas(&atlas, atlas_width, atlas_height));
+    let frame = context
+        .render_to_buffer(&text, &instances)
+        .expect("readback");
+    let sample = |x: u32, y: u32| -> [u8; 4] {
+        let index = ((y * 50 + x) * 4) as usize;
+        [
+            frame[index],
+            frame[index + 1],
+            frame[index + 2],
+            frame[index + 3],
+        ]
+    };
+    let image_color = sample(0, 0);
+    let mut ink_pixels = 0;
+    let mut image_pixels = 0;
+    for y in 0..cell_height as u32 {
+        for x in 0..cell_width as u32 {
+            if sample(x, y) == image_color {
+                image_pixels += 1;
+            } else {
+                ink_pixels += 1;
+            }
+        }
+    }
+    assert!(image_pixels > 0, "深负层图像必须从默认底色格中透出");
+    assert!(ink_pixels > 0, "文字墨迹须画在深负层图像之上");
+}
+
+/// 普通负层图像不得盖住光标/选区/搜索高亮的底色。
+/// 判别力：未重铺高亮底色时，负层红色图像盖满光标格，绿色像素为 0。
+#[test]
+fn kitty_negative_layer_does_not_cover_cursor_background() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    context.set_background_color(libghostty_vt::color::Rgb { r: 0, g: 0, b: 0 });
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    font_pipeline.rasterize_ascii();
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let default_bg = [0.0, 0.0, 0.0, 1.0];
+    let cells = vec![crate::terminal::ghostty_terminal::CellData {
+        codepoint: ' ' as u32,
+        width: 1,
+        grapheme_extra: [0; 7],
+        foreground: [1.0; 4],
+        background: default_bg,
+        underline_color: [1.0; 4],
+        flags: 0,
+        row: 0,
+        col: 0,
+    }];
+    let cursor = CellCursor {
+        visible: true,
+        color: [0.0, 1.0, 0.0, 1.0],
+        ..test_cell_cursor(true)
+    };
+    let mut cache = cell_builder::CachedInstances::new(1, 1);
+    let config = cell_builder::CellInstanceConfig {
+        rows: 1,
+        cols: 1,
+        grid_cell_width: cell_width,
+        grid_cell_height: cell_height,
+        cursor,
+        search_highlights: &[],
+        default_background: default_bg,
+    };
+    assert!(
+        cache
+            .rebuild(&cells, config, &mut font_pipeline, None)
+            .is_some()
+    );
+    let text = cache.instances().to_vec();
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+
+    let mut image = kitty_frame(
+        0,
+        1,
+        1,
+        cell_width as u32,
+        cell_height as u32,
+        [255, 0, 0, 255],
+    );
+    image.layer = -1;
+    let images = [image];
+    let (atlas, atlas_width, atlas_height, _entries, instances) =
+        crate::render::kitty::pack_and_build(
+            &images,
+            cell_width,
+            cell_height,
+            context.max_texture_side(),
+        )
+        .expect("atlas");
+    assert!(context.set_kgp_atlas(&atlas, atlas_width, atlas_height));
+    let frame = context
+        .render_to_buffer(&text, &instances)
+        .expect("readback");
+    let sample = |x: u32, y: u32| -> [u8; 4] {
+        let index = ((y * 50 + x) * 4) as usize;
+        [
+            frame[index],
+            frame[index + 1],
+            frame[index + 2],
+            frame[index + 3],
+        ]
+    };
+    let cursor_color = sample(0, 0);
+    assert_ne!(
+        cursor_color,
+        [255, 0, 0, 255],
+        "负层图像不得盖住方块光标底色"
+    );
+    assert!(
+        cursor_color[1] > 200 && cursor_color[0] < 50,
+        "方块光标格应保持绿色: {cursor_color:?}"
+    );
 }
 
 /// 图集里的相邻条目不得互相串色。

@@ -101,6 +101,8 @@ pub mod cell_flags {
     /// 只按颜色等值判断会把显式指定的颜色在反显/高亮/光标下改成跟随色。
     /// 着色器不读这一位。
     pub const UNDERLINE_COLOR_EXPLICIT: u32 = 15;
+    /// 选区反选位（第 16 位，仅终端抽取到渲染构建器之间传递；着色器不读）。
+    pub const SELECTED: u32 = 16;
 }
 
 /// 光标信息：与 `CellData` 一同发送的终端光标状态，供同帧渲染。由 `build_cell_data`

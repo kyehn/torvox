@@ -122,10 +122,14 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
-            // 与生产帧同序：负层图像先于文字，其余后于文字（共用 `draw_kgp_range`）。
+            // 与生产帧同序：深负层在底色之下，普通负层夹在底色与文字之间，其余后于文字。
             let under_text = kgp_instances
                 .iter()
                 .take_while(|instance| instance.layer < 0.0)
+                .count() as u32;
+            let deep_under_text = kgp_instances
+                .iter()
+                .take_while(|instance| instance.layer < (i32::MIN / 2) as f32)
                 .count() as u32;
             let over_text = under_text..kgp_instances.len() as u32;
             let kgp_draw = match (&self.kgp_pipeline, &self.kgp_bind_group) {
@@ -136,40 +140,50 @@ impl Renderer {
             let height_float = frame_height as f32;
             rp.set_viewport(0.0, 0.0, width_float, height_float, 0.0, 1.0);
             rp.set_scissor_rect(0, 0, frame_width, frame_height);
-            if let Some((kgp_pipeline, kgp_bind_group)) = kgp_draw {
-                super::frame::draw_kgp_range(
-                    &mut rp,
-                    kgp_pipeline,
-                    kgp_bind_group,
-                    &self.quad_vertex_buffer,
-                    self.kgp_instance_buffer.as_ref(),
-                    0..under_text,
-                );
-            }
-            if let Some(bind_group) = &self.cell_bind_group {
-                // 负层图像刚用过 KGP 管线：单元绘制前必须切回。
-                rp.set_pipeline(pipeline);
-                rp.set_bind_group(0, bind_group, &[]);
-                if !instances.is_empty() {
-                    rp.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
-                    if let Some(ref ib) = self.instance_buffer {
-                        rp.set_vertex_buffer(1, ib.slice(..));
-                    }
-                    rp.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
+            let draw_kgp = |rp: &mut wgpu::RenderPass<'_>, range: std::ops::Range<u32>| {
+                if let Some((kgp_pipeline, kgp_bind_group)) = kgp_draw {
+                    super::frame::draw_kgp_range(
+                        rp,
+                        kgp_pipeline,
+                        kgp_bind_group,
+                        &self.quad_vertex_buffer,
+                        self.kgp_instance_buffer.as_ref(),
+                        range,
+                    );
                 }
+            };
+            let draw_cells = |rp: &mut wgpu::RenderPass<'_>,
+                              cell_pipeline: &wgpu::RenderPipeline| {
+                if let Some(bind_group) = &self.cell_bind_group {
+                    rp.set_pipeline(cell_pipeline);
+                    rp.set_bind_group(0, bind_group, &[]);
+                    if !instances.is_empty() {
+                        rp.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
+                        if let Some(ref ib) = self.instance_buffer {
+                            rp.set_vertex_buffer(1, ib.slice(..));
+                        }
+                        rp.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
+                    }
+                }
+            };
+            // 与生产帧同序：深负层在默认底色之上；普通负层在普通底色之上；
+            // 光标/选区/搜索高亮底色与墨迹在普通负层之上；其余层最后画在文字之上。
+            draw_kgp(&mut rp, 0..deep_under_text);
+            if under_text > 0 {
+                if let Some(background_pipeline) = &self.cell_background_pipeline {
+                    draw_cells(&mut rp, background_pipeline);
+                }
+                draw_kgp(&mut rp, deep_under_text..under_text);
+                if let Some(elevated_pipeline) = &self.cell_elevated_background_pipeline {
+                    draw_cells(&mut rp, elevated_pipeline);
+                }
+                if let Some(ink_pipeline) = &self.cell_ink_pipeline {
+                    draw_cells(&mut rp, ink_pipeline);
+                }
+            } else {
+                draw_cells(&mut rp, pipeline);
             }
-            // Kitty 叠加层：与生产路径同一套管线、绑定组与绘制顺序，
-            // 回读才能断言图像像素与层叠关系。
-            if let Some((kgp_pipeline, kgp_bind_group)) = kgp_draw {
-                super::frame::draw_kgp_range(
-                    &mut rp,
-                    kgp_pipeline,
-                    kgp_bind_group,
-                    &self.quad_vertex_buffer,
-                    self.kgp_instance_buffer.as_ref(),
-                    over_text,
-                );
-            }
+            draw_kgp(&mut rp, over_text);
         }
 
         let destination = self

@@ -100,6 +100,8 @@ pub(super) struct ResolvedCellColors {
     pub(super) concealed: bool,
     /// 生效的下划线（SGR 58）色：未显式设置时跟随解析后的前景色。
     pub(super) underline_color: [f32; 4],
+    /// 光标/选区/搜索高亮格：其底色须在普通负层图像之后重铺。
+    pub(super) elevated: bool,
 }
 
 /// 解析一个单元的前景、背景与属性位。
@@ -124,6 +126,8 @@ pub(super) fn resolve_cell_colors(
     // 那是显式选择，不得在反显/高亮/光标下被改成跟随色。
     let underline_follows_foreground =
         (cell.flags >> cell_flags::UNDERLINE_COLOR_EXPLICIT) & 1 == 0;
+    let selected = (cell.flags >> cell_flags::SELECTED) & 1 == 1;
+    let elevated = selected || is_cursor || highlight.is_some();
     // SGR 7 反显：交换前景与背景
     // 检查反显属性（新布局中为第 2 位，与旧路径
     // pack_style_flags -> shader 所用的 `cell.reverse` 位位置一致）。
@@ -171,6 +175,21 @@ pub(super) fn resolve_cell_colors(
         flags,
         concealed,
         underline_color,
+        elevated,
+    }
+}
+
+/// 给本格刚生成的实例打上图层位：默认底色 vs 光标/选区/高亮底色。
+fn mark_layer_flags(instances: &mut [CellInstance], elevated: bool, default_background: [f32; 4]) {
+    for instance in instances {
+        let mut flags = instance.flags as u32;
+        if elevated {
+            flags |= crate::render::INSTANCE_ELEVATED_BACKGROUND;
+        }
+        if instance.background == default_background {
+            flags |= crate::render::INSTANCE_DEFAULT_BACKGROUND;
+        }
+        instance.flags = flags as f32;
     }
 }
 
@@ -199,6 +218,7 @@ pub(super) fn append_row_instances(
     // 缓冲由调用方跨行复用：每行新建一个 Vec 会让整屏重建多出「行数」次分配。
     overflow_instances.clear();
     for cell_data_entry in cell_row {
+        let instance_start = instances.len();
         // 非法码位由 codepoint_to_char 记录（每个构建都记，不再只有 debug），
         // 避免终端内容缺陷在 release 里被静默替换成方框而不留痕迹。
         let character = codepoint_to_char(cell_data_entry.codepoint);
@@ -236,6 +256,7 @@ pub(super) fn append_row_instances(
             flags: emitted_flags,
             concealed,
             underline_color: effective_underline_color,
+            elevated: cell_elevated,
         } = colors;
         // 整格四边形：字形、空单元格背景与下划线光标宽度都取它；竖线/下划线
         // 光标标记由 [`cursor_marker_geometry`] 从它收缩。字形四边形**不**用
@@ -302,6 +323,11 @@ pub(super) fn append_row_instances(
                     emitted_flags,
                 );
             }
+            mark_layer_flags(
+                &mut instances[instance_start..],
+                cell_elevated,
+                default_background,
+            );
             continue;
         }
 
@@ -488,6 +514,11 @@ pub(super) fn append_row_instances(
                 );
             }
         }
+        mark_layer_flags(
+            &mut instances[instance_start..],
+            cell_elevated,
+            default_background,
+        );
     }
     // 溢出四边形最后画：它们只画墨迹，压在本行邻格的背景之上，
     // 合成粗体/斜体的右侧墨迹才不会被邻格盖掉。

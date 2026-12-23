@@ -142,6 +142,7 @@ impl Renderer {
         instance_layout: wgpu::VertexBufferLayout<'static>,
         blend: Option<wgpu::BlendState>,
         format: wgpu::TextureFormat,
+        fragment_entry: &str,
     ) -> wgpu::RenderPipeline {
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some(&format!("{label} Layout")),
@@ -159,7 +160,7 @@ impl Renderer {
             },
             fragment: Some(wgpu::FragmentState {
                 module: shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(fragment_entry),
                 targets: &[Some(wgpu::ColorTargetState {
                     format,
                     blend,
@@ -183,30 +184,48 @@ impl Renderer {
         })
     }
 
-    pub(crate) fn create_cell_pipeline(
+    /// 建立单元的四个通道：正常（底色+文字）、普通底色、叠加底色、墨迹。
+    ///
+    /// Kitty 图像按 z 层夹在单元色块之间：深负层（z < INT32_MIN/2）在默认底色
+    /// 之上、非默认底色之下；普通负层在普通底色之上、光标/选区/搜索高亮底色与
+    /// 文字之下。无负层图像时仍只走正常通道。
+    pub(crate) fn create_cell_pipelines(
         device: &wgpu::Device,
         format: wgpu::TextureFormat,
-    ) -> wgpu::RenderPipeline {
+    ) -> [wgpu::RenderPipeline; 4] {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Cell Shader"),
             source: wgpu::ShaderSource::Wgsl(std::borrow::Cow::Borrowed(CELL_SHADER)),
         });
         let bind_group_layout = Self::text_bind_group_layout(device, "Cell Bind Group Layout");
-        Self::create_text_pipeline(
-            device,
-            "Cell Pipeline",
-            &bind_group_layout,
-            &shader,
-            crate::render::CellInstance::buffer_layout(),
-            // 图集**不是**预乘 alpha：着色器已把覆盖率解算成不透明色
-            // （`cell.wgsl` 的 `color = mix(background, foreground, texel.r)`，
-            // 两者 alpha 均来自 `color_to_float`，恒为 1.0），故对文字而言混合状态
-            // 等价于覆盖写。它真正需要混合的是**半透明**的竖线/下划线光标标记
-            // （alpha 0.7，见 `CellCursor::marker_background`）与带 alpha 的主题色。
-            // 因此不要因为「文字看起来正常」就拆掉它——细光标标记在依赖它。
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-            format,
-        )
+        // 图集**不是**预乘 alpha：着色器已把覆盖率解算成不透明色
+        // （`cell.wgsl` 的 `color = mix(background, foreground, texel.r)`，
+        // 两者 alpha 均来自 `color_to_float`，恒为 1.0），故对文字而言混合状态
+        // 等价于覆盖写。它真正需要混合的是**半透明**的竖线/下划线光标标记
+        // （alpha 0.7，见 `CellCursor::marker_background`）与带 alpha 的主题色。
+        // 因此不要因为「文字看起来正常」就拆掉它——细光标标记在依赖它。
+        let blend = Some(wgpu::BlendState::ALPHA_BLENDING);
+        let pipeline = |label: &str, fragment_entry: &str| {
+            Self::create_text_pipeline(
+                device,
+                label,
+                &bind_group_layout,
+                &shader,
+                crate::render::CellInstance::buffer_layout(),
+                blend,
+                format,
+                fragment_entry,
+            )
+        };
+        [
+            pipeline("Cell Pipeline", "fs_main"),
+            pipeline("Cell Background Pipeline", "fs_background"),
+            pipeline(
+                "Cell Elevated Background Pipeline",
+                "fs_background_elevated",
+            ),
+            pipeline("Cell Ink Pipeline", "fs_ink"),
+        ]
     }
 
     pub(crate) fn create_kgp_pipeline(
@@ -227,6 +246,7 @@ impl Renderer {
             // KGP 图像可能带 alpha（半透明 PNG）；REPLACE 会在透明区域绘出黑边。
             Some(wgpu::BlendState::ALPHA_BLENDING),
             format,
+            "fs_main",
         )
     }
 
@@ -353,7 +373,17 @@ mod tests {
 
     #[test]
     fn cell_shader_declares_vertex_and_fragment_entry_points() {
-        assert_shader("cell.wgsl", CELL_SHADER, &["fs_main", "vs_main"]);
+        assert_shader(
+            "cell.wgsl",
+            CELL_SHADER,
+            &[
+                "fs_background",
+                "fs_background_elevated",
+                "fs_ink",
+                "fs_main",
+                "vs_main",
+            ],
+        );
     }
 
     #[test]

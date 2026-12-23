@@ -393,7 +393,11 @@ impl super::GhosttyTerminal {
                             foreground,
                             background,
                             underline_color,
-                            flags,
+                            flags: if selected {
+                                flags | (1 << cell_flags::SELECTED)
+                            } else {
+                                flags
+                            },
                             row: current_row,
                             col: current_col,
                         });

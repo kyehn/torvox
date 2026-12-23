@@ -1411,7 +1411,9 @@ MUST NOT 仅依赖设备上创建管线时才暴露错误。校验 MUST 只用 C
 #### Scenario: 着色器合法时测试通过
 
 - **WHEN** 两个着色器均通过解析与校验
-- **THEN** 测试通过，且入口点集合恰为 `vs_main` 与 `fs_main`
+- **THEN** 测试通过，且入口点集合恰与管线创建使用的入口一致：
+      `kitty_graphics.wgsl` 为 `vs_main` 与 `fs_main`；`cell.wgsl` 为 `vs_main`、
+      `fs_main`、`fs_background`、`fs_background_elevated` 与 `fs_ink`
 
 实现细节：
 

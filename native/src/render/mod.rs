@@ -137,6 +137,14 @@ mod gpu_error_recoverability {
 /// 再高的位会把样式位一并舍掉。
 pub const INSTANCE_INK_ONLY: u32 = 1 << 23;
 
+/// 实例标志：该四边形的底色等于终端默认背景（只由 Clear 铺底提供）。
+/// 位 22、21 均在 f32 精确整数范围内（2^24 以内）。
+pub const INSTANCE_DEFAULT_BACKGROUND: u32 = 1 << 22;
+
+/// 实例标志：光标、选区（反选）或搜索高亮格的底色。普通负层图像不得盖住它，
+/// 必须在普通负层之后、文字之前再铺一遍。
+pub const INSTANCE_ELEVATED_BACKGROUND: u32 = 1 << 21;
+
 /// 实例标志：图集内容是带独立 RGBA 的彩色位图，而非单色覆盖率遮罩。
 /// 取尚空闲的 bit 10，避免挤占终端样式位与 `INSTANCE_INK_ONLY`。
 pub const INSTANCE_COLOR_BITMAP: u32 = 1 << 10;

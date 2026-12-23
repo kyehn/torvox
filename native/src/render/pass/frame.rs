@@ -289,10 +289,15 @@ impl Renderer {
         // ── 叠加与部分路径状态（必须早于实例上传：脏带清除实例会拼进上传缓冲） ──
         let kgp_present = !kgp_instances.is_empty();
         // kitty 图像按 z-index 分层：上游放置列表已按层升序，故负层实例恰是前缀。
-        // 负层画在文字之下，其余画在文字之上。
+        // 负层画在文字之下；其中 z < INT32_MIN/2 的更画在单元底色之下（上游文档：
+        // 更低的负层才落到非默认底色之下），其余负层夹在底色与文字之间。
         let under_text = kgp_instances
             .iter()
             .take_while(|instance| instance.layer < 0.0)
+            .count() as u32;
+        let deep_under_text = kgp_instances
+            .iter()
+            .take_while(|instance| instance.layer < (i32::MIN / 2) as f32)
             .count() as u32;
         // 滚动一致性（scroll-residual）：viewport_scroll_px 只平移当帧新
         // 绘几何，累加器的旧像素不会移动；脏带部分路径以 Load 叠在新内容
@@ -415,9 +420,9 @@ impl Renderer {
         );
         render_pass.set_scissor_rect(0, 0, config_width, config_height);
 
-        // Kitty 负层图像：画在文字之下，必须先于单元绘制（部分帧在 negative 层存在时
-        // 已被上面的判定排除）。
-        if under_text > 0
+        // 深负层图像（z < INT32_MIN/2）：画在单元底色之下（部分帧在负层存在时已被
+        // 上面的判定排除）。
+        if deep_under_text > 0
             && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
                 (&self.kgp_pipeline, &self.kgp_bind_group)
         {
@@ -427,37 +432,93 @@ impl Renderer {
                 kgp_bind_group,
                 &self.quad_vertex_buffer,
                 self.kgp_instance_buffer.as_ref(),
-                0..under_text,
+                0..deep_under_text,
             );
         }
 
-        // 单元：只画脏带或全画。
+        // 单元：只画脏带或全画。负层图像存在时拆层：普通底色 → 普通负层 →
+        // 光标/选区/高亮底色 → 墨迹，让层序符合 Kitty z-index 与高亮可见性。
         {
             if let Some(bind_group) = &self.cell_bind_group {
-                render_pass.set_pipeline(pipeline);
-                render_pass.set_bind_group(0, bind_group, &[]);
-
-                if !instances.is_empty() || partial {
-                    render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
-                    if let Some(ref instance_buffer) = self.instance_buffer {
+                if under_text > 0 {
+                    if let Some(background_pipeline) = &self.cell_background_pipeline
+                        && let Some(instance_buffer) = self.instance_buffer.as_ref()
+                    {
+                        render_pass.set_pipeline(background_pipeline);
+                        render_pass.set_bind_group(0, bind_group, &[]);
+                        render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
                         render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
-                        if partial {
-                            if clear_count > 0 {
-                                render_pass.draw(0..QUAD_VERTEX_COUNT, 0..clear_count);
-                            }
-                            for band in dirty_bands {
-                                let start = band.instance_start as u32 + clear_count;
-                                let count = (band.instance_end - band.instance_start) as u32;
-                                if count > 0 {
-                                    render_pass.draw(0..QUAD_VERTEX_COUNT, start..start + count);
+                        render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
+                    }
+                } else {
+                    render_pass.set_pipeline(pipeline);
+                    render_pass.set_bind_group(0, bind_group, &[]);
+
+                    if !instances.is_empty() || partial {
+                        render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
+                        if let Some(ref instance_buffer) = self.instance_buffer {
+                            render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+                            if partial {
+                                if clear_count > 0 {
+                                    render_pass.draw(0..QUAD_VERTEX_COUNT, 0..clear_count);
                                 }
+                                for band in dirty_bands {
+                                    let start = band.instance_start as u32 + clear_count;
+                                    let count = (band.instance_end - band.instance_start) as u32;
+                                    if count > 0 {
+                                        render_pass
+                                            .draw(0..QUAD_VERTEX_COUNT, start..start + count);
+                                    }
+                                }
+                            } else {
+                                render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
                             }
-                        } else {
-                            render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
                         }
                     }
                 }
             }
+        }
+
+        // 普通负层图像：夹在单元底色与文字之间。
+        if under_text > deep_under_text
+            && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
+                (&self.kgp_pipeline, &self.kgp_bind_group)
+        {
+            draw_kgp_range(
+                &mut render_pass,
+                kgp_pipeline,
+                kgp_bind_group,
+                &self.quad_vertex_buffer,
+                self.kgp_instance_buffer.as_ref(),
+                deep_under_text..under_text,
+            );
+        }
+
+        // 光标/选区/搜索高亮底色：在普通负层图像之上、文字墨迹之下重铺，
+        // 使普通负层图像不盖住这些交互高亮。
+        if under_text > 0
+            && let Some(elevated_pipeline) = &self.cell_elevated_background_pipeline
+            && let Some(bind_group) = &self.cell_bind_group
+            && let Some(instance_buffer) = self.instance_buffer.as_ref()
+        {
+            render_pass.set_pipeline(elevated_pipeline);
+            render_pass.set_bind_group(0, bind_group, &[]);
+            render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
+            render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+            render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
+        }
+
+        // 墨迹通道：把被图像盖住的文字（含装饰线）补回图像之上。
+        if under_text > 0
+            && let Some(ink_pipeline) = &self.cell_ink_pipeline
+            && let Some(bind_group) = &self.cell_bind_group
+            && let Some(instance_buffer) = self.instance_buffer.as_ref()
+        {
+            render_pass.set_pipeline(ink_pipeline);
+            render_pass.set_bind_group(0, bind_group, &[]);
+            render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
+            render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+            render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
         }
 
         // Kitty 图像：只在**它的像素被本帧擦掉**的那些行上重画。

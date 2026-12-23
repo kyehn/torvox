@@ -13,6 +13,9 @@ struct Uniforms {
 const INK_ONLY_FLAG: u32 = 8388608u;
 const COLOR_BITMAP_FLAG: u32 = 1024u;
 const PREMULTIPLIED_ALPHA_FLAG: u32 = 2048u;
+// 与 render 模块同名常量一致：底色等于默认背景 / 光标、选区或搜索高亮格。
+const DEFAULT_BG_FLAG: u32 = 4194304u;
+const ELEVATED_BG_FLAG: u32 = 2097152u;
 
 struct VertexOutput {
     @builtin(position) position: vec4<f32>,
@@ -59,6 +62,84 @@ fn vs_main(
     output.uv_offset = uv_offset;
     output.flags = flags;
     return output;
+}
+
+/// 字形墨迹（不铺底色）：无字形或落在字形位图外时返回全透明。
+fn glyph_ink(
+    cell_uv: vec2<f32>,
+    foreground: vec4<f32>,
+    bearing: vec2<f32>,
+    glyph_size_px: vec2<f32>,
+    quad_size: vec2<f32>,
+    uv_offset: vec2<f32>,
+    color_bitmap: bool,
+    premultiplied_alpha: bool,
+) -> vec4<f32> {
+    let cell_px = cell_uv * quad_size;
+    let glyph_px = vec2<f32>(cell_px.x - bearing.x, cell_px.y - bearing.y);
+    let in_glyph = all(glyph_px >= vec2<f32>(0.0)) && all(glyph_px < glyph_size_px);
+    if !in_glyph {
+        return vec4<f32>(0.0);
+    }
+    let corrected_uv = uv_offset + glyph_px / uniforms.atlas_size;
+    let texel = textureSampleLevel(atlas_texture, atlas_sampler, corrected_uv, 0.0);
+    if color_bitmap {
+        let ink_rgb = select(texel.rgb * texel.a, texel.rgb, premultiplied_alpha);
+        return vec4<f32>(ink_rgb / max(texel.a, 1e-6), texel.a);
+    }
+    return vec4<f32>(foreground.rgb, foreground.a * texel.r);
+}
+
+/// 下划线/删除线/上划线等文字装饰：与文字同层，必须压在夹在中间的图像之上。
+fn decorations(
+    cell_uv: vec2<f32>,
+    color_in: vec4<f32>,
+    deco_color: vec4<f32>,
+    quad_size: vec2<f32>,
+    flags: f32,
+) -> vec4<f32> {
+    var color = color_in;
+    let f = u32(flags);
+    // 装饰线厚度取格高 6%，且不薄于 1 物理像素（小字号下 6% 不足半像素会消失）。
+    let deco_thickness = max(0.06, 1.0 / max(quad_size.y, 1.0));
+    if (f & 64u) != 0u && cell_uv.y < deco_thickness {
+        color = deco_color;
+    }
+    if (f & 32u) != 0u && abs(cell_uv.y - 0.5) < deco_thickness * 0.5 {
+        color = deco_color;
+    }
+    if (f & 8u) != 0u {
+        let x_px = cell_uv.x * quad_size.x;
+        if (f & 4096u) != 0u {
+            // 波浪下划线：沿 x 的周期波，幅度约一个线厚。
+            let wave_y = 0.90 + 0.035 * sin(x_px * 0.5);
+            if abs(cell_uv.y - wave_y) < deco_thickness * 0.4 {
+                color = deco_color;
+            }
+        } else if (f & 8192u) != 0u {
+            // 点状下划线：短周期圆点（占空比 50%）。
+            let period = max(quad_size.y * 0.25, 2.0);
+            if fract(x_px / period) < 0.5 && cell_uv.y > 1.0 - deco_thickness {
+                color = deco_color;
+            }
+        } else if (f & 16384u) != 0u {
+            // 虚线下划线：长周期短横（占空比 60%）。
+            let period = max(quad_size.y * 0.5, 4.0);
+            if fract(x_px / period) < 0.6 && cell_uv.y > 1.0 - deco_thickness {
+                color = deco_color;
+            }
+        } else if (f & 256u) != 0u {
+            // 双下划线：两条分开的细线（82% 与 94%），每条至少半像素，
+            // 避免小字号下两条合并成一条粗带。
+            let line = max(deco_thickness * 0.35, 0.5 / max(quad_size.y, 1.0));
+            if abs(cell_uv.y - 0.82) < line || abs(cell_uv.y - 0.94) < line {
+                color = deco_color;
+            }
+        } else if cell_uv.y > 1.0 - deco_thickness {
+            color = deco_color;
+        }
+    }
+    return color;
 }
 
 @fragment
@@ -141,49 +222,92 @@ fn fs_main(
         color = background;
     }
 
-    let f = u32(flags);
-    // 装饰线厚度取格高 6%，且不薄于 1 物理像素（小字号下 6% 不足半像素会消失）。
-    let deco_thickness = max(0.06, 1.0 / max(quad_size.y, 1.0));
+    // 装饰线属于文字层：只画墨迹的补充四边形不得再画一遍。
     if !ink_only {
-        if (f & 64u) != 0u && cell_uv.y < deco_thickness {
-            color = deco_color;
-        }
-        if (f & 32u) != 0u && abs(cell_uv.y - 0.5) < deco_thickness * 0.5 {
-            color = deco_color;
-        }
-        if (f & 8u) != 0u {
-            let x_px = cell_uv.x * quad_size.x;
-            if (f & 4096u) != 0u {
-                // 波浪下划线：沿 x 的周期波，幅度约一个线厚。
-                let wave_y = 0.90 + 0.035 * sin(x_px * 0.5);
-                if abs(cell_uv.y - wave_y) < deco_thickness * 0.4 {
-                    color = deco_color;
-                }
-            } else if (f & 8192u) != 0u {
-                // 点状下划线：短周期圆点（占空比 50%）。
-                let period = max(quad_size.y * 0.25, 2.0);
-                if fract(x_px / period) < 0.5 && cell_uv.y > 1.0 - deco_thickness {
-                    color = deco_color;
-                }
-            } else if (f & 16384u) != 0u {
-                // 虚线下划线：长周期短横（占空比 60%）。
-                let period = max(quad_size.y * 0.5, 4.0);
-                if fract(x_px / period) < 0.6 && cell_uv.y > 1.0 - deco_thickness {
-                    color = deco_color;
-                }
-            } else if (f & 256u) != 0u {
-                // 双下划线：两条分开的细线（82% 与 94%），每条至少半像素，
-                // 避免小字号下两条合并成一条粗带。
-                let line = max(deco_thickness * 0.35, 0.5 / max(quad_size.y, 1.0));
-                if abs(cell_uv.y - 0.82) < line || abs(cell_uv.y - 0.94) < line {
-                    color = deco_color;
-                }
-            } else if cell_uv.y > 1.0 - deco_thickness {
-                color = deco_color;
-            }
-        }
+        color = decorations(cell_uv, color, deco_color, quad_size, flags);
     }
 
     // SGR 2 暗淡已在单元解析处只压暗前景与跟随前景的装饰线，背景不参与。
+    return color;
+}
+
+/// 底色通道（图像夹层）：只铺普通非默认底色，把默认底色留给 Clear 与深负层图像。
+@fragment
+fn fs_background(
+    @location(0) cell_uv: vec2<f32>,
+    @location(1) foreground: vec4<f32>,
+    @location(2) background: vec4<f32>,
+    @location(10) deco_color: vec4<f32>,
+    @location(3) has_glyph: f32,
+    @location(4) bearing: vec2<f32>,
+    @location(5) glyph_size_px: vec2<f32>,
+    @location(6) quad_size: vec2<f32>,
+    @location(7) uv_offset: vec2<f32>,
+    @location(9) flags: f32,
+) -> @location(0) vec4<f32> {
+    // 只画墨迹的补充四边形没有自己的底色：溢出/叠加层的底色归主体字形。
+    // 默认底色已由清除铺出（深负层图像须在默认底色之上、非默认底色之下）；
+    // 光标/选区/搜索高亮底在普通负层图像之上单独再铺一遍。
+    let f = u32(flags);
+    if (f & (INK_ONLY_FLAG | DEFAULT_BG_FLAG | ELEVATED_BG_FLAG)) != 0u {
+        discard;
+    }
+    return background;
+}
+
+/// 底色叠加层：只铺光标/选区/搜索高亮格的底色，盖在普通负层图像之上、文字之下。
+/// （不能输出透明顶掉图像，故不匹配的实例必须 discard。）
+@fragment
+fn fs_background_elevated(
+    @location(0) cell_uv: vec2<f32>,
+    @location(1) foreground: vec4<f32>,
+    @location(2) background: vec4<f32>,
+    @location(10) deco_color: vec4<f32>,
+    @location(3) has_glyph: f32,
+    @location(4) bearing: vec2<f32>,
+    @location(5) glyph_size_px: vec2<f32>,
+    @location(6) quad_size: vec2<f32>,
+    @location(7) uv_offset: vec2<f32>,
+    @location(9) flags: f32,
+) -> @location(0) vec4<f32> {
+    let f = u32(flags);
+    if (f & INK_ONLY_FLAG) != 0u || (f & ELEVATED_BG_FLAG) == 0u {
+        discard;
+    }
+    return background;
+}
+
+/// 墨迹通道：底色已铺、负 z 图像已夹在中间，这里只补文字墨迹与装饰线。
+@fragment
+fn fs_ink(
+    @location(0) cell_uv: vec2<f32>,
+    @location(1) foreground: vec4<f32>,
+    @location(2) background: vec4<f32>,
+    @location(10) deco_color: vec4<f32>,
+    @location(3) has_glyph: f32,
+    @location(4) bearing: vec2<f32>,
+    @location(5) glyph_size_px: vec2<f32>,
+    @location(6) quad_size: vec2<f32>,
+    @location(7) uv_offset: vec2<f32>,
+    @location(9) flags: f32,
+) -> @location(0) vec4<f32> {
+    let f = u32(flags);
+    var color = vec4<f32>(0.0);
+    if has_glyph > 0.5 {
+        color = glyph_ink(
+            cell_uv,
+            foreground,
+            bearing,
+            glyph_size_px,
+            quad_size,
+            uv_offset,
+            (f & COLOR_BITMAP_FLAG) != 0u,
+            (f & PREMULTIPLIED_ALPHA_FLAG) != 0u,
+        );
+    }
+    // 溢出/叠加层四边形不画装饰：装饰属于主体字形所在格。
+    if (f & INK_ONLY_FLAG) == 0u {
+        color = decorations(cell_uv, color, deco_color, quad_size, flags);
+    }
     return color;
 }
