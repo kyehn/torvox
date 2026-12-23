@@ -68,7 +68,15 @@ fn decode_packed_glyph(packed: Vec<u8>) -> Option<swash::scale::image::Image> {
     if width <= 0 || height <= 0 {
         return None;
     }
-    let pixel_bytes = width as usize * height as usize * 4;
+    // 尺寸来自跨语言载荷：受检乘法，溢出时明确拒绝而不是回绕成一个
+    // 看似合理的长度（回绕后长度校验可能通过，随后按错误的尺寸读像素）。
+    let Some(pixel_bytes) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|pixels| pixels.checked_mul(4))
+    else {
+        log::error!("COLR v1 packed glyph dimensions overflow: {width}x{height}");
+        return None;
+    };
     if packed.len() - HEADER_BYTES != pixel_bytes {
         log::error!(
             "COLR v1 packed glyph length mismatch: {} != {pixel_bytes}",
