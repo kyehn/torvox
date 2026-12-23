@@ -133,6 +133,16 @@ fn viewport_cell_foreground(terminal_under_test: &mut GhosttyTerminal, col: u32)
         .foreground
 }
 
+/// 视口某格的渲染数据：一次取帧供同帧的前景/下划线色断言共用。
+fn viewport_cell_at(terminal_under_test: &mut GhosttyTerminal, col: u32) -> CellData {
+    terminal_under_test.flush();
+    let (cells, _) = terminal_under_test.receive_cell_data().expect("cell data");
+    *cells
+        .iter()
+        .find(|cell| cell.row == 0 && cell.col == col)
+        .expect("cell present")
+}
+
 /// 按码点取渲染单元：样式位断言的共同取格方式。
 fn marked_cell(cells: &[CellData], marker: u8) -> &CellData {
     cells

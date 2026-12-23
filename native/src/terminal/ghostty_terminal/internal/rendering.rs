@@ -7,6 +7,8 @@ use super::{
 use libghostty_vt::screen::{CellContentTag, CellWide};
 use libghostty_vt::style::Underline;
 
+use crate::terminal::ghostty_terminal::cell_flags;
+
 /// 行级选区读取失败的限频闸门：有选区时每帧每行都可能失败，逐条 warn 会刷屏。
 static ROW_SELECTION_FAILURE_LOG: crate::slow_log::CountedLogThrottle =
     crate::slow_log::CountedLogThrottle::new();
@@ -364,17 +366,25 @@ impl super::GhosttyTerminal {
                             }
                         }
 
-                        // 终端持有选区的行内反白（经典反白：前景背景互换，与覆盖层旧语义一致；
-                        // 下划线色同步取反白后的前景，保证选中文本的下划线仍可见）。
-                        let (foreground, background, underline_color) =
-                            if row_selection.as_ref().is_some_and(|range| {
-                                let col = current_col as u16;
-                                col >= range.start_x && col <= range.end_x
-                            }) {
-                                (background, foreground, background)
-                            } else {
-                                (foreground, background, underline_color)
-                            };
+                        // 终端持有选区的行内反白（经典反白：前景背景互换，与覆盖层旧语义一致）。
+                        // 未显式设置 SGR 58 时下划线色跟随反白后的前景，保证选中文本的下划线
+                        // 仍可见；显式下划线色是程序的选择（可以与前景同色），反白不得覆盖。
+                        let selected = row_selection.as_ref().is_some_and(|range| {
+                            let col = current_col as u16;
+                            col >= range.start_x && col <= range.end_x
+                        });
+                        let (foreground, background) = if selected {
+                            (background, foreground)
+                        } else {
+                            (foreground, background)
+                        };
+                        let underline_color = if selected
+                            && (flags >> cell_flags::UNDERLINE_COLOR_EXPLICIT) & 1 == 0
+                        {
+                            foreground
+                        } else {
+                            underline_color
+                        };
 
                         row_data.push(CellData {
                             codepoint: u32::from(codepoint),
@@ -506,7 +516,6 @@ impl super::GhosttyTerminal {
     /// 9=`conceal`、12=波浪、13=点状、14=虚线下划线
     /// （blink 会带上，着色器忽略它；conceal 由单元构建器消费）。
     pub(crate) fn pack_style_flags(style: &libghostty_vt::style::Style) -> u32 {
-        use crate::terminal::ghostty_terminal::cell_flags;
         let mut flags = 0u32;
         if style.bold {
             flags |= 1 << cell_flags::BOLD;

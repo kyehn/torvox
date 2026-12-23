@@ -45,6 +45,39 @@ fn selection_text_tracks_scrolled_content() {
     );
 }
 
+/// 选区反白不得覆盖显式 SGR 58：显式下划线色是程序的选择，即使与前景同色也保留；
+/// 未显式设置时仍跟随反白后的前景，保证下划线可见。
+#[test]
+fn selection_inversion_keeps_explicit_underline_color() {
+    let mut explicit = terminal();
+    explicit.vt_write(b"\x1b[31;58;5;2mhello");
+    explicit.flush();
+    let row = explicit.take_snapshot().scrollback_length;
+    explicit.set_selection((row, 0), (row, 4));
+    let selected = viewport_cell_at(&mut explicit, 0);
+    assert_color(
+        selected.underline_color,
+        default_ansi(2),
+        "显式 SGR 58 在选区反白下必须保留",
+    );
+    assert_color(
+        selected.foreground,
+        default_background(),
+        "选区反白仍须交换前景",
+    );
+
+    let mut following = terminal();
+    following.vt_write(b"\x1b[31mhello");
+    following.flush();
+    let row = following.take_snapshot().scrollback_length;
+    following.set_selection((row, 0), (row, 4));
+    assert_color(
+        viewport_cell_at(&mut following, 0).underline_color,
+        default_background(),
+        "未显式设置时下划线色跟随反白后的前景",
+    );
+}
+
 /// OSC 2 会话标题必须可读（对标 titleChangeEventAndValue 的值断言；
 /// 我方无标题事件通道且 DESIGN 未声明，只断言值本身）。
 #[test]
