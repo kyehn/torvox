@@ -527,6 +527,7 @@ fn reserved_extra_env_is_rejected_before_spawn() {
         "LD_PRELOAD",
         "PWD",
         "ENV",
+        "PROMPT_COMMAND",
         "ANDROID_ROOT",
         "TERMUX_VERSION",
     ] {

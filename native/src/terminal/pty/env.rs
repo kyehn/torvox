@@ -140,7 +140,10 @@ pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
             || key.starts_with("ANDROID_")
             || key.starts_with("TERMUX_")
             || key == "PWD"
-            || key == "ENV";
+            || key == "ENV"
+            // shell-env 明禁：PROMPT_COMMAND 会被 bash 当命令执行，
+            // 一个远程控制请求就能借它注入任意命令。
+            || key == "PROMPT_COMMAND";
         if reserved {
             log::error!("extra env var {key:?} is reserved by the terminal");
             return Err(PtyError::ReservedEnvVar(key.clone()));

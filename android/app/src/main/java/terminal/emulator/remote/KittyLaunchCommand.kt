@@ -52,7 +52,7 @@ internal fun validateKittyLaunchEnv(env: Map<String, String>) {
 }
 
 private val RESERVED_SHELL_ENV_KEYS =
-    setOf("TERM", "COLORTERM", "LANG", "PREFIX", "TMPDIR", "PATH", "HOME", "PWD", "ENV")
+    setOf("TERM", "COLORTERM", "LANG", "PREFIX", "TMPDIR", "PATH", "HOME", "PWD", "ENV", "PROMPT_COMMAND")
 
 /** launch 的 cwd：必须是绝对路径，且不含 NUL（原生按 C 字符串传给 chdir）。 */
 internal fun validateKittyLaunchCwd(cwd: String?) {
