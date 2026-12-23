@@ -24,7 +24,7 @@ internal sealed interface KittyLaunchOutcome {
 }
 
 /** 请求/响应处理中的可预告错误：消息面向用户（kitten 会原样打印）。 */
-internal class KittyRemoteException(message: String) : Exception(message)
+internal class KittyRemoteException(message: String, val asyncId: String? = null) : Exception(message)
 
 /** 一个会话（kitty 里的「window」与「tab」）在 ls 中的快照。 */
 internal data class KittySession(

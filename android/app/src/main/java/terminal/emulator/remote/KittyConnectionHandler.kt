@@ -81,7 +81,12 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
             try {
                 parseKittyRequest(frame)
             } catch (error: KittyRemoteException) {
-                writeLock.withLock { writeResponse(output, kittyErrorResponse(error.message ?: "无效请求")) }
+                writeLock.withLock {
+                    writeResponse(
+                        output,
+                        withAsyncId(kittyErrorResponse(error.message ?: "无效请求"), error.asyncId),
+                    )
+                }
                 return
             }
         val rejection = rejectionReason(request)

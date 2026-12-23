@@ -80,6 +80,30 @@ class KittyConnectionHandlerTest {
         assertEquals("wait-1", responses.single().getValue("async").jsonPrimitive.content)
     }
 
+    @Test
+    fun `a malformed request with a valid async id still answers that async id`() = runTest {
+        val responses =
+            run(
+                frame("""{"cmd":"ls","async":"wait-2","version":[0,26],"payload":{},"bogus":1}"""),
+            )
+
+        assertEquals(1, responses.size)
+        assertFalse(responses.single().ok())
+        assertEquals("wait-2", responses.single().getValue("async").jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a malformed async field itself is rejected without inventing an id`() = runTest {
+        val responses =
+            run(
+                frame("""{"cmd":"ls","async":"","payload":{}}"""),
+            )
+
+        assertEquals(1, responses.size)
+        assertFalse(responses.single().ok())
+        assertFalse(responses.single().containsKey("async"))
+    }
+
     private fun frame(json: String): ByteArray = KittyProtocol.encodeFrame(json)
 
     private suspend fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {

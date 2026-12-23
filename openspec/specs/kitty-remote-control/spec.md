@@ -55,7 +55,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 异步与流式请求
 
-请求的 `version` 是客户端上报的 kitty 版本。上游以客户端 major.minor 与 kitty `constants.py` 的应用版本 `version` 比较，客户端更新则返回明确错误（补丁号不参与比较）。本实现登记为已逐项对照上游验证的 0.51，客户端 major.minor 高于 0.51 时 MUST 返回明确错误；官方 `kitten` 0.51.1 上报 `[0, 51, 1]` MUST 被接受。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
+请求的 `version` 是客户端上报的 kitty 版本。上游以客户端 major.minor 与 kitty `constants.py` 的应用版本 `version` 比较，客户端更新则返回明确错误（补丁号不参与比较）。本实现登记为已逐项对照上游验证的 0.51，客户端 major.minor 高于 0.51 时 MUST 返回明确错误；官方 `kitten` 0.51.1 上报 `[0, 51, 1]` MUST 被接受。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答；请求解析或字段校验失败时，只要该请求带合法的 `async` 字符串，错误响应同样 MUST 带回该 `async` id。
 
 #### Scenario: 异步请求不阻塞后续请求
 

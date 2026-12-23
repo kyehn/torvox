@@ -43,37 +43,45 @@ internal fun parseKittyRequest(body: ByteArray): KittyRequest {
             throw KittyRemoteException("请求不是合法 JSON: ${error.message}")
         }
     val request = element as? JsonObject ?: throw KittyRemoteException("请求必须是 JSON 对象")
-    for (field in request.keys) {
-        if (field !in REQUEST_FIELDS) throw KittyRemoteException("请求字段不受支持: $field")
-    }
-    val cmd = request.string("cmd")?.takeIf { it.isNotEmpty() } ?: throw KittyRemoteException("请求缺少 cmd")
-    val payloadElement = request["payload"]
-    val payload =
-        when {
-            payloadElement == null || payloadElement is JsonNull -> JsonObject(emptyMap())
-            payloadElement is JsonObject -> payloadElement
-            else -> throw KittyRemoteException("payload 必须是对象")
-        }
-    val versionElement = request["version"]
-    val version =
-        if (versionElement == null || versionElement is JsonNull) {
-            null
-        } else {
-            parseProtocolVersion(versionElement)
-        }
+    // 先取出合法的 async id：其后任何校验失败都可带回它，客户端才不会一直等到超时。
     val asyncId =
         request.string("async")?.also {
             if (it.isEmpty()) throw KittyRemoteException("async 必须是非空字符串")
         }
-    return KittyRequest(
-        cmd = cmd,
-        payload = payload,
-        noResponse = request.boolean("no_response") ?: false,
-        kittyWindowId = request.long("kitty_window_id"),
-        version = version,
-        asyncId = asyncId,
-        streams = request.containsKey("stream") || request.containsKey("stream_id"),
-    )
+    try {
+        for (field in request.keys) {
+            if (field !in REQUEST_FIELDS) throw KittyRemoteException("请求字段不受支持: $field")
+        }
+        val cmd = request.string("cmd")?.takeIf { it.isNotEmpty() } ?: throw KittyRemoteException("请求缺少 cmd")
+        val payloadElement = request["payload"]
+        val payload =
+            when {
+                payloadElement == null || payloadElement is JsonNull -> JsonObject(emptyMap())
+                payloadElement is JsonObject -> payloadElement
+                else -> throw KittyRemoteException("payload 必须是对象")
+            }
+        val versionElement = request["version"]
+        val version =
+            if (versionElement == null || versionElement is JsonNull) {
+                null
+            } else {
+                parseProtocolVersion(versionElement)
+            }
+        return KittyRequest(
+            cmd = cmd,
+            payload = payload,
+            noResponse = request.boolean("no_response") ?: false,
+            kittyWindowId = request.long("kitty_window_id"),
+            version = version,
+            asyncId = asyncId,
+            streams = request.containsKey("stream") || request.containsKey("stream_id"),
+        )
+    } catch (error: KittyRemoteException) {
+        if (asyncId != null && error.asyncId == null) {
+            throw KittyRemoteException(error.message ?: "无效请求", asyncId)
+        }
+        throw error
+    }
 }
 
 private fun parseProtocolVersion(element: JsonElement): List<Int> {
