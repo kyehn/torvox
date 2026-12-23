@@ -93,9 +93,11 @@ class CjkComposingLatencyTest : ComposeTerminalLogcatTest() {
             }
         assertNotNull("输入法写入一直被拒（切换余波的抑制窗口），样本会退化成空转", reached)
         // 组字字节真的写进 PTY 才算测到了这条路径：空转的循环也会给出漂亮的耗时。
+        // 判包含前先去掉换行：终端按网格宽度折行（AVD 为 30x39，长提示符加几个字符即折行），
+        // 折行只是显示效果，不代表组字字节没有落格。
         val echoSeen =
             UxTestUtils.pollUntilTrue(timeoutMs = 15_000, intervalMs = 100) {
-                bridge.getTerminalText()?.contains(PINYIN) == true
+                bridge.getTerminalText()?.replace("\n", "")?.contains(PINYIN) == true
             }
         assertNotNull(
             "组字未落格，样本无效（终端文本尾部=${bridge.getTerminalText()?.takeLast(80)}）",

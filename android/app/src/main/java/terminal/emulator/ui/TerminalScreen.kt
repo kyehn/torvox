@@ -657,6 +657,13 @@ fun TerminalScreen(
             LaunchedEffect(state.activeSessionId) {
                 val currentSessionId = state.activeSessionId
                 val previousSessionId = lastSearchSessionId.getAndSet(currentSessionId)
+                // 组字串属于旧会话：先结束组字基线，后续退格/提交才不会按旧会话的
+                // 组字长度向新会话发送；真正切换时还要通知输入法重置陈旧组字状态。
+                if (previousSessionId != null && previousSessionId != currentSessionId) {
+                    surfaceRef.value?.resetInputForSessionSwitch()
+                } else {
+                    surfaceRef.value?.finishComposing()
+                }
                 showTextSearch = false
                 searchState = SearchState()
                 searchDebouncer.cancel()

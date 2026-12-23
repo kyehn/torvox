@@ -688,6 +688,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         }
     }
 
+    /**
+     * 切换活动会话时结束旧会话组字并通知输入法重置输入状态。
+     *
+     * `ImeConnection.finishComposingText` 只是本应用自己的组字基线，输入法并不会收到
+     * 通知，仍会拿着旧候选区继续发退格或重新提交；`restartInput` 让输入法丢弃陈旧
+     * 组字状态并重新绑定连接。
+     */
+    fun resetInputForSessionSwitch() {
+        finishComposing()
+        context.getSystemService(InputMethodManager::class.java)?.restartInput(this)
+    }
+
     // 平台在焦点变化时会问这两个问题：`onCheckIsTextEditor` 为真则**自动**弹出输入法
     // （`InputMethodManager.checkFocus`），与谁调了 `show` 无关。软键盘被禁用时必须
     // 报 false——否则轻点请求焦点这一步就足以把键盘带出来，绕过禁用。
