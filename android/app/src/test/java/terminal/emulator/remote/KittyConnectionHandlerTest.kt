@@ -47,6 +47,26 @@ class KittyConnectionHandlerTest {
         assertTrue(capped.getValue("error").jsonPrimitive.content.contains("大小上限"))
     }
 
+    @Test
+    fun `an oversized async response keeps its async id`() {
+        val oversizedAsync =
+            JsonObject(
+                mapOf(
+                    "ok" to kotlinx.serialization.json.JsonPrimitive(true),
+                    "async" to kotlinx.serialization.json.JsonPrimitive("request-7"),
+                    "data" to
+                        kotlinx.serialization.json.JsonPrimitive(
+                            "x".repeat(KittyProtocol.MAX_FRAME_BYTES),
+                        ),
+                ),
+            )
+
+        val capped = cappedResponse(oversizedAsync)
+
+        assertFalse(capped.getValue("ok").jsonPrimitive.boolean)
+        assertEquals("request-7", capped.getValue("async").jsonPrimitive.content)
+    }
+
     private fun frame(json: String): ByteArray = KittyProtocol.encodeFrame(json)
 
     private suspend fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {

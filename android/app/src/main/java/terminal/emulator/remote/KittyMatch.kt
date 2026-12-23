@@ -14,9 +14,9 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
     fun select(sessions: List<KittySession>): List<KittySession> = selectFn(sessions)
 
     companion object {
-        /** 解析 `match` 表达式；`null`/空/`all` 匹配全部。非法输入抛 [KittyRemoteException]。 */
-        fun parse(expression: String?): KittyMatch {
-            if (expression.isNullOrBlank() || expression == "all") {
+        /** 解析 `match` 表达式；`all` 匹配全部。空表达式不是合法选择器，抛 [KittyRemoteException]。 */
+        fun parse(expression: String): KittyMatch {
+            if (expression == "all") {
                 return KittyMatch { sessions -> sessions }
             }
             val field = expression.substringBefore(':', missingDelimiterValue = "").trim().lowercase()

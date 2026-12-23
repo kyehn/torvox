@@ -55,7 +55,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 异步与流式请求
 
-请求的 `version` 高于本实现支持的协议版本（0.26）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。
+请求的 `version` 高于本实现支持的协议版本（0.26）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
 
 #### Scenario: 异步请求不阻塞后续请求
 
@@ -68,7 +68,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 会话寻址
 
-`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。`title`/`cwd`/`cmdline` 的正则以 RE2 线性时间引擎匹配，MUST NOT 出现回溯爆炸；不支持的反向引用与环视 MUST 明确报错。`self` MUST 按请求来源窗口（`kitty_window_id`）解析。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
+`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。空字符串的 `match`／`match_tab` MUST 视为缺省（kitty 按真值判断），MUST NOT 匹配全部会话。`title`/`cwd`/`cmdline` 的正则以 RE2 线性时间引擎匹配，MUST NOT 出现回溯爆炸；不支持的反向引用与环视 MUST 明确报错。`self` MUST 按请求来源窗口（`kitty_window_id`）解析。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
 
 #### Scenario: 按 id 匹配
 
@@ -151,7 +151,7 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 由 `
 
 ### Requirement: send-key 与 signal-child
 
-`send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；支持单字符、`plus`、`space`、功能键与 `kp_*` 数字小键盘键名，未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 报错。
+`send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；支持单字符、`plus`、`space`、功能键与 `kp_*` 数字小键盘键名，未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 在送达任何信号前报错，其余送达失败 MUST 按目标汇总后报错。
 
 #### Scenario: 发送按键
 

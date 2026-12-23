@@ -178,9 +178,10 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
  * 上限在写出处统一执行，对所有命令生效：`ls` 的会话元数据、标题与 `cmdline`
  * 同样可能很长，只有 `get-text` 自查会漏掉它们。
  */
-internal fun cappedResponse(response: JsonObject): JsonObject =
-    if (response.toString().toByteArray(Charsets.UTF_8).size > KittyProtocol.MAX_FRAME_BYTES) {
-        kittyErrorResponse("响应超过大小上限")
-    } else {
-        response
-    }
+internal fun cappedResponse(response: JsonObject): JsonObject {
+    if (response.toString().toByteArray(Charsets.UTF_8).size <= KittyProtocol.MAX_FRAME_BYTES) return response
+    // 换成错误响应，但保留 async id：客户端靠它在异步请求上等待应答，丢了就永远等不到。
+    val async = response["async"]
+    val error = kittyErrorResponse("响应超过大小上限")
+    return if (async == null) error else JsonObject(error + ("async" to async))
+}

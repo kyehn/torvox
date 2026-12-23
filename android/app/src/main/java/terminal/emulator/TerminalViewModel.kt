@@ -1557,10 +1557,18 @@ constructor(
 
         override fun scrollToEnd(sessionId: Long): Boolean = scrollActive(sessionId) { _ -> 0 }
 
-        override fun signal(sessionId: Long, signalName: String): Boolean {
+        override fun signal(sessionId: Long, signalNames: List<String>): Boolean {
             val target = runtime.kittySessionId(sessionId) ?: return false
-            val signal = signalNumber(signalName) ?: throw KittyRemoteException("不支持的信号: $signalName")
-            return NativeBridge.sessionSignal(target, signal)
+            // 先解析全部名称再送达：未知名称不能留下部分已送达的信号。
+            val signals =
+                signalNames.map { name ->
+                    signalNumber(name) ?: throw KittyRemoteException("不支持的信号: $name")
+                }
+            var allSent = true
+            for (signal in signals) {
+                if (!NativeBridge.sessionSignal(target, signal)) allSent = false
+            }
+            return allSent
         }
 
         override fun text(sessionId: Long, extent: String): String {

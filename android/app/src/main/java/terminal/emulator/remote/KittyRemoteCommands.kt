@@ -106,6 +106,9 @@ private fun JsonObject.string(key: String): String? {
     return primitive.content
 }
 
+/** 选择器表达式：空字符串与缺省等价（kitty 按真值判断），绝不能当成“匹配全部”。 */
+private fun JsonObject.matchExpression(key: String): String? = string(key)?.takeIf { it.isNotEmpty() }
+
 private fun JsonObject.boolean(key: String): Boolean? {
     val element = this[key] ?: return null
     if (element is JsonNull) return null
@@ -249,7 +252,7 @@ internal class KittyCommandDispatcher(
         val sessions = host.sessions()
         val activeId = host.activeSessionId()
         val ignore = payload.boolean("ignore_no_match") == true
-        val hasMatch = payload.string("match") != null || payload.string("match_tab") != null
+        val hasMatch = payload.matchExpression("match") != null || payload.matchExpression("match_tab") != null
         var selected =
             when {
                 payload.boolean("self") == true -> {
@@ -316,7 +319,7 @@ internal class KittyCommandDispatcher(
         val sessions = host.sessions()
         val activeId = host.activeSessionId()
         val ignore = payload.boolean("ignore_no_match") == true
-        val hasMatch = payload.string("match") != null || payload.string("match_tab") != null
+        val hasMatch = payload.matchExpression("match") != null || payload.matchExpression("match_tab") != null
         val self = payload.boolean("self") ?: true
         var targets =
             when {
@@ -353,11 +356,11 @@ internal class KittyCommandDispatcher(
      */
     private fun filterByMatch(sessions: List<KittySession>, payload: JsonObject, ignore: Boolean): List<KittySession> {
         var result = sessions
-        val match = payload.string("match")
+        val match = payload.matchExpression("match")
         if (match != null) {
             result = matchSessions(match, sessions, ignore)
         }
-        val matchTab = payload.string("match_tab")
+        val matchTab = payload.matchExpression("match_tab")
         if (matchTab != null) {
             result = matchSessions(matchTab, sessions, ignore)
         }
@@ -456,24 +459,17 @@ internal class KittyCommandDispatcher(
         return kittyOkResponse()
     }
 
-    /** `signal-child`：缺省 `SIGINT`（kitty 客户端语义），逐个目标、逐个信号送达。 */
+    /** `signal-child`：缺省 `SIGINT`（kitty 客户端语义），每个目标的全部信号一次送达。 */
     private fun signalChild(request: KittyRequest): JsonObject {
         val payload = request.payload
         payload.requireAllowedFields(request.cmd, SIGNAL_FIELDS)
         payload.validateSelectorTypes()
         val signalNames = payload.stringList("signals") ?: listOf("SIGINT")
         if (signalNames.isEmpty()) throw KittyRemoteException("signal-child 的 signals 为空")
-        // 全部目标与信号都尝试后汇总：部分送达必须让客户端看见是哪些。
-        val failed = mutableListOf<String>()
-        for (session in targetSessions(request)) {
-            for (signalName in signalNames) {
-                if (!host.signal(session.id, signalName)) {
-                    failed += "${session.id}/$signalName"
-                }
-            }
-        }
+        // 未知信号名由宿主在送达前拒绝；其余失败按目标汇总，部分送达必须让客户端看见是哪些。
+        val failed = targetSessions(request).filterNot { session -> host.signal(session.id, signalNames) }
         if (failed.isNotEmpty()) {
-            throw KittyRemoteException("信号发送失败: ${failed.joinToString()}")
+            throw KittyRemoteException("信号发送失败: ${failed.joinToString { it.id.toString() }}")
         }
         return kittyOkResponse()
     }
@@ -636,8 +632,8 @@ internal class KittyCommandDispatcher(
                 configured -> {
                     // configured=true 忽略窗口，但非法的匹配表达式仍是非法请求：
                     // 静默忽略会让客户端以为选择器生效了。
-                    payload.string("match")?.let { KittyMatch.parse(it) }
-                    payload.string("match_tab")?.let { KittyMatch.parse(it) }
+                    payload.matchExpression("match")?.let { KittyMatch.parse(it) }
+                    payload.matchExpression("match_tab")?.let { KittyMatch.parse(it) }
                     host.colors(null, true)
                 }
 
@@ -653,8 +649,8 @@ internal class KittyCommandDispatcher(
         }
     }
 
-    private fun hasExplicitSelection(payload: JsonObject): Boolean = payload.string("match") != null ||
-        payload.string("match_tab") != null ||
+    private fun hasExplicitSelection(payload: JsonObject): Boolean = payload.matchExpression("match") != null ||
+        payload.matchExpression("match_tab") != null ||
         payload.boolean("all") == true ||
         payload.boolean("self") == true ||
         payload.boolean("exclude_active") == true

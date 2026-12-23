@@ -118,6 +118,19 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `an empty match expression is ignored instead of selecting every session`() = runTest {
+        // kitty 按真值判断选择器：空串等于缺省，目标回到来源/活动会话，绝不是全部会话。
+        assertTrue(dispatch("close-window", payload = """{"match":""}""", windowId = 9L).ok())
+        assertEquals(listOf(listOf(9L)), host.closed)
+
+        assertTrue(dispatch("send-text", payload = """{"match":"","text":"x"}""").ok())
+        assertEquals(listOf(Triple(5L, "x", KittyBracketedPaste.Disable)), host.written)
+
+        assertTrue(dispatch("signal-child", payload = """{"match_tab":"","signals":["SIGINT"]}""").ok())
+        assertEquals(listOf(5L to "SIGINT"), host.signals)
+    }
+
+    @Test
     fun `self uses the calling window id and falls back to the active session`() = runTest {
         dispatch("focus-window", windowId = 9L)
         dispatch("focus-window")
@@ -330,6 +343,15 @@ class KittyRemoteCommandsTest {
 
         assertFalse(response.ok())
         assertEquals(listOf(5L to "SIGINT", 9L to "SIGINT"), host.signals)
+    }
+
+    @Test
+    fun `an unknown signal name is rejected before any signal is delivered`() = runTest {
+        val response = dispatch("signal-child", payload = """{"all":true,"signals":["SIGTERM","SIGBOGUS"]}""")
+
+        assertFalse(response.ok())
+        assertTrue(response.error().contains("SIGBOGUS"))
+        assertTrue("未知名称不能留下部分送达", host.signals.isEmpty())
     }
 
     @Test
@@ -812,9 +834,17 @@ internal class FakeKittyHost : KittyRemoteHost {
 
     val signals = mutableListOf<Pair<Long, String>>()
 
-    override fun signal(sessionId: Long, signalName: String): Boolean {
-        signals += sessionId to signalName
+    override fun signal(sessionId: Long, signalNames: List<String>): Boolean {
+        // 与真实宿主一致：未知名称在记录/送达任何信号前抛错。
+        for (name in signalNames) {
+            if (name !in KNOWN_SIGNALS) throw KittyRemoteException("不支持的信号: $name")
+        }
+        signals += signalNames.map { sessionId to it }
         return sessionId !in failingSessions
+    }
+
+    private companion object {
+        val KNOWN_SIGNALS = setOf("SIGINT", "SIGTERM", "SIGCONT")
     }
 
     override fun text(sessionId: Long, extent: String): String = textOverride ?: "text:$sessionId:$extent"
