@@ -3,6 +3,8 @@ package terminal.emulator.settings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.attribute.PosixFilePermission
 
 /**
  * `default-working-directory` 的解析（[resolveWorkingDirectory]），语义对齐 termux：
@@ -65,6 +67,29 @@ class ResolveWorkingDirectoryTest {
     fun `a path that is a file falls back to home`() {
         val regularFile = file("notes.txt")
         assertEquals(home.path, resolveWorkingDirectory(regularFile.path, home.path))
+    }
+
+    /**
+     * 没有执行位的目录不可进入，同样回退家目录。
+     *
+     * 只判可读不够：chdir 需要执行位，缺了它 PTY 仍会失败，用户看到的是「应用坏了」。
+     */
+    @Test
+    fun `a directory that cannot be entered falls back to home`() {
+        val blocked = directory("blocked")
+        Files.setPosixFilePermissions(blocked.toPath(), setOf(PosixFilePermission.OWNER_READ))
+        try {
+            assertEquals(home.path, resolveWorkingDirectory(blocked.path, home.path))
+        } finally {
+            Files.setPosixFilePermissions(
+                blocked.toPath(),
+                setOf(
+                    PosixFilePermission.OWNER_READ,
+                    PosixFilePermission.OWNER_WRITE,
+                    PosixFilePermission.OWNER_EXECUTE,
+                ),
+            )
+        }
     }
 
     /**

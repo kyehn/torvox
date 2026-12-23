@@ -895,9 +895,10 @@ internal object ExtraKeysParser {
  *
  * 空值 → 家目录；`~` 或 `~/x` → 家目录下；相对路径 → 相对家目录；绝对路径 → 原样。
  *
- * 解析结果必须落在真实存在且可读的目录上，否则回退家目录（termux 的
- * `getDefaultWorkingDirectoryInternalPropertyValueFromValue` 同样回退）：目录不存在或
- * 不可读时 PTY 会直接失败，会话根本起不来——配置里的一个笔误不该让应用「打不开终端」。
+ * 解析结果必须落在真实存在、可读且**可进入**（有执行位）的目录上，否则回退家目录
+ * （termux 的 `getDefaultWorkingDirectoryInternalPropertyValueFromValue` 同样回退）：
+ * 目录不存在、不可读或不可进入时 PTY 的 chdir 都会直接失败，会话根本起不来——配置里
+ * 的一个笔误不该让应用「打不开终端」。
  *
  * 尾部的 `/` 一律去掉（`/` 自身除外）：shell 启动后经 OSC 7 回报的是规范化路径，若配置里
  * 写成 `~/src/`，会话抽屉会先显示 `src/`、第一条提示符后翻成 `src`——同一个会话在两帧之间
@@ -915,5 +916,9 @@ internal fun resolveWorkingDirectory(configured: String, homeDir: String): Strin
     val absolute = if (expanded.startsWith("/")) expanded else "$homeDir/$expanded"
     val normalized = absolute.trimEnd('/').ifEmpty { "/" }
     val directory = File(normalized)
-    return if (directory.isDirectory && directory.canRead()) normalized else homeDir
+    return if (directory.isDirectory && directory.canRead() && directory.canExecute()) {
+        normalized
+    } else {
+        homeDir
+    }
 }
