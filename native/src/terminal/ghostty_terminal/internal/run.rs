@@ -687,9 +687,48 @@ pub(super) use crate::terminal::truncate_clipboard_payload;
 
 #[cfg(test)]
 mod tests {
+    use super::super::dispatch::MAX_QUERIES_PER_DRAIN;
+    use super::super::{CommandState, GhosttyTerminal, Query, QueryContext, RenderExtractors};
     use super::push_vt_response;
+    use libghostty_vt::Terminal;
     use parking_lot::Mutex;
     use std::collections::VecDeque;
+
+    /// 查询排空必须有单批预算：积压超过预算时只处理前一批，余下留给下一轮循环，
+    /// 不能把 VT 线程卡在逐条扫描整屏的查询里。
+    #[test]
+    fn query_drain_respects_per_batch_budget() {
+        let (tx, rx) = flume::bounded::<Query>(MAX_QUERIES_PER_DRAIN + 5);
+        let mut replies = Vec::new();
+        for _ in 0..(MAX_QUERIES_PER_DRAIN + 5) {
+            let (reply_tx, reply_rx) = flume::bounded(1);
+            replies.push(reply_rx);
+            tx.try_send(Query::Rows(reply_tx)).expect("查询入队");
+        }
+        drop(tx);
+        let mut terminal = Terminal::new(10, 3).expect("终端创建");
+        let mut state = CommandState::new(&crate::terminal::theme::all()[0].palette);
+        let mut extractors = RenderExtractors::new().expect("抽取器创建");
+        let mut query_context = QueryContext::new().expect("查询上下文创建");
+        GhosttyTerminal::drain_queries(
+            &rx,
+            None,
+            &mut terminal,
+            &mut state,
+            &mut extractors,
+            &mut query_context,
+        );
+        assert_eq!(rx.len(), 5, "单批只应处理预算内的查询");
+        GhosttyTerminal::drain_queries(
+            &rx,
+            None,
+            &mut terminal,
+            &mut state,
+            &mut extractors,
+            &mut query_context,
+        );
+        assert!(rx.is_empty(), "下一批处理剩余查询");
+    }
 
     /// 源头封顶必须丢最旧、保留最新：上游洪泛输出时中间缓冲不得无限增长。
     #[test]

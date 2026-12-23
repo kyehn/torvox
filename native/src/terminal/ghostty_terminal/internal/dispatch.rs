@@ -7,6 +7,11 @@ use super::{
 
 // ── 查询应答 ─────────────────────────────────────────────────
 
+/// 单次排空处理的查询上限：查询通道可积压 256 条，其中全量文本/语义选区等查询
+/// 会扫描整屏或回滚区，一次全排空会让 VT 线程长时间不返回，输出与帧发布都被推迟。
+/// 剩余查询由下一轮循环（查询通道仍就绪，`wait_for_event` 立即唤醒）继续处理。
+pub(super) const MAX_QUERIES_PER_DRAIN: usize = 32;
+
 impl super::GhosttyTerminal {
     /// 处理单条查询。上游 `select_*` 查询会在查询路径内安装选区；成功安装时返回
     /// true，由 run 循环按 `Command::SetSelection` 同款规则失效行缓存并重推帧。
@@ -445,7 +450,7 @@ impl super::GhosttyTerminal {
     ) -> bool {
         let mut selection_installed = false;
         let mut taken = first;
-        loop {
+        for _ in 0..MAX_QUERIES_PER_DRAIN {
             let query = match taken.take() {
                 Some(query) => query,
                 None => match query_receiver.try_recv() {
