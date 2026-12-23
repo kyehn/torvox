@@ -844,6 +844,34 @@ fn kgp_atlas_short_payload_is_rejected_instead_of_panicking() {
     assert_eq!(context.kgp_atlas_height, height);
 }
 
+/// 同尺寸换图集复用纹理：只重写像素，不重建 GPU 图像、不作废绑定组。
+///
+/// 判别力：每次都新建纹理时，图像频繁变化的 TUI（预览滚动、动画）会持续分配
+/// 并销毁整幅图集纹理；尺寸变化则必须重建（旧纹理装不下新布局）。
+#[test]
+fn kgp_atlas_reuses_the_texture_for_the_same_size() {
+    let mut context = Renderer::new_with_no_surface();
+    let (width, height) = (4u32, 4u32);
+    let payload = vec![0u8; (width as usize) * 4 * (height as usize)];
+    assert!(context.set_kgp_atlas(&payload, width, height));
+    let first = context.kgp_texture.clone().expect("first atlas texture");
+
+    assert!(context.set_kgp_atlas(&payload, width, height));
+    assert_eq!(
+        context.kgp_texture.as_ref(),
+        Some(&first),
+        "同尺寸必须复用纹理"
+    );
+
+    let wider = vec![0u8; ((width + 1) as usize) * 4 * (height as usize)];
+    assert!(context.set_kgp_atlas(&wider, width + 1, height));
+    assert_ne!(
+        context.kgp_texture.as_ref(),
+        Some(&first),
+        "尺寸变化必须重建纹理"
+    );
+}
+
 #[test]
 fn kgp_atlas_zero_size_clears_texture() {
     let mut context = Renderer::new_with_no_surface();

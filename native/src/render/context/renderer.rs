@@ -764,17 +764,28 @@ impl Renderer {
             self.reject_kgp_atlas();
             return false;
         }
-        let device = &self.device;
-        let queue = &self.queue;
         let size = wgpu::Extent3d {
             width,
             height,
             depth_or_array_layers: 1,
         };
-        let tex = create_rgba_texture(device, "kgp_atlas", size);
-        queue.write_texture(
+        // 同尺寸复用纹理：图集内容在图像增删时整份重传，但纹理对象不必随之重建
+        // （重建会销毁旧图像并等 GPU 回收；图像频繁变化的 TUI 里是持续的分配压力）。
+        // 绑定组引用的是该纹理的视图，视图未变故保留；尺寸变化才重建并作废绑定组。
+        let reuse = self
+            .kgp_texture
+            .as_ref()
+            .is_some_and(|texture| texture.width() == width && texture.height() == height);
+        if !reuse {
+            self.kgp_texture = Some(create_rgba_texture(&self.device, "kgp_atlas", size));
+            self.kgp_bind_group = None;
+        }
+        let Some(texture) = self.kgp_texture.as_ref() else {
+            unreachable!("atlas texture is ensured above");
+        };
+        self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: &tex,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -787,10 +798,8 @@ impl Renderer {
             },
             size,
         );
-        self.kgp_texture = Some(tex);
         self.kgp_atlas_width = width;
         self.kgp_atlas_height = height;
-        self.kgp_bind_group = None;
         true
     }
 
