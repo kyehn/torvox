@@ -481,10 +481,13 @@ internal class SelectionManager(
      * 返回值曾是「粘贴字符数」，三个调用点一个都没用，故去掉。
      */
     fun pasteFromClipboard() {
+        // 目标会话在**发起时**定死：下面的剪贴板读取与图片缓存都在 IO 线程异步完成，
+        // 期间用户切了会话，粘进的就该仍是发起时那个会话的终端。
+        val sessionId = runtime.inputTargetSessionId
         scope.launch(TerminalDispatchers.inputOutput) {
             val text = clipboardAccess.clipboardText().getOrNull()
             if (text != null) {
-                executePaste(text)
+                executePaste(text, sessionId)
                 return@launch
             }
             val imageUri = clipboardAccess.clipboardImageUri()
@@ -505,7 +508,7 @@ internal class SelectionManager(
                     null
                 }
             if (image == null) return@launch
-            executePaste(InputMedia.shellQuote(image.absolutePath))
+            executePaste(InputMedia.shellQuote(image.absolutePath), sessionId)
         }
     }
 
@@ -521,6 +524,8 @@ internal class SelectionManager(
             onFinished()
             return
         }
+        // 同粘贴：目标在发起时定死，URI 解析期间切会话不得改变落点。
+        val sessionId = runtime.inputTargetSessionId
         scope.launch(TerminalDispatchers.inputOutput) {
             try {
                 val paths = uris.mapNotNull { uri ->
@@ -538,7 +543,7 @@ internal class SelectionManager(
                     LogUtil.warn("SelectionManager", "拖放跳过: 无可用路径")
                     return@launch
                 }
-                executePaste(paths.joinToString(" ") { InputMedia.shellQuote(it) })
+                executePaste(paths.joinToString(" ") { InputMedia.shellQuote(it) }, sessionId)
             } finally {
                 onFinished()
             }
@@ -554,10 +559,9 @@ internal class SelectionManager(
      * 取自终端模式 2004 的活体状态，控制字节由上游中化，本处不解释内容。
      * 编码失败（会话已消失等）记警告后跳过：后续写入同样落空。
      */
-    private fun executePaste(text: String) {
-        // 目标会话在粘贴开始时定一次：分块入队是异步刷写，期间切会话
-        // 会让粘贴尾部写进新会话。
-        val sessionId = runtime.inputTargetSessionId
+    private fun executePaste(text: String, sessionId: Long) {
+        // [sessionId] 由调用方在粘贴发起时捕获：分块入队是异步刷写，期间切会话
+        // 不得让粘贴尾部写进新会话。
         val truncated = truncatePasteText(text)
         if (truncated.isEmpty()) {
             LogUtil.debug("SelectionManager", "粘贴跳过：空白或截断后无内容")
