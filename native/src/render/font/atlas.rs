@@ -93,14 +93,19 @@ impl FontPipeline {
                 Source::Outline,
             ]);
             // 轮廓级合成（swash 原生）：bold 用 embolden()，italic 用仿射剪切，
-            // 在光栅化时应用以保留抗锯齿质量。已由轴表达的部分不重复合成。
+            // 在光栅化时应用以保留抗锯齿质量。已由轴表达的部分不重复合成；
+            // `wght` 轴上限不足 700 时轴本身达不到粗体，仍需轮廓级加粗。
             let axis_has = |tag: &[u8; 4]| {
                 variations
                     .iter()
                     .any(|setting| setting.tag == swash::tag_from_bytes(tag))
             };
+            let wght_reaches_bold = variations.iter().any(|setting| {
+                setting.tag == swash::tag_from_bytes(b"wght")
+                    && setting.value >= super::VARIATION_WEIGHT_BOLD
+            });
             if matches!(synthesis, GlyphSynthesis::Bold | GlyphSynthesis::BoldItalic)
-                && !axis_has(b"wght")
+                && !wght_reaches_bold
             {
                 render.embolden(raster_size * BOLD_STRENGTH_EM);
             }
