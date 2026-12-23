@@ -45,16 +45,6 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
     private var menuLiveness: PopupWindowLiveness? = null
 
     /**
-     * 菜单窗口里已建好的条目文案。条目集不变就什么都不动；变了（例如剪贴板由空变
-     * 非空、PASTE 因此出现）也只原地换条目——窗口本身一次选区会话只创建一次。
-     *
-     * 复用前必须确认窗口还活着：平台直接移除弹窗（父视图窗口令牌变化）不会走
-     * [hideSelectionMenu]，此时 `isShowing` 仍为 true，只看它就会把菜单永久留在
-     * 一个已消失的窗口上（`contentView.isAttachedToWindow` 是可靠的存活判据）。
-     */
-    private var shownMenuLabels: List<String>? = null
-
-    /**
      * 选区上下文菜单，以 [PopupWindow] 实现（与选区手柄相同的独立系统窗口模式）：
      * 旧的 Compose 菜单会被 SurfaceView 的开孔遮住，而 ActionMode TYPE_FLOATING 工具栏
      * 在 API 35 模拟器上不渲染（模拟器已验证：手柄可见、工具栏缺失）。
@@ -103,6 +93,8 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
             )
         if (actions.isEmpty()) {
             LogUtil.debug(TerminalSurface.TAG, "菜单跳过：无动作")
+            // 选区缩小或剪贴板变空后原菜单可能已无任何可用动作，必须收起而不是留在屏幕上。
+            hideSelectionMenu("showSelectionMenu: no actions")
             return
         }
         val anchor = menuAnchor(selection)
@@ -122,8 +114,9 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
             existingLiveness.alive
         ) {
             val labels = actions.map { it.first }
-            if (labels != shownMenuLabels) fillMenuBar(existingBar, actions)
-            shownMenuLabels = labels
+            // 标签相同也要重填：动作闭包捕获了当前选区（超链接、语义扩选边界），
+            // 选区缩选或移动后沿用旧闭包会打开旧链接或扩到旧边界。
+            fillMenuBar(existingBar, actions)
             existing.update(
                 windowLocation[0] + anchor.first,
                 windowLocation[1] + anchor.second,
@@ -191,7 +184,6 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         selectionMenuPopup = popup
         selectionMenuBar = menuBar
         menuLiveness = liveness
-        shownMenuLabels = actions.map { it.first }
     }
 
     /** 选区可用菜单项：对标 termux 语义（COPY | SHARE | SELECT ALL | OPEN LINK，剪贴板有文本时提供 PASTE）。
@@ -245,9 +237,15 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                 add(
                     surface.context.getString(R.string.expand_selection) to
                         {
-                            surface.viewModel?.expandSelectionToSemanticRegion(semanticExpansionBounds)
-                            // 与全选同理：扩选后菜单按新选区界限重锚并保留。
-                            showSelectionMenuForCurrentSelection()
+                            // 点击时重取边界：菜单可能因选区变化原地更新前仍持旧闭包。
+                            val currentBounds = surface.viewModel?.semanticExpansionBounds()
+                            if (currentBounds == null) {
+                                LogUtil.debug(TerminalSurface.TAG, "expandSelection: 当前选区已不可扩选")
+                            } else {
+                                surface.viewModel?.expandSelectionToSemanticRegion(currentBounds)
+                                // 与全选同理：扩选后菜单按新选区界限重锚并保留。
+                                showSelectionMenuForCurrentSelection()
+                            }
                         },
                 )
             }
@@ -429,7 +427,6 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         selectionMenuPopup = null
         selectionMenuBar = null
         menuLiveness = null
-        shownMenuLabels = null
         if (popup == null) return
         // 记下消失瞬间的选区状态：菜单的关闭完全由选区状态流驱动，
         // 而 dismiss 的调用点有四条（detach／抓柄／IME 切换／非手柄轻击），

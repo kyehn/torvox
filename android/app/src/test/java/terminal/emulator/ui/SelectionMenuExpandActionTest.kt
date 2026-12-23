@@ -3,6 +3,7 @@ package terminal.emulator.ui
 import android.content.Context
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -49,6 +50,30 @@ class SelectionMenuExpandActionTest {
             semanticExpansionBounds = null,
         )
         assertNull(actions.firstOrNull { it.first == EXPAND_LABEL })
+    }
+
+    @Test
+    fun `扩选动作点击时重取边界而不是沿用建菜单时的旧边界`() {
+        val surface = mockk<TerminalSurface>(relaxed = true)
+        val context = mockk<Context>(relaxed = true)
+        every { surface.context } returns context
+        every { context.getString(R.string.expand_selection) } returns EXPAND_LABEL
+        val viewModel = mockk<TerminalViewModel>(relaxed = true)
+        every { viewModel.state } returns MutableStateFlow(TerminalState())
+        every { surface.viewModel } returns viewModel
+        val fresh = intArrayOf(0, 0, 2, 4)
+        every { viewModel.semanticExpansionBounds() } returns fresh
+        val menu = SelectionMenu(surface)
+        val actions =
+            menu.menuActionsForSelection(
+                pasteOnly = false,
+                pasteEnabled = false,
+                hasCopyableText = true,
+                semanticExpansionBounds = intArrayOf(0, 0, 1, 9),
+            )
+        val expand = actions.first { it.first == EXPAND_LABEL }
+        expand.second.invoke()
+        verify(exactly = 1) { viewModel.expandSelectionToSemanticRegion(fresh) }
     }
 
     private companion object {
