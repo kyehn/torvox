@@ -2,6 +2,7 @@
 //! 以命令方式在 PTY 读取线程与渲染线程间通信。
 
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Once};
 use std::thread;
@@ -77,7 +78,7 @@ pub struct GhosttyTerminal {
     /// 收割方逐帧取走，转成带会话归属的通知事件。
     pub(crate) notification_queue: Arc<NotificationQueue>,
     pub(crate) handle: Option<thread::JoinHandle<()>>,
-    pub(crate) pty_write_responses: Arc<Mutex<Vec<Vec<u8>>>>,
+    pub(crate) pty_write_responses: Arc<Mutex<VecDeque<Vec<u8>>>>,
     /// `pty_write()` 末次写入的字节，用于识别 `\r`/`\n` 跨写入块拆分，避免多余的 `\r\r\n`。
     pub(crate) last_pty_write_byte: u8,
     /// `Terminal::active_screen() == Alternate` 的无锁镜像，由 VT 线程每帧更新。

@@ -41,6 +41,15 @@ pub(crate) const WRITE_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration:
 /// 下一次收割重试（VT 引擎的应答缓冲仍在，不丢）。
 pub(crate) const WRITE_BACK_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(50);
 
+/// 待回写 VT 应答的队列上限（源头封顶与写回队列共用）。
+///
+/// 每帧只写走固定条数，生产速率远高于它时（子进程不读 stdin，病态程序又持续
+/// 查询）队列净增长，故显式封顶丢最旧——应答是请求-响应语义，不被消费的应答
+/// 不会被回头读，无限保留只是白占内存。源头（VT 引擎的应答缓冲）同样封顶：
+/// 只在下游封顶会让一整块洪泛输出先在内存里堆成数十 MB 才被丢弃。
+/// 取值给足突发余量：一整帧的输出块（10 × 8KiB）能产生的 DSR 应答不足其四分之一。
+pub(crate) const MAX_PENDING_VT_RESPONSES: usize = 256;
+
 /// 把 Shell 启动入口命令行切成可执行路径与参数。
 ///
 /// 解析交给 `shell-words`（遵循 UNIX shell 引号规则），本项目只负责把上游的

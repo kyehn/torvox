@@ -1,4 +1,5 @@
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
@@ -380,7 +381,8 @@ pub(crate) struct RunConfig {
     /// Kitty 文件介质允许的临时目录（客户端 `t=t` 的路径须落在这里）。
     /// 与子进程 `TMPDIR` 同源；`None` 时上游拒绝全部临时文件传输。
     pub(crate) kitty_temp_dir: Option<std::path::PathBuf>,
-    pub(crate) response_buffer: Arc<Mutex<Vec<Vec<u8>>>>,
+    /// 待回写的 VT 应答队列，源头封顶（见 [`super::internal::run::push_vt_response`]）。
+    pub(crate) response_buffer: Arc<Mutex<VecDeque<Vec<u8>>>>,
     /// 备用屏状态的无锁镜像，由 VT 线程每帧更新，供输入路径免阻塞 RPC 检出。
     pub(crate) alt_screen_active: Arc<AtomicBool>,
     /// 鼠标上报（DECSET 1000/1002/1003）是否启用的无锁镜像，同样每帧刷新。

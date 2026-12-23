@@ -14,7 +14,7 @@ use super::{
 ///
 /// 回调都在 VT 写入路径上同步执行：不得阻塞、不得 panic。
 struct EffectHandlers {
-    response_buffer: Arc<parking_lot::Mutex<Vec<Vec<u8>>>>,
+    response_buffer: Arc<parking_lot::Mutex<std::collections::VecDeque<Vec<u8>>>>,
     clipboard_tx: flume::Sender<(String, String)>,
     notification_queue: Arc<NotificationQueue>,
     bell_flag: Arc<std::sync::atomic::AtomicBool>,
@@ -29,8 +29,31 @@ struct EffectHandlers {
 impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
     /// 终端应答（DECRPM、DSR、DA 等）回写 PTY：只入队，由调用方在 flush 后收割。
     fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
-        self.response_buffer.lock().push(data.to_vec());
+        push_vt_response(&self.response_buffer, data.to_vec());
     }
+}
+
+/// VT 应答入队的唯一入口：源头封顶，丢最旧并限频告警。
+///
+/// 不封顶时，一整块洪泛输出（程序循环发 DSR）产生的应答会全部堆在内存里，直到
+/// 下一帧才由宿主写回；下游写回队列本就有界且丢最旧，源头同口径只是让丢弃更早
+/// 发生，省掉中间那几十 MB。
+pub(super) fn push_vt_response(
+    buffer: &parking_lot::Mutex<std::collections::VecDeque<Vec<u8>>>,
+    data: Vec<u8>,
+) {
+    static DROP_LOG: crate::slow_log::CountedLogThrottle =
+        crate::slow_log::CountedLogThrottle::new();
+    let mut guard = buffer.lock();
+    if guard.len() >= crate::terminal::pty::MAX_PENDING_VT_RESPONSES {
+        guard.pop_front();
+        if let Some(dropped) = DROP_LOG.record_events(1) {
+            log::warn!(
+                "ghostty_terminal: VT response buffer full, dropped {dropped} responses in window"
+            );
+        }
+    }
+    guard.push_back(data);
 }
 
 impl libghostty_vt::effect::OnBell for EffectHandlers {
@@ -661,3 +684,24 @@ pub(super) fn warn_clipboard_dropped(
 /// OSC 52 负载截断：定义在终端层，写入方向（终端 → 宿主）与读取方向
 /// （宿主 → 远端）共用同一份上限与同一个字符边界切点。
 pub(super) use crate::terminal::truncate_clipboard_payload;
+
+#[cfg(test)]
+mod tests {
+    use super::push_vt_response;
+    use parking_lot::Mutex;
+    use std::collections::VecDeque;
+
+    /// 源头封顶必须丢最旧、保留最新：上游洪泛输出时中间缓冲不得无限增长。
+    #[test]
+    fn response_buffer_drops_oldest_at_cap() {
+        let buffer = Mutex::new(VecDeque::new());
+        let cap = crate::terminal::pty::MAX_PENDING_VT_RESPONSES;
+        for index in 0..(cap + 3) {
+            push_vt_response(&buffer, vec![index as u8]);
+        }
+        let guard = buffer.lock();
+        assert_eq!(guard.len(), cap);
+        assert_eq!(guard.front(), Some(&vec![3]));
+        assert_eq!(guard.back(), Some(&vec![(cap + 2) as u8]));
+    }
+}

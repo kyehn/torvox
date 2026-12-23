@@ -1,6 +1,7 @@
 //! 构造与生命周期：启动 VT 线程、排空写入、判定线程存活。
 
 use parking_lot::Mutex;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 use std::thread;
@@ -86,7 +87,7 @@ impl GhosttyTerminal {
         let (clipboard_tx, clipboard_rx) = bounded::<(String, String)>(EVENT_CHANNEL_CAPACITY);
         let notification_queue = Arc::new(NotificationQueue::new());
         let notification_queue_for_run = Arc::clone(&notification_queue);
-        let pty_write_responses = Arc::new(Mutex::new(Vec::<Vec<u8>>::new()));
+        let pty_write_responses = Arc::new(Mutex::new(VecDeque::<Vec<u8>>::new()));
         let pty_for_run = Arc::clone(&pty_write_responses);
         let alt_screen_active = Arc::new(AtomicBool::new(false));
         let alt_screen_active_for_run = Arc::clone(&alt_screen_active);

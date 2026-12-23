@@ -114,7 +114,7 @@ impl super::GhosttyTerminal {
         );
         state.vt_carry = carry.into_owned();
         for response in responses {
-            config.response_buffer.lock().push(response);
+            super::run::push_vt_response(&config.response_buffer, response);
         }
         // 清屏前先撤下图像放置：撤下必须发生在清屏之前，否则清屏会把旧行连同
         // 放置一起滚进回滚区，那时的放置已不在屏幕上，清屏撤不下它们。分段写入，
@@ -230,7 +230,7 @@ impl super::GhosttyTerminal {
                     }
                 };
                 *last_reported = Some(dark);
-                config.response_buffer.lock().push(report);
+                super::run::push_vt_response(&config.response_buffer, report);
             }
             Ok(false) => {}
             Err(error) => {

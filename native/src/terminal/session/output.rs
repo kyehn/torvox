@@ -55,11 +55,9 @@ pub(super) const MAX_PTY_WRITES_PER_FRAME: usize = 16;
 
 /// 待回写 VT 应答的队列上限。
 ///
-/// 每帧只写走 [`MAX_PTY_WRITES_PER_FRAME`] 条，生产速率远高于它时（子进程不读
-/// stdin，病态程序又持续查询）队列净增长，故显式封顶丢最旧——应答是请求-响应
-/// 语义，不被消费的应答不会被回头读，无限保留只是白占内存。取值给足突发余量：
-/// 一整帧的输出块（10 × 8KiB）能产生的 DSR 应答不足其四分之一。
-pub(super) const MAX_PENDING_PTY_WRITES: usize = 256;
+/// 与 VT 引擎应答缓冲的源头封顶共用同一个常量（见
+/// [`crate::terminal::pty::MAX_PENDING_VT_RESPONSES`]）。
+pub(super) const MAX_PENDING_PTY_WRITES: usize = crate::terminal::pty::MAX_PENDING_VT_RESPONSES;
 
 /// 丢弃超量的 VT 应答：队列超出上限时丢最旧，并把丢弃条数记入限频闸门。
 ///
