@@ -86,6 +86,7 @@ pub(crate) fn key_for_android_keycode(key_code: i32) -> Option<key::Key> {
         74 => key::Key::Semicolon,
         75 => key::Key::Quote, // KEYCODE_APOSTROPHE
         76 => key::Key::Slash,
+        81 => key::Key::Equal, // KEYCODE_PLUS：加号键，文本由调用方传入
         82 => key::Key::ContextMenu, // KEYCODE_MENU：上下文菜单键
         // KEYCODE_MEDIA_PLAY：单键播放；KEYCODE_MEDIA_PLAY_PAUSE：播放/暂停；
         // KEYCODE_MEDIA_PAUSE：同上。编码器无独立键位，一律映射到 MediaPlayPause。
@@ -179,6 +180,7 @@ mod tests {
         // 二者对调会让退格变成前删。
         assert_eq!(key_for_android_keycode(67), Some(key::Key::Backspace));
         assert_eq!(key_for_android_keycode(112), Some(key::Key::Delete));
+        assert_eq!(key_for_android_keycode(81), Some(key::Key::Equal));
     }
 
     /// Pause/Break 必须到达上游编码器：未映射时该键退回按键文本（为空），

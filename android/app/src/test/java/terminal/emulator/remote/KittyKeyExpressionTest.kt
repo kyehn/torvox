@@ -93,6 +93,19 @@ class KittyKeyExpressionTest {
     }
 
     @Test
+    fun `keypad names and plus map to their Android keys`() {
+        assertEquals(KeyEvent.KEYCODE_NUMPAD_0, parseKittyKey("kp_0").keyCode)
+        assertEquals(KeyEvent.KEYCODE_NUMPAD_9, parseKittyKey("kp_9").keyCode)
+        assertEquals(KeyEvent.KEYCODE_NUMPAD_ENTER, parseKittyKey("kp_enter").keyCode)
+        assertEquals(KeyEvent.KEYCODE_NUMPAD_ADD, parseKittyKey("kp_add").keyCode)
+        assertEquals(KeyEvent.KEYCODE_NUMPAD_DOT, parseKittyKey("kp_decimal").keyCode)
+        val plus = parseKittyKey("plus")
+        assertEquals(KeyEvent.KEYCODE_PLUS, plus.keyCode)
+        assertEquals('+'.code, plus.unicodeChar)
+        assertEquals('+'.code, plus.unshiftedChar)
+    }
+
+    @Test
     fun `space is a character key`() {
         val stroke = parseKittyKey("space")
 

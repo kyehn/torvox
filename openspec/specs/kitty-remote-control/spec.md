@@ -122,8 +122,6 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 由 `
 
 写入/控制命令 MUST 支持：`focus-window`／`focus-tab`、`close-window`／`close-tab`、`send-text`、`send-key`、`scroll-window`、`signal-child`、`launch`／`new-window` 的 `args`、`cwd`、`env`、`window_title`、`tab_title`、`keep_focus` 与 `wait_for_child_to_exit` 字段。
 
-`send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 报错。
-
 `launch` 的响应 MUST 把新窗口 id 放在 `data`；`wait_for_child_to_exit` 时 `data` MUST 是退出码字符串，信号致死 MUST 按本应用惯例报 128+信号值。
 
 #### Scenario: 子进程被信号杀死
@@ -140,6 +138,20 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 由 `
 
 - **WHEN** 客户端请求 `send-key` 且 `match` 为 `id:<窗口 id>`
 - **THEN** 只有该会话的 PTY 收到按键编码
+
+### Requirement: send-key 与 signal-child
+
+`send-key` MUST 把 kitty 按键表达式映射到既有键编码路径；支持单字符、`plus`、`space`、功能键与 `kp_*` 数字小键盘键名，未知表达式 MUST 报错。`signal-child` MUST 把信号送到会话的前台进程组（与 kitty 一致；无前台作业退回 shell 组，绝不发给应用自身）；未知信号名 MUST 报错。
+
+#### Scenario: 发送按键
+
+- **WHEN** 客户端请求 `send-key` 且 `keys` 为 `["ctrl+a"]`
+- **THEN** 目标会话的 PTY 收到该按键编码的字节
+
+#### Scenario: 未知按键表达式
+
+- **WHEN** `keys` 含无法解析的表达式
+- **THEN** 响应为 `ok=false`，MUST NOT 静默丢弃该按键
 
 ### Requirement: 多目标写入命令全部尝试后汇总失败
 
@@ -176,16 +188,6 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 由 `
 
 - **WHEN** 客户端请求 `amount` 为 `[2, "p"]` 且会话视口为 24 行
 - **THEN** 视口向下滚动 48 行
-
-#### Scenario: 发送按键
-
-- **WHEN** 客户端请求 `send-key` 且 `keys` 为 `["ctrl+a"]`
-- **THEN** 目标会话的 PTY 收到该按键编码的字节
-
-#### Scenario: 未知按键表达式
-
-- **WHEN** `keys` 含无法解析的表达式
-- **THEN** 响应为 `ok=false`，MUST NOT 静默丢弃该按键
 
 ### Requirement: launch 的路径与环境
 

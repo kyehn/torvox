@@ -46,6 +46,7 @@ private fun resolveKey(keyName: String, modifiers: Int, expression: String): Kit
     if (keyName.length == 1) return characterStroke(keyName[0], modifiers)
     val normalized = keyName.lowercase().replace("_", "").replace("-", "")
     if (normalized == "space") return characterStroke(' ', modifiers)
+    if (normalized == "plus") return characterStroke('+', modifiers)
     val keyCode =
         NAMED_KEYS[normalized] ?: throw KittyRemoteException("不支持的键名 '$keyName': $expression")
     return KittyKeyStroke(keyCode = keyCode, unicodeChar = 0, unshiftedChar = 0, modifiers = modifiers)
@@ -96,6 +97,7 @@ private const val SHIFTED_DIGITS = ")!@#$%^&*("
 private val PUNCTUATION: Map<Char, Pair<Int, Char>> =
     mapOf(
         ' ' to (KeyEvent.KEYCODE_SPACE to ' '),
+        '+' to (KeyEvent.KEYCODE_PLUS to '+'),
         '-' to (KeyEvent.KEYCODE_MINUS to '_'),
         '=' to (KeyEvent.KEYCODE_EQUALS to '+'),
         '[' to (KeyEvent.KEYCODE_LEFT_BRACKET to '{'),
@@ -141,4 +143,17 @@ private val NAMED_KEYS: Map<String, Int> =
         for (index in 1..12) {
             put("f$index", KeyEvent.KEYCODE_F1 + index - 1)
         }
+        // kitty 的数字小键盘键名：Android 有对应键码，原生键映射把它们编码为
+        // 上游 Numpad* 逻辑键（小键盘模式关闭时与普通数字/运算符同义）。
+        for (index in 0..9) {
+            put("kp$index", KeyEvent.KEYCODE_NUMPAD_0 + index)
+        }
+        put("kpdecimal", KeyEvent.KEYCODE_NUMPAD_DOT)
+        put("kpdivide", KeyEvent.KEYCODE_NUMPAD_DIVIDE)
+        put("kpmultiply", KeyEvent.KEYCODE_NUMPAD_MULTIPLY)
+        put("kpsubtract", KeyEvent.KEYCODE_NUMPAD_SUBTRACT)
+        put("kpadd", KeyEvent.KEYCODE_NUMPAD_ADD)
+        put("kpenter", KeyEvent.KEYCODE_NUMPAD_ENTER)
+        put("kpequal", KeyEvent.KEYCODE_NUMPAD_EQUALS)
+        put("kpseparator", KeyEvent.KEYCODE_NUMPAD_COMMA)
     }
