@@ -122,12 +122,33 @@ impl Renderer {
                 depth_stencil_attachment: None,
                 ..Default::default()
             });
+            // 与生产帧同序：负层图像先于文字，其余后于文字（共用 `draw_kgp_range`）。
+            let under_text = kgp_instances
+                .iter()
+                .take_while(|instance| instance.layer < 0.0)
+                .count() as u32;
+            let over_text = under_text..kgp_instances.len() as u32;
+            let kgp_draw = match (&self.kgp_pipeline, &self.kgp_bind_group) {
+                (Some(pipeline), Some(bind_group)) => Some((pipeline, bind_group)),
+                _ => None,
+            };
             let width_float = frame_width as f32;
             let height_float = frame_height as f32;
-            rp.set_pipeline(pipeline);
             rp.set_viewport(0.0, 0.0, width_float, height_float, 0.0, 1.0);
             rp.set_scissor_rect(0, 0, frame_width, frame_height);
+            if let Some((kgp_pipeline, kgp_bind_group)) = kgp_draw {
+                super::frame::draw_kgp_range(
+                    &mut rp,
+                    kgp_pipeline,
+                    kgp_bind_group,
+                    &self.quad_vertex_buffer,
+                    self.kgp_instance_buffer.as_ref(),
+                    0..under_text,
+                );
+            }
             if let Some(bind_group) = &self.cell_bind_group {
+                // 负层图像刚用过 KGP 管线：单元绘制前必须切回。
+                rp.set_pipeline(pipeline);
                 rp.set_bind_group(0, bind_group, &[]);
                 if !instances.is_empty() {
                     rp.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
@@ -137,18 +158,17 @@ impl Renderer {
                     rp.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
                 }
             }
-            // Kitty 叠加层：与生产路径同一套管线与绑定组，回读才能断言图像像素。
-            if !kgp_instances.is_empty()
-                && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
-                    (&self.kgp_pipeline, &self.kgp_bind_group)
-            {
-                rp.set_pipeline(kgp_pipeline);
-                rp.set_bind_group(0, kgp_bind_group, &[]);
-                rp.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
-                if let Some(ref ib) = self.kgp_instance_buffer {
-                    rp.set_vertex_buffer(1, ib.slice(..));
-                    rp.draw(0..QUAD_VERTEX_COUNT, 0..kgp_instances.len() as u32);
-                }
+            // Kitty 叠加层：与生产路径同一套管线、绑定组与绘制顺序，
+            // 回读才能断言图像像素与层叠关系。
+            if let Some((kgp_pipeline, kgp_bind_group)) = kgp_draw {
+                super::frame::draw_kgp_range(
+                    &mut rp,
+                    kgp_pipeline,
+                    kgp_bind_group,
+                    &self.quad_vertex_buffer,
+                    self.kgp_instance_buffer.as_ref(),
+                    over_text,
+                );
             }
         }
 

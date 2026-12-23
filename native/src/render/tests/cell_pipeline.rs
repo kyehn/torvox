@@ -965,6 +965,104 @@ fn kitty_frame(
     }
 }
 
+/// Kitty 图像的层叠次序必须生效：负层画在文字之下，层 0 画在文字之上。
+///
+/// 判别力：同一幅不透明红色图像盖住整个单元时，层 0 会把 'A' 完全盖掉
+/// （单元内处处是图像色）；负层则先画图像、再画 'A'，必须留下非图像色的墨迹像素，
+/// 且图像本身仍可见。
+#[test]
+fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    // 图集尺寸与测试上下文创建的纹理一致（256x256）。
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    font_pipeline.rasterize_ascii();
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    let text = build_single_cell_instance('A', cell_width, cell_height, &mut font_pipeline);
+    let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    context.upload_atlas(
+        font_pipeline.atlas_bitmap(),
+        atlas_width,
+        atlas_height,
+        None,
+    );
+
+    fn render_with_layer(
+        context: &mut crate::render::Renderer,
+        text: &[crate::render::CellInstance],
+        layer: i32,
+        cell_width: f32,
+        cell_height: f32,
+    ) -> Vec<u8> {
+        let mut image = kitty_frame(
+            0,
+            1,
+            1,
+            cell_width as u32,
+            cell_height as u32,
+            [255, 0, 0, 255],
+        );
+        image.layer = layer;
+        let images = [image];
+        let (atlas, atlas_width, atlas_height, _entries, instances) =
+            crate::render::kitty::pack_and_build(
+                &images,
+                cell_width,
+                cell_height,
+                context.max_texture_side(),
+            )
+            .expect("atlas");
+        assert!(
+            context.set_kgp_atlas(&atlas, atlas_width, atlas_height),
+            "图集必须装载成功"
+        );
+        context
+            .render_to_buffer(text, &instances)
+            .expect("readback")
+    }
+
+    let over_text = render_with_layer(&mut context, &text, 0, cell_width, cell_height);
+    let under_text = render_with_layer(&mut context, &text, -1, cell_width, cell_height);
+    let width = cell_width as u32;
+    let height = cell_height as u32;
+    let sample = |frame: &[u8], x: u32, y: u32| -> [u8; 4] {
+        let index = ((y * 50 + x) * 4) as usize;
+        [
+            frame[index],
+            frame[index + 1],
+            frame[index + 2],
+            frame[index + 3],
+        ]
+    };
+
+    // 层 0 的图像盖住整格：处处都是图像色（取一个角作参照，与像素格式无关）。
+    let image_color = sample(&over_text, 0, 0);
+    for y in 0..height {
+        for x in 0..width {
+            assert_eq!(
+                sample(&over_text, x, y),
+                image_color,
+                "层 0 的图像必须盖住文字 ({x},{y})"
+            );
+        }
+    }
+    let mut ink_pixels = 0;
+    let mut image_pixels = 0;
+    for y in 0..height {
+        for x in 0..width {
+            if sample(&under_text, x, y) == image_color {
+                image_pixels += 1;
+            } else {
+                ink_pixels += 1;
+            }
+        }
+    }
+    assert!(ink_pixels > 0, "负层图像先画，文字墨迹必须留在其上");
+    assert!(image_pixels > 0, "图像本身仍必须可见");
+}
+
 /// 图集里的相邻条目不得互相串色。
 ///
 /// 多幅图像并排写进同一张图集，采样器却是双线性：纹素坐标一旦越过条目边界，

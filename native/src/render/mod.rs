@@ -207,8 +207,9 @@ pub struct KittyGraphicsInstance {
     pub atlas_region: [f32; 2],
     /// 放置的整体透明度。
     pub alpha: f32,
-    /// 填充字段：着色器不读；把实例步长凑成 40 字节（8 的倍数，36 → 40）。
-    _padding: f32,
+    /// 层叠次序（kitty z-index），CPU 侧决定绘制顺序，着色器不读：它同时是填充
+    /// 字段，把实例步长凑成 40 字节（8 的倍数，36 → 40）。负值画在文字之下。
+    pub layer: f32,
 }
 
 impl KittyGraphicsInstance {
@@ -227,8 +228,15 @@ impl KittyGraphicsInstance {
             atlas_offset,
             atlas_region,
             alpha,
-            _padding: 0.0,
+            layer: 0.0,
         }
+    }
+
+    /// 带上层叠次序（见 [`Self::layer`]）。
+    #[must_use]
+    pub fn with_layer(mut self, layer: i32) -> Self {
+        self.layer = layer as f32;
+        self
     }
 
     /// 顶点属性布局：5 个属性槽，与 `kitty.wgsl` 的输入一一对应。

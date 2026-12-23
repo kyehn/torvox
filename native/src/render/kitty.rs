@@ -362,19 +362,23 @@ pub(crate) fn build_kitty_instances(
             ];
             // UV 区域取条目自身的尺寸：它就是打包时写入图集的源子矩形尺寸，
             // 与图集里的像素严格对应（重算钳制会与打包口径分叉的风险仍在）。
-            Some(KittyGraphicsInstance::new(
-                quad_origin,
-                [frame.pixel_width as f32, frame.pixel_height as f32],
-                [
-                    entry.atlas_x as f32 / atlas_width_float,
-                    entry.atlas_y as f32 / atlas_height_float,
-                ],
-                [
-                    entry.width as f32 / atlas_width_float,
-                    entry.height as f32 / atlas_height_float,
-                ],
-                1.0,
-            ))
+            Some(
+                KittyGraphicsInstance::new(
+                    quad_origin,
+                    [frame.pixel_width as f32, frame.pixel_height as f32],
+                    [
+                        entry.atlas_x as f32 / atlas_width_float,
+                        entry.atlas_y as f32 / atlas_height_float,
+                    ],
+                    [
+                        entry.width as f32 / atlas_width_float,
+                        entry.height as f32 / atlas_height_float,
+                    ],
+                    1.0,
+                )
+                // 层叠次序随实例带到绘制侧：放置列表已按层升序，负层是前缀。
+                .with_layer(frame.layer),
+            )
         })
         .collect()
 }
@@ -514,6 +518,19 @@ mod tests {
         assert_eq!(instances[0].atlas_offset, [0.0, 0.0]);
         assert_eq!(instances[0].atlas_region, [1.0, 1.0]);
         assert_eq!(atlas.len(), 4);
+    }
+
+    /// 层叠次序必须随实例带到绘制侧：上游放置列表按层升序，负层是前缀。
+    #[test]
+    fn placement_layers_are_carried_into_instances_in_order() {
+        let mut under = test_frame();
+        under.layer = -1;
+        let over = test_frame();
+        let (_, _, _, _, instances) =
+            pack_and_build(&[under, over], 8.0, 8.0, TEST_MAX_SIDE).expect("atlas");
+        assert_eq!(instances.len(), 2);
+        assert!(instances[0].layer < 0.0, "负层实例必须排在前面");
+        assert_eq!(instances[1].layer, 0.0);
     }
 
     #[test]

@@ -16,6 +16,30 @@ use crate::slow_log::CountedLogThrottle;
 static SLOW_RENDER_PHASE_THROTTLE: CountedLogThrottle = CountedLogThrottle::new();
 /// 单元构建慢帧诊断的限频闸门（与渲染分段各自限频）。
 static SLOW_CELL_BUILD_THROTTLE: CountedLogThrottle = CountedLogThrottle::new();
+/// 绘制一段 Kitty 图集实例。
+///
+/// 生产帧与回读脚手架共用：文字之下的负层与文字之上的其余层只是区间不同，
+/// 分成两份实现时绘制顺序（尤其是负层必须先于文字）会在其中一条路径里悄悄丢失。
+pub(super) fn draw_kgp_range(
+    render_pass: &mut wgpu::RenderPass<'_>,
+    pipeline: &wgpu::RenderPipeline,
+    bind_group: &wgpu::BindGroup,
+    quad_vertex_buffer: &wgpu::Buffer,
+    kgp_instance_buffer: Option<&wgpu::Buffer>,
+    range: std::ops::Range<u32>,
+) {
+    if range.is_empty() {
+        return;
+    }
+    render_pass.set_pipeline(pipeline);
+    render_pass.set_bind_group(0, bind_group, &[]);
+    render_pass.set_vertex_buffer(0, quad_vertex_buffer.slice(..));
+    if let Some(instance_buffer) = kgp_instance_buffer {
+        render_pass.set_vertex_buffer(1, instance_buffer.slice(..));
+    }
+    render_pass.draw(0..QUAD_VERTEX_COUNT, range);
+}
+
 /// 单颜色附件：整帧写入 `load` 指定的内容后保留。
 pub(super) fn store_attachment(
     view: &wgpu::TextureView,
@@ -264,6 +288,12 @@ impl Renderer {
 
         // ── 叠加与部分路径状态（必须早于实例上传：脏带清除实例会拼进上传缓冲） ──
         let kgp_present = !kgp_instances.is_empty();
+        // kitty 图像按 z-index 分层：上游放置列表已按层升序，故负层实例恰是前缀。
+        // 负层画在文字之下，其余画在文字之上。
+        let under_text = kgp_instances
+            .iter()
+            .take_while(|instance| instance.layer < 0.0)
+            .count() as u32;
         // 滚动一致性（scroll-residual）：viewport_scroll_px 只平移当帧新
         // 绘几何，累加器的旧像素不会移动；脏带部分路径以 Load 叠在新内容
         // 上，旧偏移位置与屏幕边缘条带残留旧像素（用户主诉滚动底部残留/
@@ -273,13 +303,16 @@ impl Renderer {
             self.viewport_scroll_px,
             self.last_drawn_viewport_scroll_px,
         );
-        let partial = Self::should_render_partial_frame(
-            accumulator_view.is_some(),
-            self.frame_invalidated,
-            dirty_bands.len(),
-            kgp_overlay_dirty,
-            scroll_active,
-        );
+        // 有文字之下的图像时不做部分帧：脏带路径先提交全部清除段、再逐带画单元，
+        // 负层图像必须夹在两者之间才正确；全量帧的顺序由下面单点保证。
+        let partial = under_text == 0
+            && Self::should_render_partial_frame(
+                accumulator_view.is_some(),
+                self.frame_invalidated,
+                dirty_bands.len(),
+                kgp_overlay_dirty,
+                scroll_active,
+            );
         // 脏带清除实例（仅部分帧）：空单元只在有光标时收缩为光标标记，格内其余
         // 区域不被本帧覆盖，故 LoadOp::Load 上的脏带重绘会留下陈旧像素——最明显的
         // 是永不消失的旧光标块（模拟器实证：色块累积在此前每个光标列上）。单元着色
@@ -382,6 +415,22 @@ impl Renderer {
         );
         render_pass.set_scissor_rect(0, 0, config_width, config_height);
 
+        // Kitty 负层图像：画在文字之下，必须先于单元绘制（部分帧在 negative 层存在时
+        // 已被上面的判定排除）。
+        if under_text > 0
+            && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
+                (&self.kgp_pipeline, &self.kgp_bind_group)
+        {
+            draw_kgp_range(
+                &mut render_pass,
+                kgp_pipeline,
+                kgp_bind_group,
+                &self.quad_vertex_buffer,
+                self.kgp_instance_buffer.as_ref(),
+                0..under_text,
+            );
+        }
+
         // 单元：只画脏带或全画。
         {
             if let Some(bind_group) = &self.cell_bind_group {
@@ -421,12 +470,8 @@ impl Renderer {
             && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
                 (&self.kgp_pipeline, &self.kgp_bind_group)
         {
-            render_pass.set_pipeline(kgp_pipeline);
-            render_pass.set_bind_group(0, kgp_bind_group, &[]);
-            render_pass.set_vertex_buffer(0, self.quad_vertex_buffer.slice(..));
-            if let Some(ref ib) = self.kgp_instance_buffer {
-                render_pass.set_vertex_buffer(1, ib.slice(..));
-            }
+            // 负层已先于文字画过，这里只剩文字之上（或层 0）的实例。
+            let over_text = under_text..kgp_instances.len() as u32;
             if partial {
                 for band in dirty_bands {
                     if !Self::kgp_touched_by_band(kgp_instances, band, plan.cell_height_px) {
@@ -442,11 +487,25 @@ impl Renderer {
                         continue;
                     }
                     render_pass.set_scissor_rect(0, top, config_width, bottom - top);
-                    render_pass.draw(0..QUAD_VERTEX_COUNT, 0..kgp_instances.len() as u32);
+                    draw_kgp_range(
+                        &mut render_pass,
+                        kgp_pipeline,
+                        kgp_bind_group,
+                        &self.quad_vertex_buffer,
+                        self.kgp_instance_buffer.as_ref(),
+                        over_text.clone(),
+                    );
                 }
                 render_pass.set_scissor_rect(0, 0, config_width, config_height);
             } else {
-                render_pass.draw(0..QUAD_VERTEX_COUNT, 0..kgp_instances.len() as u32);
+                draw_kgp_range(
+                    &mut render_pass,
+                    kgp_pipeline,
+                    kgp_bind_group,
+                    &self.quad_vertex_buffer,
+                    self.kgp_instance_buffer.as_ref(),
+                    over_text,
+                );
             }
         }
 
