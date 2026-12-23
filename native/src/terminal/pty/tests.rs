@@ -528,6 +528,7 @@ fn reserved_extra_env_is_rejected_before_spawn() {
         "PWD",
         "ENV",
         "PROMPT_COMMAND",
+        "BASH_ENV",
         "ANDROID_ROOT",
         "TERMUX_VERSION",
     ] {

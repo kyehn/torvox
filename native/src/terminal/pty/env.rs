@@ -143,7 +143,10 @@ pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
             || key == "ENV"
             // shell-env 明禁：PROMPT_COMMAND 会被 bash 当命令执行，
             // 一个远程控制请求就能借它注入任意命令。
-            || key == "PROMPT_COMMAND";
+            || key == "PROMPT_COMMAND"
+            // BASH_ENV 是 ENV 的 bash 等价物：非交互 bash（每个脚本、每次
+            // `bash -c`）启动时都会 source 它指向的文件，注入即任意命令执行。
+            || key == "BASH_ENV";
         if reserved {
             log::error!("extra env var {key:?} is reserved by the terminal");
             return Err(PtyError::ReservedEnvVar(key.clone()));
