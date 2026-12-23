@@ -51,4 +51,15 @@ class SettingsWriteQueueTest {
 
         assertTrue("失败的任务之后队列必须继续消费", laterDone.await(5, TimeUnit.SECONDS))
     }
+
+    /** 任务自身的取消同样不得连坐：否则此后所有设置变更都静默不落盘。 */
+    @Test
+    fun `a cancelled change does not close the queue`() {
+        val laterDone = CountDownLatch(1)
+        val queue = SettingsWriteQueue()
+        queue.submit { throw kotlinx.coroutines.CancellationException("task cancelled") }
+        queue.submit { laterDone.countDown() }
+
+        assertTrue("被取消的任务之后队列必须继续消费", laterDone.await(5, TimeUnit.SECONDS))
+    }
 }

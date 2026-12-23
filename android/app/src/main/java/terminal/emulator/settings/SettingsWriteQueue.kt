@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.TerminalDispatchers
@@ -43,7 +45,10 @@ constructor() {
                     try {
                         change()
                     } catch (error: CancellationException) {
-                        throw error
+                        // 任务自身的取消（如内层超时）不得带走队列：那样后续设置全都静默
+                        // 不落盘。只有消费者真的被取消时才退出。
+                        currentCoroutineContext().ensureActive()
+                        LogUtil.warn(TAG, "设置变更被取消，已跳过", error)
                     } catch (error: Exception) {
                         LogUtil.error(TAG, "设置变更执行失败，已跳过", error)
                     }
