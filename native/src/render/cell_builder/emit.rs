@@ -339,7 +339,11 @@ pub(super) fn append_row_instances(
             .filter(|glyphs| glyphs.len() == 1)
             .and_then(|glyphs| glyphs.first())
             .and_then(|glyph| {
-                font_pipeline.glyph_information_for_glyph(glyph.font_id, glyph.glyph_id, character)
+                font_pipeline.glyph_information_for_glyph(
+                    glyph.font_id,
+                    glyph.glyph_id,
+                    glyph.character.unwrap_or(character),
+                )
             });
         let has_merged_glyph = merged_cluster_glyph.is_some();
         // 走查表备忘：逐单元的 LRU 查表是发射段的主要成本（实测 ASCII 10ns、
@@ -409,10 +413,12 @@ pub(super) fn append_row_instances(
                 && glyphs.len() > 1
             {
                 for glyph in &glyphs[1..] {
+                    // 每个字形用它自己的源字符；拿不到时给 NUL（未知），绝不用簇的
+                    // 基础字符冒充——否则 ZWJ 序列的第二个 emoji 会被第一个顶替入缓存。
                     if let Some(info) = font_pipeline.glyph_information_for_glyph(
                         glyph.font_id,
                         glyph.glyph_id,
-                        character,
+                        glyph.character.unwrap_or('\0'),
                     ) {
                         let shaped_origin = [
                             quad_origin[0] + glyph.x_offset,

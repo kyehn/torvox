@@ -277,6 +277,10 @@ impl GlyphDraw {
 #[derive(Debug, Clone, PartialEq)]
 /// 整形后的单个字形：推进量与位图偏移。
 pub struct ShapedGlyphInfo {
+    /// 该字形对应的簇内字符：连接符（ZWJ/ZWNJ、变体选择符）不占字形位，按字形
+    /// 顺序取第 n 个可见字符。无法确定时为 `None`，调用方不得拿簇的基础字符冒充
+    /// （COLR v1 平台光栅按码位请求，冒充会把第二个 emoji 画成第一个）。
+    pub character: Option<char>,
     /// 字体内的字形号。
     pub glyph_id: u16,
     /// 字体库中的字体 id。

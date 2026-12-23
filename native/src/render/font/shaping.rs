@@ -44,6 +44,18 @@ fn emoji_presentation_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     ranges
 }
 
+/// 不占字形位的连接符与变体选择符：ZWJ/ZWNJ、VS15/VS16。
+fn is_glyph_joiner(character: char) -> bool {
+    matches!(character, '\u{200C}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}')
+}
+
+/// 一个簇的可见字符（连接符不占字形位），供逐字形归属源字符。
+fn cluster_visible_characters(cluster: &str) -> impl Iterator<Item = char> + '_ {
+    cluster
+        .chars()
+        .filter(|character| !is_glyph_joiner(*character))
+}
+
 /// cosmic-text Metrics 的行高倍数。
 const DEFAULT_LINE_HEIGHT_RATIO: f32 = 1.2;
 
@@ -198,21 +210,36 @@ impl FontPipeline {
         }
         buffer.shape_until_scroll(&mut self.font_system, false);
 
-        let result: Arc<[ShapedGlyphInfo]> = buffer
-            .layout_runs()
-            .flat_map(|run| run.glyphs.iter())
-            .map(|glyph| ShapedGlyphInfo {
-                glyph_id: glyph.glyph_id,
-                font_id: glyph.font_id,
-                pen_x: glyph.x,
-                advance_width: glyph.w,
-                // 上游 offset 以字号为单位，物理位置为 `x + font_size * x_offset`；
-                // 下游直接加到物理像素原点，故在此一次性换算。
-                x_offset: glyph.x + glyph.x_offset * glyph.font_size,
-                // 上游物理坐标为 `y - font_size * y_offset`。
-                y_offset: -glyph.y_offset * glyph.font_size,
-            })
-            .collect();
+        let mut result: Vec<ShapedGlyphInfo> = Vec::new();
+        for run in buffer.layout_runs() {
+            let mut cluster_range: Option<(usize, usize)> = None;
+            let mut visible_characters: Vec<char> = Vec::new();
+            let mut index_in_cluster = 0usize;
+            for glyph in run.glyphs.iter() {
+                if cluster_range != Some((glyph.start, glyph.end)) {
+                    cluster_range = Some((glyph.start, glyph.end));
+                    visible_characters =
+                        cluster_visible_characters(text.get(glyph.start..glyph.end).unwrap_or(""))
+                            .collect();
+                    index_in_cluster = 0;
+                }
+                let character = visible_characters.get(index_in_cluster).copied();
+                index_in_cluster += 1;
+                result.push(ShapedGlyphInfo {
+                    character,
+                    glyph_id: glyph.glyph_id,
+                    font_id: glyph.font_id,
+                    pen_x: glyph.x,
+                    advance_width: glyph.w,
+                    // 上游 offset 以字号为单位，物理位置为 `x + font_size * x_offset`；
+                    // 下游直接加到物理像素原点，故在此一次性换算。
+                    x_offset: glyph.x + glyph.x_offset * glyph.font_size,
+                    // 上游物理坐标为 `y - font_size * y_offset`。
+                    y_offset: -glyph.y_offset * glyph.font_size,
+                });
+            }
+        }
+        let result: Arc<[ShapedGlyphInfo]> = result.into();
 
         self.shaping_buffer = Some(buffer);
         self.caches.shape_cache.put(shape_key, Arc::clone(&result));
@@ -288,6 +315,23 @@ mod tests {
         assert_eq!(glyphs, cached, "cluster shape must come from cache");
     }
 
+    /// 连接符不占字形位：ZWJ 序列的第二个字形归属第二个 emoji，而不是基础字符。
+    #[test]
+    fn cluster_characters_skip_joiners() {
+        assert_eq!(
+            cluster_visible_characters("👩\u{200D}💻").collect::<Vec<_>>(),
+            vec!['👩', '💻']
+        );
+        assert_eq!(
+            cluster_visible_characters("\u{2764}\u{FE0F}").collect::<Vec<_>>(),
+            vec!['\u{2764}']
+        );
+        assert_eq!(
+            cluster_visible_characters("e\u{301}").collect::<Vec<_>>(),
+            vec!['e', '\u{301}']
+        );
+    }
+
     /// 多字形簇的后续字形带累计水平位置；叠加层只加字面偏移会全部叠回起点。
     #[test]
     fn multi_glyph_cluster_preserves_advance_position() {
@@ -303,6 +347,11 @@ mod tests {
             "后续字形必须落在首字形推进之后，实际 x_offset={} w={}",
             glyphs[1].x_offset,
             glyphs[0].advance_width
+        );
+        assert_eq!(
+            glyphs[1].character,
+            Some('👩'),
+            "第二个字形必须归属簇内第二个可见字符，而不是缺省成基础字符的 NUL"
         );
     }
 
