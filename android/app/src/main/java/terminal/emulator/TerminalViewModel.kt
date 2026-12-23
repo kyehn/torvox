@@ -36,6 +36,7 @@ import terminal.emulator.remote.KittyBracketedPaste
 import terminal.emulator.remote.KittyCommandDispatcher
 import terminal.emulator.remote.KittyForegroundProcess
 import terminal.emulator.remote.KittyLaunchOutcome
+import terminal.emulator.remote.KittyProtocol
 import terminal.emulator.remote.KittyRemoteException
 import terminal.emulator.remote.KittyRemoteHost
 import terminal.emulator.remote.KittyRemoteServer
@@ -1584,12 +1585,16 @@ constructor(
                 // 选区只属于活动会话：切走即清空（DESIGN 会话列表），后台会话没有选区可读，
                 // 不能把活动会话的选区当成目标会话的内容返回。
                 "selection" ->
-                    if (target == runtime.state.value.activeSessionId) {
-                        // 与复制/分享共用同一解析：后台提取尚未落地时按需同步提取，
-                        // 不让远程客户端把「刚选完、文本还没回来」当成空选区。
-                        selectionTextForAction()
-                    } else {
+                    if (target != runtime.state.value.activeSessionId) {
                         ""
+                    } else {
+                        // 不复用缓存：选区不变时终端内容也会变，远程查询要的是此刻的真实值。
+                        val selected = selectionManager.freshSelectionText()
+                        // 与响应上限同口径：超限明确报错，不静默截断。
+                        if (selected.toByteArray(Charsets.UTF_8).size > KittyProtocol.MAX_FRAME_BYTES) {
+                            throw KittyRemoteException("get-text selection 超过大小上限")
+                        }
+                        selected
                     }
 
                 "alternate" ->

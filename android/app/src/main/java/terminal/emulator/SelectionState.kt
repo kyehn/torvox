@@ -15,6 +15,8 @@ data class SelectionState(
     val start: SelectionAnchor? = null,
     val end: SelectionAnchor? = null,
     val selectedText: String = "",
+    /** 选区所属会话 id（0 = 未知）：远程读取与切换会话据此拒绝陈旧选区。 */
+    val sessionId: Long = 0L,
     /**
      * 仅粘贴选区：长按落在空白单元格（空行、空白格、行尾之后的列）。
      *

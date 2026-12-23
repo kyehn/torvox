@@ -60,6 +60,7 @@ internal class SelectionManager(
                     end = anchor,
                     pasteOnly = pasteOnly,
                     menuDismissed = false,
+                    sessionId = runtime.state.value.activeSessionId,
                 ),
             )
         }
@@ -247,6 +248,18 @@ internal class SelectionManager(
         return selection.selectedText.ifEmpty { extractSelectedText(selection) }
     }
 
+    /**
+     * 远程查询用的选区文本：不信任缓存。
+     *
+     * 选区不变时终端内容也会变（新输出、滚动、重排），缓存文本可能已不是当前选区的
+     * 内容；查询方要的是此刻的真实值，故总是重新从原生提取。
+     */
+    fun freshSelectionText(): String {
+        val selection = terminalState.value.selection
+        if (!selection.active) return ""
+        return extractSelectedText(selection)
+    }
+
     /** 选区边界的日志形式：空解析告警必须自带定位信息，否则等于没记。 */
     private fun selectionBoundsForLog(): String {
         val selection = terminalState.value.selection
@@ -426,6 +439,7 @@ internal class SelectionManager(
                 dragging = false,
                 start = SelectionAnchor(row = bounds[0], col = bounds[1]),
                 end = SelectionAnchor(row = bounds[2], col = bounds[3]),
+                sessionId = runtime.state.value.activeSessionId,
             )
         // 文本随后台提取补上：与 endSelection 同一条 CAS 守卫（选区被替换即作废）。
         terminalState.update { it.copy(selection = selectionState) }
@@ -436,7 +450,21 @@ internal class SelectionManager(
     private fun extractSelectedText(selection: SelectionState): String {
         val start = selection.start ?: return ""
         val end = selection.end ?: return ""
-        val bridge = runtime.bridge()
+        // 选区只属于活动会话（切走即清空）：状态尚未清掉而会话已切换时，
+        // 绝不能拿新会话的终端去解析旧选区，否则返回的是不相干的文本。
+        if (selection.sessionId != 0L && selection.sessionId != runtime.state.value.activeSessionId) {
+            LogUtil.warn(
+                "SelectionManager",
+                "extractSelectedText: 选区属于会话 ${selection.sessionId}，不是活动会话；按无选区处理",
+            )
+            return ""
+        }
+        val bridge =
+            if (selection.sessionId != 0L) {
+                runtime.bridgeFor(selection.sessionId)
+            } else {
+                runtime.bridge()
+            }
         if (bridge == null) {
             LogUtil.error("SelectionManager", "extractSelectedText: 无活动会话，选区文本未提取")
             return ""

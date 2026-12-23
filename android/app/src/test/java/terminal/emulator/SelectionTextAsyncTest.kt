@@ -2,6 +2,7 @@ package terminal.emulator
 
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,6 +11,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import terminal.emulator.bridge.Bridge
+import terminal.emulator.runtime.RuntimeState
 import terminal.emulator.runtime.TerminalRuntime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -106,4 +108,52 @@ class SelectionTextAsyncTest {
         }
         assertEquals(fresh, state.value.selection)
     }
+
+    /** 选区绑定所属会话：会话已切走时必须按无选区处理，绝不能用新会话的终端解析旧选区。 */
+    @Test
+    fun `a selection owned by another session is treated as empty`() {
+        val bridge = mockk<Bridge>(relaxed = true)
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.bridge() } returns bridge
+        every { runtime.state } returns MutableStateFlow(RuntimeState(activeSessionId = 9L))
+        val state = MutableStateFlow(TerminalState(selection = ownedSelection(sessionId = 7L)))
+        val manager =
+            SelectionManager(
+                terminalState = state,
+                runtime = runtime,
+                context = mockk(relaxed = true),
+                scope = CoroutineScope(Dispatchers.Unconfined),
+            )
+
+        assertEquals("", manager.freshSelectionText())
+        verify(exactly = 0) { bridge.selectionText(any(), any(), any(), any()) }
+    }
+
+    /** 同一会话时用该会话自己的桥提取，而不是碰巧活动的那个。 */
+    @Test
+    fun `a selection is extracted from its own session bridge`() {
+        val bridge = mockk<Bridge>(relaxed = true)
+        every { bridge.selectionText(any(), any(), any(), any()) } returns "hello"
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.state } returns MutableStateFlow(RuntimeState(activeSessionId = 7L))
+        every { runtime.bridgeFor(7L) } returns bridge
+        val state = MutableStateFlow(TerminalState(selection = ownedSelection(sessionId = 7L)))
+        val manager =
+            SelectionManager(
+                terminalState = state,
+                runtime = runtime,
+                context = mockk(relaxed = true),
+                scope = CoroutineScope(Dispatchers.Unconfined),
+            )
+
+        assertEquals("hello", manager.freshSelectionText())
+        verify { runtime.bridgeFor(7L) }
+    }
+
+    private fun ownedSelection(sessionId: Long): SelectionState = SelectionState(
+        active = true,
+        start = SelectionAnchor(0, 0),
+        end = SelectionAnchor(0, 5),
+        sessionId = sessionId,
+    )
 }
