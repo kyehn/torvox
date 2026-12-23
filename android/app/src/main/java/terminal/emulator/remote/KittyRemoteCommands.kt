@@ -22,7 +22,7 @@ internal data class KittyRequest(
     val noResponse: Boolean,
     /** 发起请求的会话窗口 id（客户端环境里的 `KITTY_WINDOW_ID`）；缺失时为 null。 */
     val kittyWindowId: Long?,
-    /** 客户端的协议版本（`version`）；缺失时为 null。 */
+    /** 客户端上报的 kitty 版本（`version`）；缺失时为 null。 */
     val version: List<Int>? = null,
     /** 异步请求 id（`async`）：非空时响应必须晚于后续请求发出，不得阻塞连接。 */
     val asyncId: String? = null,

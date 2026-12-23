@@ -366,7 +366,8 @@ class KittyConnectionHandlerTest {
         assertFalse(newer.single().ok())
         assertTrue(newer.single().getValue("error").jsonPrimitive.content.contains("版本"))
 
-        // 官方 kitten 0.51.1 的版本必须被接受，否则整个远程控制对它不可用。
+        // 已对齐的 kitty 版本（constants.py 的应用 version 0.51）必须被接受；
+        // 官方 kitten 0.51.1 上报 [0, 51, 1]，第三项补丁号不参与比较。
         val supported = run(frame("""{"cmd":"ls","version":[0,51,1]}"""))
         assertTrue(supported.single().ok())
     }

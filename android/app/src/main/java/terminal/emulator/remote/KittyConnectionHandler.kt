@@ -135,7 +135,7 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
             if (major > SUPPORTED_PROTOCOL_MAJOR ||
                 (major == SUPPORTED_PROTOCOL_MAJOR && minor > SUPPORTED_PROTOCOL_MINOR)
             ) {
-                return "kitty 客户端协议版本 $version 高于本实现支持的 " +
+                return "kitty 客户端版本 $version 高于本实现对齐的 " +
                     "$SUPPORTED_PROTOCOL_MAJOR.$SUPPORTED_PROTOCOL_MINOR"
             }
         }
@@ -177,7 +177,11 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         /** 单连接同时在途异步请求上限，与 kitty 上游一致。 */
         const val MAX_ASYNC_IN_FLIGHT = 32
 
-        /** 与官方 `kitten` 0.51.1 对齐的 RC 协议版本。 */
+        /**
+         * 本实现对齐的 kitty 版本。上游用客户端上报的 `version` 与 `kitty/constants.py`
+         * 的应用版本 `version` 比较 major.minor，客户端更新则拒绝；这里登记为已逐项对照
+         * 上游验证的版本，官方 `kitten` 0.51.1 上报 `[0, 51, 1]` 必须被接受。
+         */
         const val SUPPORTED_PROTOCOL_MAJOR = 0
         const val SUPPORTED_PROTOCOL_MINOR = 51
     }

@@ -26,7 +26,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 请求与响应 MUST 是 DCS 包裹的 JSON（`ESC P @kitty-cmd <JSON> ESC \`）。同一连接 MUST 支持半包、粘包与多请求按序处理。单帧 MUST 有大小上限，超限 MUST 返回错误并结束该连接。
 
-请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。并发连接 MUST 有上限，超限连接 MUST 被关闭且不处理任何请求。连接 MUST 有读空闲上限（60 秒）：期间没有新请求且没有在途异步请求时 MUST 关闭连接并释放连接槽；有在途异步请求时 MUST 继续保留连接等待其应答。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
+请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`；`async`、`stream`、`stream_id` 见「异步与流式请求」（`stream`／`stream_id` 明确拒绝）。并发连接 MUST 有上限，超限连接 MUST 被关闭且不处理任何请求。连接 MUST 有读空闲上限（60 秒）：期间没有新请求且没有在途异步请求时 MUST 关闭连接并释放连接槽；有在途异步请求时 MUST 继续保留连接等待其应答。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
 
 #### Scenario: 半包与会话在一条连接上
 
@@ -55,7 +55,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 异步与流式请求
 
-请求的 `version` 高于本实现支持的协议版本（0.51，与官方 `kitten` 0.51.1 对齐）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
+请求的 `version` 是客户端上报的 kitty 版本。上游以客户端 major.minor 与 kitty `constants.py` 的应用版本 `version` 比较，客户端更新则返回明确错误（补丁号不参与比较）。本实现登记为已逐项对照上游验证的 0.51，客户端 major.minor 高于 0.51 时 MUST 返回明确错误；官方 `kitten` 0.51.1 上报 `[0, 51, 1]` MUST 被接受。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
 
 #### Scenario: 异步请求不阻塞后续请求
 
