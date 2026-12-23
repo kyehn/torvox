@@ -347,9 +347,9 @@ object NativeBridge {
 
     /**
      * 渲染与 new_output 读取合并为单次 JNI 穿越，返回打包的 `Long`：
-     * bit 0..31 为渲染计数，bit 32 为 new_output 标志，bit 33..42 保留（恒 0，
-     * 历史光标行位形），bit 43..52 为视口最后一个有内容的行（0x3FF 表示视口全空），
-     * bit 53 为 surface 已判死，bit 54 为备用屏激活。
+     * bit 0..31 为渲染计数，bit 32 为 new_output 标志，bit 33..42 为本帧光标的视口相对行
+     * （0x3FF 表示光标不可见或落在视口外），bit 43..52 为视口最后一个有内容的行
+     * （0x3FF 表示视口全空），bit 53 为 surface 已判死，bit 54 为备用屏激活。
      * 解码见 `Bridge.renderWithNewOutput`。
      */
     @JvmStatic external fun renderWithNewOutput(sessionId: Long, width: Int, height: Int): Long
@@ -477,13 +477,9 @@ object NativeBridge {
     /**
      * 原生接受的光栅缩放（sp→px 系数）区间 `[min, max]`：原生为唯一真源。
      *
-
      * Kotlin MUST NOT 自带一份副本——它与原生 `setRasterScale` 的守卫一旦漂移，
-
      * 字号上界（`SettingsRepository.fontSizeMaxSp` 以该系数为分母）就会用被原生
-
      * 拒收的系数算出，重新出现「设置条范围与实际可设置范围不一致」。
-
      */
     @JvmStatic external fun getRasterScaleRange(): FloatArray?
 
