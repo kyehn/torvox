@@ -212,6 +212,56 @@ class KittyConnectionHandlerTest {
     }
 
     @Test
+    fun `async requests beyond the in-flight cap are rejected without queuing`() = runBlocking {
+        val gate = CompletableDeferred<KittyLaunchOutcome>()
+        val gatedHost =
+            object : KittyRemoteHost by host {
+                override suspend fun launch(
+                    args: List<String>,
+                    cwd: String?,
+                    env: Map<String, String>,
+                    windowTitle: String?,
+                    tabTitle: String?,
+                    keepFocus: Boolean,
+                    waitForChildExit: Boolean,
+                ): KittyLaunchOutcome = gate.await()
+            }
+        val cap = 32
+        val requests =
+            ByteArrayOutputStream().apply {
+                for (index in 1..(cap + 1)) {
+                    write(frame("""{"cmd":"launch","async":"$index","payload":{"wait_for_child_to_exit":true}}"""))
+                }
+            }.toByteArray()
+        val input = FrameThenBlockInputStream(requests)
+        val output = ByteArrayOutputStream()
+        val serveJob =
+            launch(Dispatchers.Default) {
+                KittyConnectionHandler(KittyCommandDispatcher(gatedHost)).serve(input, output)
+            }
+        try {
+            withTimeout(5_000) { input.waiting.await() }
+            val beforeRelease = decode(output)
+            assertEquals(1, beforeRelease.size)
+            assertFalse(beforeRelease.single().ok())
+            assertTrue(beforeRelease.single().getValue("error").jsonPrimitive.content.contains("上限"))
+
+            gate.complete(KittyLaunchOutcome.Exited(0))
+            withTimeout(5_000) {
+                while (decode(output).size < cap + 1) delay(10)
+            }
+            input.release.complete(Unit)
+            withTimeout(5_000) { serveJob.join() }
+            val responses = decode(output)
+            assertEquals(cap + 1, responses.size)
+            assertEquals(cap, responses.count { it.ok() })
+        } finally {
+            input.release.complete(Unit)
+            serveJob.cancel()
+        }
+    }
+
+    @Test
     fun `client disconnect cancels outstanding async requests and closes the connection`() = runBlocking {
         val entered = CompletableDeferred<Unit>()
         val releaseRead = CompletableDeferred<Unit>()

@@ -13,6 +13,7 @@ import terminal.emulator.runtime.LogUtil
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -32,6 +33,7 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         // （如 launch --wait-for-child-to-exit），socket 与连接槽永不释放。
         val asyncJob = SupervisorJob()
         val asyncScope = CoroutineScope(coroutineContext + asyncJob)
+        val asyncInFlight = AtomicInteger(0)
         try {
             coroutineScope {
                 val writeLock = Mutex()
@@ -47,7 +49,7 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
                         }
                     if (read < 0) return@coroutineScope
                     for (frame in decoder.accept(buffer.copyOf(read))) {
-                        handleFrame(frame, output, writeLock, asyncScope)
+                        handleFrame(frame, output, writeLock, asyncScope, asyncInFlight)
                     }
                     if (decoder.overflow) {
                         writeLock.withLock { writeResponse(output, kittyErrorResponse("请求超过大小上限")) }
@@ -60,7 +62,13 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         }
     }
 
-    private suspend fun handleFrame(frame: ByteArray, output: OutputStream, writeLock: Mutex, scope: CoroutineScope) {
+    private suspend fun handleFrame(
+        frame: ByteArray,
+        output: OutputStream,
+        writeLock: Mutex,
+        scope: CoroutineScope,
+        asyncInFlight: AtomicInteger,
+    ) {
         val request =
             try {
                 parseKittyRequest(frame)
@@ -75,9 +83,23 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         }
         if (request.asyncId != null) {
             // 异步请求立即让出连接：等待子进程退出等长操作在独立协程里完成后再回写。
+            // 在途数量与 kitty 上游一致封顶，避免单连接串行洪泛 async 请求耗尽内存。
+            if (asyncInFlight.incrementAndGet() > MAX_ASYNC_IN_FLIGHT) {
+                asyncInFlight.decrementAndGet()
+                if (!request.noResponse) {
+                    writeLock.withLock {
+                        writeResponse(output, kittyErrorResponse("同时在途的异步请求超过上限 $MAX_ASYNC_IN_FLIGHT"))
+                    }
+                }
+                return
+            }
             scope.launch {
-                val response = withAsyncId(dispatch(request), request.asyncId)
-                if (!request.noResponse) writeLock.withLock { writeResponse(output, response) }
+                try {
+                    val response = withAsyncId(dispatch(request), request.asyncId)
+                    if (!request.noResponse) writeLock.withLock { writeResponse(output, response) }
+                } finally {
+                    asyncInFlight.decrementAndGet()
+                }
             }
             return
         }
@@ -132,6 +154,9 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
     private companion object {
         const val TAG = "KittyRemote"
         const val READ_BUFFER_SIZE = 8192
+
+        /** 单连接同时在途异步请求上限，与 kitty 上游一致。 */
+        const val MAX_ASYNC_IN_FLIGHT = 32
 
         /** 与官方客户端对齐的 RC 协议版本（请求里的 `version` 为 [0, 26, 0]）。 */
         const val SUPPORTED_PROTOCOL_MAJOR = 0
