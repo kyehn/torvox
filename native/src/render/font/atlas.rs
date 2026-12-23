@@ -347,12 +347,21 @@ impl FontPipeline {
             log::warn!("ATLAS_REBUILD: reentrant rebuild skipped");
             return;
         }
-        let entries: Vec<(GlyphKey, GlyphInfo)> = self
+        let mut entries: Vec<(GlyphKey, GlyphInfo)> = self
             .caches
             .glyph_cache
             .iter()
             .map(|(&key, info)| (key, info.clone()))
             .collect();
+        // 按尺寸降序重入：货架式分配器对顺序敏感，大字形先落位能少出碎片。
+        // 旧顺序是 HashMap 迭代序，同一组字形换个顺序重建就可能放不下，
+        // 于是一次「整理」反而丢掉本来常驻的字形。
+        entries.sort_by_key(|(_, info)| {
+            (
+                std::cmp::Reverse(info.height),
+                std::cmp::Reverse(info.width),
+            )
+        });
         self.reset_atlas_storage();
         self.caches.glyph_cache.clear();
         // 重建后逐个字形重新入图集，每次入图都登记脏区：先清掉旧脏区，让脏区正好
