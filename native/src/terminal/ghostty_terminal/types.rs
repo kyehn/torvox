@@ -95,6 +95,12 @@ pub mod cell_flags {
     pub const DOTTED_UNDERLINE: u32 = 13;
     /// 虚线下划线位（第 14 位）。
     pub const DASHED_UNDERLINE: u32 = 14;
+    /// 显式 SGR 58 下划线色位（第 15 位）。
+    ///
+    /// 区分「程序显式指定」与「未指定、沿用前景」：两者颜色可能恰好相等，
+    /// 只按颜色等值判断会把显式指定的颜色在反显/高亮/光标下改成跟随色。
+    /// 着色器不读这一位。
+    pub const UNDERLINE_COLOR_EXPLICIT: u32 = 15;
 }
 
 /// 光标信息：与 `CellData` 一同发送的终端光标状态，供同帧渲染。由 `build_cell_data`

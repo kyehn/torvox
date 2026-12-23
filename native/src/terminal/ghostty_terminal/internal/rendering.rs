@@ -544,6 +544,10 @@ impl super::GhosttyTerminal {
         if style.invisible {
             flags |= 1 << cell_flags::CONCEAL;
         }
+        // 显式 SGR 58 与「未设置、沿用前景」必须可区分：二者颜色可以恰好相等。
+        if style.underline_color != libghostty_vt::style::StyleColor::None {
+            flags |= 1 << cell_flags::UNDERLINE_COLOR_EXPLICIT;
+        }
         flags
     }
 

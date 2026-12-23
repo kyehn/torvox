@@ -120,7 +120,10 @@ pub(super) fn resolve_cell_colors(
     let mut background = cell.background;
     // 未显式设置 SGR 58 时 underline_color 就是单元前景色，须随反显/高亮/光标一起变，
     // 否则反显格的下划线用原前景色画在原背景上，可能完全不可见。
-    let underline_follows_foreground = cell.underline_color == cell.foreground;
+    // 判据是显式位而不是颜色等值：程序把 SGR 58 设成与前景相同的颜色时，
+    // 那是显式选择，不得在反显/高亮/光标下被改成跟随色。
+    let underline_follows_foreground =
+        (cell.flags >> cell_flags::UNDERLINE_COLOR_EXPLICIT) & 1 == 0;
     // SGR 7 反显：交换前景与背景
     // 检查反显属性（新布局中为第 2 位，与旧路径
     // pack_style_flags -> shader 所用的 `cell.reverse` 位位置一致）。

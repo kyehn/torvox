@@ -163,6 +163,25 @@ pub(crate) fn pack_style_flags_sets_expected_bits() {
 }
 
 #[test]
+pub(crate) fn pack_style_flags_marks_an_explicit_underline_color() {
+    // 显式 SGR 58 与「未设置、沿用前景」必须可区分：二者颜色可以恰好相等。
+    let plain = Style::default();
+    assert_eq!(
+        GhosttyTerminal::pack_style_flags(&plain) & (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
+        0
+    );
+    let explicit = Style {
+        underline_color: StyleColor::Palette(1u8.into()),
+        ..Default::default()
+    };
+    assert_ne!(
+        GhosttyTerminal::pack_style_flags(&explicit) & (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
+        0,
+        "显式下划线色必须置位"
+    );
+}
+
+#[test]
 pub(crate) fn pack_style_flags_double_underline_sets_underline_too() {
     // 双下划线必须同时置上普通下划线位，着色器的高亮路径才会
     // 把该单元当作带下划线处理。

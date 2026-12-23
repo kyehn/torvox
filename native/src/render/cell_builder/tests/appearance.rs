@@ -220,7 +220,7 @@ fn underline_color_reaches_instance() {
         'U',
         [1.0, 1.0, 1.0, 1.0],
         [0.0, 0.0, 0.0, 1.0],
-        1 << cell_flags::UNDERLINE,
+        (1 << cell_flags::UNDERLINE) | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
     );
     decorated.underline_color = [1.0, 0.0, 0.0, 1.0];
     let instances = build(&[decorated], CellCursor::default(), &[]);
@@ -896,9 +896,35 @@ fn resolve_explicit_underline_color_survives_reverse_and_faint() {
         'A',
         [1.0, 0.0, 0.0, 1.0],
         [0.0, 0.0, 1.0, 1.0],
-        (1 << cell_flags::REVERSE) | (1 << cell_flags::FAINT),
+        (1 << cell_flags::REVERSE)
+            | (1 << cell_flags::FAINT)
+            | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
     );
     cell.underline_color = [0.0, 1.0, 0.0, 1.0];
     let resolved = resolve_cell_colors(&cell, CellCursor::default(), false, None);
     assert_eq!(resolved.underline_color, [0.0, 1.0, 0.0, 1.0]);
+}
+
+/// 显式 SGR 58 与前景恰好同色时仍不得退化成「跟随前景」。
+///
+/// 判别力：只按颜色等值判断时，反显会把下划线色一起换成交换后的前景色，
+/// 程序显式指定的颜色被静默改写。
+#[test]
+fn resolve_explicit_underline_color_equal_to_foreground_survives_reverse() {
+    let mut cell = cell_data(
+        0,
+        0,
+        'A',
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        (1 << cell_flags::REVERSE) | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
+    );
+    cell.underline_color = [1.0, 0.0, 0.0, 1.0];
+    let resolved = resolve_cell_colors(&cell, CellCursor::default(), false, None);
+    assert_eq!(resolved.foreground, [0.0, 0.0, 1.0, 1.0], "反显交换前景");
+    assert_eq!(
+        resolved.underline_color,
+        [1.0, 0.0, 0.0, 1.0],
+        "显式下划线色不得被等值启发式改写"
+    );
 }
