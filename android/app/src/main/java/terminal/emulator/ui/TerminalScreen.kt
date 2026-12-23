@@ -88,7 +88,6 @@ import terminal.emulator.theme.resolveAppDarkMode
 import terminal.emulator.theme.resolveTerminalThemeName
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 // toggleKeyboard lambda 在抽屉完全关闭时已跳过延迟路径；
@@ -600,9 +599,9 @@ fun TerminalScreen(
 
             // 原生搜索操作串行化的两道闸：一把互斥量保证同一时刻只有一个 JNI 在跑
             // （IO 线程池是多线程的，旧 needle 的慢搜索可能晚于新查询落地）；
-            // 一个代际号让排队者开跑前就发现自己已被更新的意图取代。
+            // 代际号让排队者开跑前就发现自己已被更新的意图取代，并按会话区分清理与查询。
             val searchOpMutex = remember { Mutex() }
-            val searchGeneration = remember { AtomicLong(0) }
+            val searchGate = remember { SearchOperationGate() }
 
             /** 空 needle 让上游搜索回到 idle：关闭搜索、查询失效或离开会话时不留旧命中。 */
             suspend fun clearNativeSearch(sessionId: Long) {
@@ -625,7 +624,7 @@ fun TerminalScreen(
              */
             suspend fun applySearchIntent(sessionId: Long, needle: String, generation: Long) {
                 searchOpMutex.withLock {
-                    if (searchGeneration.get() != generation) return
+                    if (!searchGate.isLatest(generation)) return
                     val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
                     val total =
                         try {
@@ -641,7 +640,7 @@ fun TerminalScreen(
                             )
                             return
                         }
-                    if (searchGeneration.get() != generation) return
+                    if (!searchGate.isLatest(generation)) return
                     if (viewModel.runtime.inputTargetSessionId != sessionId) return
                     if (needle.isNotEmpty()) {
                         // 换 needle 即重启搜索，上一次的选中态作废（上游不保留旧命中）。
@@ -665,8 +664,17 @@ fun TerminalScreen(
                 surfaceRef.value?.clearSearchHighlights()
                 // 离开的会话仍持有自己的原生搜索器（needle 与命中随输出持续同步）：
                 // 用会话 id 定向清空，不能拿切换后的活动会话顶替。
+                // 清理与查询走同一把闸：登记为会话意图后，只有未被同会话新查询取代才执行——
+                // 既不残留旧 needle，也不会清掉刚发出的新查询。
                 if (previousSessionId != null && previousSessionId != currentSessionId) {
-                    scope.launch { clearNativeSearch(previousSessionId) }
+                    val generation = searchGate.beginIntent(previousSessionId)
+                    scope.launch {
+                        searchOpMutex.withLock {
+                            if (searchGate.isLatestForSession(previousSessionId, generation)) {
+                                clearNativeSearch(previousSessionId)
+                            }
+                        }
+                    }
                 }
                 resyncSurfaceScrollOffset()
             }
@@ -694,7 +702,7 @@ fun TerminalScreen(
                 val sessionId = viewModel.runtime.inputTargetSessionId
                 val query = searchState.query
                 // 本次意图的代际：启动后任何更新的意图都会让它的结果作废。
-                val generation = searchGeneration.incrementAndGet()
+                val generation = searchGate.beginIntent(sessionId)
                 if (query.isEmpty()) {
                     searchState = searchState.copy(resultCount = 0, selectedMatch = null)
                 } else {
@@ -719,20 +727,20 @@ fun TerminalScreen(
                 val sessionId = viewModel.runtime.inputTargetSessionId
                 // 与查询操作串行：并发时 select 可能作用在正被替换的 needle 上。
                 searchOpMutex.withLock {
-                    val generation = searchGeneration.get()
+                    val generation = searchGate.latest()
                     val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
                     val selection =
                         withContext(TerminalDispatchers.inputOutput) {
                             bridge.searchSelect(forward)
                         } ?: run {
-                            if (searchGeneration.get() == generation &&
+                            if (searchGate.isLatest(generation) &&
                                 viewModel.runtime.inputTargetSessionId == sessionId
                             ) {
                                 searchState = searchState.copy(selectedMatch = null)
                             }
                             return
                         }
-                    if (searchGeneration.get() != generation) return
+                    if (!searchGate.isLatest(generation)) return
                     if (viewModel.runtime.inputTargetSessionId != sessionId) return
                     searchState =
                         searchState.copy(
@@ -1056,7 +1064,7 @@ fun TerminalScreen(
                                             selectedMatch = null,
                                         )
                                     val sessionId = viewModel.runtime.inputTargetSessionId
-                                    val generation = searchGeneration.incrementAndGet()
+                                    val generation = searchGate.beginIntent(sessionId)
                                     searchJobHolder.get()?.cancel()
                                     searchDebouncer.cancel()
                                     searchJobHolder.set(
@@ -1093,7 +1101,7 @@ fun TerminalScreen(
                                 searchJobHolder.get()?.cancel()
                                 surfaceRef.value?.clearSearchHighlights()
                                 val sessionId = viewModel.runtime.inputTargetSessionId
-                                val generation = searchGeneration.incrementAndGet()
+                                val generation = searchGate.beginIntent(sessionId)
                                 searchJobHolder.set(
                                     scope.launch { applySearchIntent(sessionId, "", generation) },
                                 )
