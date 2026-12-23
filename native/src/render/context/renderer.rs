@@ -224,7 +224,7 @@ pub(crate) fn reuse_attached_surface(
 }
 
 /// 窗口退场记账：只把仍挂着的窗口记为 retired，已有的 retired 不能被无窗口的
-/// 失败路径清掉——同窗口重建的在途取帧防护（[`rebuild_blocked_by_in_flight_surface`]）
+/// 失败路径清掉——同窗口重建的在途取帧防护（`rebuild_blocked_by_in_flight_surface`）
 /// 依赖它。抽成自由函数以便单测穷举。
 pub(crate) fn retired_window_after(
     attached_window: Option<usize>,
@@ -647,9 +647,9 @@ impl Renderer {
 
     /// 失败路径：丢弃已不可呈现的 surface，不等待在途取帧（驱动可能永久卡死）。
     ///
-    /// 与 [`Self::release_surface`] 的差别只在于不排干：在途取帧持有自己的 `Arc`，
+    /// 与 `release_surface` 的差别只在于不排干：在途取帧持有自己的 `Arc`，
     /// 其下的 Vulkan surface 直到克隆被放下才销毁；同一窗口重建的防护由
-    /// `retired_window` 保留（见 [`rebuild_blocked_by_in_flight_surface`]）。
+    /// `retired_window` 保留（见 `rebuild_blocked_by_in_flight_surface`）。
     /// 帧累加器与 `release_surface` 一样保留。
     pub fn discard_surface(&mut self) {
         self.retired_window = retired_window_after(self.attached_window, self.retired_window);
