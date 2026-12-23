@@ -619,20 +619,21 @@ impl PtyPair {
                     // SAFETY: 静态 NUL 结尾路径，fork 后调用 `chdir` 异步信号安全。
                     let _ = unsafe { libc::chdir(c"/".as_ptr()) };
                 }
-                // 复位为 `SIG_DFL`，防止父进程自定义信号处理器泄漏。
-                for signal in [
-                    libc::SIGCHLD,
-                    libc::SIGHUP,
-                    libc::SIGINT,
-                    libc::SIGQUIT,
-                    libc::SIGTERM,
-                    libc::SIGPIPE,
-                    libc::SIGALRM,
-                ] {
-                    // SAFETY: `signal()` 在 fork 后的单线程子进程中安全且异步信号安全。
-                    unsafe {
-                        libc::signal(signal, libc::SIG_DFL);
+                // 复位全部可捕获信号为 `SIG_DFL` 并清空信号掩码：父进程自定义的
+                // 处理器、`SIG_IGN` 处置与阻塞集合都会跨 fork/exec 泄漏到子进程
+                // （被忽略的信号在 exec 后仍保持忽略，被阻塞的信号仍保持阻塞）。
+                // SAFETY: `signal()`、`sigemptyset()`、`sigprocmask()` 在 fork 后的
+                // 单线程子进程中安全且异步信号安全，且不分配内存。
+                unsafe {
+                    let max_signal = libc::SIGRTMAX();
+                    for signal in 1..=max_signal {
+                        if signal != libc::SIGKILL && signal != libc::SIGSTOP {
+                            libc::signal(signal, libc::SIG_DFL);
+                        }
                     }
+                    let mut empty_mask: libc::sigset_t = std::mem::zeroed();
+                    libc::sigemptyset(&mut empty_mask);
+                    libc::sigprocmask(libc::SIG_SETMASK, &empty_mask, std::ptr::null_mut());
                 }
                 close_stray_fds(exec_failure_writer.as_raw_fd());
                 // SAFETY: 传入预先分配且 NUL 结尾的数组时 `execve` 安全。

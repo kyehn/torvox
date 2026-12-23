@@ -1121,3 +1121,56 @@ fn double_write_then_read_does_not_panic() {
         "output must contain echoed text"
     );
 }
+
+/// 子进程不得继承父进程的信号处置或阻塞集合。
+///
+/// 判别力：父进程忽略 SIGUSR1 并阻塞 SIGUSR2 后启动的子进程若仍带着这些状态，
+/// `/proc/self/status` 的 SigIgn/SigBlk 对应位非零。这里只断言这两个信号位：
+/// `/bin/sh` 自身可能忽略作业控制相关信号，全零断言会被 shell 行为误伤。
+#[test]
+fn child_resets_inherited_signal_dispositions_and_mask() {
+    let pty = {
+        // 进程级处置改动只在 fork 瞬间需要，spawn 返回后立刻恢复，避免影响并行用例。
+        let previous_usr1 = unsafe { libc::signal(libc::SIGUSR1, libc::SIG_IGN) };
+        let mut blocked: libc::sigset_t = unsafe { std::mem::zeroed() };
+        unsafe {
+            libc::sigemptyset(&mut blocked);
+            libc::sigaddset(&mut blocked, libc::SIGUSR2);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &blocked, std::ptr::null_mut());
+        }
+        let pty = PtyPair::spawn(
+            "/bin/sh -c 'grep -E \"^Sig(Ign|Blk):\" /proc/self/status; echo END'",
+            24,
+            80,
+            &test_env(),
+            None,
+        )
+        .expect("spawn failed");
+        unsafe {
+            libc::signal(libc::SIGUSR1, previous_usr1);
+            libc::pthread_sigmask(libc::SIG_UNBLOCK, &blocked, std::ptr::null_mut());
+        }
+        pty
+    };
+    pty.set_nonblocking().expect("set_nonblocking failed");
+    let output = read_until(&pty, b"END");
+    let text = String::from_utf8_lossy(&output);
+    let mask_for = |prefix: &str| -> Option<u64> {
+        text.lines().find_map(|line| {
+            line.strip_prefix(prefix)
+                .and_then(|mask| u64::from_str_radix(mask.trim(), 16).ok())
+        })
+    };
+    let ignored = mask_for("SigIgn:").unwrap_or_else(|| panic!("missing SigIgn in output: {text}"));
+    let blocked = mask_for("SigBlk:").unwrap_or_else(|| panic!("missing SigBlk in output: {text}"));
+    assert_eq!(
+        ignored & (1 << (libc::SIGUSR1 as u32 - 1)),
+        0,
+        "child inherited ignored SIGUSR1: {text}"
+    );
+    assert_eq!(
+        blocked & (1 << (libc::SIGUSR2 as u32 - 1)),
+        0,
+        "child inherited blocked SIGUSR2: {text}"
+    );
+}
