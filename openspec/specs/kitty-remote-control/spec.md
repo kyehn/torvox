@@ -53,18 +53,65 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** 连接上有一个在途的异步 `launch --wait-for-child-to-exit`，期间没有新请求
 - **THEN** 连接保持打开直到异步应答回写完成
 
-### Requirement: 异步与流式请求
+### Requirement: 协议版本比较
 
-请求的 `version` 是客户端上报的 kitty 版本。上游以客户端 major.minor 与 kitty `constants.py` 的应用版本 `version` 比较，客户端更新则返回明确错误（补丁号不参与比较）。本实现登记为已逐项对照上游验证的 0.51，客户端 major.minor 高于 0.51 时 MUST 返回明确错误；官方 `kitten` 0.51.1 上报 `[0, 51, 1]` MUST 被接受。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答；请求解析或字段校验失败时，只要该请求带合法的 `async` 字符串，错误响应同样 MUST 带回该 `async` id。
+请求的 `version` 是客户端上报的 kitty 版本。上游以客户端 major.minor 与 kitty `constants.py` 的应用版本 `version` 比较，客户端更新则返回明确错误（补丁号不参与比较）。本实现登记为已逐项对照上游验证的 0.51，客户端 major.minor 高于 0.51 时 MUST 返回明确错误；官方 `kitten` 0.51.1 上报 `[0, 51, 1]` MUST 被接受。
+
+#### Scenario: 对齐版本的官方客户端被接受
+
+- **WHEN** `kitten` 0.51.1 上报 `version` 为 `[0, 51, 1]`
+- **THEN** 请求正常执行，不因版本比较被拒绝
+
+#### Scenario: 更新版本的客户端被拒绝
+
+- **WHEN** 客户端上报的 major.minor 高于 0.51（如 `[0, 52, 0]`）
+- **THEN** 响应为 `ok=false` 且错误说明客户端版本高于本实现对齐的版本
+
+### Requirement: 异步请求执行与并发上限
+
+带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。
 
 #### Scenario: 异步请求不阻塞后续请求
 
 - **WHEN** 同一连接先后发送 `launch`（`wait_for_child_to_exit` 且带 `async`）与 `ls`
 - **THEN** `ls` 的响应先到，`launch` 的响应在子进程退出后到
 
-停止监听 MUST 取消所有在途请求并关闭现有连接：取消 MUST NOT 被写成业务错误响应，accept 循环在绑定后、任务登记前的停止竞争 MUST 自行退出并释放 socket。
+#### Scenario: 在途异步请求超限
 
-客户端断开（读循环结束）时 MUST 取消该连接上尚未完成的异步请求，连接槽与 socket MUST 随读循环结束释放，MUST NOT 等待仍在运行的异步任务（如 `launch --wait-for-child-to-exit`）；异步任务的取消同样 MUST NOT 写成业务错误响应。
+- **WHEN** 单连接已有 32 条在途异步请求，再发第 33 条带 `async` 的请求
+- **THEN** 第 33 条立即得到 `ok=false` 的明确错误，且不排队等待
+
+### Requirement: 流式响应明确拒绝
+
+`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。
+
+#### Scenario: 流式请求被拒绝
+
+- **WHEN** 请求带 `stream` 或 `stream_id`
+- **THEN** 响应为 `ok=false` 且错误说明不支持流式响应
+
+### Requirement: 异步 id 在错误响应中保留
+
+异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答；请求解析或字段校验失败时，只要该请求带合法的 `async` 字符串，错误响应同样 MUST 带回该 `async` id。
+
+#### Scenario: 超限的异步响应保留 async id
+
+- **WHEN** 带 `async` 的异步响应超过帧上限而被换成错误响应
+- **THEN** 错误响应仍带同一 `async` id
+
+#### Scenario: 请求非法时仍带回 async id
+
+- **WHEN** 请求带合法 `async` 字符串但 JSON 或字段校验失败
+- **THEN** 错误响应仍带同一 `async` id
+
+### Requirement: 停止监听与客户端断开时的取消
+
+停止监听 MUST 取消所有在途请求并关闭现有连接：取消 MUST NOT 被写成业务错误响应，accept 循环在绑定后、任务登记前的停止竞争 MUST 自行退出并释放 socket。客户端断开（读循环结束）时 MUST 取消该连接上尚未完成的异步请求，连接槽与 socket MUST 随读循环结束释放，MUST NOT 等待仍在运行的异步任务（如 `launch --wait-for-child-to-exit`）；异步任务的取消同样 MUST NOT 写成业务错误响应。
+
+#### Scenario: 客户端断开取消在途异步请求
+
+- **WHEN** 连接上有在途的异步 `launch --wait-for-child-to-exit`，客户端随后断开
+- **THEN** 该异步任务被取消，连接槽与 socket 随读循环结束释放，不等子进程退出
 
 ### Requirement: 会话寻址
 
