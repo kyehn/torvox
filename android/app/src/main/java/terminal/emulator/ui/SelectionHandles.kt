@@ -100,6 +100,9 @@ internal class SelectionHandles(private val surface: TerminalSurface) {
             // 复用同一窗口时必须撤销待拆请求：hide 在事件流转发中只登记延迟拆除，
             // 若新选区在流结束前又需要手柄，撤销后窗口才能继续服务。
             existingContent.consumeDeferredDismiss()
+            // 复用窗口时颜色也要跟上：drawable 的 tint 只在建窗时设过一次，
+            // 主题变了却不重设，手柄会一直停在旧主题的颜色上（规范 MUST 立即换色）。
+            existingContent.setHandleTint(themeFgColor)
             val windowLocation = IntArray(2)
             surface.getLocationInWindow(windowLocation)
             val moved = overlayWindowX != windowLocation[0] || overlayWindowY != windowLocation[1]
@@ -346,6 +349,14 @@ internal class SelectionHandles(private val surface: TerminalSurface) {
             val pendingPopup = popupDeferredDismiss
             popupDeferredDismiss = null
             return pendingPopup
+        }
+
+        /** 重设两个手柄的着色：复用窗口时主题可能已经变了。 */
+        fun setHandleTint(color: Int) {
+            leftDrawable.setTint(color)
+            rightDrawable.setTint(color)
+            startView.invalidate()
+            endView.invalidate()
         }
 
         init {
