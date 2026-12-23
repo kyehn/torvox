@@ -456,7 +456,13 @@ pub fn pack_catalog() -> Vec<u8> {
     let default_dark_name = default_dark().name;
     let default_light_name = default_light_name();
     let mut packed = Vec::with_capacity(2 + THEMES.len() * (2 + ENTRY_COLOR_BYTES));
-    packed.extend_from_slice(&(THEMES.len() as u16).to_le_bytes());
+    // 线上字段是 u16/u8：显式失败优于静默截断（截断会让 Kotlin 侧按错位的长度
+    // 继续解析，此后所有条目都串位）。
+    packed.extend_from_slice(
+        &u16::try_from(THEMES.len())
+            .expect("theme count exceeds the u16 wire field")
+            .to_le_bytes(),
+    );
     for theme in THEMES.iter() {
         let mut flags = 0;
         if theme.name == default_dark_name {
@@ -467,7 +473,7 @@ pub fn pack_catalog() -> Vec<u8> {
         }
         packed.push(flags);
         let name = theme.name.as_bytes();
-        packed.push(name.len() as u8);
+        packed.push(u8::try_from(name.len()).expect("theme name length exceeds the u8 wire field"));
         packed.extend_from_slice(name);
         for color in [theme.palette.background, theme.palette.foreground]
             .into_iter()
