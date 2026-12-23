@@ -160,12 +160,16 @@ impl Session {
                 );
             }
         }
-        Self::terminate_target(pid, group);
+        Self::terminate_target(pid, group, &self.child_reaped);
     }
 
     /// 按 `SIGHUP → SIGCONT → 让步 → SIGKILL` 收掉目标：先给前台组一次体面退出，
     /// 让它有机会刷盘与复原终端；宽限期后仍存活即强杀。组信号失败时逐级退到子进程。
-    fn terminate_target(pid: nix::unistd::Pid, group: nix::unistd::Pid) {
+    fn terminate_target(
+        pid: nix::unistd::Pid,
+        group: nix::unistd::Pid,
+        child_reaped: &std::sync::atomic::AtomicBool,
+    ) {
         // 组不可用时 `group` 就是 `pid`，标签据实切换，否则日志会把直杀子进程写成
         // 「打给了进程组」，排障时会被直接带偏。
         let (first, label) = if group == pid {
@@ -193,6 +197,15 @@ impl Session {
             &format!("SIGCONT to {label}"),
         );
         std::thread::sleep(TRAILING_EXIT_GRACE);
+        // 宽限期内子进程可能已退出并被回收：PID/PGID 可被复用，此时再 SIGKILL
+        // 会误杀无关进程。与 signal_child 同一判据：确认不了就不杀。
+        if child_reaped.load(Ordering::Acquire) {
+            log::debug!(
+                "session exit: child {} reaped during grace; skipping SIGKILL (pid may be reused)",
+                pid.as_raw()
+            );
+            return;
+        }
         if !deliver_signal(
             first,
             nix::sys::signal::Signal::SIGKILL,
