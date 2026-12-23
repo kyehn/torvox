@@ -1231,12 +1231,14 @@ constructor(
      * 内部类：直接访问 TerminalRuntime 的处理器/上下文/剪贴板，无需经构造函数传递。
      * 退出回收留在循环中（它拥有 break/清理控制流）。
      */
-    inner class EventDispatcher {
+    inner class EventDispatcher(
+        private val replyToClipboardReads: (List<Bridge.ClipboardRequest>) -> Unit = { dispatchClipboardRequests(it) },
+    ) {
         /**
          * 处理 [poll] 中所有非退出事件，由渲染循环在退出处理之后调用。
          * 此处的异常绝不能跳过循环的逐帧簿记（调用方把我们包在外层 try 中）。
          */
-        fun handle(poll: Bridge.PollResult) {
+        fun handle(poll: Bridge.PollResult, handleClipboardReads: Boolean = true) {
             if (poll.progressEvents.isNotEmpty()) {
                 sessionProgressState.mergeProgressEvents(poll.progressEvents, runtimeState.value.sessionIds)
             }
@@ -1247,7 +1249,7 @@ constructor(
             if (poll.hasClipboard) {
                 clipboardAccess.setClipboardText(poll.clipboard.orEmpty())
             }
-            dispatchClipboardRequests(poll.clipboardReads)
+            if (handleClipboardReads) replyToClipboardReads(poll.clipboardReads)
         }
     }
 

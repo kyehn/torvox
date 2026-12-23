@@ -813,8 +813,11 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
         // 否则一次持续渲染失败会阻塞读取线程并冻结全部会话。
         try {
             val poll = bridge.pollAll()
-            if (reapExitedSessions(entry, poll)) return true
-            runtime.eventDispatcher.handle(poll)
+            val exited = reapExitedSessions(entry, poll)
+            // 退出帧同样要派发剪贴板写入、响铃与进度等非退出事件；读请求已在
+            // reapExitedSessions 中先于退出清理应答，这里不能重复应答。
+            runtime.eventDispatcher.handle(poll, handleClipboardReads = !poll.exit)
+            if (exited) return true
         } catch (exception: Exception) {
             // 输出泵失败会逐帧发生（桥接层持续抛异常）：按窗口
             // 汇总，行内带窗口内失败次数。窗口内只有这一次时
