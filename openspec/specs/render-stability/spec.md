@@ -193,10 +193,11 @@ surface 之前。
 
 ### Requirement: 挂载失败不得留下可呈现的旧 surface
 
-`attachWindow` 的几何设置或 surface 创建/配置失败时，渲染器 MUST 丢弃旧 surface
-（含排干在途取帧），MUST 标记窗口失效以供宿主换新窗口重试，MUST NOT 让已清零属主的
-旧 surface 继续呈现。属主清零与 surface 释放 MUST 在同一渲染状态锁内完成，并发的
-attach/detach MUST NOT 交错出「无人拥有却仍挂载」的状态。
+`attachWindow` 的几何设置、surface 创建/配置失败，重建因在途取帧被拒绝，或设备重建失败时，
+渲染器 MUST 丢弃旧 surface，MUST 标记窗口失效以供宿主换新窗口重试，MUST NOT 让已清零属主
+的旧 surface 继续呈现。失败路径 MUST NOT 为等待在途取帧而阻塞（驱动可能永久卡死）；属主
+清零与 surface 丢弃 MUST 在同一渲染状态锁内完成，并发的 attach/detach MUST NOT 交错出
+「无人拥有却仍挂载」的状态。
 
 窗口失效记账 MUST 保留此前已记录的退役窗口：无挂载窗口的失败路径 MUST NOT 清空它，
 否则同一 `ANativeWindow` 上的在途取帧防护失效，重建时两个 Vulkan surface 相撞 panic。

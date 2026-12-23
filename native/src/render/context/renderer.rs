@@ -636,6 +636,21 @@ impl Renderer {
         )
     }
 
+    /// 失败路径：丢弃已不可呈现的 surface，不等待在途取帧（驱动可能永久卡死）。
+    ///
+    /// 与 [`Self::release_surface`] 的差别只在于不排干：在途取帧持有自己的 `Arc`，
+    /// 其下的 Vulkan surface 直到克隆被放下才销毁；同一窗口重建的防护由
+    /// `retired_window` 保留（见 [`rebuild_blocked_by_in_flight_surface`]）。
+    /// 帧累加器与 `release_surface` 一样保留。
+    pub fn discard_surface(&mut self) {
+        self.retired_window = retired_window_after(self.attached_window, self.retired_window);
+        self.surface = None;
+        self.surface_config = None;
+        self.attached_window = None;
+        self.surface_invalidated = true;
+        self.surface_loss_streak = 0;
+    }
+
     /// 挂载失败后记账：标记 surface 判死，使宿主经 [`Self::surface_invalidated`] 换新
     /// 窗口重试（既有自愈路径）。
     ///

@@ -75,9 +75,16 @@ unsafe fn attach_window_inner(
             }
             Err(error) => {
                 log::error!("FFI: attachWindow — GPU device rebuild failed: {error}");
-                ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
                 // SAFETY: `pointer` 是上面取得、尚无 surface 接管的 `ANativeWindow*`。
                 unsafe { ANativeWindow_release(pointer) };
+                // 重建失败后设备仍是丢失态：旧 surface 不得继续呈现，属主也不得残留。
+                // 直接取锁而不经 `render_state_mut()`：后者可能创建渲染状态并碰到
+                // 仍置着的设备丢失断言。
+                let mut state = RENDER_STATE.lock();
+                if let Some(render_state) = state.as_mut() {
+                    render_state.renderer.discard_surface();
+                }
+                ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
                 return;
             }
         }
@@ -127,10 +134,9 @@ unsafe fn attach_window_inner(
                 .expect("render_state_mut always initializes")
                 .renderer;
             // 旧 surface 不得再呈现：属主即将清零，已无人能再 detach 并释放它。
-            // 释放（含排干在途取帧）后再判死，二者的记账都在同一把锁内完成，
-            // 并发的 attach/detach 无法插入，属主与渲染器状态保持一致。
-            renderer.release_surface();
-            renderer.mark_surface_invalidated();
+            // 不排干在途取帧（可能永久卡死），同窗口重建防护由 retired_window 保留；
+            // 记账与属主清零在同一把锁内完成，并发的 attach/detach 无法插入。
+            renderer.discard_surface();
             ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
         return;
@@ -179,7 +185,8 @@ unsafe fn attach_window_inner(
             // 仍能 CAS 成功并清掉状态，而新窗口无人挂载，渲染对「无 surface」返回 0
             // 与空闲帧不可区分——终端永久黑屏。改为判死并上报，宿主据此换一个新窗口
             // 重新挂载（与 surface 丢失同一条自愈路径）。
-            renderer.mark_surface_invalidated();
+            // 旧 surface 必须同时丢弃：判死只置位，仍挂着的 surface 还能继续呈现。
+            renderer.discard_surface();
             ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
     }
