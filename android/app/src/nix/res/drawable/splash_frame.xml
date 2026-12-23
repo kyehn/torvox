@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Nix 变种的启动屏图案：与桌面图标同源（ic_foreground_nix），而不是主包的
+    Termux 提示符。启动屏与桌面图标共用图案是启动屏规范的要求；本变种的桌面
+    图标被 Nix 图标替换，启动屏必须跟着换。
+
+    160dp 的依据：图案按自适应图标安全区绘制，墨迹半径不超过 108 视口的 36 单位
+    （见 render-stability「图案完整可见」）。192dp 启动单元的安全半径下界为
+    50/108 × 192 ≈ 88.9dp，本包装的墨迹半径 ≤ 36 × 160/108 ≈ 53.3dp，即约 60%，
+    落在规范的 40%–65% 区间内；直接按 192dp 撑满会超过 65% 并被蒙版裁掉。
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="160dp"
+        android:height="160dp"
+        android:gravity="center"
+        android:drawable="@drawable/ic_foreground_nix" />
+</layer-list>

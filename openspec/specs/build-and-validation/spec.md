@@ -108,7 +108,8 @@ Zig 的包缓存 MUST 落在 `native/target/zig-global-cache`，使 CI 的 `nati
 ### Requirement: 共存构建
 
 `nix` build type MUST 与 release 使用相同的构建配置，`applicationId` MUST 为
-`com.termux.nix`，`app_name` MUST 为 `Nix`。MUST 隐藏 Termux 引导预设等不兼容功能；
+`com.termux.nix`，`app_name` MUST 为 `Nix`（每个语言环境下都是：只在默认 values 覆盖
+时，中文界面仍显示主包的名字，共存的图标无法区分）。MUST 隐藏 Termux 引导预设等不兼容功能；
 MUST 提供 Nix-on-Droid 引导预设（按架构取地址，与 Termux 引导包不兼容，两套不可混用）；
 自定义引导（URL 与离线 zip）MUST 仍然可用。文档提供器 authority 与快捷方式
 `targetPackage` MUST 跟随实际 `applicationId`。

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    中文界面的应用名：主包在 values-zh-rCN 里声明了 app_name，构建类型自己的
+    覆盖若只写默认 values，中文设备上这一变种仍显示主包的名字，两个共存图标
+    无法区分（见 openspec build-and-validation「app_name MUST 为 Nix」）。
+-->
+<resources>
+    <string name="app_name">Nix</string>
+</resources>
