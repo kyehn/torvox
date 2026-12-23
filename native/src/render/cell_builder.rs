@@ -894,7 +894,7 @@ fn warm_frame_glyphs(
                     let _ = font_pipeline.glyph_information_for_glyph(
                         glyph.font_id,
                         glyph.glyph_id,
-                        character,
+                        glyph.character.unwrap_or(character),
                     );
                 }
                 len if len > 1 => {
@@ -902,7 +902,8 @@ fn warm_frame_glyphs(
                         let _ = font_pipeline.glyph_information_for_glyph(
                             glyph.font_id,
                             glyph.glyph_id,
-                            character,
+                            // 每个字形用它自己的源字符；未知时给 NUL，不用基础字符冒充。
+                            glyph.character.unwrap_or('\0'),
                         );
                     }
                 }

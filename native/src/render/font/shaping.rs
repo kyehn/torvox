@@ -44,9 +44,14 @@ fn emoji_presentation_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     ranges
 }
 
-/// 不占字形位的连接符与变体选择符：ZWJ/ZWNJ、VS15/VS16。
+/// 不占字形位的字符：ZWJ/ZWNJ、变体选择符与 emoji 肤色修饰符。
+///
+/// 前两者连接/修饰相邻字符；肤色修饰符（U+1F3FB..U+1F3FF）修饰前一个 emoji，
+/// 多数字体把它并进基础字形。若把它当作独立字形位，紧跟其后的第二个 emoji
+/// 就会拿到修饰符的字符，COLR 平台光栅遂把第二个 emoji 画成肤色修饰符。
 fn is_glyph_joiner(character: char) -> bool {
     matches!(character, '\u{200C}' | '\u{200D}' | '\u{FE0E}' | '\u{FE0F}')
+        || matches!(character as u32, 0x1F3FB..=0x1F3FF)
 }
 
 /// 一个簇的可见字符（连接符不占字形位），供逐字形归属源字符。
@@ -329,6 +334,15 @@ mod tests {
         assert_eq!(
             cluster_visible_characters("e\u{301}").collect::<Vec<_>>(),
             vec!['e', '\u{301}']
+        );
+        // 肤色修饰符修饰前一个 emoji，不占字形位：否则第二个 emoji 会拿到它。
+        assert_eq!(
+            cluster_visible_characters("👩🏽‍💻").collect::<Vec<_>>(),
+            vec!['👩', '💻']
+        );
+        assert_eq!(
+            cluster_visible_characters("👍🏽").collect::<Vec<_>>(),
+            vec!['👍']
         );
     }
 
