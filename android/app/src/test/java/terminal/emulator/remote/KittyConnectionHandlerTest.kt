@@ -20,6 +20,7 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.net.SocketTimeoutException
 
 /** 连接的切帧与请求循环：半包、粘包、坏帧、超限与 no_response。 */
 class KittyConnectionHandlerTest {
@@ -341,6 +342,65 @@ class KittyConnectionHandlerTest {
         assertFalse(streamId.single().ok())
     }
 
+    @Test
+    fun `an idle read timeout closes the connection`() = runBlocking {
+        val input =
+            object : InputStream() {
+                override fun read(): Int = error("unused")
+
+                override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+                    throw SocketTimeoutException("idle")
+            }
+        val output = ByteArrayOutputStream()
+
+        // 没有在途异步工作时，空闲超时必须让连接结束而不是无限重读。
+        withTimeout(5_000) {
+            KittyConnectionHandler(KittyCommandDispatcher(host)).serve(input, output)
+        }
+
+        assertEquals(0, decode(output).size)
+    }
+
+    @Test
+    fun `a read timeout keeps waiting while an async request is in flight`() = runBlocking {
+        val gate = CompletableDeferred<KittyLaunchOutcome>()
+        val gatedHost =
+            object : KittyRemoteHost by host {
+                override suspend fun launch(
+                    args: List<String>,
+                    cwd: String?,
+                    env: Map<String, String>,
+                    windowTitle: String?,
+                    tabTitle: String?,
+                    keepFocus: Boolean,
+                    waitForChildExit: Boolean,
+                ): KittyLaunchOutcome = gate.await()
+            }
+        val input =
+            TimeoutAfterFrameInputStream(
+                frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}"""),
+            )
+        val output = ByteArrayOutputStream()
+        val serveJob =
+            launch(Dispatchers.Default) {
+                KittyConnectionHandler(KittyCommandDispatcher(gatedHost)).serve(input, output)
+            }
+        try {
+            withTimeout(5_000) { input.timedOut.await() }
+            // 超时先于异步应答：连接必须活着等它，否则长任务的应答无处可送。
+            assertTrue(serveJob.isActive)
+            gate.complete(KittyLaunchOutcome.Exited(7))
+            withTimeout(5_000) { serveJob.join() }
+
+            val responses = decode(output)
+            assertEquals(1, responses.size)
+            assertEquals("7", responses.single().getValue("data").jsonPrimitive.content)
+        } finally {
+            gate.complete(KittyLaunchOutcome.Exited(0))
+            serveJob.cancel()
+        }
+    }
+
     private fun decode(output: ByteArrayOutputStream): List<JsonObject> = KittyProtocol.Decoder()
         .accept(output.toByteArray())
         .map { Json.parseToJsonElement(it.decodeToString()).jsonObject }
@@ -363,6 +423,27 @@ class KittyConnectionHandlerTest {
             waiting.complete(Unit)
             runBlocking { release.await() }
             return -1
+        }
+    }
+
+    /** 先送出一帧，此后每次读都抛读超时（模拟空闲套接字），记录超时已发生。 */
+    private class TimeoutAfterFrameInputStream(private val data: ByteArray) : InputStream() {
+        private var position = 0
+        val timedOut = CompletableDeferred<Unit>()
+
+        override fun read(): Int = error("unused")
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position < data.size) {
+                val count = minOf(length, data.size - position)
+                data.copyInto(buffer, offset, position, position + count)
+                position += count
+                return count
+            }
+            timedOut.complete(Unit)
+            // 真实套接字先阻塞到超时期限；这里短暂让出，避免紧循环。
+            Thread.sleep(5)
+            throw SocketTimeoutException("idle")
         }
     }
 

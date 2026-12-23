@@ -13,6 +13,7 @@ import terminal.emulator.runtime.LogUtil
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.SocketTimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
@@ -43,6 +44,13 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
                     val read =
                         try {
                             input.read(buffer)
+                        } catch (timeout: SocketTimeoutException) {
+                            // 空闲读超时只是「本段时间没有新请求」：有异步请求在途时
+                            // 必须继续等它的应答（launch --wait-for-child-to-exit 可跑
+                            // 数分钟），没有在途工作时才把连接收回，释放连接槽。
+                            if (asyncInFlight.get() > 0) continue
+                            LogUtil.debug(TAG, "closing idle connection: ${timeout.message}")
+                            return@coroutineScope
                         } catch (error: IOException) {
                             LogUtil.warn(TAG, "request read failed: ${error.javaClass.simpleName}")
                             return@coroutineScope

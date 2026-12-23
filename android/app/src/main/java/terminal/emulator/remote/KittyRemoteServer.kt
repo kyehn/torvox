@@ -111,6 +111,9 @@ internal class KittyRemoteServer(
         launch {
             try {
                 client.use { socket ->
+                    // 空闲读超时：不说话也不等异步应答的连接必须在期限后收回，
+                    // 否则一条连接就能永久占住一个连接槽（上限 32），新客户端被拒。
+                    socket.soTimeout = CONNECTION_IDLE_TIMEOUT_MS
                     KittyConnectionHandler(dispatcher).serve(socket.inputStream, socket.outputStream)
                 }
             } catch (error: IOException) {
@@ -187,6 +190,13 @@ internal class KittyRemoteServer(
     companion object {
         /** 并发连接上限：正常客户端各占一条短连接，32 条足够且能挡住失控的客户端。 */
         internal const val MAX_CONNECTIONS = 32
+
+        /**
+         * 连接的读空闲上限。官方客户端每条命令一条短连接，空闲一分钟即视为弃用；
+         * 有在途异步请求时连接继续保留（见 `KittyConnectionHandler.serve`），
+         * 长任务不会被误断。
+         */
+        internal const val CONNECTION_IDLE_TIMEOUT_MS = 60_000
 
         private const val TAG = "KittyRemote"
     }

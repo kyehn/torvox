@@ -26,7 +26,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 请求与响应 MUST 是 DCS 包裹的 JSON（`ESC P @kitty-cmd <JSON> ESC \`）。同一连接 MUST 支持半包、粘包与多请求按序处理。单帧 MUST 有大小上限，超限 MUST 返回错误并结束该连接。
 
-请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。并发连接 MUST 有上限，超限连接 MUST 被关闭且不处理任何请求。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
+请求顶层字段 MUST 支持 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。并发连接 MUST 有上限，超限连接 MUST 被关闭且不处理任何请求。连接 MUST 有读空闲上限（60 秒）：期间没有新请求且没有在途异步请求时 MUST 关闭连接并释放连接槽；有在途异步请求时 MUST 继续保留连接等待其应答。未支持的命令、字段或非法值 MUST 返回 `ok=false` 的明确错误，MUST NOT 静默忽略。`no_response` 为真时 MUST 执行命令但不回写响应。
 
 #### Scenario: 半包与会话在一条连接上
 
@@ -42,6 +42,16 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 - **WHEN** 客户端请求本规范未列出的命令
 - **THEN** 响应为 `ok=false` 且 `error` 指明该命令
+
+#### Scenario: 空闲连接被收回
+
+- **WHEN** 客户端建立连接后 60 秒内不发送请求，且没有在途异步请求
+- **THEN** 连接被关闭并释放连接槽，其他客户端可再连接
+
+#### Scenario: 等待异步应答的连接不被收回
+
+- **WHEN** 连接上有一个在途的异步 `launch --wait-for-child-to-exit`，期间没有新请求
+- **THEN** 连接保持打开直到异步应答回写完成
 
 ### Requirement: 异步与流式请求
 
