@@ -1,5 +1,9 @@
 use std::sync::Arc;
 
+/// 回滚每格字节估算：上游 Cell 约 8 字节，取一倍余量，使当前宽度下行数上限
+/// 先触发，同时宽网格下的总格数仍被字节预算箍住。
+const SCROLLBACK_BYTES_PER_CELL: usize = 16;
+
 use super::super::notification_queue::NotificationQueue;
 use super::{
     ANSI_PALETTE_INDICES, BatchState, COMMAND_BATCH_BUDGET, CommandOutcome, CommandState,
@@ -524,13 +528,14 @@ impl super::GhosttyTerminal {
             log::error!("ghostty_terminal: Terminal::new failed — thread exiting");
             return None;
         };
-        // 上游（git master）的 `Terminal::new` 已不再接收 options，
-        // 回滚改用 `set_scrollback_max_lines` setter 配置。
-        // 非零值即启用回滚（回滚关闭时 scrollback_rows 查询返回 0）。
-        // 字节预算必须同步解除：上游默认字节上限先于行数触发，回滚
-        // （DEFAULT_SCROLLBACK_LINES 行）会被拦腰截断到几百行。行数是唯一约束。
-        // 上游语义：None 恢复默认的 10 000 字节预算，无上限须显式传 `Some(usize::MAX)`。
-        if let Err(error) = terminal.set_scrollback_max_bytes(Some(usize::MAX)) {
+        // 回滚内存同时受字节预算与行数预算约束（上游取先到者）。默认字节预算
+        // （10 000 字节，按页向上取整）会先于行数触发，把回滚拦腰截断；完全不设
+        // 预算又让宽网格下的总格数无上限。按「行数 × 当前列数 × 每格估算」给预算：
+        // 当前宽度下行数是有效上限，网格变宽后字节预算先行，总格数始终有界。
+        let scrollback_bytes = (config.scrollback_lines as usize)
+            .saturating_mul(config.cols as usize)
+            .saturating_mul(SCROLLBACK_BYTES_PER_CELL);
+        if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
             log::error!("ghostty_terminal: set_scrollback_max_bytes failed: {error}");
         }
         if let Err(error) =
