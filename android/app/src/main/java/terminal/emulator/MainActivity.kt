@@ -259,7 +259,15 @@ class MainActivity : ComponentActivity() {
      */
     private fun applyLogLevelExtra(intent: Intent?) {
         val name = intent?.getStringExtra(EXTRA_LOG_LEVEL) ?: return
-        if (!isTrustedLogLevelCaller(getLaunchedFromUid(), Process.myUid())) {
+        // getLaunchedFromUid 自 API 34 才存在：更低版本无法判定调用方，按不可信处理
+        // （INVALID_UID 不与自身或 shell uid 相等），extra 被忽略而不是让进程崩掉。
+        val launchedFromUid =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                getLaunchedFromUid()
+            } else {
+                Process.INVALID_UID
+            }
+        if (!isTrustedLogLevelCaller(launchedFromUid, Process.myUid())) {
             LogUtil.debug(TAG, "ignoring $EXTRA_LOG_LEVEL extra from an untrusted caller")
             return
         }
