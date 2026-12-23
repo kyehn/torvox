@@ -27,7 +27,9 @@ pub(crate) use poll::poll_device_wait;
 #[cfg(any(target_os = "android", test))]
 pub(crate) use poll::{PollOutcome, poll_device_now};
 #[cfg(test)]
-pub(crate) use renderer::{rebuild_blocked_by_in_flight_surface, reuse_attached_surface};
+pub(crate) use renderer::{
+    rebuild_blocked_by_in_flight_surface, retired_window_after, reuse_attached_surface,
+};
 #[cfg(test)]
 pub(crate) use surface::surface_extent;
 pub use surface::{

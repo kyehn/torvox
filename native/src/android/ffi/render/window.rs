@@ -122,13 +122,17 @@ unsafe fn attach_window_inner(
         unsafe { ANativeWindow_release(pointer) };
         {
             let mut state = render_state_mut();
-            state
+            let renderer = &mut state
                 .as_mut()
                 .expect("render_state_mut always initializes")
-                .renderer
-                .mark_surface_invalidated();
+                .renderer;
+            // 旧 surface 不得再呈现：属主即将清零，已无人能再 detach 并释放它。
+            // 释放（含排干在途取帧）后再判死，二者的记账都在同一把锁内完成，
+            // 并发的 attach/detach 无法插入，属主与渲染器状态保持一致。
+            renderer.release_surface();
+            renderer.mark_surface_invalidated();
+            ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
-        ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         return;
     }
     let mut state = render_state_mut();

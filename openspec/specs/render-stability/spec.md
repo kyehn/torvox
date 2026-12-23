@@ -191,6 +191,22 @@ surface 之前。
 - **WHEN** 平台在切后台后拆掉本应用**窗口**的 surface
 - **THEN** 返回前台时交换链 MUST 重建，开孔 MUST 由遮罩覆盖重建期间的空档
 
+### Requirement: 挂载失败不得留下可呈现的旧 surface
+
+`attachWindow` 的几何设置或 surface 创建/配置失败时，渲染器 MUST 丢弃旧 surface
+（含排干在途取帧），MUST 标记窗口失效以供宿主换新窗口重试，MUST NOT 让已清零属主的
+旧 surface 继续呈现。属主清零与 surface 释放 MUST 在同一渲染状态锁内完成，并发的
+attach/detach MUST NOT 交错出「无人拥有却仍挂载」的状态。
+
+窗口失效记账 MUST 保留此前已记录的退役窗口：无挂载窗口的失败路径 MUST NOT 清空它，
+否则同一 `ANativeWindow` 上的在途取帧防护失效，重建时两个 Vulkan surface 相撞 panic。
+
+#### Scenario: 几何设置失败后的状态
+
+- **WHEN** `ANativeWindow_setBuffersGeometry` 返回非 0
+- **THEN** 旧 surface MUST 被释放，窗口 MUST 被标记失效，属主 MUST 清零
+- **AND** 之后同一窗口的 attach MUST 仍被在途取帧防护拒绝，直到排干完成
+
 ### Requirement: 次优交换链在下一帧取纹理前重配
 
 取纹理返回「次优」（`Suboptimal`）时，纹理 MUST 照常用于本帧渲染与呈现，交换链

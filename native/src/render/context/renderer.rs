@@ -220,6 +220,16 @@ pub(crate) fn reuse_attached_surface(
     has_surface && has_config && !invalidated && attached_window == Some(incoming_window)
 }
 
+/// 窗口退场记账：只把仍挂着的窗口记为 retired，已有的 retired 不能被无窗口的
+/// 失败路径清掉——同窗口重建的在途取帧防护（[`rebuild_blocked_by_in_flight_surface`]）
+/// 依赖它。抽成自由函数以便单测穷举。
+pub(crate) fn retired_window_after(
+    attached_window: Option<usize>,
+    retired_window: Option<usize>,
+) -> Option<usize> {
+    attached_window.or(retired_window)
+}
+
 /// 排干失败（工作线程仍持有旧 surface 的 `Arc` 克隆）时，是否必须拒绝在
 /// `incoming_window` 上重建 surface。
 ///
@@ -602,7 +612,7 @@ impl Renderer {
         // 一帧。同会话的销毁重建（切应用返回、窗口失效自愈）据此在 `warmup` 里
         // 立即恢复画面；归属判定（`attach_surface` 的 `resume_last_frame`）由
         // 调用方按会话归属给出，会话切换不会复用上一会话的画面。
-        self.retired_window = self.attached_window;
+        self.retired_window = retired_window_after(self.attached_window, self.retired_window);
         self.surface = None;
         self.surface_config = None;
         self.attached_window = None;
@@ -637,8 +647,9 @@ impl Renderer {
         // 判死即不再声称仍挂着某个窗口：失败路径里 surface 或已丢弃、或即将被下一次
         // 重建丢弃。旧窗口退为 retired，同窗口重建仍受在途取帧检查约束（不会因
         // attached_window 被清空而绕过「同一窗口两个 Vulkan surface」的防护）。
-        self.retired_window = self.attached_window;
-        self.attached_window = None;
+        // 只能用 take：无挂载窗口时不得清掉已有的 retired，否则在途取帧防护被擦除。
+        self.retired_window =
+            retired_window_after(self.attached_window.take(), self.retired_window);
         self.surface_invalidated = true;
     }
 

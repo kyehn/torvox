@@ -262,3 +262,23 @@ mod in_flight_rebuild_guard {
         }
     }
 }
+
+#[cfg(test)]
+mod retired_window_bookkeeping {
+    use super::retired_window_after;
+
+    /// 回归钉：没有挂载窗口的失败路径（attach 失败后的 mark）不得清掉已有 retired，
+    /// 否则同窗口重建的在途取帧防护失效，两个 Vulkan surface 相撞 panic。
+    #[test]
+    fn a_windowless_failure_never_erases_the_retired_window() {
+        const WINDOW: usize = 0x7f00_1234;
+        assert_eq!(retired_window_after(Some(WINDOW), None), Some(WINDOW));
+        assert_eq!(retired_window_after(None, Some(WINDOW)), Some(WINDOW));
+        // 仍挂着的窗口优先：它才是最新的退场者。
+        assert_eq!(
+            retired_window_after(Some(WINDOW), Some(WINDOW - 1)),
+            Some(WINDOW)
+        );
+        assert_eq!(retired_window_after(None, None), None);
+    }
+}
