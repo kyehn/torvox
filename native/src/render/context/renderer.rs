@@ -634,6 +634,11 @@ impl Renderer {
     /// 而 `render` 对「无 surface」返回 0——与空闲帧不可区分，宿主的换窗口看门狗
     /// 因此永远不触发，终端就此黑屏到 Activity 重建为止。
     pub fn mark_surface_invalidated(&mut self) {
+        // 判死即不再声称仍挂着某个窗口：失败路径里 surface 或已丢弃、或即将被下一次
+        // 重建丢弃。旧窗口退为 retired，同窗口重建仍受在途取帧检查约束（不会因
+        // attached_window 被清空而绕过「同一窗口两个 Vulkan surface」的防护）。
+        self.retired_window = self.attached_window;
+        self.attached_window = None;
         self.surface_invalidated = true;
     }
 
