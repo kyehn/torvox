@@ -146,7 +146,12 @@ pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
             || key == "PROMPT_COMMAND"
             // BASH_ENV 是 ENV 的 bash 等价物：非交互 bash（每个脚本、每次
             // `bash -c`）启动时都会 source 它指向的文件，注入即任意命令执行。
-            || key == "BASH_ENV";
+            || key == "BASH_ENV"
+            // 同类启动钩子：ZDOTDIR 改 zsh 的启动文件目录，INPUTRC 改 readline
+            // 配置（可绑定执行 shell 命令的按键），PS1 会被 bash 展开命令替换。
+            || key == "ZDOTDIR"
+            || key == "INPUTRC"
+            || key == "PS1";
         if reserved {
             log::error!("extra env var {key:?} is reserved by the terminal");
             return Err(PtyError::ReservedEnvVar(key.clone()));

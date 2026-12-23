@@ -529,6 +529,9 @@ fn reserved_extra_env_is_rejected_before_spawn() {
         "ENV",
         "PROMPT_COMMAND",
         "BASH_ENV",
+        "ZDOTDIR",
+        "INPUTRC",
+        "PS1",
         "ANDROID_ROOT",
         "TERMUX_VERSION",
     ] {
