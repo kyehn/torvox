@@ -1577,7 +1577,9 @@ constructor(
                 // 不能把活动会话的选区当成目标会话的内容返回。
                 "selection" ->
                     if (target == runtime.state.value.activeSessionId) {
-                        _state.value.selection.takeIf { it.active }?.selectedText.orEmpty()
+                        // 与复制/分享共用同一解析：后台提取尚未落地时按需同步提取，
+                        // 不让远程客户端把「刚选完、文本还没回来」当成空选区。
+                        selectionTextForAction()
                     } else {
                         ""
                     }
