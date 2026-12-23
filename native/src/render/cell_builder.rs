@@ -632,6 +632,7 @@ fn rebuild_dirty_rows(
     let ascent_pixels = font_pipeline.ascent_pixels();
     let raster_scale = font_pipeline.get_raster_scale();
     let mut scratch: Vec<CellInstance> = Vec::new();
+    let mut overflow: Vec<CellInstance> = Vec::new();
     let mut row_counts: Vec<usize> = Vec::new();
     for (start_row, end_row_exclusive) in compute_dirty_bands(&dirty_rows[..rows]) {
         scratch.clear();
@@ -648,6 +649,7 @@ fn rebuild_dirty_rows(
                 config.default_background,
                 font_pipeline,
                 &mut scratch,
+                &mut overflow,
                 &cell_data[row_ranges[row].clone()],
                 cluster_text,
             );
@@ -711,6 +713,7 @@ fn rebuild_all_rows(
     cache.instances.clear();
     cache.instances.reserve(cell_data.len());
     let mut built_stable = false;
+    let mut overflow: Vec<CellInstance> = Vec::new();
     for _ in 0..MAX_STABLE_ATTEMPTS {
         cache.instances.clear();
         cache.row_ends.clear();
@@ -726,6 +729,7 @@ fn rebuild_all_rows(
                 default_background,
                 font_pipeline,
                 &mut cache.instances,
+                &mut overflow,
                 &cell_data[range.clone()],
                 cluster_text,
             );

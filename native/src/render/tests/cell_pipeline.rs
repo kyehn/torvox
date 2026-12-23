@@ -32,6 +32,7 @@ fn search_highlight_blends_on_non_cursor_cell() {
         test_config(1, 1, cell_width, cell_height, cursor, &highlights),
         &mut font_pipeline,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     assert!(
@@ -67,6 +68,7 @@ fn cursor_cell_not_affected_by_search_highlight() {
         test_config(1, 1, cell_width, cell_height, cursor, &highlights),
         &mut font_pipeline,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     assert!(
@@ -340,6 +342,7 @@ fn selection_intersect_current_match_double_swap() {
         test_config(1, 1, cell_width, cell_height, cursor, &highlights),
         &mut font_pipeline,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     // Double swap cancels: the text keeps its ORIGINAL foreground...
@@ -445,6 +448,7 @@ fn cursor_at_origin() {
         &mut font_pipeline,
         CursorStyle::Block,
     );
+    let instances = main_instances(&instances);
     assert_eq!(
         instances.len(),
         1,
@@ -469,6 +473,7 @@ fn cursor_with_text_and_block_style() {
         &mut font_pipeline,
         CursorStyle::Block,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     // 整格反色（termux `invertCursorTextColor`）：文字取原格背景色，背景取光标色。

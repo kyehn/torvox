@@ -682,7 +682,15 @@ fn incremental_frame_falls_back_to_full_rebuild_when_warm_evicts() {
 fn incremental_frame_uv_matches_atlas_after_eviction() {
     let mut fixture = eviction_fixture();
     let generation_before_verify = fixture.font_pipeline.atlas_generation();
-    for (cell, instance) in fixture.frame.iter().zip(fixture.cache.instances().iter()) {
+    // 溢出四边形没有单元格身份，会打乱逐格对齐：只按主体实例比对。
+    let main: Vec<_> = fixture
+        .cache
+        .instances()
+        .iter()
+        .filter(|instance| (instance.flags as u32) & crate::render::INSTANCE_INK_ONLY == 0)
+        .collect();
+    assert_eq!(main.len(), fixture.frame.len(), "每个单元恰有一个主体实例");
+    for (cell, instance) in fixture.frame.iter().zip(main.iter()) {
         let character = char::from_u32(cell.codepoint).expect("测试单元码位合法");
         let info = fixture
             .font_pipeline

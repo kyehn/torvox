@@ -375,6 +375,7 @@ fn cursor_rendering_on_visible_cursor() {
         test_config(1, 2, cell_width, cell_height, cursor, &[]),
         &mut font_pipeline,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 2);
     let cursor_cell = &instances[0];
     // 方块光标整格反色（termux `invertCursorTextColor`）：背景为不透明光标色，
@@ -398,6 +399,7 @@ fn cursor_rendering_on_visible_cursor() {
 fn cursor_not_rendered_when_invisible() {
     let mut font_pipeline = ascii_font();
     let instances = build_hidden_cursor_probe_instance('A' as u32, &mut font_pipeline);
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     assert!(
@@ -735,6 +737,7 @@ fn all_chars_share_same_baseline_y() {
         test_config(1, chars.len() as u32, cell_width, cell_height, cursor, &[]),
         &mut font_pipeline,
     );
+    let instances = main_instances(&instances);
     assert_eq!(instances.len(), chars.len());
 
     // Baseline alignment: bitmap bottom (origin + bearing + bitmap height)

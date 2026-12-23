@@ -25,6 +25,19 @@ fn f32_arrays_equal(first: &[f32], second: &[f32]) -> bool {
 }
 
 /// Font pipeline with the ASCII glyph atlas pre-rasterized.
+/// 只保留主体实例，去掉行末的墨迹溢出四边形。
+///
+/// 字形位图可以比单元格宽（字体墨迹、合成粗斜体），溢出部分由补充四边形承载
+/// （带 `INSTANCE_INK_ONLY` 标志、没有独立的单元格身份）。逐单元格的断言
+/// （光标、选色）只看主体实例；溢出四边形本身由 appearance 用例专门覆盖。
+fn main_instances(instances: &[crate::render::CellInstance]) -> Vec<crate::render::CellInstance> {
+    instances
+        .iter()
+        .filter(|instance| (instance.flags as u32) & crate::render::INSTANCE_INK_ONLY == 0)
+        .copied()
+        .collect()
+}
+
 fn ascii_font() -> crate::render::font::FontPipeline {
     let mut font_pipeline = crate::render::font::FontPipeline::new(1024, 1024, 14.0);
     font_pipeline.rasterize_ascii();

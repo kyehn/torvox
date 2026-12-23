@@ -187,6 +187,7 @@ pub(super) fn append_row_instances(
     default_background: [f32; 4],
     font_pipeline: &mut crate::render::font::FontPipeline,
     instances: &mut Vec<CellInstance>,
+    overflow_instances: &mut Vec<CellInstance>,
     cell_row: &[crate::terminal::ghostty_terminal::CellData],
     cluster_text: &mut String,
 ) {
@@ -195,7 +196,8 @@ pub(super) fn append_row_instances(
     let has_highlights = !highlights_by_row.is_empty();
     // 溢出四边形（字形位图宽于单元格的部分）单独收集，在本行末尾绘制：
     // 它们落在邻格里，必须压过邻格的背景四边形，而邻格得先画（它有自己的底色）。
-    let mut overflow_instances: Vec<CellInstance> = Vec::new();
+    // 缓冲由调用方跨行复用：每行新建一个 Vec 会让整屏重建多出「行数」次分配。
+    overflow_instances.clear();
     for cell_data_entry in cell_row {
         // 非法码位由 codepoint_to_char 记录（每个构建都记，不再只有 debug），
         // 避免终端内容缺陷在 release 里被静默替换成方框而不留痕迹。
@@ -382,7 +384,7 @@ pub(super) fn append_row_instances(
                 flags: (cell_data_entry.flags | draw.instance_flags()) as f32,
                 bearing: [bearing_x, bearing_y],
             };
-            font_pipeline.glyph_overflow_instances(&glyph_instance, &mut overflow_instances);
+            font_pipeline.glyph_overflow_instances(&glyph_instance, &mut *overflow_instances);
             instances.push(glyph_instance);
 
             // 竖线/下划线光标：在字形之上追加细标记（原文颜色不动，
@@ -429,7 +431,7 @@ pub(super) fn append_row_instances(
                             cell_height,
                         );
                         font_pipeline
-                            .glyph_overflow_instances(&overlay_instance, &mut overflow_instances);
+                            .glyph_overflow_instances(&overlay_instance, &mut *overflow_instances);
                         instances.push(overlay_instance);
                     }
                 }
@@ -450,7 +452,7 @@ pub(super) fn append_row_instances(
                         },
                         cell_height,
                     ) {
-                        font_pipeline.glyph_overflow_instances(&overlay, &mut overflow_instances);
+                        font_pipeline.glyph_overflow_instances(&overlay, &mut *overflow_instances);
                         instances.push(overlay);
                     }
                 }
@@ -483,5 +485,5 @@ pub(super) fn append_row_instances(
     }
     // 溢出四边形最后画：它们只画墨迹，压在本行邻格的背景之上，
     // 合成粗体/斜体的右侧墨迹才不会被邻格盖掉。
-    instances.extend(overflow_instances);
+    instances.append(overflow_instances);
 }
