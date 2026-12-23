@@ -7,8 +7,6 @@ use super::{
 };
 
 // ── 字体 ──────────────────────────────────────────────────
-/// 空族文件列表：字族已在渲染字体库中时无需按需装入。
-const NO_FAMILY_FILES: &[String] = &[];
 
 /// 返回字体库的族名列表（fonts.xml 声明的文件集 + 用户投放目录）。
 #[unsafe(no_mangle)]
@@ -180,9 +178,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
         // 族文件列表 MUST 在渲染状态锁外解析：解析要走族索引（首次构建真机实测
         // 127ms），持锁解析会把渲染线程冻结同样时长。
         let family_files = if family_resident {
-            NO_FAMILY_FILES
+            Vec::new()
         } else {
-            crate::render::font::font_db::family_files(&family_str).unwrap_or(NO_FAMILY_FILES)
+            crate::render::font::font_db::family_files(&family_str).unwrap_or_default()
         };
         let mut state = render_state_mut();
         let Some(render_state) = state.as_mut() else {
@@ -191,7 +189,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
         let previous = render_state.font_pipeline.font_id;
         let found = render_state
             .font_pipeline
-            .set_font_family(&family_str, family_files);
+            .set_font_family(&family_str, &family_files);
         if render_state.font_pipeline.font_id != previous {
             // 字体源变化：实例缓存的图集 UV 与行高全部过期，同尺寸下仍判兼容，必须整库丢弃并重绘。
             render_state.invalidate_glyph_instances();
@@ -380,10 +378,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_loadFon
             crate::render::font::font_db::add_extra_font_path(std::path::PathBuf::from(&path_str));
             let previous = render_state.font_pipeline.font_id;
             // 族刚装进库中：无需族文件列表（族索引不因装载字体文件而构建）。
-            if !render_state
-                .font_pipeline
-                .set_font_family(&family, NO_FAMILY_FILES)
-            {
+            if !render_state.font_pipeline.set_font_family(&family, &[]) {
                 // 丢弃它会让设置页显示新字体名而终端仍用管线的默认字体渲染，
                 // 且无任何日志（对比 setFontFamily 导出：同一结果在此被上报为 false）。
                 log::error!("loadFontFile: cannot apply family {family:?} from {path_str}");

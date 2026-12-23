@@ -54,6 +54,7 @@ pub(crate) static EXTRA_FONT_PATHS: parking_lot::RwLock<Vec<std::path::PathBuf>>
 pub fn set_extra_font_paths(paths: Vec<std::path::PathBuf>) {
     let mut extra = EXTRA_FONT_PATHS.write();
     *extra = paths;
+    invalidate_family_index();
     log::debug!("FONT_LOAD: set {} extra font paths", extra.len());
 }
 
@@ -63,6 +64,7 @@ pub fn add_extra_font_path(path: std::path::PathBuf) {
     let mut extra = EXTRA_FONT_PATHS.write();
     if !extra.contains(&path) {
         extra.push(path);
+        invalidate_family_index();
     }
     log::debug!("FONT_LOAD: {} extra font paths", extra.len());
 }
@@ -298,65 +300,81 @@ pub(crate) struct FamilyEntry {
 /// 按 fonts.xml 文档顺序返回，`~/.termux/fonts` 投放字体追加在后；精确去重，
 /// 不排序、不归并（外部库 name 表为准）。
 #[cfg(target_os = "android")]
-pub(crate) fn family_index() -> &'static Vec<FamilyEntry> {
-    static INDEX: std::sync::OnceLock<Vec<FamilyEntry>> = std::sync::OnceLock::new();
-    INDEX.get_or_init(|| {
-        let mut ordered_names: Vec<String> = Vec::new();
-        let mut display_to_files: std::collections::HashMap<String, Vec<String>> =
-            Default::default();
-        let mut push_family = |family: String, file_label: String| {
-            let files = display_to_files.entry(family.clone()).or_insert_with(|| {
-                ordered_names.push(family.clone());
-                Vec::new()
-            });
-            if !files.contains(&file_label) {
-                files.push(file_label);
-            }
-        };
-        if let Some(document) = system_fonts_xml_document() {
-            for filename in &document.declared_files {
-                let Some(path) = resolve_font_path(filename) else {
-                    continue;
-                };
-                let mut font_database = fontdb::Database::new();
-                if font_database.load_font_file(&path).is_err() {
-                    continue;
-                }
-                for face in font_database.faces() {
-                    for (family, _) in &face.families {
-                        push_family(family.clone(), filename.clone());
-                    }
-                }
-            }
+static FAMILY_INDEX: parking_lot::RwLock<Option<std::sync::Arc<Vec<FamilyEntry>>>> =
+    parking_lot::RwLock::new(None);
+
+/// 额外字体路径变化后丢弃族索引，下次枚举按新路径重建。
+#[cfg(target_os = "android")]
+fn invalidate_family_index() {
+    *FAMILY_INDEX.write() = None;
+}
+
+#[cfg(target_os = "android")]
+pub(crate) fn family_index() -> std::sync::Arc<Vec<FamilyEntry>> {
+    if let Some(entries) = FAMILY_INDEX.read().clone() {
+        return entries;
+    }
+    let entries = std::sync::Arc::new(build_family_index());
+    *FAMILY_INDEX.write() = Some(std::sync::Arc::clone(&entries));
+    entries
+}
+
+#[cfg(target_os = "android")]
+fn build_family_index() -> Vec<FamilyEntry> {
+    let mut ordered_names: Vec<String> = Vec::new();
+    let mut display_to_files: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let mut push_family = |family: String, file_label: String| {
+        let files = display_to_files.entry(family.clone()).or_insert_with(|| {
+            ordered_names.push(family.clone());
+            Vec::new()
+        });
+        if !files.contains(&file_label) {
+            files.push(file_label);
         }
-        for path in user_font_files() {
+    };
+    if let Some(document) = system_fonts_xml_document() {
+        for filename in &document.declared_files {
+            let Some(path) = resolve_font_path(filename) else {
+                continue;
+            };
             let mut font_database = fontdb::Database::new();
             if font_database.load_font_file(&path).is_err() {
                 continue;
             }
-            // 用户投放字体存绝对路径：它不在任何 FONT_DIRS 内，按裸文件名解析只会
-            // 落空（同名系统字体时更会装错文件），使 `font.ttf` 永远选不中。
-            let label = path.to_string_lossy().into_owned();
             for face in font_database.faces() {
                 for (family, _) in &face.families {
-                    push_family(family.clone(), label.clone());
+                    push_family(family.clone(), filename.clone());
                 }
             }
         }
-        let entries: Vec<FamilyEntry> = ordered_names
-            .into_iter()
-            .filter_map(|display_name| {
-                display_to_files
-                    .remove(&display_name)
-                    .map(|files| FamilyEntry {
-                        display_name,
-                        files,
-                    })
-            })
-            .collect();
-        log::debug!("FONT_INDEX: {} families indexed", entries.len());
-        entries
-    })
+    }
+    for path in user_font_files() {
+        let mut font_database = fontdb::Database::new();
+        if font_database.load_font_file(&path).is_err() {
+            continue;
+        }
+        // 用户投放字体存绝对路径：它不在任何 FONT_DIRS 内，按裸文件名解析只会
+        // 落空（同名系统字体时更会装错文件），使 `font.ttf` 永远选不中。
+        let label = path.to_string_lossy().into_owned();
+        for face in font_database.faces() {
+            for (family, _) in &face.families {
+                push_family(family.clone(), label.clone());
+            }
+        }
+    }
+    let entries: Vec<FamilyEntry> = ordered_names
+        .into_iter()
+        .filter_map(|display_name| {
+            display_to_files
+                .remove(&display_name)
+                .map(|files| FamilyEntry {
+                    display_name,
+                    files,
+                })
+        })
+        .collect();
+    log::debug!("FONT_INDEX: {} families indexed", entries.len());
+    entries
 }
 
 /// 字体族列表的展示名：族索引的显示名，按 `fonts.xml` 文档顺序。
@@ -374,17 +392,17 @@ pub(crate) fn family_display_names() -> Vec<String> {
 /// 按族名（忽略大小写）取其字体文件。宿主构建的字体库已含系统全部字体，没有按需
 /// 装入这回事，故恒为 `None`——JNI 层因此不必按平台分叉取族文件。
 #[cfg(not(target_os = "android"))]
-pub(crate) fn family_files(_family: &str) -> Option<&'static [String]> {
+pub(crate) fn family_files(_family: &str) -> Option<Vec<String>> {
     None
 }
 
 /// 按族名（忽略大小写）取其字体文件。
 #[cfg(target_os = "android")]
-pub(crate) fn family_files(family: &str) -> Option<&'static [String]> {
+pub(crate) fn family_files(family: &str) -> Option<Vec<String>> {
     family_index()
         .iter()
         .find(|entry| entry.display_name.eq_ignore_ascii_case(family))
-        .map(|entry| entry.files.as_slice())
+        .map(|entry| entry.files.clone())
 }
 
 /// 当前系统语言（BCP 47），由 JNI `setSystemLocale` 经 `set_current_locale` 写入。
