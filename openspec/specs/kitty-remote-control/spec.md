@@ -55,7 +55,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 异步与流式请求
 
-请求的 `version` 高于本实现支持的协议版本（0.26）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
+请求的 `version` 高于本实现支持的协议版本（0.51，与官方 `kitten` 0.51.1 对齐）时 MUST 返回明确错误。带 `async` 的请求 MUST 不阻塞同连接的后续请求：命令在独立协程执行，完成后回写响应。单连接同时在途的异步请求 MUST 有上限（`MAX_ASYNC_IN_FLIGHT = 32`，与 kitty 上游一致），超限的异步请求 MUST 立即返回明确错误且 MUST NOT 排队。`stream` 或 `stream_id` MUST 被明确拒绝（本实现不支持流式响应）。异步响应超过帧上限被换成错误时 MUST 保留 `async` id，客户端据它等待应答。
 
 #### Scenario: 异步请求不阻塞后续请求
 
@@ -83,18 +83,19 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 ### Requirement: self 与 match_tab 的寻址语义与 kitty 一致
 
 `self` MUST 只匹配请求来源窗口（`kitty_window_id`）；请求缺省来源窗口时结果 MUST 为空，
-MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 由 `match_tab` 覆盖
-`match` 的结果（不取交集），但 `match` 仍先校验非空并在无匹配时按匹配为空处理。
+MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `match_tab` 匹配的
+会话**追加**到 `match` 的结果之后（并集、按会话去重），MUST NOT 用 `match_tab` 覆盖
+`match`；任一表达式无匹配时仍 MUST 按各自规则报错或按 `ignore_no_match` 处理。
 
 #### Scenario: self 缺省来源窗口
 
 - **WHEN** 请求带 `self=true` 但没有 `kitty_window_id`
 - **THEN** 匹配结果为空，MUST NOT 返回活动会话
 
-#### Scenario: match_tab 覆盖 match
+#### Scenario: match_tab 追加 match
 
 - **WHEN** 请求同时带 `match` 与 `match_tab` 且各自匹配不同会话
-- **THEN** 结果只包含 `match_tab` 匹配的会话
+- **THEN** 结果先含 `match` 匹配的会话，再含 `match_tab` 匹配的会话，且不重复
 
 ### Requirement: 只读命令
 

@@ -157,9 +157,9 @@ class KittyRemoteCommandsTest {
             dispatch("ls", payload = """{"self":true}""").let { lsIds(it) }.isEmpty(),
         )
         assertTrue(
-            "match_tab 覆盖 match 的结果而不是取交集",
+            "match_tab 追加到 match 的结果而不是覆盖它",
             dispatch("ls", payload = """{"match":"cwd:/home","match_tab":"title:^shell$"}""")
-                .let { lsIds(it) } == listOf(5L),
+                .let { lsIds(it) } == listOf(9L, 5L),
         )
         assertFalse(
             "match 无匹配时即使有 match_tab 也必须报错",

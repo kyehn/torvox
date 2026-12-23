@@ -86,7 +86,12 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
             }
         val rejection = rejectionReason(request)
         if (rejection != null) {
-            if (!request.noResponse) writeLock.withLock { writeResponse(output, kittyErrorResponse(rejection)) }
+            if (!request.noResponse) {
+                // 带 async 的请求被拒绝时也必须回 async id：客户端靠它配对并等待应答。
+                writeLock.withLock {
+                    writeResponse(output, withAsyncId(kittyErrorResponse(rejection), request.asyncId))
+                }
+            }
             return
         }
         if (request.asyncId != null) {
@@ -96,7 +101,13 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
                 asyncInFlight.decrementAndGet()
                 if (!request.noResponse) {
                     writeLock.withLock {
-                        writeResponse(output, kittyErrorResponse("同时在途的异步请求超过上限 $MAX_ASYNC_IN_FLIGHT"))
+                        writeResponse(
+                            output,
+                            withAsyncId(
+                                kittyErrorResponse("同时在途的异步请求超过上限 $MAX_ASYNC_IN_FLIGHT"),
+                                request.asyncId,
+                            ),
+                        )
                     }
                 }
                 return
@@ -166,9 +177,9 @@ internal class KittyConnectionHandler(private val dispatcher: KittyCommandDispat
         /** 单连接同时在途异步请求上限，与 kitty 上游一致。 */
         const val MAX_ASYNC_IN_FLIGHT = 32
 
-        /** 与官方客户端对齐的 RC 协议版本（请求里的 `version` 为 [0, 26, 0]）。 */
+        /** 与官方 `kitten` 0.51.1 对齐的 RC 协议版本。 */
         const val SUPPORTED_PROTOCOL_MAJOR = 0
-        const val SUPPORTED_PROTOCOL_MINOR = 26
+        const val SUPPORTED_PROTOCOL_MINOR = 51
     }
 }
 

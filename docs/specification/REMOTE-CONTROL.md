@@ -33,12 +33,13 @@
 - `close-window` / `close-tab`
 - `send-text` / `send-key`
 - `scroll-window`
-- `set-window-title` / `set-tab-title`
 - `signal-child`
 
 ## 协议层
 
-- 请求与响应均为 DCS 包裹的 JSON，请求顶层字段包括 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`。
+- 请求与响应均为 DCS 包裹的 JSON，请求顶层字段包括 `cmd`、`version`、`no_response`、`kitty_window_id`、`payload`、`async`、`stream`、`stream_id`。
+  - `async` 为非空字符串时命令异步执行，响应带同一 `async` id。
+  - `stream` / `stream_id` 表示流式响应，本实现明确拒绝。
 - 处理 socket 半包和单连接多请求。
 - 请求与 `get-text` 响应设大小上限，超限返回明确错误。
 - `match` 至少支持 `id:`、`title:`、`cwd:`、`cmdline:`、`state:focused`。

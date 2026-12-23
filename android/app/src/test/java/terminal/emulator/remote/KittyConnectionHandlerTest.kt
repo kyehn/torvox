@@ -67,6 +67,19 @@ class KittyConnectionHandlerTest {
         assertEquals("request-7", capped.getValue("async").jsonPrimitive.content)
     }
 
+    /** 协议拒绝同样是异步客户端的应答：丢了 async id，kitten 会一直等下去。 */
+    @Test
+    fun `a protocol rejection keeps the async id`() = runTest {
+        val responses =
+            run(
+                frame("""{"cmd":"ls","version":[99,0,0],"async":"wait-1","payload":{}}"""),
+            )
+
+        assertEquals(1, responses.size)
+        assertFalse(responses.single().ok())
+        assertEquals("wait-1", responses.single().getValue("async").jsonPrimitive.content)
+    }
+
     private fun frame(json: String): ByteArray = KittyProtocol.encodeFrame(json)
 
     private suspend fun run(input: ByteArray, chunk: Int = Int.MAX_VALUE): List<JsonObject> {
@@ -266,6 +279,11 @@ class KittyConnectionHandlerTest {
             assertEquals(1, beforeRelease.size)
             assertFalse(beforeRelease.single().ok())
             assertTrue(beforeRelease.single().getValue("error").jsonPrimitive.content.contains("上限"))
+            assertEquals(
+                "超限拒绝也必须回 async id，否则客户端永远等不到应答",
+                "${cap + 1}",
+                beforeRelease.single().getValue("async").jsonPrimitive.content,
+            )
 
             gate.complete(KittyLaunchOutcome.Exited(0))
             withTimeout(5_000) {
@@ -344,11 +362,12 @@ class KittyConnectionHandlerTest {
 
     @Test
     fun `a newer protocol version is rejected while the supported one is accepted`() = runTest {
-        val newer = run(frame("""{"cmd":"ls","version":[0,27,0]}"""))
+        val newer = run(frame("""{"cmd":"ls","version":[0,52,0]}"""))
         assertFalse(newer.single().ok())
         assertTrue(newer.single().getValue("error").jsonPrimitive.content.contains("版本"))
 
-        val supported = run(frame("""{"cmd":"ls","version":[0,26,0]}"""))
+        // 官方 kitten 0.51.1 的版本必须被接受，否则整个远程控制对它不可用。
+        val supported = run(frame("""{"cmd":"ls","version":[0,51,1]}"""))
         assertTrue(supported.single().ok())
     }
 

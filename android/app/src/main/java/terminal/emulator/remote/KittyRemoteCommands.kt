@@ -350,21 +350,22 @@ internal class KittyCommandDispatcher(
     /**
      * 应用 `match`（窗口）与 `match_tab`（标签）过滤。
      *
-     * 与 kitty `windows_for_payload` 一致：两个条件同时给出时 `match_tab` **覆盖**
-     * `match` 的结果（不是取交集），但 `match` 仍先校验非空并在无匹配时抛错。
-     * 过滤结果为空且未要求 `ignore_no_match` 时抛错。
+     * 与 kitty `windows_for_payload` 的追加语义一致：两个条件同时给出时，匹配标签的
+     * 会话**追加**到 `match` 的结果之后（并集，按会话去重），而不是覆盖它。
+     * 任一表达式无匹配且未要求 `ignore_no_match` 时抛错。
      */
     private fun filterByMatch(sessions: List<KittySession>, payload: JsonObject, ignore: Boolean): List<KittySession> {
-        var result = sessions
+        var result: List<KittySession>? = null
         val match = payload.matchExpression("match")
         if (match != null) {
             result = matchSessions(match, sessions, ignore)
         }
         val matchTab = payload.matchExpression("match_tab")
         if (matchTab != null) {
-            result = matchSessions(matchTab, sessions, ignore)
+            val tabMatched = matchSessions(matchTab, sessions, ignore)
+            result = if (result == null) tabMatched else (result + tabMatched).distinctBy { it.id }
         }
-        return result
+        return result.orEmpty()
     }
 
     private fun matchSessions(expression: String, sessions: List<KittySession>, ignore: Boolean): List<KittySession> {
