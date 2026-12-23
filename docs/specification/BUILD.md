@@ -17,7 +17,7 @@
 - `app_name` 为 `Torvox`。
 - `compileOptions` 包括 `JavaVersion.VERSION_17`。
 - `minSdkVersion` 为 31，`compileSdkVersion` 为 37，`targetSdkVersion` 为 28。
-- 提供基于 `release` 构建的 `Nix` 变种：`applicationIdSuffix = ".nix"`，`app_name` 为 `Nix`，使用 `/data/data/com.termux.nix` 目录，并对其禁用如 termux bootstrap 等不兼容功能。
+- 提供基于 `release` 构建的 `Nix` 变种：`applicationIdSuffix = ".nix"`，`app_name` 即应用名称为 `Nix`，使用 `/data/data/com.termux.nix` 目录，并对其禁用如 termux bootstrap 等不兼容功能。
   - Nix 前景图案：<https://github.com/nix-community/nix-on-droid-app/blob/master/app/src/main/res/drawable/ic_foreground_nix.xml>
   - Nix 自适应图标定义：<https://github.com/nix-community/nix-on-droid-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - 启动屏动画等需要根据图标处理。
