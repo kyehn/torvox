@@ -49,7 +49,7 @@ internal enum class ConfigFileState {
  * 从而得以记入 [errors]——规范要求读取失败 MUST 使用默认值**并记录错误**。
  *
  * 符号链接与非常规文件（目录、管道）按规格跳过：它们不是可读的配置，且主路径
- * 因它们被跳过时不得再检查次路径（见 [TermuxPropertiesRepository.locate]）。
+ * 因它们被跳过时不得再检查次路径（见 [locateTermuxPropertiesFile]）。
  */
 internal fun probeConfigFile(file: File, errors: MutableList<String>): ConfigFileState {
     val attributes =

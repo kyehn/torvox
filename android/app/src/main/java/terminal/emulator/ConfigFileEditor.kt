@@ -18,7 +18,7 @@ enum class TerminalConfigFile(val fileName: String) {
 /**
  * 为设置页生成打开配置文件的 [Intent.ACTION_EDIT]。
  *
- * [existingPath] 省略时在点击当下重新探测配置读取方实际使用的那份文件（可能位于
+ * `existingPath`（[editIntent] 的参数）省略时在点击当下重新探测配置读取方实际使用的那份文件（可能位于
  * 次路径 `~/.config/termux/`），不得用启动时的旧缓存：启动时无配置、运行中才写入
  * 次路径后编辑，仍须打开次路径而不是在主路径建空文件把它遮蔽。两份都不存在时使用
  * 主路径，目标不存在则由本应用创建空文件（仅限家目录 `.termux` 内），内容只交给
