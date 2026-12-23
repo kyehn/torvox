@@ -73,6 +73,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import terminal.emulator.R
 import terminal.emulator.TerminalViewModel
@@ -86,6 +88,7 @@ import terminal.emulator.theme.resolveAppDarkMode
 import terminal.emulator.theme.resolveTerminalThemeName
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 // toggleKeyboard lambda 在抽屉完全关闭时已跳过延迟路径；
@@ -595,6 +598,12 @@ fun TerminalScreen(
 
             val lastSearchSessionId = remember { AtomicReference<Long?>(null) }
 
+            // 原生搜索操作串行化的两道闸：一把互斥量保证同一时刻只有一个 JNI 在跑
+            // （IO 线程池是多线程的，旧 needle 的慢搜索可能晚于新查询落地）；
+            // 一个代际号让排队者开跑前就发现自己已被更新的意图取代。
+            val searchOpMutex = remember { Mutex() }
+            val searchGeneration = remember { AtomicLong(0) }
+
             /** 空 needle 让上游搜索回到 idle：关闭搜索、查询失效或离开会话时不留旧命中。 */
             suspend fun clearNativeSearch(sessionId: Long) {
                 val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
@@ -604,6 +613,45 @@ fun TerminalScreen(
                     throw error
                 } catch (error: Exception) {
                     LogUtil.warn("TerminalScreen", "clearing native search failed: ${error.message}")
+                }
+            }
+
+            /**
+             * 应用当前最新的搜索意图；[generation] 过期即整体放弃。
+             *
+             * 互斥量内先查代际：排队期间已被新意图取代的旧操作连 JNI 都不必跑。
+             * 正在跑的 JNI 无法取消，但它返回后同样按代际丢弃结果，最新意图随后
+             * 在锁上执行，故最终落在原生搜索器里的永远是最新 needle。
+             */
+            suspend fun applySearchIntent(sessionId: Long, needle: String, generation: Long) {
+                searchOpMutex.withLock {
+                    if (searchGeneration.get() != generation) return
+                    val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
+                    val total =
+                        try {
+                            withContext(TerminalDispatchers.inputOutput) {
+                                bridge.searchSetNeedle(needle)
+                            }
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            LogUtil.warn(
+                                "TerminalScreen",
+                                "native search failed: ${error.message}",
+                            )
+                            return
+                        }
+                    if (searchGeneration.get() != generation) return
+                    if (viewModel.runtime.inputTargetSessionId != sessionId) return
+                    if (needle.isNotEmpty()) {
+                        // 换 needle 即重启搜索，上一次的选中态作废（上游不保留旧命中）。
+                        searchState =
+                            searchState.copy(
+                                resultCount = total,
+                                currentIndex = 0,
+                                selectedMatch = null,
+                            )
+                    }
                 }
             }
 
@@ -645,28 +693,16 @@ fun TerminalScreen(
             suspend fun performSearch() {
                 val sessionId = viewModel.runtime.inputTargetSessionId
                 val query = searchState.query
+                // 本次意图的代际：启动后任何更新的意图都会让它的结果作废。
+                val generation = searchGeneration.incrementAndGet()
                 if (query.isEmpty()) {
                     searchState = searchState.copy(resultCount = 0, selectedMatch = null)
-                    clearNativeSearch(sessionId)
-                    return
+                } else {
+                    surfaceRef.value?.finishComposing()
                 }
-                surfaceRef.value?.finishComposing()
-                val bridge =
-                    viewModel.runtime.bridgeFor(sessionId)
-                        ?: run {
-                            searchState = searchState.copy(resultCount = 0, selectedMatch = null)
-                            return
-                        }
                 // 原生侧要跑上游搜索器（上限 50k 命中），在 5 万行回滚上以秒计。
                 // 阻塞 JNI 必须离开主线程：否则输入法与按键一起卡住。
-                val total =
-                    withContext(TerminalDispatchers.inputOutput) {
-                        bridge.searchSetNeedle(query)
-                    }
-                // 提取期间已切换会话：结果属于旧会话，不得回填到新会话的搜索框。
-                if (viewModel.runtime.inputTargetSessionId != sessionId) return
-                // 换 needle 即重启搜索，上一次的选中态作废（上游不保留旧命中）。
-                searchState = searchState.copy(resultCount = total, currentIndex = 0, selectedMatch = null)
+                applySearchIntent(sessionId, query, generation)
             }
 
             /**
@@ -681,23 +717,31 @@ fun TerminalScreen(
             /** 上一个/下一个：导航由上游完成，视口由 centerSelectedRow 居中。 */
             suspend fun selectSearchMatch(forward: Boolean) {
                 val sessionId = viewModel.runtime.inputTargetSessionId
-                val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
-                val selection =
-                    withContext(TerminalDispatchers.inputOutput) {
-                        bridge.searchSelect(forward)
-                    } ?: run {
-                        if (viewModel.runtime.inputTargetSessionId != sessionId) return
-                        searchState = searchState.copy(selectedMatch = null)
-                        return
-                    }
-                if (viewModel.runtime.inputTargetSessionId != sessionId) return
-                searchState =
-                    searchState.copy(
-                        currentIndex = selection.index,
-                        resultCount = selection.total,
-                        selectedMatch = selection.matched,
-                    )
-                centerSelectedRow(selection.matched.row)
+                // 与查询操作串行：并发时 select 可能作用在正被替换的 needle 上。
+                searchOpMutex.withLock {
+                    val generation = searchGeneration.get()
+                    val bridge = viewModel.runtime.bridgeFor(sessionId) ?: return
+                    val selection =
+                        withContext(TerminalDispatchers.inputOutput) {
+                            bridge.searchSelect(forward)
+                        } ?: run {
+                            if (searchGeneration.get() == generation &&
+                                viewModel.runtime.inputTargetSessionId == sessionId
+                            ) {
+                                searchState = searchState.copy(selectedMatch = null)
+                            }
+                            return
+                        }
+                    if (searchGeneration.get() != generation) return
+                    if (viewModel.runtime.inputTargetSessionId != sessionId) return
+                    searchState =
+                        searchState.copy(
+                            currentIndex = selection.index,
+                            resultCount = selection.total,
+                            selectedMatch = selection.matched,
+                        )
+                    centerSelectedRow(selection.matched.row)
+                }
             }
 
             // IME 跟随：位移由两处各自承担，二者读同一个 insets 来源（`imeInsetFlow`）。
@@ -1012,9 +1056,12 @@ fun TerminalScreen(
                                             selectedMatch = null,
                                         )
                                     val sessionId = viewModel.runtime.inputTargetSessionId
+                                    val generation = searchGeneration.incrementAndGet()
                                     searchJobHolder.get()?.cancel()
                                     searchDebouncer.cancel()
-                                    searchJobHolder.set(scope.launch { clearNativeSearch(sessionId) })
+                                    searchJobHolder.set(
+                                        scope.launch { applySearchIntent(sessionId, "", generation) },
+                                    )
                                 } else {
                                     searchState = searchState.copy(query = coerced)
                                     searchJobHolder.get()?.cancel()
@@ -1046,7 +1093,10 @@ fun TerminalScreen(
                                 searchJobHolder.get()?.cancel()
                                 surfaceRef.value?.clearSearchHighlights()
                                 val sessionId = viewModel.runtime.inputTargetSessionId
-                                searchJobHolder.set(scope.launch { clearNativeSearch(sessionId) })
+                                val generation = searchGeneration.incrementAndGet()
+                                searchJobHolder.set(
+                                    scope.launch { applySearchIntent(sessionId, "", generation) },
+                                )
                             },
                             modifier = Modifier.testTag("TextSearchBar"),
                         )
