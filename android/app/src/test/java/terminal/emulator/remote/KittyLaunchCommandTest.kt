@@ -55,10 +55,21 @@ class KittyLaunchCommandTest {
             "BASH_ENV",
             "ZDOTDIR",
             "INPUTRC",
+            "PS0",
             "PS1",
+            "PS2",
+            "PS3",
+            "PS4",
+            "SHELLOPTS",
+            "BASHOPTS",
+            "IFS",
+            "TMOUT",
+            "BASH_XTRACEFD",
             "LD_PRELOAD",
             "KITTY_WINDOW_ID",
             "ANDROID_ROOT",
+            "EXTERNAL_STORAGE",
+            "BOOTCLASSPATH",
             "TERMUX_VERSION",
         )) {
             assertThrows(KittyRemoteException::class.java) {
@@ -77,7 +88,18 @@ class KittyLaunchCommandTest {
         assertThrows(KittyRemoteException::class.java) {
             validateKittyLaunchEnv(mapOf("BAD\u0000KEY" to "x"))
         }
-        validateKittyLaunchEnv(mapOf("REMOTE_VAR" to "a=b"))
+        for (key in listOf(
+            "BASH_FUNC_echo%%",
+            "1ABC",
+            "A-B",
+            "A.B",
+            "A B",
+        )) {
+            assertThrows(KittyRemoteException::class.java) {
+                validateKittyLaunchEnv(mapOf(key to "x"))
+            }
+        }
+        validateKittyLaunchEnv(mapOf("REMOTE_VAR" to "a=b", "LC_ALL" to "C.UTF-8"))
     }
 
     @Test

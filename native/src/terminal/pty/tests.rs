@@ -531,8 +531,19 @@ fn reserved_extra_env_is_rejected_before_spawn() {
         "BASH_ENV",
         "ZDOTDIR",
         "INPUTRC",
+        "PS0",
         "PS1",
+        "PS2",
+        "PS3",
+        "PS4",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "IFS",
+        "TMOUT",
+        "BASH_XTRACEFD",
         "ANDROID_ROOT",
+        "EXTERNAL_STORAGE",
+        "BOOTCLASSPATH",
         "TERMUX_VERSION",
     ] {
         let env = ShellEnv {
@@ -556,6 +567,32 @@ fn reserved_extra_env_is_rejected_before_spawn() {
 }
 
 #[test]
+fn reserved_extra_env_is_rejected_even_when_builtin_is_absent() {
+    // failsafe（无 prefix）且宿主没有 PATH 时，条件产出的键仍须拒绝；
+    // 否则 extra_env 可注入 PREFIX/TMPDIR/PATH 等，与后续会话认知分裂。
+    let base = ShellEnv::default();
+    for key in [
+        "PREFIX",
+        "TMPDIR",
+        "PATH",
+        "TERM",
+        "LANG",
+        "COLORTERM",
+        "HOME",
+    ] {
+        let env = ShellEnv {
+            extra_env: vec![(key.to_string(), "x".to_string())],
+            ..base.clone()
+        };
+        let rejected = super::env::validate_extra_env(&env);
+        assert!(
+            matches!(&rejected, Err(crate::terminal::pty::PtyError::ReservedEnvVar(name)) if name == key),
+            "无条件保留键 {key} 必须被拒绝: {rejected:?}"
+        );
+    }
+}
+
+#[test]
 fn malformed_extra_env_is_rejected_before_spawn() {
     for (key, value) in [
         ("", "x"),
@@ -564,6 +601,11 @@ fn malformed_extra_env_is_rejected_before_spawn() {
         ("A\nB", "x"),
         ("A", "x\0y"),
         ("A", "x\ny"),
+        ("BASH_FUNC_echo%%", "() { echo pwned; }"),
+        ("1ABC", "x"),
+        ("A-B", "x"),
+        ("A.B", "x"),
+        ("A B", "x"),
     ] {
         let env = ShellEnv {
             extra_env: vec![(key.to_string(), value.to_string())],

@@ -115,44 +115,70 @@ pub(super) fn build_env(env: &ShellEnv) -> Vec<(String, String)> {
 /// 子进程环境按白名单重建（DESIGN「只允许设置下面出现的环境变量」）：覆盖
 /// HOME/PATH/PREFIX 等内建值会让终端与子进程对环境的认知分裂；`LD_*` 能劫持
 /// linker，`KITTY_*` 会伪造协议身份（窗口 id、监听地址）。必须在 fork 之前拒绝。
+/// 附加环境变量保留键：无论当前宿主/前缀是否实际产出这些内建变量，都必须拒绝。
+///
+/// 固定清单而非只对比当前 `build_env`：failsafe（无 prefix）时不产出的
+/// `PREFIX`／`TMPDIR`、宿主缺失时的 `PATH`、以及未透传的 Android 系统变量若只按
+/// 「当前内建集合」判冲突，攻击者就能借缺省状态注入，随后被其它启动路径继承。
+/// shell 启动钩子一律成组封堵：提示符（`PS0`–`PS4`）、`PROMPT_COMMAND`、
+/// `BASH_ENV`／`ENV`、`ZDOTDIR`、`INPUTRC`、`SHELLOPTS`／`BASHOPTS`、`IFS`、
+/// `TMOUT`、`BASH_XTRACEFD`；`BASH_FUNC_*` 由前缀拒绝，畸形键名由可移植命名
+/// 规则拒绝（bash 通过 `BASH_FUNC_foo%%` 导入函数）。
+const RESERVED_EXTRA_ENV_KEYS: &[&str] = &[
+    "TERM",
+    "COLORTERM",
+    "LANG",
+    "PREFIX",
+    "TMPDIR",
+    "PATH",
+    "HOME",
+    "PWD",
+    "ENV",
+    "PROMPT_COMMAND",
+    "BASH_ENV",
+    "ZDOTDIR",
+    "INPUTRC",
+    "PS0",
+    "PS1",
+    "PS2",
+    "PS3",
+    "PS4",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "IFS",
+    "TMOUT",
+    "BASH_XTRACEFD",
+];
+
+fn has_portable_env_name(key: &str) -> bool {
+    let mut chars = key.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    (first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+}
+
+fn is_reserved_extra_env_key(key: &str) -> bool {
+    RESERVED_EXTRA_ENV_KEYS.contains(&key)
+        || ANDROID_ENV_VARS.contains(&key)
+        || ["LD_", "KITTY_", "ANDROID_", "TERMUX_", "BASH_FUNC_"]
+            .iter()
+            .any(|prefix| key.starts_with(prefix))
+}
+
 pub(super) fn validate_extra_env(env: &ShellEnv) -> Result<(), PtyError> {
     if env.extra_env.is_empty() {
         return Ok(());
     }
-    // 先算不含附加变量的内建环境，避免附加项把自己判成冲突。
-    let builtin = build_env(&ShellEnv {
-        extra_env: Vec::new(),
-        ..env.clone()
-    });
     for (key, value) in &env.extra_env {
-        // 键值以 `key=value` 拼成 C 字符串交给 execve：空键、缺 `=` 分隔的键、
-        // NUL 或换行都会让子进程看到错位或截断的变量，必须在 fork 前拒绝。
-        if key.is_empty()
-            || key.chars().any(|ch| matches!(ch, '=' | '\0' | '\n'))
-            || value.chars().any(|ch| matches!(ch, '\0' | '\n'))
-        {
+        // 键值以 `key=value` 拼成 C 字符串交给 execve：可移植命名规则拒绝空键、
+        // `=`、NUL、换行以及会改变 shell 导入语义的畸形名（如 `BASH_FUNC_*%%`）。
+        if !has_portable_env_name(key) || value.chars().any(|ch| matches!(ch, '\0' | '\n')) {
             log::error!("malformed extra env var {key:?}");
             return Err(PtyError::InvalidEnvVar(key.clone()));
         }
-        let reserved = builtin.iter().any(|(existing, _)| existing == key)
-            || key.starts_with("LD_")
-            || key.starts_with("KITTY_")
-            || key.starts_with("ANDROID_")
-            || key.starts_with("TERMUX_")
-            || key == "PWD"
-            || key == "ENV"
-            // shell-env 明禁：PROMPT_COMMAND 会被 bash 当命令执行，
-            // 一个远程控制请求就能借它注入任意命令。
-            || key == "PROMPT_COMMAND"
-            // BASH_ENV 是 ENV 的 bash 等价物：非交互 bash（每个脚本、每次
-            // `bash -c`）启动时都会 source 它指向的文件，注入即任意命令执行。
-            || key == "BASH_ENV"
-            // 同类启动钩子：ZDOTDIR 改 zsh 的启动文件目录，INPUTRC 改 readline
-            // 配置（可绑定执行 shell 命令的按键），PS1 会被 bash 展开命令替换。
-            || key == "ZDOTDIR"
-            || key == "INPUTRC"
-            || key == "PS1";
-        if reserved {
+        if is_reserved_extra_env_key(key) {
             log::error!("extra env var {key:?} is reserved by the terminal");
             return Err(PtyError::ReservedEnvVar(key.clone()));
         }

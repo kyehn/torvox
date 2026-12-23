@@ -209,12 +209,30 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `
 
 `launch` 的 `cwd` MUST 作为新会话的启动目录，相对路径或含 NUL 的路径 MUST 明确拒绝（相对路径相对的不是发起请求的 shell 的 cwd）。
 
-`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，但 MUST NOT 覆盖应用管理的变量（内建环境、`LD_*`、`KITTY_*`、`ANDROID_*`、`TERMUX_*`、`PWD`、`ENV`、`PROMPT_COMMAND`、`BASH_ENV`、`ZDOTDIR`、`INPUTRC`、`PS1`），冲突时 MUST 明确拒绝，含 `=` 的键或含换行、NUL 的键值 MUST 明确拒绝。
+`env` 载荷 MUST 接受 kitty 客户端的 `NAME=VALUE` 字符串列表（并兼容对象映射形式），缺少 `=` 或空键 MUST 明确拒绝；变量 MUST 追加到新会话的子进程环境，但 MUST NOT 覆盖保留集（下条）中的变量，冲突时 MUST 明确拒绝。
 
 #### Scenario: launch 的 cwd 与 env
 
 - **WHEN** 客户端请求 `launch` 且带绝对路径 `cwd` 与 `env`
-- **THEN** 新会话以该目录启动，其 shell 环境含请求的变量；与内建变量同名时该请求被拒绝
+- **THEN** 新会话以该目录启动，其 shell 环境含请求的变量；与保留变量同名时该请求被拒绝
+
+### Requirement: launch 的 env 保留集无条件成立
+
+`env` 保留集 MUST 与当前是否具备 prefix、宿主是否实际存在该变量无关：内建变量（`TERM`、`COLORTERM`、`LANG`、`PREFIX`、`TMPDIR`、`PATH`、`HOME`）、`LD_*`、`KITTY_*`、`ANDROID_*`、`TERMUX_*`、非前缀 Android 透传变量（`EXTERNAL_STORAGE`、`ASEC_MOUNTPOINT`、`LOOP_MOUNTPOINT`、`BOOTCLASSPATH`、`DEX2OATBOOTCLASSPATH`、`SYSTEMSERVERCLASSPATH`）、`PWD`、`ENV`、`PROMPT_COMMAND`、`BASH_ENV`、`ZDOTDIR`、`INPUTRC`、`PS0`–`PS4`、`SHELLOPTS`、`BASHOPTS`、`IFS`、`TMOUT`、`BASH_XTRACEFD`、`BASH_FUNC_*` 均 MUST 无条件拒绝。
+
+#### Scenario: failsafe 无 prefix 时保留键仍拒绝
+
+- **WHEN** 当前无引导 prefix（failsafe），客户端请求 `env` 含 `PREFIX`、`TMPDIR`、`PATH`、`PS2`、`BOOTCLASSPATH` 或 `SHELLOPTS`
+- **THEN** 请求被明确拒绝，MUST NOT 先创建会话
+
+### Requirement: launch 的 env 键值可移植命名
+
+`env` 键 MUST 匹配 `[A-Za-z_][A-Za-z0-9_]*`；空键或含 `=`、换行、NUL、`%` 等字符的键 MUST 拒绝（`BASH_FUNC_*%%` 会被 bash 导入为函数）。值含换行或 NUL MUST 拒绝；其余可含 `=`。
+
+#### Scenario: 畸形 env 键被拒绝
+
+- **WHEN** 客户端请求 `env` 含 `BASH_FUNC_echo%%`、`A-B`、`1ABC` 或值含换行
+- **THEN** 请求被明确拒绝，MUST NOT 传递到子进程
 
 ### Requirement: launch 的 argv 与等待
 
