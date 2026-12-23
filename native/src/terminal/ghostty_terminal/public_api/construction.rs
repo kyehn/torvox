@@ -125,8 +125,6 @@ impl GhosttyTerminal {
         let handle = thread::Builder::new()
             .name("ghostty-terminal".into())
             .spawn(move || {
-                // 先握手再进 run：此时命令/查询通道已就位，run 一进入 select 即可应答。
-                let _ = vt_ready_tx.send(());
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     Self::run(RunConfig {
                         command_receiver: cmd_rx,
@@ -146,6 +144,7 @@ impl GhosttyTerminal {
                         cell_size_px: cell_size_px_for_run,
                         cell_data_mailbox: Arc::clone(&cell_data_mailbox_for_run),
                         frame_wake,
+                        vt_ready: vt_ready_tx,
                         clipboard_tx,
                         notification_queue: notification_queue_for_run,
                         #[cfg(test)]
@@ -163,17 +162,27 @@ impl GhosttyTerminal {
             })
             .map_err(TerminalError::Spawn)?;
 
-        // 握手超时说明 VT 线程连闭包都没进入：此时任何查询都必然回退到断开值，
-        // 与其把一个注定答不出查询的会话交给调用方，不如在此显式失败。
-        if vt_ready_rx
-            .recv_timeout(std::time::Duration::from_millis(VT_READY_TIMEOUT_MS))
-            .is_err()
-        {
-            log::error!("ghostty_terminal: VT thread did not start within {VT_READY_TIMEOUT_MS}ms");
-            return Err(TerminalError::Spawn(std::io::Error::new(
-                std::io::ErrorKind::TimedOut,
-                "ghostty VT thread did not start",
-            )));
+        // 握手在 VT 线程完成全部初始化（终端、查询上下文、抽取器）之后才发出：
+        // 超时说明线程连闭包都没进入，断开说明初始化已失败退出；两种情况下
+        // 任何查询都必然回退到断开值，与其把僵尸句柄交给调用方，不如显式失败。
+        match vt_ready_rx.recv_timeout(std::time::Duration::from_millis(VT_READY_TIMEOUT_MS)) {
+            Ok(()) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                log::error!(
+                    "ghostty_terminal: VT thread did not start within {VT_READY_TIMEOUT_MS}ms"
+                );
+                return Err(TerminalError::Spawn(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "ghostty VT thread did not start",
+                )));
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                log::error!("ghostty_terminal: VT thread exited before it became ready");
+                return Err(TerminalError::Spawn(std::io::Error::new(
+                    std::io::ErrorKind::BrokenPipe,
+                    "ghostty VT thread exited before it became ready",
+                )));
+            }
         }
 
         Ok(Self {

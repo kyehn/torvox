@@ -265,6 +265,9 @@ impl super::GhosttyTerminal {
         Self::apply_theme(&mut terminal, &config.theme.palette);
 
         let mut state = CommandState::new(&config.theme.palette);
+        // 初始化全部成功后才向构造方握手：终端、查询上下文或抽取器任一失败都已
+        // 提前返回，发送端随之析构，构造方收到断开并报错，不会拿到僵尸句柄。
+        let _ = config.vt_ready.send(());
         // 查询通道是否仍在参与等待：通道断开后 `flume::Selector` 对它恒为就绪，
         // 继续监听会变成忙等（发送端随会话一起销毁）。
         let mut query_channel_open = true;

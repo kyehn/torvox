@@ -419,6 +419,9 @@ pub(crate) struct RunConfig {
     /// 于是它重新睡满空闲闭锁——真机上表现为静置 5s 后后台输出晚 0..500ms 上屏。
     /// 帧真正入队时再叫一次，屏幕上的延迟就只剩一帧。
     pub(crate) frame_wake: Option<crate::terminal::session::OutputWake>,
+    /// VT 线程初始化完成后的就绪信号：构造方在收到它之前不得返回句柄，
+    /// 否则终端/抽取器初始化失败时调用方会拿到一个没有 VT 线程的僵尸会话。
+    pub(crate) vt_ready: std::sync::mpsc::SyncSender<()>,
     /// 行级抽取的可观测计数，仅测试使用：生产构建无此字段。
     #[cfg(test)]
     pub(crate) cache_stats: super::internal::CacheStats,
