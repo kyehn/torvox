@@ -32,6 +32,7 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
+- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰。
 
 ## 架构
 
@@ -85,7 +86,7 @@
 
 ## 设置
 
-- 避免显示如“默认关闭”等无意义描述。无二次确认机制。参考下面的文档：<https://developer.android.com/design/ui/mobile/guides/patterns/settings> <https://m1.material.io/patterns/settings.html> <https://material.io/foundations/layout/canonical-examples/list-detail>
+- 避免显示如“默认关闭”等无意义描述。设置单页纵向滚动，全部设置项同页呈现，不分页、无子页面。开关与单选即改即保存，无二次确认，危险操作置于页尾。副文本尽量保持简短。注意设置的生效时机，配置文件等不因更改而重新加载，需重启应用后生效，而字体、主题等应立即生效。参考下面的文档：<https://developer.android.com/design/ui/mobile/guides/patterns/settings> <https://m1.material.io/patterns/settings.html> <https://material.io/foundations/layout/canonical-examples/list-detail>
 - **字体大小**：提供调节条，支持双指捏合缩放。默认字号按屏宽自适应，调节条的步长和范围必须合理并且是实际可设置数值，即渲染情况应该和设置 UI 一致。调节条与捏合缩放的精度和范围应当一致，精度为 1 sp。
 - **字体选择**：显示当前设置的主字体（默认使用 `/system/etc/fonts.xml` 的 monospace 字体），支持从字体列表中选择字体。
   - 完整字体列表只在实际显示字体列表时获取，字体列表需要被缓存直到应用关闭。
@@ -128,7 +129,7 @@
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>。
 - **OSC 133**：开关，默认关闭；仅开启时监听 OSC 133。
   - 长按文本时，如果位于可识别区域，提供“扩选”按钮以覆盖“用户输入”或“命令输出”。
-  - **上一条/下一条/回到底部 按钮**：三个单独开关，默认全部关闭。有标记且有上滑动作时，在右下角（修饰键栏上面）显示跳转按钮，横向排列。
+  - **上一条/下一条/回到底部 按钮**：三个单独开关，默认全部关闭。有标记且有上滑动作时，在右下角（修饰键栏上面）显示跳转按钮，横向排列。“回到底部” 按钮不要求开启 OSC 133。
 - **kitty Remote control**：开关，默认关闭。
 - **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建空文件。
 - **编辑 colors.properties**。
@@ -146,6 +147,7 @@
 - 部分接口支持批量查询以保证性能。
 - 只渲染当前使用的会话，后台会话/切换应用/进入设置时暂停渲染。
 - 输入光标方块样式（高度、宽度、颜色等均参考 Termux），回车后及时扩展显示下一行和输入光标而不是等命令输出完毕，参考 Termux 实现。
+- 用户不在底部时，新输出不改变滚动位置，键盘输入或粘贴时滚动到底部并恢复跟随，手动回到底部后恢复输出跟随。
 - 切换应用返回或从应用设置返回终端应该正常渲染且无进入卡顿、黑屏、闪烁、跳跃。输入弹出/隐藏时无卡顿、闪烁、跳跃、压扁、拉伸、溢出。
 - 只加载实际需要的字体（如 `DroidSansMono` `NotoColorEmoji` `Noto Sans CJK SC`），加载字体族如 `Noto Sans CJK SC` 而不是仅 `Noto Sans CJK SC Regular`，不加载未使用字体。支持非等宽字体作为主字体。
 - 不重复加载字体。

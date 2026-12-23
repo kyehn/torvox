@@ -34,6 +34,7 @@
 - `release` 构建必须尽可能确保性能，正确设置构建参数。
 - 关闭 `android.enableJetifier`。
 - 避免在 `release` 版本进行可能有负面作用的 `debug` 行为，正确编码处理，不使用不可靠的 `assumenosideeffects` 规则。
+- 禁止依赖校验，禁止添加 verification-metadata.xml 这类文件。未经用户明确同意不得修改构建流程。
 
 ## ProGuard/R8
 

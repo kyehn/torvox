@@ -106,6 +106,7 @@
               vulkan-tools
               vulkan-validation-layers
               nixfmt-rs
+              kitty.kitten
               pkg-config
               openssl
               zig_0_17
