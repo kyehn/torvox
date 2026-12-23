@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -91,6 +92,14 @@ class MainActivity : ComponentActivity() {
          * 该 extra 只影响日志等级，不改变任何终端行为。
          */
         const val EXTRA_LOG_LEVEL = "terminal.emulator.log_level"
+
+        /**
+         * 只有本进程自身（宏基准的仪器测试）与 shell（`am start --es`）可以经
+         * extra 改日志等级。导出 Activity 对任意第三方应用可见，不设门槛时任何
+         * 应用都能把 release 构建强制提到 debug，既泄露诊断细节又扩大日志量。
+         */
+        internal fun isTrustedLogLevelCaller(launchedFromUid: Int, ownUid: Int): Boolean =
+            launchedFromUid == ownUid || launchedFromUid == Process.SHELL_UID
 
         /**
          * 按官方引导包地址发起安装的入口（CI 与变种安装用例）。
@@ -250,6 +259,10 @@ class MainActivity : ComponentActivity() {
      */
     private fun applyLogLevelExtra(intent: Intent?) {
         val name = intent?.getStringExtra(EXTRA_LOG_LEVEL) ?: return
+        if (!isTrustedLogLevelCaller(getLaunchedFromUid(), Process.myUid())) {
+            LogUtil.debug(TAG, "ignoring $EXTRA_LOG_LEVEL extra from an untrusted caller")
+            return
+        }
         val level = LogLevel.entries.firstOrNull { it.name == name }
         if (level == null) {
             // 取值来自外部 Intent：既不是应用缺陷，也不值得占一条告警；原值回显会把

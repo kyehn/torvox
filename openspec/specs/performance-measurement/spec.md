@@ -457,6 +457,9 @@ API 35 / SwiftShader），MUST NOT 因某条流水线缺席而停摆或降低覆
 宏基准 MUST 以启动 extra 把被测进程的日志等级提到 DEBUG：原生呈现汇总是 debug 级，
 而 release 构建的缺省等级是 WARN——等级不够时基准永远读不到帧，只能以「没出帧」
 判红，测的是日志等级而不是性能。extra MUST NOT 写回用户的日志等级设置。
+日志等级 extra MUST 只接受本进程 UID 或 shell UID 的调用方（宏基准仪器测试与
+`am start`），MUST NOT 允许任意第三方应用经导出的 Activity 强制提高 release
+构建的日志等级。
 
 模拟器宏基准数据 MUST NOT 用于建立物理设备性能结论，只用于数量级回归与功能级
 断言（本能力「真机性能结论的判据与环境口径」不变）。
@@ -470,6 +473,11 @@ API 35 / SwiftShader），MUST NOT 因某条流水线缺席而停摆或降低覆
 
 - **WHEN** 场景以系统侧 `am start` 拉起被测应用
 - **THEN** 日志等级 extra MUST 经 `--es` 传入，MUST NOT 只对宏基准的启动 Intent 生效
+
+#### Scenario: 第三方应用不能强制 debug 日志等级
+
+- **WHEN** 第三方应用向导出的 `MainActivity` 发送带日志等级 extra 的 Intent
+- **THEN** 该 extra 被忽略并记录 debug 日志，进程日志等级不变
 
 #### Scenario: 流水线缺席不停摆
 
