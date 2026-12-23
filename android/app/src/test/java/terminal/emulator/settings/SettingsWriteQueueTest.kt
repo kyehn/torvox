@@ -62,4 +62,15 @@ class SettingsWriteQueueTest {
 
         assertTrue("被取消的任务之后队列必须继续消费", laterDone.await(5, TimeUnit.SECONDS))
     }
+
+    /** 非 Exception 的 Error 同样不得连坐：消费者一死，后续设置静默不落盘。 */
+    @Test
+    fun `an error thrown by a change does not close the queue`() {
+        val laterDone = CountDownLatch(1)
+        val queue = SettingsWriteQueue()
+        queue.submit { throw AssertionError("boom") }
+        queue.submit { laterDone.countDown() }
+
+        assertTrue("Error 之后队列必须继续消费", laterDone.await(5, TimeUnit.SECONDS))
+    }
 }

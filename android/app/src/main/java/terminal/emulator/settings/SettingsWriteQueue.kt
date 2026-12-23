@@ -49,7 +49,9 @@ constructor() {
                         // 不落盘。只有消费者真的被取消时才退出。
                         currentCoroutineContext().ensureActive()
                         LogUtil.warn(TAG, "设置变更被取消，已跳过", error)
-                    } catch (error: Exception) {
+                    } catch (error: Throwable) {
+                        // Error（断言失败、OOM 等）同样逐任务隔离：消费者一死，队列关闭，
+                        // 此后所有设置变更都静默不落盘。
                         LogUtil.error(TAG, "设置变更执行失败，已跳过", error)
                     }
                 }
