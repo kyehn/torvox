@@ -10,6 +10,9 @@ bootstrap 经 staging 目录的原子安装行为：解压防护、清单建链�
 ### Requirement: staging 解压与滑移防护
 
 安装 MUST 先确认 staging 区不存在；已存在时 MUST 拒绝执行，MUST NOT 清空、覆盖或复用。
+「存在」MUST 包含符号链接（含悬空链接）：`exists()` 跟随链接，悬空链接会报不存在，
+放行后解压经链接写进链接目标、原子换入又把链接本身发布成 prefix。建好之后 MUST 再确认
+staging 是真实目录而非链接。
 现有 prefix 存活到原子换入为止；归档条目 MUST 拒绝绝对路径与 `..` 逃逸及落 staging 根自身；
 安装包体积 MUST NOT 设上下限（DESIGN Bootstrap 节），解压总量同样 MUST NOT 设上限；
 清单设 1 MiB 上限以免无界读取 OOM。
@@ -18,6 +21,11 @@ bootstrap 经 staging 目录的原子安装行为：解压防护、清单建链�
 
 - **WHEN** 安装开始前 `/data/data/com.termux/files/usr-staging` 已存在
 - **THEN** 安装拒绝执行，不删除或覆盖该目录，也不触碰现有 prefix
+
+#### Scenario: staging 是悬空链接时拒绝
+
+- **WHEN** 安装开始前 staging 路径是一个指向不存在目录的符号链接
+- **THEN** 安装拒绝执行，MUST NOT 经链接写出链接目标，MUST NOT 把链接发布成 prefix
 
 #### Scenario: 失败保留旧 prefix
 

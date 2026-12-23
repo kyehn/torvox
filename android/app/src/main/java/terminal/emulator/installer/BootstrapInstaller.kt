@@ -146,7 +146,10 @@ class BootstrapInstaller(
         //
         // 拒绝发生在 try 之外：失败路径的清理只针对本次创建的 staging 区，不能把
         // 别人的残留一起删掉。
-        if (stagingDir.exists()) {
+        // 断链同样拒绝：`File.exists()` 跟随链接，悬空链接报 false。放行的话，
+        // 解压会经链接写进链接目标，最终 rename 又把链接本身发布成 prefix，
+        // 整个安装却报告成功。
+        if (stagingDir.exists() || Files.isSymbolicLink(stagingDir.toPath())) {
             LogUtil.error(TAG, "Install refused: staging dir already exists")
             return@withContext Result.failure(
                 IOException("Bootstrap staging dir already exists"),
@@ -192,6 +195,11 @@ class BootstrapInstaller(
 
     private fun createDirectories() {
         stagingDir.mkdirs()
+        // mkdirs 在路径已是（悬空）链接时返回 false 却不报错：必须显式确认
+        // staging 是真实目录，后续解压才不会被内核顺着链接写到别处。
+        if (!stagingDir.isDirectory || Files.isSymbolicLink(stagingDir.toPath())) {
+            throw IOException("Bootstrap staging dir is not a real directory")
+        }
     }
 
     /** 丢弃本次安装创建的 staging 区；它可能有数百 MB，不清理会泄漏磁盘并堵死下次安装。 */

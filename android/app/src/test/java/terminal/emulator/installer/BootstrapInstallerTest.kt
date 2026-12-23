@@ -173,6 +173,29 @@ class BootstrapInstallerTest {
         }
     }
 
+    /**
+     * 悬空的 staging 链接必须被拒绝：`exists()` 跟随链接、悬空时为 false，放行后
+     * 解压经链接写进链接目标，rename 再把链接本身发布成 prefix，安装却报成功。
+     */
+    @Test
+    fun dangling_staging_symlink_is_refused() {
+        val target = File(context.cacheDir, "bstest-${UUID.randomUUID()}-target")
+        try {
+            Files.createSymbolicLink(stagingDir.toPath(), target.toPath())
+            val zip = buildFakeBootstrapZip(withSymlinks = true)
+            val installer = BootstrapInstaller(prefixDir, homeDir, stagingDir)
+
+            val result = runBlocking { installer.install(zip) }
+
+            assertTrue("悬空 staging 链接必须被拒绝", result.isFailure)
+            assertFalse("不得经链接写出链接目标", target.exists())
+            assertFalse("不得发布 prefix", prefixDir.exists())
+        } finally {
+            Files.deleteIfExists(stagingDir.toPath())
+            target.deleteRecursively()
+        }
+    }
+
     @Test
     fun install_cancellation_clears_partial_staging_dir() {
         // 进度每 10 项才回报一次；造 12 项才能在 staging 尚未换入时触发取消。
