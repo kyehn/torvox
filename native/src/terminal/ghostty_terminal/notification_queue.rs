@@ -10,6 +10,22 @@ use crate::slow_log::CountedLogThrottle;
 /// 通知队列满时的告警间隔（毫秒）。通知可被程序洪泛，逐条告警会淹没 logcat。
 const OVERFLOW_WARN_INTERVAL_MS: u64 = 1_000;
 
+/// 单条通知标题与正文的 UTF-8 字节上限：程序可发出任意大的 OSC 9/777 负载，
+/// 不封顶则单条通知就能长期占住内存。截断只按字符边界切，不产生非法 UTF-8。
+const MAX_TITLE_BYTES: usize = 1_024;
+const MAX_BODY_BYTES: usize = 4_096;
+
+fn truncate_utf8(value: &mut String, max_bytes: usize) {
+    if value.len() <= max_bytes {
+        return;
+    }
+    let mut end = max_bytes;
+    while !value.is_char_boundary(end) {
+        end -= 1;
+    }
+    value.truncate(end);
+}
+
 /// 桌面通知队列：有界，满时丢最旧的一条。
 ///
 /// 与剪贴板通道（flume，满时丢最新）刻意不同：通知是「刚刚发生的事」，丢最新的
@@ -33,6 +49,10 @@ impl NotificationQueue {
 
     /// 推入一条通知；队列满时丢最旧的一条并告警。
     pub(crate) fn push(&self, notification: (String, String)) {
+        let (mut title, mut body) = notification;
+        truncate_utf8(&mut title, MAX_TITLE_BYTES);
+        truncate_utf8(&mut body, MAX_BODY_BYTES);
+        let notification = (title, body);
         let mut entries = self.entries.lock();
         if entries.len() >= NOTIFICATION_QUEUE_CAPACITY {
             entries.pop_front();
@@ -79,6 +99,18 @@ mod tests {
         queue.push((String::new(), "second".to_string()));
         // 首条丢弃即放行，窗口计数 1 已随那一行交出；其后一次攒在窗口里。
         assert_eq!(queue.overflow_warn.pending_count(), 1);
+    }
+
+    /// 超长负载按字符边界截断，不产生非法 UTF-8。
+    #[test]
+    fn oversized_payloads_are_truncated_on_a_char_boundary() {
+        let queue = NotificationQueue::new();
+        let body = "汉".repeat(MAX_BODY_BYTES);
+        queue.push(("t".repeat(MAX_TITLE_BYTES + 10), body));
+        let (title, body) = queue.pop().expect("通知应入队");
+        assert_eq!(title.len(), MAX_TITLE_BYTES);
+        assert!(body.len() <= MAX_BODY_BYTES);
+        assert!(body.chars().all(|ch| ch == '汉'));
     }
 
     /// 先进先出：收割方按发生顺序取走通知。
