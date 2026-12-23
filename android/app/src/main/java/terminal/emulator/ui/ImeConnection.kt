@@ -276,6 +276,9 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                         )
                     }
                     composing.composeAt(nextText, nextCursor)
+                    // setSelection 的下标以组字基线为原点：基线一变就必须重对齐，
+                    // 否则下一次折算把绝对下标当成相对上一次的偏移，方向可能反。
+                    selectionMover.resetTo(nextCursor)
                     // 差分重放后 PTY 光标位于文本末尾；组字光标在中间时必须同步左移，
                     // 否则输入法按基线在中间改写，字节却落在末尾。
                     repeat(replay.leftMovesAfterEdit) {
@@ -304,6 +307,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                     // 焦点丢失而阻塞交付，只拒绝「清空基线」这一动作。
                     if (surface.isPaused) return false
                     composing.clear()
+                    selectionMover.resetTo(0)
                     return true
                 }
 
@@ -341,6 +345,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                     } else {
                         encodeAndSend(committedText, ctrlActive, altActive)
                     }
+                    selectionMover.resetTo(composing.cursor)
                     // One-shot 修饰键随本次提交一起消费：编码时已按住
                     // ctrl/alt，本次提交后 Once 必须回到 Off，否则粘滞键
                     // 永远不消失。Locked 不受影响（consume 只清 Once）。
