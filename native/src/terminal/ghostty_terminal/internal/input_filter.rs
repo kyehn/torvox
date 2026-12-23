@@ -216,6 +216,13 @@ pub(crate) fn filter_input<'a>(
                     index = data.len();
                 }
             },
+            Some(0x1b) => {
+                // ESC ESC：第一个 ESC 单独成立（取消），第二个可能是新序列的开头。
+                // 当作两字节转义一起吞掉会把其后的 `ESC [ 3 J` 拆散，清屏漏标；
+                // 若第二个 ESC 正是块尾，下一轮按裸 ESC 扣留，跨块也能拼回。
+                payload.push(0x1b);
+                index += 1;
+            }
             Some(_) => {
                 payload.extend_from_slice(&data[index..index + 2]);
                 index += 2;

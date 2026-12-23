@@ -137,6 +137,44 @@ fn a_clear_after_an_aborted_osc_is_reported() {
     );
 }
 
+/// 连写的两个 ESC 不得让扫描失步：第二个 ESC 是 `ESC [ 3 J` 的开头。
+#[test]
+fn a_clear_after_a_doubled_escape_is_reported() {
+    let (payload, clears) = filter_clears(b"\x1b\x1b[3J");
+    assert_eq!(payload, b"\x1b\x1b[3J", "字节原样透传");
+    assert_eq!(
+        clears,
+        [Clear {
+            offset: 1,
+            kind: ClearKind::Scrollback,
+        }],
+        "ESC ESC 之后的清回滚仍必须被标出"
+    );
+}
+
+/// 连写 ESC 跨块拆分：第二块里的 `[3J` 仍必须被认出。
+#[test]
+fn a_doubled_escape_split_across_blocks_still_reports_the_clear() {
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let first = filter_input(b"\x1b\x1b", capabilities);
+    assert_eq!(first.payload.as_ref(), b"\x1b");
+    assert_eq!(first.carry.as_ref(), b"\x1b");
+
+    let joined = [first.carry.as_ref(), b"[3J"].concat();
+    let second = filter_input(&joined, capabilities);
+    assert_eq!(
+        second.clears,
+        [Clear {
+            offset: 0,
+            kind: ClearKind::Scrollback,
+        }],
+        "跨块拼回的 ED3 必须被标出"
+    );
+}
+
 /// 中止的 Kitty APC 已见部分透传，其后的清屏继续扫描。
 #[test]
 fn a_clear_after_an_aborted_kitty_apc_is_reported() {
