@@ -42,5 +42,6 @@
   - `stream` / `stream_id` 表示流式响应，本实现明确拒绝。
 - 处理 socket 半包和单连接多请求。
 - 请求与 `get-text` 响应设大小上限，超限返回明确错误。
-- `match` 至少支持 `id:`、`title:`、`cwd:`、`cmdline:`、`state:focused`。
-- 支持 `self` 字段。
+- `match` 至少支持 `id:`、`title:`、`cwd:`、`cmdline:`、`state:focused`；`match` 与 `match_tab` 同时给出时标签匹配覆盖窗口匹配（kitty `windows_for_payload` 语义）。
+- `self` 仅在协议声明它的命令（`ls`、`close-*`、`get-text`、`scroll-window`、`signal-child`）中接受；其余命令多带即拒绝。
+- 各命令只接受 kitty 协议声明的选择器字段，多余字段返回明确错误。

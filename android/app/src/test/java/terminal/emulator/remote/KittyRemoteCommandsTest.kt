@@ -41,7 +41,7 @@ class KittyRemoteCommandsTest {
      */
     @Test
     fun `ls reports window geometry and whether it is the request source`() = runTest {
-        val response = dispatch("ls", payload = """{"all":true}""", windowId = 9L)
+        val response = dispatch("ls", windowId = 9L)
 
         val windows =
             Json
@@ -74,7 +74,7 @@ class KittyRemoteCommandsTest {
             windows.map { it.getValue("is_self").jsonPrimitive.boolean },
         )
 
-        val noSource = dispatch("ls", payload = """{"all":true}""")
+        val noSource = dispatch("ls")
         val anySelf =
             Json
                 .parseToJsonElement(noSource.getValue("data").jsonPrimitive.content)
@@ -126,7 +126,7 @@ class KittyRemoteCommandsTest {
         assertTrue(dispatch("send-text", payload = """{"match":"","text":"x"}""").ok())
         assertEquals(listOf(Triple(5L, "x", KittyBracketedPaste.Disable)), host.written)
 
-        assertTrue(dispatch("signal-child", payload = """{"match_tab":"","signals":["SIGINT"]}""").ok())
+        assertTrue(dispatch("signal-child", payload = """{"match":"","signals":["SIGINT"]}""").ok())
         assertEquals(listOf(5L to "SIGINT"), host.signals)
     }
 
@@ -157,23 +157,24 @@ class KittyRemoteCommandsTest {
             dispatch("ls", payload = """{"self":true}""").let { lsIds(it) }.isEmpty(),
         )
         assertTrue(
-            "match_tab 追加到 match 的结果而不是覆盖它",
+            "match_tab 覆盖 match 的窗口结果（kitty windows_for_payload 语义）",
             dispatch("ls", payload = """{"match":"cwd:/home","match_tab":"title:^shell$"}""")
-                .let { lsIds(it) } == listOf(9L, 5L),
+                .let { lsIds(it) } == listOf(5L),
         )
         assertFalse(
             "match 无匹配时即使有 match_tab 也必须报错",
             dispatch("ls", payload = """{"match":"id:999","match_tab":"title:^shell$"}""").ok(),
         )
-        assertTrue(
-            "all 优先于 match",
-            dispatch("ls", payload = """{"all":true,"match":"id:999"}""").let { lsIds(it) } ==
-                listOf(5L, 9L),
-        )
+        assertFalse("all 不是 ls 的协议字段", dispatch("ls", payload = """{"all":true}""").ok())
         // 负数 id 与 kitty 一致：相对最大 id + 1 倒数（-1 是最大 id）。
         assertTrue(dispatch("ls", payload = """{"match":"id:-1"}""").let { lsIds(it) } == listOf(9L))
+        assertFalse(
+            "ignore_no_match 不是 ls 的协议字段",
+            dispatch("ls", payload = """{"match":"id:999","ignore_no_match":true}""").ok(),
+        )
         assertTrue(
-            dispatch("ls", payload = """{"match":"id:-2","ignore_no_match":true}""").let { lsIds(it) }.isEmpty(),
+            "显式空串 match 按真值忽略，回到来源/活动窗口而不是全部会话",
+            dispatch("ls", payload = """{"match":""}""", windowId = 9L).let { lsIds(it) } == listOf(9L),
         )
 
         val sessionFormat = dispatch("ls", payload = """{"output_format":"session"}""")
@@ -182,37 +183,43 @@ class KittyRemoteCommandsTest {
         assertFalse(dispatch("ls", payload = """{"all_env_vars":true}""").ok())
         val noMatch = dispatch("ls", payload = """{"match":"id:999"}""")
         assertFalse(noMatch.ok())
-        val ignored = dispatch("ls", payload = """{"match":"id:999","ignore_no_match":true}""")
-        assertTrue(ignored.ok())
-        assertTrue(lsIds(ignored).isEmpty())
     }
 
     @Test
-    fun `focus focuses only the first matching target`() = runTest {
-        assertTrue(dispatch("focus-window", payload = """{"all":true}""").ok())
-        assertTrue(dispatch("focus-tab", payload = """{"match_tab":"title:^$"}""").ok())
+    fun `focus uses only match and focuses the first matched target`() = runTest {
+        assertTrue(dispatch("focus-window", payload = """{"match":"title:.*"}""").ok())
+        assertTrue(dispatch("focus-tab", payload = """{"match":"title:.*"}""").ok())
+        assertTrue(dispatch("focus-tab", windowId = 9L).ok())
+        assertEquals(listOf(listOf(5L), listOf(5L), listOf(9L)), host.focused)
 
-        assertEquals(listOf(listOf(5L), listOf(9L)), host.focused)
+        assertFalse("focus 不接受 match_tab", dispatch("focus-window", payload = """{"match_tab":"x"}""").ok())
+        assertFalse("focus 不接受 all", dispatch("focus-window", payload = """{"all":true}""").ok())
     }
 
     @Test
-    fun `get-colors rejects an unmatched selector unless it is ignored`() = runTest {
+    fun `get-colors rejects unmatched selectors and non-protocol selector fields`() = runTest {
         val unmatched = dispatch("get-colors", payload = """{"match":"id:999"}""")
         assertFalse(unmatched.ok())
         assertTrue(unmatched.error().contains("没有匹配"))
+        assertTrue(host.colorRequests.isEmpty())
 
-        val ignored = dispatch("get-colors", payload = """{"match":"id:999","ignore_no_match":true}""")
-        assertTrue(ignored.ok())
-        assertEquals("", ignored.getValue("data").jsonPrimitive.content)
-        assertTrue("空匹配不得回退到活动会话", host.colorRequests.isEmpty())
-
-        val excluded = dispatch(
-            "get-colors",
-            payload = """{"match":"id:5","exclude_active":true,"ignore_no_match":true}""",
+        assertFalse(
+            "get-colors 不接受 ignore_no_match",
+            dispatch("get-colors", payload = """{"match":"id:999","ignore_no_match":true}""").ok(),
         )
-        assertTrue(excluded.ok())
-        assertEquals("", excluded.getValue("data").jsonPrimitive.content)
-        assertTrue("exclude_active 排除后为空不得回退到活动会话", host.colorRequests.isEmpty())
+        assertFalse(
+            "get-colors 不接受 exclude_active",
+            dispatch("get-colors", payload = """{"match":"id:5","exclude_active":true}""").ok(),
+        )
+        assertTrue(host.colorRequests.isEmpty())
+    }
+
+    @Test
+    fun `get-colors targets the request source when no selector is given`() = runTest {
+        val response = dispatch("get-colors", windowId = 9L)
+
+        assertTrue(response.ok())
+        assertEquals(listOf(9L), host.colorTargets)
     }
 
     @Test
@@ -339,7 +346,7 @@ class KittyRemoteCommandsTest {
     fun `all targets are attempted before reporting a signal failure`() = runTest {
         host.failingSessions = setOf(5L)
 
-        val response = dispatch("signal-child", payload = """{"all":true,"signals":["SIGINT"]}""")
+        val response = dispatch("signal-child", payload = """{"match":"title:.*","signals":["SIGINT"]}""")
 
         assertFalse(response.ok())
         assertEquals(listOf(5L to "SIGINT", 9L to "SIGINT"), host.signals)
@@ -347,7 +354,8 @@ class KittyRemoteCommandsTest {
 
     @Test
     fun `an unknown signal name is rejected before any signal is delivered`() = runTest {
-        val response = dispatch("signal-child", payload = """{"all":true,"signals":["SIGTERM","SIGBOGUS"]}""")
+        val response =
+            dispatch("signal-child", payload = """{"match":"title:.*","signals":["SIGTERM","SIGBOGUS"]}""")
 
         assertFalse(response.ok())
         assertTrue(response.error().contains("SIGBOGUS"))
@@ -477,14 +485,9 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `scroll-window validates the amount even when no target matches`() = runTest {
-        // ignore_no_match 让目标集合为空：amount 的合法性不取决于有几个目标，
-        // 畸形请求不得因「没人可滚」而被静默当作成功。
-        val response =
-            dispatch(
-                "scroll-window",
-                payload = """{"match":"title:no-such-window","ignore_no_match":true,"amount":[1,"r"]}""",
-            )
+    fun `scroll-window validates the amount before resolving targets`() = runTest {
+        // amount 的合法性不取决于有几个目标，畸形请求必须报错。
+        val response = dispatch("scroll-window", payload = """{"amount":[1,"r"]}""")
 
         assertFalse(response.ok())
         assertTrue(response.error().contains("r"))
@@ -511,15 +514,13 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
-    fun `ignore_no_match turns an unmatched expression into a successful no-op`() = runTest {
-        assertTrue(dispatch("focus-window", payload = """{"match":"id:999","ignore_no_match":true}""").ok())
+    fun `ignore_no_match is only accepted by close commands`() = runTest {
+        assertTrue(dispatch("close-window", payload = """{"match":"id:999","ignore_no_match":true}""").ok())
+        assertTrue(host.closed.isEmpty())
+        assertFalse(dispatch("close-window", payload = """{"match":"id:999"}""").ok())
+        assertFalse(dispatch("focus-window", payload = """{"match":"id:999","ignore_no_match":true}""").ok())
+        assertFalse(dispatch("get-text", payload = """{"match":"id:999","ignore_no_match":true}""").ok())
         assertTrue(host.focused.flatten().isEmpty())
-
-        val text = dispatch("get-text", payload = """{"match":"id:999","ignore_no_match":true}""")
-        assertTrue(text.ok())
-        assertEquals("", text.getValue("data").jsonPrimitive.content)
-
-        assertFalse(dispatch("focus-window", payload = """{"match":"id:999"}""").ok())
     }
 
     @Test
@@ -540,10 +541,11 @@ class KittyRemoteCommandsTest {
 
     @Test
     fun `get-text returns only the first matched session like kitty`() = runTest {
-        val response = dispatch("get-text", payload = """{"all":true,"extent":"screen"}""")
+        val response = dispatch("get-text", payload = """{"match":"title:.*","extent":"screen"}""")
 
         assertTrue(response.ok())
         assertEquals("text:5:screen", response.getValue("data").jsonPrimitive.content)
+        assertFalse("get-text 不接受 all", dispatch("get-text", payload = """{"all":true}""").ok())
     }
 
     @Test

@@ -68,7 +68,7 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 
 ### Requirement: 会话寻址
 
-`match` MUST 至少支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`；`all` 匹配全部，且与 kitty 一致 MUST 优先于 `match`。空字符串的 `match`／`match_tab` MUST 视为缺省（kitty 按真值判断），MUST NOT 匹配全部会话。`title`/`cwd`/`cmdline` 的正则以 RE2 线性时间引擎匹配，MUST NOT 出现回溯爆炸；不支持的反向引用与环视 MUST 明确报错。`self` MUST 按请求来源窗口（`kitty_window_id`）解析。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅当请求带 `ignore_no_match=true` 时 MUST 按成功的空操作处理（`get-text` 返回空文本）。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
+`match` MUST 支持 `id:`、`title:`、`cwd:`、`cmdline:` 与 `state:focused`。`title`/`cwd`/`cmdline` 的正则以 RE2 线性时间引擎匹配，MUST NOT 出现回溯爆炸；不支持的反向引用与环视 MUST 明确报错。匹配为空 MUST 报错，MUST NOT 返回成功的空操作；仅 `close-window`／`close-tab` 接受 `ignore_no_match=true` 并返回成功的空操作。`get-text` 匹配多个会话时 MUST 只取第一个（与 kitty 一致）。
 
 #### Scenario: 按 id 匹配
 
@@ -80,22 +80,41 @@ kitty Remote Control 开关 MUST 默认关闭。开启时应用 MUST 在 abstrac
 - **WHEN** `match` 表达式没有匹配项
 - **THEN** 响应为 `ok=false`，错误说明没有匹配
 
-### Requirement: self 与 match_tab 的寻址语义与 kitty 一致
+### Requirement: 选择器字段按命令白名单
 
-`self` MUST 只匹配请求来源窗口（`kitty_window_id`）；请求缺省来源窗口时结果 MUST 为空，
-MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `match_tab` 匹配的
-会话**追加**到 `match` 的结果之后（并集、按会话去重），MUST NOT 用 `match_tab` 覆盖
-`match`；任一表达式无匹配时仍 MUST 按各自规则报错或按 `ignore_no_match` 处理。
+每个命令 MUST 只接受 kitty 协议声明的选择器字段，多余字段 MUST 明确拒绝。`focus-*` 仅 `match`；`ls` 接受 `match`／`match_tab`／`self`／`output_format`／`all_env_vars`；`close-*` 接受 `match`／`self`／`ignore_no_match`；`get-colors` 接受 `match`／`configured`；`get-text`、`scroll-window`、`signal-child` 另接受各自字段与 `self`；`send-text`／`send-key` 接受 `match`／`match_tab`／`all`／`exclude_active`。
 
-#### Scenario: self 缺省来源窗口
+#### Scenario: 命令带未声明选择器字段
 
-- **WHEN** 请求带 `self=true` 但没有 `kitty_window_id`
+- **WHEN** `focus-window` 请求带 `match_tab` 或 `all`，或 `get-colors` 请求带 `ignore_no_match`
+- **THEN** 响应为 `ok=false` 并指明不支持的字段
+
+### Requirement: 空选择器与 all 优先级
+
+空字符串的 `match`／`match_tab` MUST 按 kitty 真值判断视为缺省：默认目标回退到来源窗口或活动会话，`ls` 显式空串回到来源/活动窗口，MUST NOT 匹配全部会话。`all` 仅 `send-text`／`send-key` 有效，且 MUST 优先于 `match`／`match_tab`。
+
+#### Scenario: 空 match 不是全部会话
+
+- **WHEN** `send-text` 带 `match` 为空字符串且请求来源窗口为 9
+- **THEN** 文本只发送到该来源会话或活动会话，不发送到全部会话
+
+### Requirement: self 与请求来源窗口
+
+`ls` 的 `self=true` MUST 只匹配请求来源窗口（`kitty_window_id`），缺省来源窗口时结果 MUST 为空，MUST NOT 顶替活动会话。`get-colors` 无 `match` 时以来源窗口为目标，缺省时取活动会话；`send-text` 缺省同样取来源窗口或活动会话；`send-key` 按上游传空来源只作用活动会话。
+
+#### Scenario: ls 的 self 缺省来源窗口
+
+- **WHEN** `ls` 请求带 `self=true` 但没有 `kitty_window_id`
 - **THEN** 匹配结果为空，MUST NOT 返回活动会话
 
-#### Scenario: match_tab 追加 match
+### Requirement: match_tab 覆盖 match
 
-- **WHEN** 请求同时带 `match` 与 `match_tab` 且各自匹配不同会话
-- **THEN** 结果先含 `match` 匹配的会话，再含 `match_tab` 匹配的会话，且不重复
+上游 `windows_for_payload` 中，`match` 与 `match_tab` 同时给出时 `match` 先校验并报错，随后 `match_tab` 的匹配结果 MUST **覆盖** `match` 的窗口结果（本应用一 tab 一会话，等价于标签匹配覆盖会话匹配），MUST NOT 取并集。
+
+#### Scenario: match_tab 覆盖 match
+
+- **WHEN** `ls`／`send-text` 同时带 `match` 与 `match_tab` 且各自匹配不同会话
+- **THEN** 最终目标只包含 `match_tab` 匹配的会话；`match` 无匹配时仍先报错
 
 ### Requirement: 只读命令
 
@@ -103,12 +122,21 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `
 
 `last_cmd_output` MUST 由 OSC 133 语义标记界定最后一条命令的输出，没有标记时 MUST 返回明确错误；首个提示符之上的启动 banner MUST NOT 视为输出，空输出 MUST NOT 回退到上一条命令，多行输入的续行 MUST NOT 混入输出。
 
-`get-colors` MUST 返回第一个匹配会话的实际调色板（`key #rrggbb` 行）并放在响应的 `data` 字段里（官方 `kitten` 客户端原样打印 `data`）；`configured=true` 时 MUST 忽略窗口只回配置色，无显式选择器时按活动会话。`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
+`get-text` 的响应 MUST 受大小上限约束，超限时 MUST 返回明确错误而不是发送超限响应。
 
 #### Scenario: 列出会话
 
 - **WHEN** 客户端请求 `ls`
 - **THEN** 响应为单个 OS window，每个会话一个 tab，且每个 tab 含一个 window，字段含窗口 id、标题与焦点标志
+
+### Requirement: get-colors 的调色板与寻址
+
+`get-colors` MUST 返回目标会话的实际调色板（`key #rrggbb` 行）并放在响应的 `data` 字段里（官方 `kitten` 客户端原样打印 `data`）。`configured=true` 时 MUST 忽略窗口只回配置色，并仍校验 `match` 语法；无 `match` 时 MUST 按请求来源窗口寻址，缺省来源窗口时取活动会话。
+
+#### Scenario: get-colors 缺省来源窗口
+
+- **WHEN** 客户端请求 `get-colors` 且 `kitty_window_id` 指向会话 9
+- **THEN** 返回会话 9 的实际调色板，而不是活动会话的调色板
 
 #### Scenario: 取调色板
 
@@ -193,7 +221,7 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `
 
 ### Requirement: scroll-window 的数量单位
 
-`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；数量为 `start`／`end` 时 MUST 滚到顶/底。`l`／`p` 的方向 MUST 与 kitty 一致：正数向下（向新内容），负数向上（向历史），小数数量 MUST 四舍五入；`u` 是反向滚动，数量 MUST 为整数且忽略符号，按绝对值把回滚区的行拉回屏幕顶部（向历史）。数量超出平台整数范围时 MUST 明确拒绝。`scroll-window` 只作用于活动会话，其他会话 MUST 明确报错。`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。`amount` 的合法性 MUST 与目标集合无关：选择器过滤为空（`ignore_no_match`）时，畸形数量仍 MUST 报错，MUST NOT 因「没有目标可滚」而静默成功。
+`scroll-window` MUST 接受官方客户端的 `[数量, 单位]` 形式：`l` 行、`p` 页（按视口行数折算）、`u` 反向行；数量为 `start`／`end` 时 MUST 滚到顶/底。`l`／`p` 的方向 MUST 与 kitty 一致：正数向下（向新内容），负数向上（向历史），小数数量 MUST 四舍五入；`u` 是反向滚动，数量 MUST 为整数且忽略符号，按绝对值把回滚区的行拉回屏幕顶部（向历史）。数量超出平台整数范围时 MUST 明确拒绝。`scroll-window` 只作用于活动会话，其他会话 MUST 明确报错。`r`（滚动到提示）需要 OSC 133 定位，MUST 明确拒绝。`amount` 的合法性 MUST 在解析目标之前校验，与目标集合无关，畸形数量 MUST 报错。
 
 #### Scenario: 按页滚动
 
@@ -202,7 +230,7 @@ MUST NOT 顶替活动会话。`match` 与 `match_tab` 同时给出时 MUST 把 `
 
 #### Scenario: 无目标时仍校验数量
 
-- **WHEN** 客户端请求 `scroll-window`，`amount` 为不受支持的 `[1, "r"]`，且选择器配 `ignore_no_match` 过滤为空
+- **WHEN** 客户端请求 `scroll-window`，`amount` 为不受支持的 `[1, "r"]`
 - **THEN** 响应为 `ok=false` 并说明 `r` 不受支持，MUST NOT 返回成功
 
 ### Requirement: launch 的路径与环境

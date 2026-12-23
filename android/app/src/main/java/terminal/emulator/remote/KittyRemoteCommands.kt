@@ -246,32 +246,26 @@ internal class KittyCommandDispatcher(
         }
     }
 
-    /** `ls` 的过滤语义：`self` 优先，其次 `match` / `match_tab`，最后 `exclude_active`。 */
+    /** `ls` 的过滤语义与 kitty `rc/ls.py` 一致：`self` 优先；否则显式 `match`/`match_tab` 走寻址器，缺省全列。 */
     private fun lsSessions(request: KittyRequest): List<KittySession> {
         val payload = request.payload
         val sessions = host.sessions()
-        val activeId = host.activeSessionId()
-        val ignore = payload.boolean("ignore_no_match") == true
-        val hasMatch = payload.matchExpression("match") != null || payload.matchExpression("match_tab") != null
-        var selected =
-            when {
-                payload.boolean("self") == true -> {
-                    // 与 kitty rc/ls.py 一致：self 只匹配来源窗口；没有来源窗口时
-                    // 结果为空，不得静默顶替成活动会话。
-                    val selfId = request.kittyWindowId
-                    if (selfId == null) emptyList() else sessions.filter { it.id == selfId }
-                }
-
-                payload.boolean("all") == true -> sessions
-
-                hasMatch -> filterByMatch(sessions, payload, ignore)
-
-                else -> sessions
-            }
-        if (payload.boolean("exclude_active") == true && activeId != null) {
-            selected = selected.filterNot { it.id == activeId }
+        if (payload.boolean("self") == true) {
+            // self 只匹配来源窗口；没有来源窗口时结果为空，不得静默顶替成活动会话。
+            val selfId = request.kittyWindowId ?: return emptyList()
+            return sessions.filter { it.id == selfId }
         }
-        return selected
+        val hasSelector =
+            listOf("match", "match_tab").any { key -> payload[key]?.let { it !is JsonNull } == true }
+        if (!hasSelector) return sessions
+        val match = payload.matchExpression("match")
+        val matchTab = payload.matchExpression("match_tab")
+        // match 先求值：无匹配时即使给了 match_tab 也必须报错（kitty 语义）。
+        val matched = match?.let { matchSessionsOrThrow(it, sessions) }
+        if (matchTab != null) return matchSessionsOrThrow(matchTab, sessions)
+        if (matched != null) return matched
+        // 选择器都未给出（或为空串）：`ls` 的上游分支仍调用 windows_for_payload，目标回到来源/活动窗口。
+        return listOf(contextWindow(request, sessions, self = true, useSource = true))
     }
 
     private fun tabJson(session: KittySession, focused: Boolean, selfWindowId: Long?): JsonObject = buildJsonObject {
@@ -307,88 +301,135 @@ internal class KittyCommandDispatcher(
         )
     }
 
+    /** 请求来源窗口；显式给了不存在的 id 必须报错，不能静默回退活动会话。 */
+    private fun sourceSession(request: KittyRequest, sessions: List<KittySession>): KittySession? {
+        val sourceId = request.kittyWindowId ?: return null
+        return sessions.firstOrNull { it.id == sourceId }
+            ?: throw KittyRemoteException("会话不存在: $sourceId")
+    }
+
+    /** 默认窗口上下文：`self` 为真取来源窗口或活动会话，否则取活动会话或来源窗口。 */
+    private fun contextWindow(
+        request: KittyRequest,
+        sessions: List<KittySession>,
+        self: Boolean,
+        useSource: Boolean,
+    ): KittySession {
+        val source = if (useSource) sourceSession(request, sessions) else null
+        val active = host.activeSessionId()?.let { id -> sessions.firstOrNull { it.id == id } }
+        val target = if (self) source ?: active else active ?: source
+        return target ?: throw KittyRemoteException("没有活动会话")
+    }
+
+    private fun matchSessionsOrThrow(expression: String, sessions: List<KittySession>): List<KittySession> {
+        val matched = KittyMatch.parse(expression).select(sessions)
+        if (matched.isEmpty()) throw KittyRemoteException("没有匹配的会话: $expression")
+        return matched
+    }
+
     /**
-     * 请求作用的会话：`all` 取全部；`match` / `match_tab` 按表达式过滤；否则取请求
-     * 来源窗口（`kitty_window_id`），`self=false` 或缺省来源时回退活动会话。
-     *
-     * 匹配表达式没有结果时默认报错（客户端必须看到「没有匹配」）；只有显式
-     * `ignore_no_match=true`（官方 close-* 客户端会发送）才当作成功的空操作。
+     * kitty `windows_for_match_payload` 的会话映射：`match` 命中全部会话时只取匹配项，
+     * 不匹配且未带 `ignore_no_match` 时明确报错；`self` 决定默认上下文取来源还是活动会话。
      */
-    private fun targetSessions(request: KittyRequest): List<KittySession> {
-        val payload = request.payload
+    private fun windowsForMatchPayload(
+        request: KittyRequest,
+        payload: JsonObject,
+        useSource: Boolean = true,
+        ignoreNoMatch: Boolean = false,
+    ): List<KittySession> {
         val sessions = host.sessions()
-        val activeId = host.activeSessionId()
-        val ignore = payload.boolean("ignore_no_match") == true
-        val hasMatch = payload.matchExpression("match") != null || payload.matchExpression("match_tab") != null
         val self = payload.boolean("self") ?: true
+        val match = payload.matchExpression("match")
+            ?: return listOf(contextWindow(request, sessions, self, useSource))
+        val matched = KittyMatch.parse(match).select(sessions)
+        if (matched.isEmpty() && !ignoreNoMatch) {
+            throw KittyRemoteException("没有匹配的会话: $match")
+        }
+        return matched
+    }
+
+    /**
+     * kitty `tabs_for_match_payload` 的会话映射：匹配标签等价于匹配会话；无匹配时
+     * `self` 为真取来源标签否则取活动标签。`match` 分支不受 `self` 影响。
+     */
+    private fun tabsForMatchPayload(
+        request: KittyRequest,
+        payload: JsonObject,
+        ignoreNoMatch: Boolean = false,
+    ): List<KittySession> {
+        val sessions = host.sessions()
+        val self = payload.boolean("self") ?: true
+        val match = payload.matchExpression("match")
+        if (match != null) {
+            val matched = KittyMatch.parse(match).select(sessions)
+            if (matched.isEmpty() && !ignoreNoMatch) {
+                throw KittyRemoteException("没有匹配的会话: $match")
+            }
+            return matched
+        }
+        val source = if (self) sourceSession(request, sessions) else null
+        val active = host.activeSessionId()?.let { id -> sessions.firstOrNull { it.id == id } }
+        val target = source ?: active ?: throw KittyRemoteException("没有活动会话")
+        return listOf(target)
+    }
+
+    /**
+     * kitty `windows_for_payload` 的会话映射：`all` 优先；否则 `match` 过滤、`match_tab`
+     * 在两者同时给出时用标签匹配结果**覆盖**窗口匹配；最后 `exclude_active` 排除活动会话。
+     * `self` 字段不在这些命令的协议字段里，默认上下文按来源窗口或活动会话解析。
+     */
+    private fun windowsForPayload(request: KittyRequest, payload: JsonObject, useSource: Boolean): List<KittySession> {
+        val sessions = host.sessions()
+        val match = payload.matchExpression("match")
+        val matchTab = payload.matchExpression("match_tab")
         var targets =
             when {
-                // 与 kitty 一致：all 优先于 match（rc/base.py 的 windows_for_match_payload）。
                 payload.boolean("all") == true -> sessions
 
-                hasMatch -> filterByMatch(sessions, payload, ignore)
-
-                else -> {
-                    val target =
-                        if (self && request.kittyWindowId != null) {
-                            val requestedId = request.kittyWindowId
-                            sessions.firstOrNull { it.id == requestedId }
-                                ?: throw KittyRemoteException("会话不存在: $requestedId")
-                        } else {
-                            activeId?.let { id -> sessions.firstOrNull { it.id == id } }
-                                ?: throw KittyRemoteException("没有活动会话")
-                        }
-                    listOf(target)
+                match != null -> {
+                    val matched = matchSessionsOrThrow(match, sessions)
+                    if (matchTab == null) matched else matchSessionsOrThrow(matchTab, sessions)
                 }
+
+                matchTab != null -> matchSessionsOrThrow(matchTab, sessions)
+
+                else -> listOf(contextWindow(request, sessions, self = true, useSource))
             }
-        if (payload.boolean("exclude_active") == true && activeId != null) {
-            targets = targets.filterNot { it.id == activeId }
+        if (payload.boolean("exclude_active") == true) {
+            val activeId = host.activeSessionId()
+            if (activeId != null) targets = targets.filterNot { it.id == activeId }
         }
         return targets
     }
 
-    /**
-     * 应用 `match`（窗口）与 `match_tab`（标签）过滤。
-     *
-     * 与 kitty `windows_for_payload` 的追加语义一致：两个条件同时给出时，匹配标签的
-     * 会话**追加**到 `match` 的结果之后（并集，按会话去重），而不是覆盖它。
-     * 任一表达式无匹配且未要求 `ignore_no_match` 时抛错。
-     */
-    private fun filterByMatch(sessions: List<KittySession>, payload: JsonObject, ignore: Boolean): List<KittySession> {
-        var result: List<KittySession>? = null
-        val match = payload.matchExpression("match")
-        if (match != null) {
-            result = matchSessions(match, sessions, ignore)
-        }
-        val matchTab = payload.matchExpression("match_tab")
-        if (matchTab != null) {
-            val tabMatched = matchSessions(matchTab, sessions, ignore)
-            result = if (result == null) tabMatched else (result + tabMatched).distinctBy { it.id }
-        }
-        return result.orEmpty()
-    }
-
-    private fun matchSessions(expression: String, sessions: List<KittySession>, ignore: Boolean): List<KittySession> {
-        val matched = KittyMatch.parse(expression).select(sessions)
-        if (matched.isEmpty() && !ignore) throw KittyRemoteException("没有匹配的会话: $expression")
-        return matched
-    }
-
     private suspend fun focus(request: KittyRequest): JsonObject {
         val payload = request.payload
-        payload.requireAllowedFields(request.cmd, SELECTOR_FIELDS)
+        payload.requireAllowedFields(request.cmd, MATCH_ONLY_FIELDS)
         payload.validateSelectorTypes()
         // kitty 的 focus-window / focus-tab 只聚焦第一个匹配目标，不逐个切换。
-        val first = targetSessions(request).firstOrNull() ?: return kittyOkResponse()
+        val targets =
+            if (request.cmd == "focus-tab") {
+                tabsForMatchPayload(request, payload)
+            } else {
+                windowsForMatchPayload(request, payload)
+            }
+        val first = targets.firstOrNull() ?: return kittyOkResponse()
         if (!host.focus(listOf(first.id))) throw KittyRemoteException("无法聚焦会话: ${first.id}")
         return kittyOkResponse()
     }
 
     private suspend fun close(request: KittyRequest): JsonObject {
         val payload = request.payload
-        payload.requireAllowedFields(request.cmd, SELECTOR_FIELDS)
+        payload.requireAllowedFields(request.cmd, CLOSE_FIELDS)
         payload.validateSelectorTypes()
-        val ids = targetSessions(request).map { it.id }
+        val ignore = payload.boolean("ignore_no_match") == true
+        val targets =
+            if (request.cmd == "close-tab") {
+                tabsForMatchPayload(request, payload, ignoreNoMatch = ignore)
+            } else {
+                windowsForMatchPayload(request, payload, ignoreNoMatch = ignore)
+            }
+        val ids = targets.map { it.id }
         if (ids.isEmpty()) return kittyOkResponse()
         val closed = host.close(ids)
         if (closed != ids.size) throw KittyRemoteException("只关闭了 $closed/${ids.size} 个会话")
@@ -431,7 +472,7 @@ internal class KittyCommandDispatcher(
         // `enable` 强制包裹——与 kitty `send-text` 一致，不在这里维护第二份模式判断。
         // 逐个目标都尝试：遇到第一个失败就停，会让其后目标完全收不到文本，而错误
         // 只报一个 id，客户端既不知道哪些已生效，也无法安全重试（重试会重复写入）。
-        val failed = targetSessions(request).filterNot { session ->
+        val failed = windowsForPayload(request, payload, useSource = true).filterNot { session ->
             host.writeBytes(session.id, bytes, bracketed)
         }
         if (failed.isNotEmpty()) {
@@ -453,7 +494,10 @@ internal class KittyCommandDispatcher(
         val keys = payload.stringList("keys") ?: throw KittyRemoteException("send-key 缺少 keys")
         if (keys.isEmpty()) throw KittyRemoteException("send-key 的 keys 为空")
         // 与 send-text 同一口径：全部目标都尝试后再汇总失败。
-        val failed = targetSessions(request).filterNot { session -> host.sendKeys(session.id, keys) }
+        // kitty `send_key.py` 向 windows_for_payload 传 window=None：缺省只作用活动会话。
+        val failed = windowsForPayload(request, payload, useSource = false).filterNot { session ->
+            host.sendKeys(session.id, keys)
+        }
         if (failed.isNotEmpty()) {
             throw KittyRemoteException("按键发送失败: ${failed.joinToString { it.id.toString() }}")
         }
@@ -468,7 +512,9 @@ internal class KittyCommandDispatcher(
         val signalNames = payload.stringList("signals") ?: listOf("SIGINT")
         if (signalNames.isEmpty()) throw KittyRemoteException("signal-child 的 signals 为空")
         // 未知信号名由宿主在送达前拒绝；其余失败按目标汇总，部分送达必须让客户端看见是哪些。
-        val failed = targetSessions(request).filterNot { session -> host.signal(session.id, signalNames) }
+        val failed = windowsForMatchPayload(request, payload).filterNot { session ->
+            host.signal(session.id, signalNames)
+        }
         if (failed.isNotEmpty()) {
             throw KittyRemoteException("信号发送失败: ${failed.joinToString { it.id.toString() }}")
         }
@@ -484,7 +530,7 @@ internal class KittyCommandDispatcher(
         // （ignore_no_match 过滤为空）时也必须报错，不能静默当作成功。
         val scroll = parseScrollAmount(amount)
         // 全部目标都尝试后再汇总：只有活动会话能滚动，部分成功必须如实报出。
-        val failed = targetSessions(request).filterNot(scroll)
+        val failed = windowsForMatchPayload(request, payload).filterNot(scroll)
         if (failed.isNotEmpty()) {
             throw KittyRemoteException(
                 "滚动失败（只支持活动会话）: ${failed.joinToString { it.id.toString() }}",
@@ -598,7 +644,7 @@ internal class KittyCommandDispatcher(
                 throw KittyRemoteException("get-text 的 $option 不受支持")
             }
         }
-        val targets = targetSessions(request)
+        val targets = windowsForMatchPayload(request, payload)
         if (targets.isEmpty()) {
             return buildJsonObject {
                 put("ok", true)
@@ -625,23 +671,16 @@ internal class KittyCommandDispatcher(
         val configured = payload.boolean("configured") ?: false
         // kitty 取**第一个**匹配窗口的当前颜色（rc/get_colors.py 的 windows[0]）：
         // OSC 4/10/11 的运行期改写只作用于该会话，不能拿活动会话的调色板顶替。
-        // configured=true 时 kitty 忽略窗口，只回配置色；没有显式选择器时按活动会话。
-        // 显式选择器匹配为空（仅 ignore_no_match=true 会走到这里）必须返回空数据，
-        // 不能回退到活动会话——exclude_active 排除活动会话时同样如此。
+        // configured=true 时 kitty 忽略窗口，只回配置色；否则按来源窗口或活动会话寻址。
         val data =
-            when {
-                configured -> {
-                    // configured=true 忽略窗口，但非法的匹配表达式仍是非法请求：
-                    // 静默忽略会让客户端以为选择器生效了。
-                    payload.matchExpression("match")?.let { KittyMatch.parse(it) }
-                    payload.matchExpression("match_tab")?.let { KittyMatch.parse(it) }
-                    host.colors(null, true)
-                }
-
-                hasExplicitSelection(payload) ->
-                    targetSessions(request).firstOrNull()?.let { host.colors(it.id, false) } ?: ""
-
-                else -> host.colors(host.activeSessionId(), false)
+            if (configured) {
+                // configured=true 忽略窗口，但非法的匹配表达式仍是非法请求：
+                // 静默忽略会让客户端以为选择器生效了。
+                payload.matchExpression("match")?.let { KittyMatch.parse(it) }
+                host.colors(null, true)
+            } else {
+                val target = windowsForMatchPayload(request, payload).first()
+                host.colors(target.id, false)
             }
         // 官方客户端的 get-colors 响应把整段 `key #rrggbb` 文本放在 `data` 里原样打印。
         return buildJsonObject {
@@ -649,12 +688,6 @@ internal class KittyCommandDispatcher(
             put("data", data)
         }
     }
-
-    private fun hasExplicitSelection(payload: JsonObject): Boolean = payload.matchExpression("match") != null ||
-        payload.matchExpression("match_tab") != null ||
-        payload.boolean("all") == true ||
-        payload.boolean("self") == true ||
-        payload.boolean("exclude_active") == true
 
     private suspend fun launch(request: KittyRequest, cmd: String): JsonObject {
         val payload = request.payload
@@ -744,22 +777,34 @@ internal class KittyCommandDispatcher(
         /** `get-text` 只输出纯文本：格式化与清选区选项明确拒绝。 */
         val TEXT_FORMAT_OPTIONS = listOf("ansi", "cursor", "wrap_markers", "clear_selection")
 
-        /** 通用目标选择字段：`match` / `match_tab` / `all` / `self` / `ignore_no_match` / `exclude_active`。 */
-        val SELECTOR_FIELDS = setOf("match", "match_tab", "all", "self", "ignore_no_match", "exclude_active")
+        /** 各命令只接受上游协议声明（或官方客户端必发）的字段，多余字段必须明确拒绝。 */
+        val MATCH_ONLY_FIELDS = setOf("match")
 
-        val LS_FIELDS = SELECTOR_FIELDS + setOf("output_format", "all_env_vars")
+        val LS_FIELDS = setOf("match", "match_tab", "self", "output_format", "all_env_vars")
 
-        val GET_TEXT_FIELDS = SELECTOR_FIELDS + setOf("extent", "ansi", "cursor", "wrap_markers", "clear_selection")
+        val GET_TEXT_FIELDS =
+            setOf(
+                "match",
+                "self",
+                "extent",
+                "ansi",
+                "cursor",
+                "wrap_markers",
+                "clear_selection",
+            )
 
-        val GET_COLORS_FIELDS = SELECTOR_FIELDS + "configured"
+        val GET_COLORS_FIELDS = setOf("match", "configured")
 
-        val SEND_TEXT_FIELDS = SELECTOR_FIELDS + setOf("data", "text", "bracketed_paste")
+        val CLOSE_FIELDS = setOf("match", "self", "ignore_no_match")
 
-        val SEND_KEY_FIELDS = SELECTOR_FIELDS + "keys"
+        val SEND_TEXT_FIELDS =
+            setOf("match", "match_tab", "all", "exclude_active", "data", "text", "bracketed_paste")
 
-        val SCROLL_FIELDS = SELECTOR_FIELDS + "amount"
+        val SEND_KEY_FIELDS = setOf("match", "match_tab", "all", "exclude_active", "keys")
 
-        val SIGNAL_FIELDS = SELECTOR_FIELDS + "signals"
+        val SCROLL_FIELDS = setOf("match", "amount", "self")
+
+        val SIGNAL_FIELDS = setOf("match", "signals", "self")
 
         /** `launch`／`new-window` 中真正实现的字段。 */
         val LAUNCH_HONORED_FIELDS =
