@@ -354,21 +354,25 @@ SAF 没有 chmod 通道，而编辑器/文件管理器的「保存并替换」�
 
 目录在 `queryDocument` 里声明了 `FLAG_DIR_SUPPORTS_CREATE` 与 `FLAG_SUPPORTS_WRITE`。
 `openDocument` MUST 按模式位决定是否创建：含 CREATE 的模式（w/rw/rwa/rwt…）在文档
-不存在时 MUST 创建它，只读模式 MUST 因不存在而失败。
+不存在时 MUST 创建它，只读模式 MUST 因不存在而失败；含 CREATE 的模式对已存在文档
+MUST 按模式语义截断或追加。
 
-`openDocument` MUST NOT 自行附加「条目必须已存在」这类限制。此类限制只有在该限制
-也能在其余创建入口（`createDocument`）上成立时才有效；否则同一能力一条路放开、
-另一条路拦着，拦下的只有按平台惯例行事的客户端。本 provider 的
-`sanitize` 只拒空名、`"."`、`".."` 与路径分隔符，不拦点文件，因此「防止凭空造出
-`.mkshrc`」不构成有效理由。
+`openDocument` MUST NOT 附加「条目必须已存在」这类限制：其余创建入口
+（`createDocument`）并不拦点文件，单方面拦下只会挡住按平台惯例行事的客户端。
 
-含 CREATE 的模式对已存在文档 MUST 按模式语义截断或追加，MUST NOT 因已存在而失败。
+已存在的非普通文件 MUST 以 `FileNotFoundException` 拒绝，MUST NOT 进入可能阻塞的
+`open`。
 
 #### Scenario: 客户端按平台惯例用 MODE_CREATE 保存
 
 - **WHEN** 客户端对 `FLAG_DIR_SUPPORTS_CREATE` 目录下的某个 docId 以 `"w"` 或 `"rw"`
   调用 `openDocument`，而该文件尚不存在
 - **THEN** 调用 MUST 成功并创建该文件，写入内容 MUST 落盘
+
+#### Scenario: 非普通文件不被打开
+
+- **WHEN** 客户端对一个已存在的 FIFO 调用 `openDocument`
+- **THEN** 调用 MUST 立即以 `FileNotFoundException` 失败，MUST NOT 阻塞等待写端
 
 #### Scenario: 只读打开不存在的文档
 

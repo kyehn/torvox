@@ -460,6 +460,11 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         val rootDir = queries.rootDir()
         val file = decodeDocId(documentId, rootDir)
         requireInsideRoot(file, rootDir)
+        // 非普通文件（FIFO、设备节点等）打开即阻塞 Binder 线程：明确拒绝，不挂起。
+        // 不存在的条目仍允许按模式创建（见下），故只在已存在时拒绝。
+        if (file.exists() && !file.isFile) {
+            throw FileNotFoundException("Not a regular file: $documentId")
+        }
         // 不要求条目已存在：目录在 queryDocument 里声明了 FLAG_DIR_SUPPORTS_CREATE，
         // 平台据此允许客户端经 openDocument 直接落盘（编辑器 SAVE、文件管理器
         // 覆盖写都走这条）。此前「只打开已存在条目」的理由是防止客户端凭空造出

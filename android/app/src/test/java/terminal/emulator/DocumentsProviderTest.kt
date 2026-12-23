@@ -448,6 +448,29 @@ class DocumentsProviderTest {
     }
 
     /**
+     * 非普通文件不能进入 [ParcelFileDescriptor.open]：FIFO 的只读打开会一直阻塞到
+     * 有写端，Binder 线程就此挂死。超时保证回归时失败而不是把测试挂住。
+     */
+    @Test(timeout = 5_000)
+    fun openDocument_rejects_fifo_without_blocking() {
+        val fifo = java.io.File(rootDir(), "pipe")
+        val mkfifo = ProcessBuilder("mkfifo", fifo.path).start()
+        assertTrue("mkfifo must succeed", mkfifo.waitFor() == 0)
+        try {
+            val thrown =
+                assertThrows(java.io.FileNotFoundException::class.java) {
+                    provider.openDocument("pipe", "r", null)
+                }
+            assertTrue(
+                "non-regular file must be refused, got: ${thrown.message}",
+                thrown.message?.contains("pipe") == true,
+            )
+        } finally {
+            fifo.delete()
+        }
+    }
+
+    /**
      * 移除存在性检查不得打开穿越口：docId 必须仍在根内解析，越界照样拒绝。
      * 位运算里 MODE_CREATE 能造文件，故这条守卫的优先级高于一切模式。
      */
