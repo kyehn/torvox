@@ -105,13 +105,16 @@ impl OutputProcessor {
     }
 }
 
-/// OSC 52 读取请求扫描器：只识别 `ESC ] 5 2 ; <selection> ; ?`（BEL 或 ST
+/// OSC 52 读取请求扫描器：只在地面态识别 `ESC ] 5 2 ; <selection> ; ?`（BEL 或 ST
 /// 结束），命中时吞掉整段序列并报告选择器；其余字节原样透传。
+///
+/// 它同时跟踪最小 VT 字符串状态：DCS/APC/SOS/PM 载荷与普通 OSC 里的伪
+/// `ESC ] 52 ; … ; ?` 不是真正的读取请求，绝不能拦截（那会从程序的数据流里偷走字节）。
 /// 跨 `process()` 调用保持状态，以覆盖分块到达的序列。
 #[derive(Debug, Default)]
 struct ReadScan {
     state: ReadState,
-    /// 已暂存、尚未定性的字节：命中则丢弃，否则原样吐出。
+    /// 候选序列已暂存、尚未定性的字节：命中则丢弃，否则原样吐出。
     buf: Vec<u8>,
 }
 
@@ -119,14 +122,28 @@ struct ReadScan {
 enum ReadState {
     #[default]
     Ground,
-    Esc,
-    EscBracket,
-    Num5,
-    Num2,
-    Selection,
-    Question,
-    QuestionEnd,
-    QuestionSt,
+    /// ESC 之后，序列类型未定。
+    Escape,
+    /// ESC + 中间字节（0x20..=0x2F）。
+    EscapeIntermediate,
+    /// CSI：直到 0x40..=0x7E 的终止字节。
+    Csi,
+    /// OSC 且命令号是 52 的候选：等待 `5`。
+    OscStart,
+    OscNum5,
+    OscNum2,
+    OscSelection,
+    OscQuestion,
+    OscQuestionEnd,
+    OscQuestionSt,
+    /// 普通 OSC 字符串：BEL 或 ST 结束。
+    OscString,
+    /// OSC 字符串内的 ESC：下一字节为 `\` 时结束。
+    OscStringEscape,
+    /// DCS/APC/SOS/PM 字符串：只有 ST 结束。
+    ControlString,
+    /// 控制字符串内的 ESC。
+    ControlStringEscape,
 }
 
 /// 扫描暂存上限：合法读取请求远小于此值，超限直接透传（防病态输入积压）。
@@ -139,140 +156,209 @@ fn is_selection_byte(byte: u8) -> bool {
 
 impl ReadScan {
     fn step(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        // CAN/SUB 中止任何转义序列或字符串：已暂存的候选字节原样吐出。
+        if matches!(byte, 0x18 | 0x1A) && self.state != ReadState::Ground {
+            self.drain(&mut snapshot.filtered);
+            snapshot.filtered.push(byte);
+            return;
+        }
         match self.state {
             ReadState::Ground => {
                 if byte == 0x1B {
                     self.buf.push(byte);
-                    self.state = ReadState::Esc;
+                    self.state = ReadState::Escape;
                 } else {
                     snapshot.filtered.push(byte);
                 }
             }
-            ReadState::Esc => {
-                if byte == b']' {
+            ReadState::Escape => match byte {
+                b']' => {
                     self.buf.push(byte);
-                    self.state = ReadState::EscBracket;
-                } else if byte == 0x1B && self.buf.len() < MAX_SCAN_BYTES {
-                    // `ESC ESC` 是 VT 解析器的「重启转义序列」：第二个 ESC 既不终结前导、
-                    // 也不自成终结符，整段重新从 `Esc` 态开始。故 `ESC ESC ] 5 2 ; c ; ? BEL`
-                    // 在解析器眼里仍是一个合法的 OSC 52 读取请求。
-                    //
-                    // 原实现在此直接 drain 回地面态，于是这条请求既不收割也不应答——
-                    // 远端一直等到超时，而本仓没有任何痕迹。
-                    //
-                    // 保留（而非吐出）前导字节还有第二个必要条件：一旦提前把前导送给 VT，
-                    // 命中后吞掉的后半段会在 VT 侧留下悬挂的 `ESC`，把紧随其后的普通字节
-                    // 当成转义终结符吃掉。上限兜住病态输入（连发 ESC），合法读取请求远短于
-                    // `MAX_SCAN_BYTES`。
-                    self.buf.push(byte);
-                } else {
-                    // 其余字节说明这不是 OSC 52 读取：前导连同本字节原样透传。
-                    self.pass_through(byte, &mut snapshot.filtered);
+                    self.state = ReadState::OscStart;
                 }
-            }
-            ReadState::EscBracket => {
+                0x1B => {
+                    // `ESC ESC` 是 VT 解析器的「重启转义序列」：第二个 ESC 既不终结前导、
+                    // 也不自成终结符，整段重新从 `Escape` 态开始。保留（而非吐出）前导字节
+                    // 是必要条件：一旦提前把前导送给 VT，命中后吞掉的后半段会在 VT 侧留下
+                    // 悬挂的 `ESC`，把紧随其后的普通字节当成转义终结符吃掉。
+                    if self.buf.len() < MAX_SCAN_BYTES {
+                        self.buf.push(byte);
+                    } else {
+                        self.drain(&mut snapshot.filtered);
+                        self.buf.push(byte);
+                        self.state = ReadState::Escape;
+                    }
+                }
+                b'[' => {
+                    self.drain(&mut snapshot.filtered);
+                    snapshot.filtered.push(byte);
+                    self.state = ReadState::Csi;
+                }
+                b'P' | b'X' | b'^' | b'_' => {
+                    self.drain(&mut snapshot.filtered);
+                    snapshot.filtered.push(byte);
+                    self.state = ReadState::ControlString;
+                }
+                0x20..=0x2F => {
+                    self.drain(&mut snapshot.filtered);
+                    snapshot.filtered.push(byte);
+                    self.state = ReadState::EscapeIntermediate;
+                }
+                _ => {
+                    self.drain(&mut snapshot.filtered);
+                    snapshot.filtered.push(byte);
+                }
+            },
+            ReadState::EscapeIntermediate => match byte {
+                // 新 ESC 重启序列：必须留在扫描器里，不能先漏给 VT（见 Escape 分支）。
+                0x1B => {
+                    self.buf.push(byte);
+                    self.state = ReadState::Escape;
+                }
+                0x30..=0x7E => {
+                    snapshot.filtered.push(byte);
+                    self.state = ReadState::Ground;
+                }
+                _ => snapshot.filtered.push(byte),
+            },
+            ReadState::Csi => match byte {
+                0x1B => {
+                    self.buf.push(byte);
+                    self.state = ReadState::Escape;
+                }
+                0x40..=0x7E => {
+                    snapshot.filtered.push(byte);
+                    self.state = ReadState::Ground;
+                }
+                _ => snapshot.filtered.push(byte),
+            },
+            ReadState::OscStart => {
                 self.buf.push(byte);
                 if byte == b'5' {
-                    self.state = ReadState::Num5;
+                    self.state = ReadState::OscNum5;
                 } else {
-                    self.drain(&mut snapshot.filtered);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 }
             }
-            ReadState::Num5 => {
+            ReadState::OscNum5 => {
                 self.buf.push(byte);
                 if byte == b'2' {
-                    self.state = ReadState::Num2;
+                    self.state = ReadState::OscNum2;
                 } else {
-                    self.drain(&mut snapshot.filtered);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 }
             }
-            ReadState::Num2 => {
+            ReadState::OscNum2 => {
                 self.buf.push(byte);
                 if byte == b';' {
-                    self.state = ReadState::Selection;
+                    self.state = ReadState::OscSelection;
                 } else {
-                    self.drain(&mut snapshot.filtered);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 }
             }
-            ReadState::Selection => {
+            ReadState::OscSelection => {
                 if byte == b';' {
                     self.buf.push(byte);
-                    self.state = ReadState::Question;
+                    self.state = ReadState::OscQuestion;
                 } else if byte == 0x1B {
-                    // ESC 中止未完成的 OSC。已暂存的前缀若先透传、扫描器再重启，
-                    // 后面的读取请求被吞掉时 VT 会停在未终止的 OSC 里吞掉后续文本；
-                    // 整段原样透传（扫描器回地面态），宁可不应答也不破坏解析状态。
+                    // ESC 中止候选：整段透传并留在 OSC 字符串里，绝不把后续伪序列
+                    // 当成新的读取请求。
                     self.buf.push(byte);
                     self.drain(&mut snapshot.filtered);
+                    self.state = ReadState::OscStringEscape;
                 } else if byte == 0x07 || !is_selection_byte(byte) {
                     // 选择器名只收字母数字与 `?`（上游 `ClipboardLocation` 也只产出
-                    // `c`/`p`/`s`）。此前这里把 `\r`、`\n`、`\x0c` 等控制字节一并收下，
-                    // 而应答是逐字节拼进 `ESC ] 52 ; <sel> ; <base64> BEL` 写回 PTY 的：
-                    // 远端一条 `\e]52;c\r;?\a` 就能让应答里出现裸回车，被 shell 行编辑
-                    // 当成回车处理。非读取请求一律原样透传给上游。
-                    self.pass_through(byte, &mut snapshot.filtered);
+                    // `c`/`p`/`s`）。非读取请求一律原样透传，OSC 继续。
+                    self.buf.push(byte);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 } else if self.buf.len() >= MAX_SCAN_BYTES {
                     // 选择器名超上限：序列原样透传给上游，本仓不再应答。
-                    // 必须出声——否则远端只看到「粘贴没反应」，无从定位；但要限频：
-                    // 病态远端每几十字节就能触发一次，逐条记会淹没 logcat 并持续吃 CPU
-                    // （与渲染侧那条逐帧告警洪水同一类问题）。
+                    // 必须出声（限频）：病态远端每几十字节就能触发一次。
                     warn_oversized_selection_throttled(&OVERSIZED_SELECTION_WARN_THROTTLE);
-                    self.pass_through(byte, &mut snapshot.filtered);
+                    self.buf.push(byte);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 } else {
                     self.buf.push(byte);
                 }
             }
-            ReadState::Question => {
-                // `?` 在此出现才是读取请求标志；其他字节说明是写入负载。
+            ReadState::OscQuestion => {
                 self.buf.push(byte);
                 if byte == b'?' {
-                    self.state = ReadState::QuestionEnd;
-                } else {
+                    self.state = ReadState::OscQuestionEnd;
+                } else if byte == 0x1B {
                     self.drain(&mut snapshot.filtered);
+                    self.state = ReadState::OscStringEscape;
+                } else {
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 }
             }
-            ReadState::QuestionEnd => {
+            ReadState::OscQuestionEnd => {
                 if byte == 0x07 {
                     self.emit(snapshot);
                 } else if byte == 0x1B {
                     self.buf.push(byte);
-                    self.state = ReadState::QuestionSt;
+                    self.state = ReadState::OscQuestionSt;
                 } else {
                     // `?` 后还有负载（如 `??`）：不是读取请求，原样透传。
-                    self.pass_through(byte, &mut snapshot.filtered);
+                    self.buf.push(byte);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
                 }
             }
-            ReadState::QuestionSt => {
+            ReadState::OscQuestionSt => {
                 if byte == b'\\' {
                     self.emit(snapshot);
                 } else {
-                    // ESC 已中止原 OSC；这里不能重启扫描再吞后续读取（前缀已透传
-                    // 会留下悬挂的 ESC），整段原样交给 VT 并回地面态。
                     self.buf.push(byte);
-                    self.drain(&mut snapshot.filtered);
+                    self.leave_candidate(byte, &mut snapshot.filtered);
+                }
+            }
+            ReadState::OscString => {
+                snapshot.filtered.push(byte);
+                match byte {
+                    0x07 => self.state = ReadState::Ground,
+                    0x1B => self.state = ReadState::OscStringEscape,
+                    _ => {}
+                }
+            }
+            ReadState::OscStringEscape => {
+                snapshot.filtered.push(byte);
+                match byte {
+                    b'\\' => self.state = ReadState::Ground,
+                    0x1B => {}
+                    _ => self.state = ReadState::OscString,
+                }
+            }
+            ReadState::ControlString => {
+                snapshot.filtered.push(byte);
+                if byte == 0x1B {
+                    self.state = ReadState::ControlStringEscape;
+                }
+            }
+            ReadState::ControlStringEscape => {
+                snapshot.filtered.push(byte);
+                match byte {
+                    b'\\' => self.state = ReadState::Ground,
+                    0x1B => {}
+                    _ => self.state = ReadState::ControlString,
                 }
             }
         }
+    }
+
+    /// 候选不成立：把暂存前缀连同本字节原样吐出，并按本字节决定后续字符串状态。
+    fn leave_candidate(&mut self, byte: u8, out: &mut Vec<u8>) {
+        self.drain(out);
+        self.state = match byte {
+            0x07 => ReadState::Ground,
+            0x1B => ReadState::OscStringEscape,
+            _ => ReadState::OscString,
+        };
     }
 
     fn drain(&mut self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.buf);
         self.buf.clear();
         self.state = ReadState::Ground;
-    }
-
-    /// 把一个字节原样透传给上游：`ESC` 转入转义态，其余字节直接落进透传缓冲。
-    ///
-    /// 「原样透传」的判定只此一处：两处各写一遍时，漏改一处就会让某个字节既不
-    /// 透传也不进状态机（整段序列被截断）。
-    fn pass_through(&mut self, byte: u8, filtered: &mut Vec<u8>) {
-        self.drain(filtered);
-        if byte == 0x1B {
-            self.buf.push(byte);
-            self.state = ReadState::Esc;
-        } else {
-            filtered.push(byte);
-        }
     }
 
     /// 命中读取请求：解析选择器并报告，吞掉整段序列。
@@ -470,6 +556,45 @@ mod tests {
         let snapshot = processor.process(b"\x1b]52;p;?\x1b\\");
         assert_eq!(snapshot.clipboard_reads.as_slice(), ["p"]);
         assert_eq!(snapshot.filtered, b"");
+    }
+
+    /// DCS/APC/SOS 载荷里的伪 OSC 52 不是读取请求：扫描器必须跟踪字符串状态，
+    /// 否则会从程序的数据流里偷走字节。
+    #[test]
+    fn pseudo_read_requests_inside_control_strings_are_passed_through() {
+        for input in [
+            b"\x1bP1;2;3\x1b]52;c;?\x07payload\x1b\\".as_slice(),
+            b"\x1b_Gi=1\x1b]52;c;?\x07payload\x1b\\".as_slice(),
+            b"\x1b_sos\x1b]52;c;?\x07\x1b\\".as_slice(),
+        ] {
+            let mut processor = OutputProcessor::new();
+            let snapshot = processor.process(input);
+            assert_eq!(
+                snapshot.clipboard_reads.as_slice(),
+                [] as [String; 0],
+                "字符串载荷内的伪序列不得被收割: {input:?}"
+            );
+            assert_eq!(snapshot.filtered, input, "载荷字节必须原样透传: {input:?}");
+        }
+    }
+
+    /// 普通 OSC（如标题）里的伪读取请求同样不得拦截：OSC 只在 BEL/ST 结束。
+    #[test]
+    fn pseudo_read_request_inside_another_osc_is_passed_through() {
+        let mut processor = OutputProcessor::new();
+        let input = b"\x1b]0;title \x1b]52;c;?\x07 after".as_slice();
+        let snapshot = processor.process(input);
+        assert_eq!(snapshot.clipboard_reads.as_slice(), [] as [String; 0]);
+        assert_eq!(snapshot.filtered, input);
+    }
+
+    /// 字符串结束后，真正的地面态读取请求仍必须收割。
+    #[test]
+    fn real_read_request_after_a_control_string_is_still_collected() {
+        let mut processor = OutputProcessor::new();
+        let snapshot = processor.process(b"\x1bPpayload\x1b\\\x1b]52;c;?\x07");
+        assert_eq!(snapshot.clipboard_reads.as_slice(), ["c"]);
+        assert_eq!(snapshot.filtered, b"\x1bPpayload\x1b\\");
     }
 
     /// 同块内多个读请求必须全部保留（按序），单槽 last-wins 会让
