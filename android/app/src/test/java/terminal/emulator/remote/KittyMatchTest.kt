@@ -56,6 +56,15 @@ class KittyMatchTest {
     }
 
     @Test
+    fun `an escaped backslash before Z stays a literal`() {
+        // 正则 `\\Z` 匹配字面量 `\Z`；裸替换会把它改成 `\\z`（匹配 `\z`）。
+        val match = KittyMatch.parse("title:\\\\Z")
+
+        assertTrue(match.select(listOf(session(3, title = "\\Z"))).isNotEmpty())
+        assertTrue(match.select(listOf(session(4, title = "\\z"))).isEmpty())
+    }
+
+    @Test
     fun `an oversized pattern is rejected`() {
         assertThrows(KittyRemoteException::class.java) {
             KittyMatch.parse("title:" + "a".repeat(5000))

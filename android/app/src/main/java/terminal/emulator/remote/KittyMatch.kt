@@ -78,6 +78,9 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
          *
          * - `\Z` → `\z`：Python 的 `\Z` 是串尾；RE2 没有 `\Z`。
          *
+         * 逐 token 扫描而不是裸字符串替换：`\\Z`（转义反斜杠 + 字面 Z）与字符类里的
+         * `\Z` 都不是串尾锚点，替换会改掉字面量，让 match 选错会话。
+         *
          * 反向引用与环视不受 RE2 支持（它们也是回溯爆炸的来源），由 RE2 明确拒绝。
          */
         private fun translatePythonRegex(pattern: String, field: String): String {
@@ -86,7 +89,42 @@ internal class KittyMatch private constructor(private val selectFn: (List<KittyS
             ) {
                 throw KittyRemoteException("match $field 不支持反向引用或环视: $pattern")
             }
-            return pattern.replace("\\Z", "\\z")
+            val translated = StringBuilder(pattern.length)
+            var inCharacterClass = false
+            var index = 0
+            while (index < pattern.length) {
+                val character = pattern[index]
+                when {
+                    character == '\\' && index + 1 < pattern.length -> {
+                        val escaped = pattern[index + 1]
+                        // 只有字符类之外的 `\Z` 才是串尾锚点。
+                        if (escaped == 'Z' && !inCharacterClass) {
+                            translated.append("\\z")
+                        } else {
+                            translated.append(character).append(escaped)
+                        }
+                        index += 2
+                    }
+
+                    character == '[' && !inCharacterClass -> {
+                        inCharacterClass = true
+                        translated.append(character)
+                        index += 1
+                    }
+
+                    character == ']' && inCharacterClass -> {
+                        inCharacterClass = false
+                        translated.append(character)
+                        index += 1
+                    }
+
+                    else -> {
+                        translated.append(character)
+                        index += 1
+                    }
+                }
+            }
+            return translated.toString()
         }
 
         /** 上限只为挡住病态输入：正常匹配表达式只有几十个字符。 */
