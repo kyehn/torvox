@@ -71,7 +71,7 @@ unicode-properties = "0.1"
 criterion = { version = "0.8", default-features = false, features = [
   "cargo_bench_support",
 ] }
-freetype-rs = "0.38"
+freetype-rs = "0.39"
 proptest = "1.12"
 shuttle = "0.9"
 tempfile = "3"
