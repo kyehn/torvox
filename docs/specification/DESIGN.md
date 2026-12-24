@@ -32,7 +32,7 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
-- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰，并遵循最新标准和潮流。
+- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰，并遵循最新标准和潮流，不要使用过时的设计。
 
 ## 架构
 
@@ -236,7 +236,7 @@
   - 列表只在打开时刷新，标题由一次批量查询按会话顺序取回。
   - 切换会话时清空上一会话的选区。
   - 处理 `OSC 9;4`，条目底部显示进度条。
-  - 条目高度根据屏幕大小和是否需要显示进度条等适当调整，确保充分利用空间。
+  - 条目高度根据屏幕大小和是否需要显示进度条等适当合理调整，确保充分利用空间，不同条目的高度可以不同。
   - 当前会话条目高亮并显示指示点。
 - **添加会话按钮**：仅当存在其他“Shell 启动入口”时在添加会话右侧区域显示拓展菜单按钮，未配置时不显示扩展菜单按钮，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
 - “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
