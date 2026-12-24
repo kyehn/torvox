@@ -59,7 +59,9 @@ class ScrollPerformanceBenchmark {
             measureBlock = {
                 measureScenario(device, "scroll", store, iteration, scenarioById("S7")) { _, _ ->
                     val startedMillis = System.currentTimeMillis()
-                    startActivityAndWait(benchmarkLaunchIntent())
+                    withShellLogLevel(device) { token ->
+                        startActivityAndWait(benchmarkLaunchIntent(token))
+                    }
                     val terminal =
                         requireElement(device, TERMINAL_SCREEN_RESOURCE_ID, "终端界面")
                     awaitShellReady(device, startedMillis)

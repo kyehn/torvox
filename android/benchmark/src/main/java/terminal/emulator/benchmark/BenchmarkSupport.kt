@@ -13,6 +13,15 @@ internal const val TARGET_ACTIVITY = "terminal.emulator.MainActivity"
 /** 与 `MainActivity.EXTRA_LOG_LEVEL` 一致；基准模块不依赖 app 模块，故本地声明。 */
 private const val LOG_LEVEL_EXTRA = "terminal.emulator.log_level"
 
+/** 与 `MainActivity.EXTRA_LOG_LEVEL_TOKEN` 一致：shell 启动令牌。 */
+private const val LOG_LEVEL_TOKEN_EXTRA = "terminal.emulator.log_level_token"
+
+/** 与 `MainActivity.SETTING_LOG_LEVEL_HASH` 一致：shell 写入的一次性令牌摘要。 */
+private const val LOG_LEVEL_HASH_SETTING = "terminal_emulator_log_level_hash"
+
+/** 与 `MainActivity.LOG_LEVEL_TOKEN_LENGTH` 一致：UUID 去掉连字符后的长度。 */
+private const val LOG_LEVEL_TOKEN_HEX_LENGTH = 32
+
 /** force-stop 后等设备空闲的上限，让软件渲染的图形栈喘口气。 */
 internal const val EMULATOR_IDLE_TIMEOUT_MILLIS = 2_000L
 
@@ -23,24 +32,50 @@ internal const val EMULATOR_IDLE_TIMEOUT_MILLIS = 2_000L
  * 基准将永远等不到 shell 就绪、也读不到任何滚动帧。extra 只改本进程等级，
  * 不写回用户设置（见 `MainActivity.applyLogLevelExtra`）。
  */
-internal fun benchmarkLaunchIntent(): Intent = Intent(Intent.ACTION_MAIN).apply {
+internal fun benchmarkLaunchIntent(token: String): Intent = Intent(Intent.ACTION_MAIN).apply {
     setClassName(TARGET_PACKAGE, TARGET_ACTIVITY)
     addCategory(Intent.CATEGORY_LAUNCHER)
     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     putExtra(LOG_LEVEL_EXTRA, "DEBUG")
+    putExtra(LOG_LEVEL_TOKEN_EXTRA, token)
+}
+
+/**
+ * 在 shell 启动前写入一次性令牌摘要（`Settings.Global` 仅 shell/系统可写），
+ * 启动返回后立即清除；`block` 拿到本次随机令牌并放进启动 Intent。
+ *
+ * API 34+ 对跨 UID 的 shell 启动把 `getLaunchedFromUid()` 隐藏为 INVALID_UID，
+ * 不能只靠发起方 UID 判定 shell；摘要与 extra 里的原始令牌配对才能证明本次
+ * 启动确由 shell 授权。第三方应用读得到摘要但逆不出随机令牌，也改不了摘要。
+ */
+internal fun <T> withShellLogLevel(device: UiDevice, block: (token: String) -> T): T {
+    val token = java.util.UUID.randomUUID().toString().replace("-", "")
+    require(token.length == LOG_LEVEL_TOKEN_HEX_LENGTH)
+    val digest = sha256(token.toByteArray(Charsets.UTF_8))
+    device.executeShellCommand("settings put global $LOG_LEVEL_HASH_SETTING $digest")
+    try {
+        return block(token)
+    } finally {
+        device.executeShellCommand("settings delete global $LOG_LEVEL_HASH_SETTING")
+    }
 }
 
 /**
  * 按启动组件拉起，并把被测进程的日志等级提到 DEBUG。
  *
  * 宏基准走 `startActivityAndWait`（Intent 带 extra）；系统侧拉起没有 Intent，extra
- * 得用 `am start` 的 `--es` 传。等级不够时原生呈现汇总是 debug 级，基准永远读不到
- * 帧，只能以「没出帧」判红——测的是日志等级而不是性能。
+ * 得用 `am start` 的 `--es` 传，shell 授权令牌同样如此。等级不够时原生呈现汇总
+ * 是 debug 级，基准永远读不到帧，只能以「没出帧」判红——测的是日志等级而不是性能。
  */
 internal fun startAndWaitAtDebugLogLevel(device: UiDevice, launcherActivity: String): AppLaunchResult =
-    parseLaunchResult(
-        device.executeShellCommand("am start -W -n $launcherActivity --es $LOG_LEVEL_EXTRA DEBUG"),
-    )
+    withShellLogLevel(device) { token ->
+        parseLaunchResult(
+            device.executeShellCommand(
+                "am start -W -n $launcherActivity --es $LOG_LEVEL_EXTRA DEBUG " +
+                    "--es $LOG_LEVEL_TOKEN_EXTRA $token",
+            ),
+        )
+    }
 
 /** 窗口管理器 dump 里记录「焦点所属应用」的行前缀。 */
 private const val FOCUSED_APP_MARKER = "mFocusedApp="

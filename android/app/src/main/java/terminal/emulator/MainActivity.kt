@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.InputDevice
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
@@ -59,6 +60,7 @@ import terminal.emulator.ui.TerminalScreen
 import terminal.emulator.ui.theme.resolveMaterialColorScheme
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.urlOrigin
+import java.security.MessageDigest
 import javax.inject.Inject
 
 /** 冷启动后，设置覆盖层的暂停逻辑等待 bridge 出现的时间预算（毫秒）。 */
@@ -69,6 +71,11 @@ private const val BRIDGE_READY_POLL_INTERVAL_MS = 50L
 
 /** 系统启动屏的最长驻留：终端首帧迟迟不来（引导未装、会话起不来）时不得永久遮挡界面。 */
 private const val SPLASH_MAX_WAIT_MS = 5_000L
+
+/** SHA-256 摘要（十六进制小写），用于核对 shell 启动令牌。 */
+private fun sha256Hex(value: String): String = MessageDigest.getInstance("SHA-256")
+    .digest(value.toByteArray(Charsets.UTF_8))
+    .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -94,12 +101,35 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_LOG_LEVEL = "terminal.emulator.log_level"
 
         /**
+         * 宏基准的 shell 启动令牌：与 `Settings.Global` 中的 SHA-256 摘要配对，
+         * 证明本次 extra 确实由 shell 在启动前写入（见 [isTrustedLogLevelCaller]）。
+         */
+        const val EXTRA_LOG_LEVEL_TOKEN = "terminal.emulator.log_level_token"
+
+        /**
+         * shell 启动前写入的一次性令牌摘要（仅 `WRITE_SECURE_SETTINGS` 可写，即 shell/系统）。
+         *
+         * API 34+ 对跨 UID 的 shell 启动隐藏发起方身份：`getLaunchedFromUid()` 返回
+         * `INVALID_UID`，不能单靠它判定 shell。改用只有 shell 能写的全局设置摘要 +
+         * extra 里的原始随机令牌，即可在不放行任意第三方应用的前提下确认 shell 授权。
+         */
+        internal const val SETTING_LOG_LEVEL_HASH = "terminal_emulator_log_level_hash"
+
+        /** 令牌长度（UUID 去掉连字符后的十六进制串）：拒绝第三方塞入的超长字符串参与摘要。 */
+        private const val LOG_LEVEL_TOKEN_LENGTH = 32
+
+        /**
          * 只有本进程自身（宏基准的仪器测试）与 shell（`am start --es`）可以经
          * extra 改日志等级。导出 Activity 对任意第三方应用可见，不设门槛时任何
          * 应用都能把 release 构建强制提到 debug，既泄露诊断细节又扩大日志量。
+         *
+         * [shellTokenVerified] 由 shell 独有权限写入的全局设置摘要与本次 extra
+         * 令牌匹配得出；第三方应用既写不了全局设置，也猜不回随机令牌。
          */
-        internal fun isTrustedLogLevelCaller(launchedFromUid: Int, ownUid: Int): Boolean =
-            launchedFromUid == ownUid || launchedFromUid == Process.SHELL_UID
+        internal fun isTrustedLogLevelCaller(launchedFromUid: Int, ownUid: Int, shellTokenVerified: Boolean): Boolean =
+            launchedFromUid == ownUid ||
+                launchedFromUid == Process.SHELL_UID ||
+                shellTokenVerified
 
         /**
          * 按官方引导包地址发起安装的入口（CI 与变种安装用例）。
@@ -267,7 +297,13 @@ class MainActivity : ComponentActivity() {
             } else {
                 Process.INVALID_UID
             }
-        if (!isTrustedLogLevelCaller(launchedFromUid, Process.myUid())) {
+        val shellToken = intent.getStringExtra(EXTRA_LOG_LEVEL_TOKEN)
+        val shellTokenVerified =
+            shellToken != null &&
+                shellToken.length == LOG_LEVEL_TOKEN_LENGTH &&
+                Settings.Global.getString(contentResolver, SETTING_LOG_LEVEL_HASH) ==
+                sha256Hex(shellToken)
+        if (!isTrustedLogLevelCaller(launchedFromUid, Process.myUid(), shellTokenVerified)) {
             LogUtil.debug(TAG, "ignoring $EXTRA_LOG_LEVEL extra from an untrusted caller")
             return
         }
