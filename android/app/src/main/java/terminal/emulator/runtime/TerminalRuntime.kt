@@ -77,14 +77,6 @@ internal const val RENDER_MAX_CONSECUTIVE_ERRORS = 100
 
 internal const val NANOS_PER_MILLI = 1_000_000.0
 
-/**
- * 开孔遮罩回读的最短间隔。
- *
- * 首帧（缓冲区从无到有）会立即唤醒回读；连续输出时按本间隔追赶，避免把一次
- * GPU 同步等待压在每一帧上。600ms 足够让「回前台后马上再切后台」拿到刚离开
- * 的那一帧，也不会在长输出里堆积回读。
- */
-
 internal const val NANOS_PER_SECOND = 1_000_000_000.0
 
 internal const val RENDER_DIAGNOSTIC_FREQUENCY = 60
