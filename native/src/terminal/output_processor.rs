@@ -163,185 +163,221 @@ impl ReadScan {
             return;
         }
         match self.state {
-            ReadState::Ground => {
-                if byte == 0x1B {
-                    self.buf.push(byte);
-                    self.state = ReadState::Escape;
-                } else {
-                    snapshot.filtered.push(byte);
-                }
+            ReadState::Ground => self.step_ground(byte, snapshot),
+            ReadState::Escape => self.step_escape(byte, snapshot),
+            ReadState::EscapeIntermediate => self.step_escape_intermediate(byte, snapshot),
+            ReadState::Csi => self.step_csi(byte, snapshot),
+            ReadState::OscStart => self.step_osc_start(byte, snapshot),
+            ReadState::OscNum5 => self.step_osc_num5(byte, snapshot),
+            ReadState::OscNum2 => self.step_osc_num2(byte, snapshot),
+            ReadState::OscSelection => self.step_osc_selection(byte, snapshot),
+            ReadState::OscQuestion => self.step_osc_question(byte, snapshot),
+            ReadState::OscQuestionEnd => self.step_osc_question_end(byte, snapshot),
+            ReadState::OscQuestionSt => self.step_osc_question_st(byte, snapshot),
+            ReadState::OscString => self.step_osc_string(byte, snapshot),
+            ReadState::OscStringEscape => self.step_osc_string_escape(byte, snapshot),
+            ReadState::ControlString => self.step_control_string(byte, snapshot),
+            ReadState::ControlStringEscape => self.step_control_string_escape(byte, snapshot),
+        }
+    }
+
+    fn step_ground(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        if byte == 0x1B {
+            self.buf.push(byte);
+            self.state = ReadState::Escape;
+        } else {
+            snapshot.filtered.push(byte);
+        }
+    }
+
+    fn step_escape(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        match byte {
+            b']' => {
+                self.buf.push(byte);
+                self.state = ReadState::OscStart;
             }
-            ReadState::Escape => match byte {
-                b']' => {
+            0x1B => {
+                // `ESC ESC` 是 VT 解析器的「重启转义序列」：第二个 ESC 既不终结前导、
+                // 也不自成终结符，整段重新从 `Escape` 态开始。保留（而非吐出）前导字节
+                // 是必要条件：一旦提前把前导送给 VT，命中后吞掉的后半段会在 VT 侧留下
+                // 悬挂的 `ESC`，把紧随其后的普通字节当成转义终结符吃掉。
+                if self.buf.len() < MAX_SCAN_BYTES {
                     self.buf.push(byte);
-                    self.state = ReadState::OscStart;
-                }
-                0x1B => {
-                    // `ESC ESC` 是 VT 解析器的「重启转义序列」：第二个 ESC 既不终结前导、
-                    // 也不自成终结符，整段重新从 `Escape` 态开始。保留（而非吐出）前导字节
-                    // 是必要条件：一旦提前把前导送给 VT，命中后吞掉的后半段会在 VT 侧留下
-                    // 悬挂的 `ESC`，把紧随其后的普通字节当成转义终结符吃掉。
-                    if self.buf.len() < MAX_SCAN_BYTES {
-                        self.buf.push(byte);
-                    } else {
-                        self.drain(&mut snapshot.filtered);
-                        self.buf.push(byte);
-                        self.state = ReadState::Escape;
-                    }
-                }
-                b'[' => {
+                } else {
                     self.drain(&mut snapshot.filtered);
-                    snapshot.filtered.push(byte);
-                    self.state = ReadState::Csi;
-                }
-                b'P' | b'X' | b'^' | b'_' => {
-                    self.drain(&mut snapshot.filtered);
-                    snapshot.filtered.push(byte);
-                    self.state = ReadState::ControlString;
-                }
-                0x20..=0x2F => {
-                    self.drain(&mut snapshot.filtered);
-                    snapshot.filtered.push(byte);
-                    self.state = ReadState::EscapeIntermediate;
-                }
-                _ => {
-                    self.drain(&mut snapshot.filtered);
-                    snapshot.filtered.push(byte);
-                }
-            },
-            ReadState::EscapeIntermediate => match byte {
-                // 新 ESC 重启序列：必须留在扫描器里，不能先漏给 VT（见 Escape 分支）。
-                0x1B => {
                     self.buf.push(byte);
                     self.state = ReadState::Escape;
                 }
-                0x30..=0x7E => {
-                    snapshot.filtered.push(byte);
-                    self.state = ReadState::Ground;
-                }
-                _ => snapshot.filtered.push(byte),
-            },
-            ReadState::Csi => match byte {
-                0x1B => {
-                    self.buf.push(byte);
-                    self.state = ReadState::Escape;
-                }
-                0x40..=0x7E => {
-                    snapshot.filtered.push(byte);
-                    self.state = ReadState::Ground;
-                }
-                _ => snapshot.filtered.push(byte),
-            },
-            ReadState::OscStart => {
-                self.buf.push(byte);
-                if byte == b'5' {
-                    self.state = ReadState::OscNum5;
-                } else {
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
             }
-            ReadState::OscNum5 => {
-                self.buf.push(byte);
-                if byte == b'2' {
-                    self.state = ReadState::OscNum2;
-                } else {
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
-            }
-            ReadState::OscNum2 => {
-                self.buf.push(byte);
-                if byte == b';' {
-                    self.state = ReadState::OscSelection;
-                } else {
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
-            }
-            ReadState::OscSelection => {
-                if byte == b';' {
-                    self.buf.push(byte);
-                    self.state = ReadState::OscQuestion;
-                } else if byte == 0x1B {
-                    // ESC 中止候选：整段透传并留在 OSC 字符串里，绝不把后续伪序列
-                    // 当成新的读取请求。
-                    self.buf.push(byte);
-                    self.drain(&mut snapshot.filtered);
-                    self.state = ReadState::OscStringEscape;
-                } else if byte == 0x07 || !is_selection_byte(byte) {
-                    // 选择器名只收字母数字与 `?`（上游 `ClipboardLocation` 也只产出
-                    // `c`/`p`/`s`）。非读取请求一律原样透传，OSC 继续。
-                    self.buf.push(byte);
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                } else if self.buf.len() >= MAX_SCAN_BYTES {
-                    // 选择器名超上限：序列原样透传给上游，本仓不再应答。
-                    // 必须出声（限频）：病态远端每几十字节就能触发一次。
-                    warn_oversized_selection_throttled(&OVERSIZED_SELECTION_WARN_THROTTLE);
-                    self.buf.push(byte);
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                } else {
-                    self.buf.push(byte);
-                }
-            }
-            ReadState::OscQuestion => {
-                self.buf.push(byte);
-                if byte == b'?' {
-                    self.state = ReadState::OscQuestionEnd;
-                } else if byte == 0x1B {
-                    self.drain(&mut snapshot.filtered);
-                    self.state = ReadState::OscStringEscape;
-                } else {
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
-            }
-            ReadState::OscQuestionEnd => {
-                if byte == 0x07 {
-                    self.emit(snapshot);
-                } else if byte == 0x1B {
-                    self.buf.push(byte);
-                    self.state = ReadState::OscQuestionSt;
-                } else {
-                    // `?` 后还有负载（如 `??`）：不是读取请求，原样透传。
-                    self.buf.push(byte);
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
-            }
-            ReadState::OscQuestionSt => {
-                if byte == b'\\' {
-                    self.emit(snapshot);
-                } else {
-                    self.buf.push(byte);
-                    self.leave_candidate(byte, &mut snapshot.filtered);
-                }
-            }
-            ReadState::OscString => {
+            b'[' => {
+                self.drain(&mut snapshot.filtered);
                 snapshot.filtered.push(byte);
-                match byte {
-                    0x07 => self.state = ReadState::Ground,
-                    0x1B => self.state = ReadState::OscStringEscape,
-                    _ => {}
-                }
+                self.state = ReadState::Csi;
             }
-            ReadState::OscStringEscape => {
+            b'P' | b'X' | b'^' | b'_' => {
+                self.drain(&mut snapshot.filtered);
                 snapshot.filtered.push(byte);
-                match byte {
-                    b'\\' => self.state = ReadState::Ground,
-                    0x1B => {}
-                    _ => self.state = ReadState::OscString,
-                }
+                self.state = ReadState::ControlString;
             }
-            ReadState::ControlString => {
+            0x20..=0x2F => {
+                self.drain(&mut snapshot.filtered);
                 snapshot.filtered.push(byte);
-                if byte == 0x1B {
-                    self.state = ReadState::ControlStringEscape;
-                }
+                self.state = ReadState::EscapeIntermediate;
             }
-            ReadState::ControlStringEscape => {
+            _ => {
+                self.drain(&mut snapshot.filtered);
                 snapshot.filtered.push(byte);
-                match byte {
-                    b'\\' => self.state = ReadState::Ground,
-                    0x1B => {}
-                    _ => self.state = ReadState::ControlString,
-                }
             }
+        }
+    }
+
+    fn step_escape_intermediate(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        // 新 ESC 重启序列：必须留在扫描器里，不能先漏给 VT（见 Escape 分支）。
+        match byte {
+            0x1B => {
+                self.buf.push(byte);
+                self.state = ReadState::Escape;
+            }
+            0x30..=0x7E => {
+                snapshot.filtered.push(byte);
+                self.state = ReadState::Ground;
+            }
+            _ => snapshot.filtered.push(byte),
+        }
+    }
+
+    fn step_csi(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        match byte {
+            0x1B => {
+                self.buf.push(byte);
+                self.state = ReadState::Escape;
+            }
+            0x40..=0x7E => {
+                snapshot.filtered.push(byte);
+                self.state = ReadState::Ground;
+            }
+            _ => snapshot.filtered.push(byte),
+        }
+    }
+
+    fn step_osc_start(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        self.buf.push(byte);
+        if byte == b'5' {
+            self.state = ReadState::OscNum5;
+        } else {
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_num5(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        self.buf.push(byte);
+        if byte == b'2' {
+            self.state = ReadState::OscNum2;
+        } else {
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_num2(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        self.buf.push(byte);
+        if byte == b';' {
+            self.state = ReadState::OscSelection;
+        } else {
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_selection(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        if byte == b';' {
+            self.buf.push(byte);
+            self.state = ReadState::OscQuestion;
+        } else if byte == 0x1B {
+            // ESC 中止候选：整段透传并留在 OSC 字符串里，绝不把后续伪序列
+            // 当成新的读取请求。
+            self.buf.push(byte);
+            self.drain(&mut snapshot.filtered);
+            self.state = ReadState::OscStringEscape;
+        } else if byte == 0x07 || !is_selection_byte(byte) {
+            // 选择器名只收字母数字与 `?`（上游 `ClipboardLocation` 也只产出
+            // `c`/`p`/`s`）。非读取请求一律原样透传，OSC 继续。
+            self.buf.push(byte);
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        } else if self.buf.len() >= MAX_SCAN_BYTES {
+            // 选择器名超上限：序列原样透传给上游，本仓不再应答。
+            // 必须出声（限频）：病态远端每几十字节就能触发一次。
+            warn_oversized_selection_throttled(&OVERSIZED_SELECTION_WARN_THROTTLE);
+            self.buf.push(byte);
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        } else {
+            self.buf.push(byte);
+        }
+    }
+
+    fn step_osc_question(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        self.buf.push(byte);
+        if byte == b'?' {
+            self.state = ReadState::OscQuestionEnd;
+        } else if byte == 0x1B {
+            self.drain(&mut snapshot.filtered);
+            self.state = ReadState::OscStringEscape;
+        } else {
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_question_end(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        if byte == 0x07 {
+            self.emit(snapshot);
+        } else if byte == 0x1B {
+            self.buf.push(byte);
+            self.state = ReadState::OscQuestionSt;
+        } else {
+            // `?` 后还有负载（如 `??`）：不是读取请求，原样透传。
+            self.buf.push(byte);
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_question_st(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        if byte == b'\\' {
+            self.emit(snapshot);
+        } else {
+            self.buf.push(byte);
+            self.leave_candidate(byte, &mut snapshot.filtered);
+        }
+    }
+
+    fn step_osc_string(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        snapshot.filtered.push(byte);
+        match byte {
+            0x07 => self.state = ReadState::Ground,
+            0x1B => self.state = ReadState::OscStringEscape,
+            _ => {}
+        }
+    }
+
+    fn step_osc_string_escape(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        snapshot.filtered.push(byte);
+        match byte {
+            b'\\' => self.state = ReadState::Ground,
+            0x1B => {}
+            _ => self.state = ReadState::OscString,
+        }
+    }
+
+    fn step_control_string(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        snapshot.filtered.push(byte);
+        if byte == 0x1B {
+            self.state = ReadState::ControlStringEscape;
+        }
+    }
+
+    fn step_control_string_escape(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+        snapshot.filtered.push(byte);
+        match byte {
+            b'\\' => self.state = ReadState::Ground,
+            0x1B => {}
+            _ => self.state = ReadState::ControlString,
         }
     }
 
