@@ -819,6 +819,36 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     /** 视口顶部显示的绝对网格行（scrollbackLength - scrollOffset）：选区矩形与拖动/光标手柄都需要的唯一来源。 */
     internal fun currentViewportTopGrid(): Int = currentScrollbackLength() - scrollOffset
 
+    /** 可见带顶部显示的绝对网格行：扣除输入法把内容整体上移后裁到屏幕上边界外的行。 */
+    internal fun currentVisibleTopGrid(): Int {
+        val cellHeightPx = viewModel?.runtime?.cellHeight ?: 0f
+        return currentViewportTopGrid() + visibleTopRowOffset(ime.appliedImeShiftPx, cellHeightPx)
+    }
+
+    /**
+     * 把 [row] 滚到可见带顶部，而不是被输入法裁掉的全视口顶部。
+     *
+     * 输入法弹出时内容整体上移，直接 `scrollToRow(row)` 会让目标落在屏幕上方；
+     * 靠近回滚开头无法留出被裁行数时，先拉满显出量收回上移量再重算目标。
+     */
+    fun revealRowAtVisibleTop(row: Int) {
+        val cellHeightPx = viewModel?.runtime?.cellHeight ?: 0f
+        if (cellHeightPx <= 0f) {
+            scrollToRow(row)
+            return
+        }
+        // 导航按当前回滚长度换算目标行；缓存可能停在 100ms 节流窗口内的旧值。
+        lastScrollbackQueryNanos = 0L
+        scrollToRow(viewportTopForVisibleTopRow(row, ime.appliedImeShiftPx, cellHeightPx))
+        if (currentVisibleTopGrid() == row) return
+        if (ime.appliedImeShiftPx > 0 && currentVisibleTopGrid() > row) {
+            ime.imeShiftRevealPx = ime.imeShiftCapacityPx.toFloat()
+            ime.applyImeShift()
+        }
+        lastScrollbackQueryNanos = 0L
+        scrollToRow(viewportTopForVisibleTopRow(row, ime.appliedImeShiftPx, cellHeightPx))
+    }
+
     fun scrollToRow(row: Int) {
         input.stopFlingAnimation()
         val scrollbackLen = rebaseScrollOffset()

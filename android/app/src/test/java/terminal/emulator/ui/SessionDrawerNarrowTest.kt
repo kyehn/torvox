@@ -341,12 +341,31 @@ class SessionDrawerNarrowTest {
             activeSessionId = 1L,
             drawerHeight = 720.dp,
         )
-        val items =
-            composeRule.onAllNodes(hasTestTag("SessionItem"), useUnmergedTree = true).fetchSemanticsNodes()
+        val items = sessionItemHeightsDp()
         assertEquals(2, items.size)
         assertTrue(
-            "带进度的会话条目应更高：${items[0].size.height} -> ${items[1].size.height}",
-            items[1].size.height > items[0].size.height + 4,
+            "带进度的会话条目应更高：${items[0]}dp -> ${items[1]}dp",
+            items[1] > items[0] + 4f,
         )
+    }
+
+    @Test
+    fun compact_height_shows_more_rows_without_inflating_touch_target() {
+        setDrawer(
+            sessions = (1..6).map { SessionInfo(sessionId = it.toLong(), title = "session$it") },
+            activeSessionId = 1L,
+            drawerHeight = DRAWER_HEIGHT.dp,
+        )
+        val items = sessionItemHeightsDp()
+        assertTrue("小屏会话条目应保持紧凑（当前 ${items.first()}dp）", items.first() <= 50f)
+        composeRule.onNodeWithText("[3] session3").assertIsDisplayed()
+    }
+
+    private fun sessionItemHeightsDp(): List<Float> {
+        val density = ApplicationProvider.getApplicationContext<Context>().resources.displayMetrics.density
+        return composeRule
+            .onAllNodes(hasTestTag("SessionItem"), useUnmergedTree = true)
+            .fetchSemanticsNodes()
+            .map { it.size.height / density }
     }
 }

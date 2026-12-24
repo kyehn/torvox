@@ -25,10 +25,10 @@ internal data class SemanticPromptNavigationState(
     val hasMarks: Boolean = true,
 )
 
-/** 视口顶行之前最近的提示行（上一条）。 */
+/** [viewportTop] 为可见带顶行（已按输入法上移折算）时，它之前最近的提示行（上一条）。 */
 internal fun previousSemanticPromptRow(rows: List<Int>, viewportTop: Int): Int? = rows.lastOrNull { it < viewportTop }
 
-/** 视口顶行之后最近的提示行（下一条）。 */
+/** [viewportTop] 为可见带顶行（已按输入法上移折算）时，它之后最近的提示行（下一条）。 */
 internal fun nextSemanticPromptRow(rows: List<Int>, viewportTop: Int): Int? = rows.firstOrNull { it > viewportTop }
 
 /** 「有上滑动作且有提示标记或启用回到底部」时显示跳转按钮。 */

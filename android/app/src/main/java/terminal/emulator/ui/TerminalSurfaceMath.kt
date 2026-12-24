@@ -4,6 +4,7 @@ import terminal.emulator.SELECTION_BOUNDS_LENGTH
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.settings.SettingsRepository
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -97,6 +98,21 @@ internal fun menuAnchor(
  */
 internal fun scrollOffsetForRow(row: Int, scrollbackLength: Int): Int =
     (scrollbackLength - row).coerceIn(0, scrollbackLength)
+
+/**
+ * 内容随输入法整体上移后，视口顶部被屏幕裁掉的完整行数。
+ *
+ * 屏内可见带顶部是第一个行顶不小于屏幕顶的行，故向上取整：目标行放到可见带顶时
+ * 行顶不会落在屏幕外；导航按可见带顶选择上一/下一条，也与放置口径一致。
+ */
+internal fun visibleTopRowOffset(shiftPx: Int, cellHeightPx: Float): Int {
+    if (shiftPx <= 0 || cellHeightPx <= 0f) return 0
+    return ceil(shiftPx / cellHeightPx).toInt()
+}
+
+/** 把绝对网格行 [targetRow] 放到可见带顶部所需的视口顶行（全视口坐标）。 */
+internal fun viewportTopForVisibleTopRow(targetRow: Int, shiftPx: Int, cellHeightPx: Float): Int =
+    targetRow - visibleTopRowOffset(shiftPx, cellHeightPx)
 
 /**
  * 搜索居中时命中行在视口中的目标行号。

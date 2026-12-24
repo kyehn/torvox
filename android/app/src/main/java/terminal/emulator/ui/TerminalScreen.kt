@@ -544,7 +544,7 @@ fun TerminalScreen(
                     } else {
                         semanticPromptNavigationState(
                             rows = if (bridge.osc133SemanticPrompt) semanticPromptRows else emptyList(),
-                            viewportTop = surface.currentViewportTopGrid(),
+                            viewportTop = surface.currentVisibleTopGrid(),
                             scrollOffset = surface.getScrollOffset(),
                             showWithoutMarks = backToBottomEnabledState.value,
                         )
@@ -558,14 +558,14 @@ fun TerminalScreen(
 
             fun jumpToSemanticPrompt(previous: Boolean) {
                 val surface = surfaceRef.value ?: return
-                val viewportTop = surface.currentViewportTopGrid()
+                val visibleTop = surface.currentVisibleTopGrid()
                 val target =
                     if (previous) {
-                        previousSemanticPromptRow(semanticPromptRows, viewportTop)
+                        previousSemanticPromptRow(semanticPromptRows, visibleTop)
                     } else {
-                        nextSemanticPromptRow(semanticPromptRows, viewportTop)
+                        nextSemanticPromptRow(semanticPromptRows, visibleTop)
                     } ?: return
-                surface.scrollToRow(target)
+                surface.revealRowAtVisibleTop(target)
             }
 
             LaunchedEffect(

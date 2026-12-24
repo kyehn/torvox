@@ -469,6 +469,40 @@ class TerminalSurfaceLogicTest {
     }
 }
 
+class VisibleBandRowTest {
+    @org.junit.Test
+    fun `no ime shift has no hidden top rows`() {
+        org.junit.Assert.assertEquals(0, visibleTopRowOffset(0, 16f))
+        org.junit.Assert.assertEquals(0, visibleTopRowOffset(-40, 16f))
+        org.junit.Assert.assertEquals(0, visibleTopRowOffset(40, 0f))
+    }
+
+    @org.junit.Test
+    fun `ime shift hides the rows clipped above the screen`() {
+        org.junit.Assert.assertEquals(3, visibleTopRowOffset(40, 16f))
+        org.junit.Assert.assertEquals(13, visibleTopRowOffset(200, 16f))
+        // 40/16=2.5：前两行整行被裁，0 起的第 3 行行顶已在屏内，可见带顶取它。
+    }
+
+    @org.junit.Test
+    fun `visible band top placement subtracts hidden rows`() {
+        org.junit.Assert.assertEquals(97, viewportTopForVisibleTopRow(100, 40, 16f))
+        org.junit.Assert.assertEquals(100, viewportTopForVisibleTopRow(100, 0, 16f))
+        // 行顶的屏幕纵坐标 = 视口行 × 单元高 − 上移量，应落在可见带内。
+        val viewportTop = viewportTopForVisibleTopRow(100, 40, 16f)
+        val screenY = (100 - viewportTop) * 16f - 40f
+        org.junit.Assert.assertTrue("目标行顶不得被裁到屏幕外：$screenY", screenY >= 0f && screenY < 16f)
+    }
+
+    @org.junit.Test
+    fun `fractional cell height rounds hidden rows upward`() {
+        org.junit.Assert.assertEquals(59, visibleTopRowOffset(1200, 20.4f))
+        val viewportTop = viewportTopForVisibleTopRow(100, 1200, 20.4f)
+        val screenY = (100 - viewportTop) * 20.4f - 1200f
+        org.junit.Assert.assertTrue("小数行高下目标行顶仍须可见：$screenY", screenY in 0f..20.4f)
+    }
+}
+
 class SearchCenterViewportRowTest {
     /** 命中行的屏幕纵坐标：视口行 × 单元高 − 内容上移量。 */
     private fun screenY(row: Int, shift: Int, cellHeight: Float): Float = row * cellHeight - shift

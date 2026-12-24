@@ -399,7 +399,7 @@ private fun SessionItem(
             .background(itemBackgroundColor)
             .heightIn(min = minHeight)
             .selectable(selected = isActive, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
