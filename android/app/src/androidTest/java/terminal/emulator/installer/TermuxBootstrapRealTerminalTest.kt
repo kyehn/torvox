@@ -59,12 +59,12 @@ class TermuxBootstrapRealTerminalTest : ComposeTerminalLogcatTest() {
 
     private fun ptyLines(command: String): String {
         val bridge = composeTestRule.awaitBridge()
-        // 整类连跑时 bootstrap 的 postinst 输出仍在滚动，命令回显会被冲出屏幕；
-        // 用唯一哨兵等命令真正执行完，而不是等回显再固定睡 1.5s。
+        // 先清屏再执行：bootstrap MOTD 会占满可见区，命令输出被卷出屏幕后只剩哨兵，
+        // 断言拿不到实际输出（CI 实测）。
         val marker = "__PTY_DONE_${System.nanoTime()}__"
         assertTrue(
             "PTY write rejected: $command",
-            bridge.writeToPty("$command; echo $marker\n".toByteArray(Charsets.UTF_8)),
+            bridge.writeToPty("printf '\\033[H\\033[2J'; $command; echo $marker\n".toByteArray(Charsets.UTF_8)),
         )
         val settled =
             UxTestUtils.pollUntilTrue(timeoutMs = OUTPUT_TIMEOUT_MS, intervalMs = 50) {

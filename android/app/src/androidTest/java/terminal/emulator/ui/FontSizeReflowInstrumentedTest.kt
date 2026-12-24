@@ -1,7 +1,5 @@
 package terminal.emulator.ui
 
-import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -25,20 +23,28 @@ import terminal.emulator.waitForSession
  * 被原生拒收——历史缺陷正是如此（Kotlin 侧 100sp 与原生 `4.0..=100.0` 两份魔数，
  * 低密度设备上 Termux 允许的 256sp 被截断）。只测中间档的用例对该缺陷完全无感。
  *
- * 判据一律取**原生回读**的单元格度量（`Bridge.cellSize`），不是 Kotlin
- * 自己刚推送的 `appliedFontSizeSp()`——后者对本次缺陷完全无感（见 [applyAndAwait]）。
+ * 判据一律取**原生回读**：字号是否生效以原生字体管线的实际字号（`FontInfo.fontSizeSp`）
+ * 为准，而不是 Kotlin 自己刚推送的 `appliedFontSizeSp()`——后者对本次缺陷完全无感
+ * （见 [applyAndAwait]）。单元格宽/高会被原生 `cell_metrics` 取整到整数物理像素，
+ * 低光栅尺度下量化明显，只作方向断言与列数换算，不作精确比例判据。
  */
 @RunWith(JUnit4::class)
 class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
 
-    /** 设备宽度（dp）：字体缺省字号按它自适应，恢复设置时必须用同一口径。 */
-    private val widthDp: Float by lazy {
-        val metrics =
-            InstrumentationRegistry
-                .getInstrumentation()
-                .targetContext.resources.displayMetrics
-        metrics.widthPixels / metrics.density
+    private companion object {
+        /** 原生字号回读不可用（渲染状态未初始化）时的哨兵值。 */
+        const val UNKNOWN_NATIVE_FONT_SIZE_SP = -1f
+
+        /**
+         * 原生回读字号与目标字号的允许偏差。字号落在 1sp 档位网格、原生按十分之一 sp
+         * 的整数回传，偏差只应来自浮点舍入，给 0.1sp 余量。
+         */
+        const val NATIVE_FONT_SIZE_TOLERANCE_SP = 0.1f
     }
+
+    /** 设备宽度（dp）：与 Runtime 同源（Activity configuration），恢复设置时也用这一口径。 */
+    private val widthDp: Float
+        get() = composeTestRule.activity.resources.configuration.screenWidthDp.toFloat()
 
     /**
      * sp→px 系数：走生产用的同一个函数，不自己乘一遍。
@@ -49,11 +55,8 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
      * 根本划不到的字号。资源取 activity 的：`fontScale` 可被 Activity 的
      * configuration 覆写，target context 上读到的未必是屏幕上生效的那个。
      */
-    // 设备屏幕宽（dp）：与 SettingsRepository 的两条边界同源。
-    private fun screenWidthDp(): Float = androidx.test.core.app.ApplicationProvider
-        .getApplicationContext<android.content.Context>()
-        .resources.configuration.screenWidthDp
-        .toFloat()
+    // 设备屏幕宽（dp）：与 SettingsRepository / Runtime 的两条边界同源。
+    private fun screenWidthDp(): Float = widthDp
 
     private fun spToPxScale(): Float {
         val resources = composeTestRule.activity.resources
@@ -65,15 +68,20 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
     }
 
     /**
-     * 原生侧的网格读数：请求字号、列数、单元格宽/高（后两者取自渲染器的字体管线）。
+     * 原生侧的网格读数。
      *
-     * 比例判据 MUST 用 `cellWidth`：它是字号的**严格线性**量
-     * （`cell_width = advance × font_size / upem`，等宽分支无取整；原生日志实测
-     * 4sp → 2.4、97sp → 58.2，正好 24.25 倍）。`cellHeight` 不线性——同一组数据是
-     * 5.0 → 113.0（22.6 倍），因为行高做了 `.ceil()`，跨量级时偏差累积成百分之几。
-     * 注意这两个读数的量纲是**字号单位**，物理像素还要乘 `spToPxScale`。
+     * 「字号是否真的生效」的唯一判据是 [nativeFontSizeSp]——原生字体管线的实际字号回读
+     * （`FontInfo.fontSizeSp`）。它只在 `setFontSizeInPlace` 被原生接受时更新，拒收时保持
+     * 旧值，故能直接判别原生是否静默丢弃。单元格宽/高会被 `cell_metrics` 取整到整数物理
+     * 像素（防亚像素漂移），低光栅尺度下量化明显，**不能**当精确比例判据，只用于方向性
+     * 断言（变大/变小）与列数换算。二者量纲都是字号单位（sp），物理像素再乘 `spToPxScale`。
      */
-    private data class GridMetrics(val sizeSp: Float, val cols: Int, val cellHeight: Float, val cellWidth: Float)
+    private data class GridMetrics(
+        val cols: Int,
+        val cellHeight: Float,
+        val cellWidth: Float,
+        val nativeFontSizeSp: Float,
+    )
 
     /**
      * 该单元格宽度下应有的列数（`floor(视图宽 / 单元格像素宽)`）。
@@ -92,7 +100,7 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
     }
 
     private fun readRuntimeMetrics(): GridMetrics {
-        var metrics = GridMetrics(0f, 0, 0f, 0f)
+        var metrics = GridMetrics(0, 0f, 0f, UNKNOWN_NATIVE_FONT_SIZE_SP)
         composeTestRule.activityRule.scenario.onActivity { activity: MainActivity ->
             val runtime = activity.runtime
             val bridge = requireNotNull(runtime.bridge())
@@ -100,57 +108,46 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
             val cellSize = bridge.cellSize()
             metrics =
                 GridMetrics(
-                    sizeSp = runtime.appliedFontSizeSp(),
                     cols = (packed and 0xffffffffL).toInt(),
                     cellHeight = cellSize.second,
                     cellWidth = cellSize.first,
+                    // 渲染状态未初始化时原生回 null：用哨兵值让轮询继续等，而不是误判生效。
+                    nativeFontSizeSp = bridge.getFontInfo()?.fontSizeSp ?: UNKNOWN_NATIVE_FONT_SIZE_SP,
                 )
         }
         return metrics
     }
 
     /**
-     * 提交目标字号并等待**原生回读**落地，返回落地后的读数。
+     * 提交目标字号并等待**原生实际生效**，返回落地后的读数。
      *
-     * 判据 MUST 是原生侧单元格宽度的线性比例（见 [GridMetrics]）：Kotlin 的
+     * 判据 MUST 是原生回读的实际字号 [GridMetrics.nativeFontSizeSp]：Kotlin 的
      * `appliedFontSizeSp()` 只是自己刚推送的值，与原生是否接受无关——修复前原生对
-     * 超限字号静默 `return Ok(())`，该值照样变成请求值，拿它当判据的用例对本次缺陷
-     * 完全无感。原生真被拒收时单元格宽高都不变，故宽度比例是最直接的判别量。
-     *
-     * @param expectWidthFromMin 由调用方按「本次调用前的单元格宽 → 目标宽度」的线性
-     *   关系算出的期望宽度函数，入参是调用前的 `cellWidth`；为 null 时只要求宽度真的
-     *   变了（单调同向即可）。
+     * 超限字号静默 `return Ok(())`，该值照样变成请求值。而原生 `font_size` 只在
+     * `setFontSizeInPlace` 被接受时更新、拒收时保持旧值，故它是「是否生效」的直接判据。
+     * 单元格宽虽随字号变化，但会被 `cell_metrics` 取整到整数物理像素，低光栅尺度下
+     * 量化明显、线性外推不可靠，故只用于列数换算。
      */
-    private fun applyAndAwait(targetSizeSp: Float, expectWidthFromMin: ((Float) -> Float)? = null): GridMetrics {
-        val before = readRuntimeMetrics()
+    private fun applyAndAwait(targetSizeSp: Float): GridMetrics {
         composeTestRule.activityRule.scenario.onActivity { activity: MainActivity ->
             activity.terminalViewModel.setFontSize(targetSizeSp)
         }
-        val expectedWidth = expectWidthFromMin?.invoke(before.cellWidth)
-        // 列数必须一并等：字号推送后单元格度量立刻变，而网格列数要等 resize 经
-        // PTY 往返才反映到运行期状态。只等宽度会在两者之间取样，把「尚未重排」
-        // 读成「重排后列数没变」。
+        // 列数必须一并等：原生字号立刻变，而网格列数要等 resize 经 PTY 往返才反映到
+        // 运行期状态。
         val landed =
             UxTestUtils.pollUntilTrue(timeoutMs = 30_000, intervalMs = 100) {
                 val metrics = readRuntimeMetrics()
-                val widthOk =
-                    if (expectedWidth != null) {
-                        kotlin.math.abs(metrics.cellWidth - expectedWidth) <=
-                            kotlin.math.max(0.5f, expectedWidth * 0.02f)
-                    } else {
-                        // 已经在目标字号上时不要求宽度变化——否则轮询会空等满超时，
-                        // 把「环境本来就设成该字号」误报成「原生拒收」。
-                        kotlin.math.abs(metrics.cellWidth - before.cellWidth) > 0.1f ||
-                            kotlin.math.abs(before.sizeSp - targetSizeSp) < 0.01f
-                    }
+                val sizeOk =
+                    kotlin.math.abs(metrics.nativeFontSizeSp - targetSizeSp) <
+                        NATIVE_FONT_SIZE_TOLERANCE_SP
                 val expectedCols = expectedColsFor(metrics.cellWidth)
-                widthOk && (expectedCols == null || metrics.cols == expectedCols)
+                sizeOk && (expectedCols == null || metrics.cols == expectedCols)
             }
         val settled = readRuntimeMetrics()
         // `pollUntilTrue` 返回「条件成立时的耗时」（毫秒），null 即超时。
         assertNotNull(
-            "调节条可划到的字号 $targetSizeSp 必须被原生接受并生效：原生单元格宽仍是 " +
-                "${before.cellWidth}，期望 ${expectedWidth ?: "变化"}",
+            "调节条可划到的字号 $targetSizeSp 必须被原生接受并生效：原生实际字号仍是 " +
+                "${settled.nativeFontSizeSp}",
             landed,
         )
         android.util.Log.i("FontSizeReflow", "landed after ${landed}ms")
@@ -178,29 +175,18 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
             ready
         }
         try {
-            val scale = spToPxScale()
             val minSizeSp = SettingsRepository.FONT_SIZE_MIN_SP
-            val maxSizeSp = SettingsRepository.fontSizeMaxSp(scale, screenWidthDp())
-            // 先落到下端量出原生单元格宽，再以「字号比 × 该宽度」预测上端的宽度。
-            // 判据完全落在原生回读量上：上端被原生拒收时宽度不会按比例变大。
+            val maxSizeSp = SettingsRepository.fontSizeMaxSp(spToPxScale(), screenWidthDp())
+            // 两端都经 applyAndAwait 等原生实际生效：被原生静默丢弃时原生字号停在旧值，
+            // 其 assertNotNull 即失败。单元格宽/高会被原生取整，只作方向断言。
             val minMetrics = applyAndAwait(minSizeSp)
             val colsAtMin = minMetrics.cols
             assertTrue("最小字号下列数必须为正，实际 $colsAtMin", colsAtMin > 0)
             assertTrue("最小字号下单元格宽必须为正，实际 ${minMetrics.cellWidth}", minMetrics.cellWidth > 0f)
-            val expectedWidthAtMax = minMetrics.cellWidth * (maxSizeSp / minSizeSp)
-            val maxMetrics = applyAndAwait(maxSizeSp) { expectedWidthAtMax }
+            val maxMetrics = applyAndAwait(maxSizeSp)
             val colsAtMax = maxMetrics.cols
             assertTrue("最大字号下列数必须为正，实际 $colsAtMax", colsAtMax > 0)
             assertTrue("最大字号下单元格宽必须为正，实际 ${maxMetrics.cellWidth}", maxMetrics.cellWidth > 0f)
-            // 调节条末端必须真的划得到原生接受的上界：被原生静默丢弃时，
-            // 宽度会停在当前字号的值，而不是按比例放大到 $expectedWidthAtMax。
-            assertEquals(
-                "调节条上端 ${maxSizeSp}sp 必须被原生接受：原生单元格宽 ${maxMetrics.cellWidth}，" +
-                    "按 min→max 比例应为 $expectedWidthAtMax",
-                expectedWidthAtMax,
-                maxMetrics.cellWidth,
-                kotlin.math.max(0.5f, expectedWidthAtMax * 0.02f),
-            )
             assertTrue(
                 "字号由 ${minSizeSp}sp 升到 ${maxSizeSp}sp，单元格宽必须变大" +
                     "（前 ${minMetrics.cellWidth} 后 ${maxMetrics.cellWidth}）",
@@ -217,7 +203,7 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
             )
             android.util.Log.i(
                 "FontSizeReflow",
-                "scale=$scale min=$minSizeSp cols=$colsAtMin cell=${minMetrics.cellWidth}x${minMetrics.cellHeight} " +
+                "min=$minSizeSp cols=$colsAtMin cell=${minMetrics.cellWidth}x${minMetrics.cellHeight} " +
                     "max=$maxSizeSp cols=$colsAtMax cell=${maxMetrics.cellWidth}x${maxMetrics.cellHeight}",
             )
         } finally {
@@ -240,7 +226,7 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
         }
         try {
             val before = readRuntimeMetrics()
-            val originalSizeSp = before.sizeSp
+            val originalSizeSp = before.nativeFontSizeSp
             val colsBefore = before.cols
             val cellHeightBefore = before.cellHeight
             val cellWidthBefore = before.cellWidth
@@ -256,8 +242,7 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
             // 目标字号取调节条区间内的相邻档：翻倍越界会被钳制导致「未落地」误报；
             // 若已处上限则改走减半，保证尺寸真实变化（变化本身是后续断言的前提）。
             // 目标必须落在档位网格上：生产收敛入口（`SettingsRepository.clampFontSize`）
-            // 会把非档位值挪到最近档位，故这里也经同一入口取目标，否则「按目标字号
-            // 预测的宽度」与实际落地的字号不是同一个值。
+            // 会把非档位值挪到最近档位，保证目标与原生实际可设档位一致。
             val screenWidth = screenWidthDp()
             val maxSizeSp = SettingsRepository.fontSizeMaxSp(spToPxScale(), screenWidth)
             val doubled =
@@ -284,40 +269,40 @@ class FontSizeReflowInstrumentedTest : ComposeTerminalLogcatTest() {
                 ) < 0.001f,
             )
             assertTrue("目标字号必须不高于上界 $maxSizeSp，实际 $targetSizeSp", targetSizeSp <= maxSizeSp)
-            // 落地判据为原生单元格宽按字号比缩放（±2%，宽度是严格线性的）。
-            val expectedWidthTarget = cellWidthBefore * (targetSizeSp / originalSizeSp)
-            val landed = applyAndAwait(targetSizeSp) { expectedWidthTarget }
-            val landedSizeSp = landed.sizeSp
+            // 落地判据为原生实际字号（见 applyAndAwait）；单元格宽/高会被原生取整到
+            // 整数物理像素，跨档位比例不再严格，故只作方向断言。
+            val landed = applyAndAwait(targetSizeSp)
             val colsAfter = landed.cols
-            val cellHeightAfter = landed.cellHeight
-            android.util.Log.i("FontSizeReflow", "landed sizeSp=$landedSizeSp expected=$targetSizeSp")
-            // 实测比例断言而非假设翻倍：钳制/减半路径同样覆盖。
-            val ratio = landedSizeSp / originalSizeSp
-            assertEquals(
-                "原生单元格宽必须随字号按比例变化（原生回读 ${landed.cellWidth}，" +
-                    "期望≈$expectedWidthTarget）",
-                expectedWidthTarget,
-                landed.cellWidth,
-                kotlin.math.max(0.5f, expectedWidthTarget * 0.02f),
+            android.util.Log.i(
+                "FontSizeReflow",
+                "landed sizeSp=${landed.nativeFontSizeSp} target=$targetSizeSp",
             )
-            // 单元格高按比例断言，容差 = max(1.5 行高, 期望值的 6%)：`cell_metrics` 对
-            // 高度做了 `ceil`，跨量级时偏差累积成百分之几，故给到 6%（宽度只需 2%，
-            // 因为它严格线性）。
-            val expectedHeightTarget = cellHeightBefore * ratio
-            assertEquals(
-                "原生单元格高必须随字号按比例变化（原生回读 $cellHeightAfter，" +
-                    "期望≈$expectedHeightTarget）",
-                expectedHeightTarget,
-                cellHeightAfter,
-                kotlin.math.max(1.5f, expectedHeightTarget * 0.06f),
+            assertTrue(
+                "字号必须真实变化 (前=$originalSizeSp 后=${landed.nativeFontSizeSp})",
+                kotlin.math.abs(landed.nativeFontSizeSp - originalSizeSp) > 0.01f,
             )
-            assertTrue("字号必须真实变化 (前=$originalSizeSp 后=$landedSizeSp)", kotlin.math.abs(ratio - 1f) > 0.01f)
-            if (ratio > 1f) {
+            if (targetSizeSp > originalSizeSp) {
+                assertTrue(
+                    "字号增大后单元格宽必须变大（前 $cellWidthBefore 后 ${landed.cellWidth}）",
+                    landed.cellWidth > cellWidthBefore,
+                )
+                assertTrue(
+                    "字号增大后单元格高必须变大（前 $cellHeightBefore 后 ${landed.cellHeight}）",
+                    landed.cellHeight > cellHeightBefore,
+                )
                 assertTrue(
                     "字号增大后列数必须收缩 (前=$colsBefore 后=$colsAfter)",
                     colsAfter < colsBefore,
                 )
             } else {
+                assertTrue(
+                    "字号减小后单元格宽必须变小（前 $cellWidthBefore 后 ${landed.cellWidth}）",
+                    landed.cellWidth < cellWidthBefore,
+                )
+                assertTrue(
+                    "字号减小后单元格高必须变小（前 $cellHeightBefore 后 ${landed.cellHeight}）",
+                    landed.cellHeight < cellHeightBefore,
+                )
                 assertTrue(
                     "字号减小后列数必须扩张 (前=$colsBefore 后=$colsAfter)",
                     colsAfter > colsBefore,
