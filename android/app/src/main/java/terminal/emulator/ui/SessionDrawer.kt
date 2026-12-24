@@ -5,13 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -20,6 +23,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -58,6 +63,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import terminal.emulator.R
@@ -126,32 +132,41 @@ fun SessionDrawer(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            itemsIndexed(sessions, key = { _, session -> session.sessionId }) { index, session ->
-                val label =
-                    sessionItemLabel(
-                        indexLabel = stringResource(R.string.session_index, index + 1),
-                        title = session.title,
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
+                .coerceIn(0f, 1f)
+            val itemMinHeight =
+                (SESSION_ITEM_BASE_MIN_HEIGHT_DP + SESSION_ITEM_MAX_HEIGHT_GROWTH_DP * expansion).dp
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                itemsIndexed(sessions, key = { _, session -> session.sessionId }) { index, session ->
+                    val label =
+                        sessionItemLabel(
+                            indexLabel = stringResource(R.string.session_index, index + 1),
+                            title = session.title,
+                        )
+                    SessionItem(
+                        label = label,
+                        progress = session.progress,
+                        isActive = session.sessionId == activeSessionId,
+                        closeTestTag = "$CLOSE_SESSION_TAG_PREFIX${session.sessionId}",
+                        minHeight =
+                        itemMinHeight +
+                            if (session.progress != null) SESSION_PROGRESS_EXTRA_HEIGHT * expansion else 0.dp,
+                        onClick = {
+                            onSwitchSession(session.sessionId)
+                            onClose()
+                        },
+                        onClose = {
+                            onCloseSession(session.sessionId)
+                        },
+                        accent = accent,
+                        surface = surface,
+                        textColor = textColor,
                     )
-                SessionItem(
-                    label = label,
-                    progress = session.progress,
-                    isActive = session.sessionId == activeSessionId,
-                    closeTestTag = "$CLOSE_SESSION_TAG_PREFIX${session.sessionId}",
-                    onClick = {
-                        onSwitchSession(session.sessionId)
-                        onClose()
-                    },
-                    onClose = {
-                        onCloseSession(session.sessionId)
-                    },
-                    accent = accent,
-                    surface = surface,
-                    textColor = textColor,
-                )
+                }
             }
         }
 
@@ -324,6 +339,13 @@ private fun SessionDrawerActions(
 /** 每行动作数。[SessionDrawerActions] 的四个动作按此分块生成行。 */
 private const val ACTIONS_PER_ROW = 2
 
+/** 会话条目随列表可用高度增长的起点与区间，以及最小/最大高度增量。 */
+private val SESSION_ITEM_HEIGHT_GROWTH_START = 320.dp
+private val SESSION_ITEM_HEIGHT_GROWTH_SPAN = 240.dp
+private const val SESSION_ITEM_BASE_MIN_HEIGHT_DP = 48f
+private const val SESSION_ITEM_MAX_HEIGHT_GROWTH_DP = 32f
+private val SESSION_PROGRESS_EXTRA_HEIGHT = 16.dp
+
 /** 抽屉底部的一个动作：图标、文案资源、testTag 与回调。 */
 private class DrawerAction(
     val icon: ImageVector,
@@ -356,6 +378,7 @@ private fun SessionItem(
     progress: SessionProgress?,
     isActive: Boolean,
     closeTestTag: String,
+    minHeight: Dp,
     onClick: () -> Unit,
     onClose: () -> Unit,
     accent: Color,
@@ -364,7 +387,7 @@ private fun SessionItem(
 ) {
     val itemBackgroundColor = if (isActive) surface else Color.Transparent
     val closeDescription = stringResource(R.string.cd_close_session)
-    val labelColor = if (isActive) textColor else textColor.copy(alpha = 0.7f)
+    val labelColor = if (isActive) MaterialTheme.colorScheme.onSurface else textColor.copy(alpha = 0.8f)
 
     Row(
         modifier =
@@ -374,7 +397,8 @@ private fun SessionItem(
             .padding(horizontal = 8.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(itemBackgroundColor)
-            .clickable(onClick = onClick)
+            .heightIn(min = minHeight)
+            .selectable(selected = isActive, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -383,7 +407,8 @@ private fun SessionItem(
             Modifier
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(if (isActive) accent else textColor.copy(alpha = 0.4f)),
+                .background(if (isActive) accent else Color.Transparent)
+                .then(if (isActive) Modifier.testTag("SessionActiveIndicator") else Modifier),
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {

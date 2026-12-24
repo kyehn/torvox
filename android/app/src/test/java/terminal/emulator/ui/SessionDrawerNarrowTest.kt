@@ -5,8 +5,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -284,5 +288,65 @@ class SessionDrawerNarrowTest {
             main.width > outer.width * 0.6f && main.width > menu.width * 2f,
         )
         assertTrue("分割线须有可见宽度", divider.width >= 1f)
+    }
+
+    @Test
+    fun active_session_item_is_selected_and_shows_indicator() {
+        setDrawerWithSession()
+        composeRule.onNodeWithTag("SessionItem").assertIsSelected()
+        composeRule.onNodeWithTag("SessionActiveIndicator", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp")
+    fun session_item_grows_with_available_drawer_height() {
+        var drawerHeight by mutableStateOf(360.dp)
+        composeRule.setContent {
+            MaterialTheme {
+                Box(Modifier.width(240.dp).height(drawerHeight)) {
+                    SessionDrawer(
+                        sessions = listOf(SessionInfo(sessionId = 1L, title = "VT_TITLE")),
+                        activeSessionId = 1L,
+                        onSwitchSession = {},
+                        onCloseSession = {},
+                        onAddSession = {},
+                        shellEntries = emptyList(),
+                        activeShellName = "",
+                        onAddSessionFromEntry = {},
+                        onSettings = {},
+                        onSearch = {},
+                        onKeyboardToggle = {},
+                        onResetTerminal = {},
+                        onClose = {},
+                    )
+                }
+            }
+        }
+        val compact = bounds("SessionItem").height
+        drawerHeight = 720.dp
+        composeRule.waitForIdle()
+        val tall = bounds("SessionItem").height
+        assertTrue("会话条目应随可用高度增高：$compact -> $tall", tall > compact + 4f)
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h1000dp")
+    fun session_item_with_progress_is_taller_than_idle_item() {
+        setDrawer(
+            sessions =
+            listOf(
+                SessionInfo(sessionId = 1L, title = "idle"),
+                SessionInfo(sessionId = 2L, title = "progress", progress = SessionProgress.Determinate(50)),
+            ),
+            activeSessionId = 1L,
+            drawerHeight = 720.dp,
+        )
+        val items =
+            composeRule.onAllNodes(hasTestTag("SessionItem"), useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals(2, items.size)
+        assertTrue(
+            "带进度的会话条目应更高：${items[0].size.height} -> ${items[1].size.height}",
+            items[1].size.height > items[0].size.height + 4,
+        )
     }
 }
