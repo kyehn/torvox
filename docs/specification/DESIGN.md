@@ -32,7 +32,7 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
-- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰。
+- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰，并遵循最新标准和潮流。
 
 ## 架构
 
@@ -86,7 +86,7 @@
 
 ## 设置
 
-- 避免显示如“默认关闭”等无意义描述。设置单页纵向滚动，全部设置项同页呈现，不分页、无子页面。开关与单选即改即保存，无二次确认，危险操作置于页尾。副文本尽量保持简短。注意设置的生效时机，配置文件等不因更改而重新加载，需重启应用后生效，而字体、主题等应立即生效。参考下面的文档：<https://developer.android.com/design/ui/mobile/guides/patterns/settings> <https://m1.material.io/patterns/settings.html> <https://material.io/foundations/layout/canonical-examples/list-detail>
+- 避免显示如“默认关闭”等无意义描述。设置单页纵向滚动，全部设置项同页呈现，不分页、无子页面、无侧边栏、无回到底部/顶部、无自动滚动/跳转。开关与单选即改即保存，无二次确认，危险操作置于页尾。副文本尽量保持简短。注意设置的生效时机，配置文件等不因更改而重新加载，需重启应用后生效，而字体、主题等应立即生效。可以参考 <https://developer.android.com/design/ui/mobile/guides/patterns/settings>
 - **字体大小**：提供调节条，支持双指捏合缩放。默认字号按屏宽自适应，调节条的步长和范围必须合理并且是实际可设置数值，即渲染情况应该和设置 UI 一致。调节条与捏合缩放的精度和范围应当一致，精度为 1 sp。
 - **字体选择**：显示当前设置的主字体（默认使用 `/system/etc/fonts.xml` 的 monospace 字体），支持从字体列表中选择字体。
   - 完整字体列表只在实际显示字体列表时获取，字体列表需要被缓存直到应用关闭。
@@ -106,6 +106,7 @@
   - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark flexoki-light flexoki horizon_dark kanagawa_wave kanagawa_dragon miasma solarized_osaka_day solarized_osaka rose_pine_moon rose_pine_dawn rose_pine，不得转换名称，不使用 Dracula Plus 命名。
   - 默认主题在第一次使用时即被应用。
   - 主题效果支持预览，主题名称不在预览框内，而是在其下方，长主题名称可以被正常显示。
+  - 主题列表横向滚动。激活与未激活的预览框尺寸一致，激活项预览框加外边缘描边，内部叠加遮罩与对勾。主题名称起始高度对齐，长名称允许多行显示。
 - **Shell 启动入口**：支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
   - 默认列表为空。
   - “名称”不可重复。
@@ -129,7 +130,7 @@
   - 正确处理 EXECUTABLES.txt 文件，参考 <https://github.com/nix-community/nix-on-droid/blob/3264519d7df25f82e716e83607acf5e61f89b1ea/pkgs/bootstrap.nix#L28>。
 - **OSC 133**：开关，默认关闭；仅开启时监听 OSC 133。
   - 长按文本时，如果位于可识别区域，提供“扩选”按钮以覆盖“用户输入”或“命令输出”。
-  - **上一条/下一条/回到底部 按钮**：三个单独开关，默认全部关闭。有标记且有上滑动作时，在右下角（修饰键栏上面）显示跳转按钮，横向排列。“回到底部” 按钮不要求开启 OSC 133。
+  - **上一条/下一条/回到底部 按钮**：三个单独开关，默认全部关闭。有标记且有上滑动作时，在右下角（修饰键栏上面）显示跳转按钮，横向排列。“回到底部”按钮不要求开启 OSC 133，可独立开启。
 - **kitty Remote control**：开关，默认关闭。
 - **编辑 termux.properties**：点击调用外部文本编辑器通过 DocumentsProvider 修改文件，文件不存在时创建空文件。
 - **编辑 colors.properties**。
@@ -235,6 +236,8 @@
   - 列表只在打开时刷新，标题由一次批量查询按会话顺序取回。
   - 切换会话时清空上一会话的选区。
   - 处理 `OSC 9;4`，条目底部显示进度条。
+  - 条目高度根据屏幕大小和是否需要显示进度条等适当调整，确保充分利用空间。
+  - 当前会话条目高亮并显示指示点。
 - **添加会话按钮**：仅当存在其他“Shell 启动入口”时在添加会话右侧区域显示拓展菜单按钮，未配置时不显示扩展菜单按钮，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
 - “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
 - 文本搜索按钮。
@@ -252,7 +255,7 @@
 - 参考 termux-app 实现前台通知常驻，显示会话数量，提供“唤醒锁”、“退出”按钮，申请通知权限。
 - **不得修改用户文件**：`/data/data/com.termux/files` 由用户管理，应用自身不得修改 `/data/data/com.termux/files/home`，不得创建 `/data/data/com.termux/files/home/.termux/fonts` `/data/data/com.termux/files/home/storage` `/data/data/com.termux/files/home/storage/shared` 等路径，对于 `/data/data/com.termux/files/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `/data/data/com.termux/files/usr/tmp` 等目录。
 - 适配 Android 软件启动屏动画，启动屏显示直到首帧呈现，超时不死等。
-- 遵循 Material Design 3。
+- 遵循 Material Design 3 和 M3 Expressive。
 - 声明文件权限（不提示，允许用户自行授权），支持 `/sdcard` 目录。
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
