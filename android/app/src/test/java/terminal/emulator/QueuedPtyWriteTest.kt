@@ -41,6 +41,7 @@ class QueuedPtyWriteTest {
 
         viewModel.writeToPtyQueued(7L, byteArrayOf('a'.code.toByte()))
 
+        verify(exactly = 1) { runtime.snapScrollToBottom() }
         assertEquals("入队次数", 1, writes.size)
         assertEquals("目标会话", 7L, writes[0].first)
         assertArrayEquals("入队字节", byteArrayOf('a'.code.toByte()), writes[0].second)

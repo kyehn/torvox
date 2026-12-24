@@ -122,11 +122,14 @@ class ScrollBehaviorQuantifiedTest : ComposeTerminalLogcatTest() {
             scrolledUpOffset > 0,
         )
 
-        // 回车经输入路径（ViewModel）即时贴底，不等 PTY 回显：直接调桥会绕过该路径，
-        // 在过载机上靠输出回路贴底必然漂移。按产品真实路径送回车。
+        // 回车经用户输入路径即时贴底，不等 PTY 回显：原始 writeToPty 属于滚轮等
+        // 非键盘写入，不得吸附视口。按产品真实输入出口送回车。
         val enterSessionId = composeTestRule.activeSessionId()
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            composeTestRule.activity.terminalViewModel.writeToPty(enterSessionId, "\n".toByteArray(Charsets.UTF_8))
+            composeTestRule.activity.terminalViewModel.writeToPtyQueued(
+                enterSessionId,
+                "\n".toByteArray(Charsets.UTF_8),
+            )
         }
         val elapsed = UxTestUtils.pollUntilTrue(timeoutMs = 2_000) { view.getScrollOffset() == 0 }
         assertNotNull("viewport never snapped to bottom after Enter", elapsed)

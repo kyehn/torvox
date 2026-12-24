@@ -15,16 +15,11 @@ import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
 
 /**
- * 亚行滚动余量的记账口径（[TerminalRuntime.setScrollRemainderPx] 与
- * [TerminalRuntime.clearScrollRemainder]）。
+ * 亚行滚动余量的记账口径（[TerminalRuntime.setScrollRemainderPx]、
+ * [TerminalRuntime.clearScrollRemainder] 与 [TerminalRuntime.snapScrollToBottom]）。
  *
- * 两个写入口的语义不同：
- * - 手势写入刷新滚动运动时钟，使渲染循环在手势期间保持活跃节奏；
- * - 清零**不得**刷新它：清零发生在手势结束、会话切换与终端重置等非手势路径上，
- *   刷新会让随后一段时间里的新输出被误判为「用户刚滚动过」而不再自动贴底
- *   （见 `shouldResetScroll` 的 `recentlyScrolled`）。
- *
- * 判别力：把清零改回「经手势写入口写 0」时，「清零不刷新时钟」一条即判红。
+ * 两个写入口的语义不同：手势写入刷新滚动运动时钟，使渲染循环在手势期间保持活跃节奏；
+ * 非手势清零**不得**刷新它，否则会凭空延长滚动运动窗口。
  */
 @RunWith(RobolectricTestRunner::class)
 class ScrollRemainderTest {
@@ -103,6 +98,20 @@ class ScrollRemainderTest {
 
         assertEquals("整行偏移应保持在底部", 0, session.scrollOffset)
         assertEquals("仅有亚行余量时也必须同拍清掉", 0f, session.scrollRemainderPx, 0f)
+        assertEquals("贴底不是手势，滚动运动时钟不得被刷新", stampedAt, session.lastScrollNanos)
+    }
+
+    @Test
+    fun `输入贴底同时清整行偏移与亚行余量且不伪造手势`() {
+        val session = activeSession()
+        runtime.setScrollRemainderPx(17f)
+        session.scrollOffset = 9
+        val stampedAt = session.lastScrollNanos
+
+        runtime.snapScrollToBottom()
+
+        assertEquals("整行偏移必须回底", 0, session.scrollOffset)
+        assertEquals("亚行余量必须同拍清掉", 0f, session.scrollRemainderPx, 0f)
         assertEquals("贴底不是手势，滚动运动时钟不得被刷新", stampedAt, session.lastScrollNanos)
     }
 

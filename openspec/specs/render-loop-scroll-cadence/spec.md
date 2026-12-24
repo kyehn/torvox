@@ -33,9 +33,8 @@ idle-clock 过期而塌到 500ms idle latch（滚动帧≈2fps）；手势停止
 latch 超时 MUST 同时咨询 `hasScrollMotion()`，使 idle-clocks 过期后手势仍能
 立即恢复活跃帧率。
 
-清零路径（手势结束、会话切换、终端重置）MUST NOT 戳 `lastScrollNanos`：清零不是
-一次滚动手势，戳了会让随后一段时间里的新输出被 `shouldResetScroll` 的
-`recentlyScrolled` 误判为「用户刚滚动过」而不自动贴底。
+清零路径（手势结束、会话切换、终端重置、输入贴底）MUST NOT 戳 `lastScrollNanos`：
+清零不是一次滚动手势，戳了会凭空延长滚动运动窗口，使循环在手势结束后仍维持活跃帧率。
 
 #### Scenario: 稀疏事件仍保持活跃
 
@@ -45,29 +44,46 @@ latch 超时 MUST 同时咨询 `hasScrollMotion()`，使 idle-clocks 过期后�
 #### Scenario: 清零余量不冒充滚动手势
 
 - **WHEN** 会话切换把亚行余量清零
-- **THEN** `lastScrollNanos` 不被刷新，该会话的新输出仍可自动回底
+- **THEN** `lastScrollNanos` 不被刷新，滚动运动窗口不凭空延长
 
-### Requirement: 新输出贴底必须同拍清掉亚行余量
+### Requirement: 新输出不得移动用户视口
 
-新输出触发的自动贴底 MUST 同时把整行偏移与亚行余量归零；MUST NOT 只清整行偏移。
-上一手势残留的亚行余量会在贴底后继续把画面推离底边，手势收尾清余量时又弹回，
-用户看到的就是「新输出到来时抽搐/闪屏」。清零走不清时钟的入口，保持
-`recentlyScrolled` 语义不变。
+新输出 MUST NOT 移动视口（含自动贴底）：无论用户停在回滚历史、正在拖动、存在选区
+或位于实时屏幕，PTY 输出到达时视口偏移、亚行余量与滚动运动均不得被宿主重置或改变。
+位于底部时由原生终端按常规回滚语义跟随新行；用户离开底部后视口保持不动。
 
-#### Scenario: 手势余量未清时来了新输出
+#### Scenario: 浏览历史期间的新输出
 
-- **WHEN** 会话的整行偏移为 9、亚行余量为 17px，无选区且 SCROLL 锁关闭，
-      渲染线程消费到 `new_output`
-- **THEN** 两个量 MUST 同拍归零，且 `lastScrollNanos` MUST NOT 刷新；
-      `ScrollRemainderTest` 钉住该状态迁移
+- **WHEN** 用户滚动到回滚历史（偏移 > 0）后 PTY 持续输出新行
+- **THEN** 视口保持原偏移与内容，不被拉回底部，不出现新输出抽动或跳变
+
+#### Scenario: 底部输出不被宿主复位
+
+- **WHEN** 用户位于底部且 PTY 输出新行
+- **THEN** 没有来自宿主的滚动复位命令，滚动偏移与亚行余量不被宿主改写
+
+### Requirement: 输入贴底必须同拍清掉亚行余量
+
+键盘输入与粘贴触发的贴底 MUST 同时把整行偏移与亚行余量归零并唤醒渲染；
+MUST NOT 只清整行偏移，MUST NOT 刷新 `lastScrollNanos`。
+鼠标/指针手势、滚轮与原始 PTY 写入 MUST NOT 触发输入贴底。
+
+#### Scenario: 输入时手势余量未清
+
+- **WHEN** 会话的整行偏移为 9、亚行余量为 17px，用户键入字符或粘贴
+- **THEN** 两个量 MUST 同拍归零并触发一帧渲染，且 `lastScrollNanos` MUST NOT 刷新；
+      `ScrollRemainderTest` 与 `InputScrollSnapTest` 钉住该状态迁移
+
+#### Scenario: 原始 PTY 写入不吸底
+
+- **WHEN** 宿主经 `writeToPty` 写入鼠标/滚轮等原始序列
+- **THEN** 不得触发贴底或清除 SCROLL 锁
 
 #### Scenario: 模拟器端到端滚动回归
 
 - **WHEN** 在在线模拟器（x86_64，API 35）运行 `ScrollBehaviorQuantifiedTest`
-- **THEN** 三个用例 MUST 全部通过：拖动进入历史后回车在预算内贴底、PTY 输出洪流
-      期间手势不被中途复位、拖动期间帧节奏平稳（实测 3/3 通过，0 失败）
-- **AND** 该结论只覆盖宿主滚动管线：模拟器的 GPU 与 Mali-G57 不同，MUST NOT 用它
-      宣称真机设备丢失循环已消失；后者仍须在同一真机上重新采日志确认
+- **THEN** 用例覆盖：拖动进入历史后输入在预算内贴底、PTY 输出洪流期间视口不被复位、
+      拖动期间帧节奏平稳
 
 ### Requirement: 滚动更新由 vsync 合并
 

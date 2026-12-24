@@ -86,7 +86,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                 private val cursorMonitor = CursorUpdateMonitor()
 
                 private fun encodeAndSend(text: String, ctrlActive: Boolean, altActive: Boolean) {
-                    surface.inputBatchBuffer.write(
+                    surface.writeUserInput(
                         TerminalInputEncoder.encodeCommittedText(
                             text = text,
                             ctrlActive = ctrlActive,
@@ -109,7 +109,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                 // 同一事务的退格与追加走同一出口（N1-27）：退格同步直写而追加经批缓冲
                 // 异步发送时，超量追加被推迟到下一帧，退格先到即顺序反转。
                 private fun sendBackspaces(count: Int) {
-                    if (count > 0) surface.inputBatchBuffer.write(ByteArray(count) { BACKSPACE_BYTE })
+                    if (count > 0) surface.writeUserInput(ByteArray(count) { BACKSPACE_BYTE })
                 }
 
                 /** 光标后删除必须走原生 forward-delete 编码，不能复用退格字节。 */
@@ -122,6 +122,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                             return false
                         }
                     }
+                    surface.onNativeUserInputWritten()
                     return true
                 }
 
@@ -417,8 +418,7 @@ internal class ImeConnection(private val surface: TerminalSurface) {
                         }
                     }
                     if (safeBefore > 0) {
-                        val directBs = ByteArray(safeBefore) { BACKSPACE_BYTE }
-                        surface.inputBatchBuffer.write(directBs)
+                        surface.writeUserInput(ByteArray(safeBefore) { BACKSPACE_BYTE })
                     }
                     return sendForwardDeletes(safeAfter)
                 }

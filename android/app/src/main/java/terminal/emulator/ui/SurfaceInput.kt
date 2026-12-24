@@ -125,9 +125,7 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
 
     /** 停止进行中的惯性动画（触点按下、程序化滚动）。
      *  惯性尚未自然结束时，这也会执行收尾语义——清除亚像素余量并触发
-     *  surface.onScrollingStateChanged(false)——使中断后渲染循环的 shouldResetScroll
-     *  不会被陈旧的滚动激活标志阻塞。收尾本身复用 [finishFlingAnimation]，
-     *  两条路径不得漂移：少清一项就会让 scrollActive 残留、阻塞自动回底。 */
+     *  收尾本身复用 [finishFlingAnimation]，两条路径不得漂移。 */
     internal fun stopFlingAnimation() {
         if (flingActive) {
             finishFlingAnimation()
@@ -144,9 +142,8 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
         surface.isScrolling = false
         surface.scrollAccumulatorPx = 0f
         // 清零走 clearScrollRemainder：手势期间的运动事件已逐帧刷新过滚动运动时钟，
-        // 收尾这一笔不是手势（经手势写入口写 0 会把「新输出不贴底」的窗口顺延）。
+        // 收尾这一笔不是手势，不得伪造滚动运动。
         surface.viewModel?.runtime?.clearScrollRemainder()
-        surface.onScrollingStateChanged?.invoke(false)
     }
 
     /** 禁用输入时结束当前手势，恢复后不得沿用旧状态。 */
@@ -312,7 +309,6 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
                 val scrollbackLen = surface.rebaseScrollOffset()
                 if (!surface.isScrolling) {
                     surface.isScrolling = true
-                    surface.onScrollingStateChanged?.invoke(true)
                 }
                 // 亚单元格累加器：distanceY < surface.cellHeight 绝不能被丢弃，
                 // 只发出整行，余量带入下一次 onScroll。
@@ -374,7 +370,6 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
                 // 当前实际位置，上界带上键盘位移的显出量容量，见 [flingStep]。
                 stopFlingAnimation()
                 surface.isScrolling = true
-                surface.onScrollingStateChanged?.invoke(true)
                 flingVelocityPxPerS = velocityY
                 flingTravelPx = 0f
                 flingStartUptimeMs = SystemClock.uptimeMillis()
@@ -410,7 +405,6 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
                     surface.scrollAccumulatorPx = 0f
                     // 收尾清零不是手势：滚动运动时钟由手势期间的运动事件刷新。
                     surface.viewModel?.runtime?.clearScrollRemainder()
-                    surface.onScrollingStateChanged?.invoke(false)
                     return true
                 }
                 // 鼠标上报中的 TUI（yazi 等）：轻点即左键单击，对标 termux
@@ -684,7 +678,7 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
         surface.viewModel?.startSelection(bounds.startRow, bounds.startCol)
         surface.viewModel?.updateSelection(bounds.endRow, bounds.endCol)
         // 回退分支同样须收尾：只 startSelection 会把选区永久留在拖动态，
-        // 此后输入不再自动贴底。
+        // 浮动选区菜单再也不会出现。
         surface.viewModel?.endSelection()
         LogUtil.debug(
             "Selection",
@@ -875,13 +869,12 @@ internal class SurfaceInput(private val surface: TerminalSurface) {
             -> {
                 // 手势收尾（慢速拖放无 fling、无 tap 回调时唯一的 settle 点）：
                 // 不重置行偏移（保留滚动位置），只结束滚动态并归零余量，
-                // 否则残留半行偏移且新输出不再回底（飘移虚浮）。
+                // 否则残留半行偏移导致画面虚浮。
                 if (surface.isScrolling) {
                     surface.isScrolling = false
                     surface.scrollAccumulatorPx = 0f
                     // 收尾清零不是手势：滚动运动时钟由手势期间的运动事件刷新。
                     surface.viewModel?.runtime?.clearScrollRemainder()
-                    surface.onScrollingStateChanged?.invoke(false)
                 }
                 // 转发滚轮的手势也攒亚行余量（未走满一档的部分），而本地路径未走，
                 // 余量不经 applyScrollStep 归零：抬手时清掉，否则下一条外部滚轮事件

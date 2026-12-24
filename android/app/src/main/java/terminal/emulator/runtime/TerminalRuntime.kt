@@ -115,7 +115,6 @@ data class RuntimeState(
      * MUST NOT 再各自排一遍——两处排序正是「同一份数据两种口径」的同型缺陷。
      */
     val sessionIds: List<Long> = emptyList(),
-    val scrollResetEpoch: Long = 0L,
 )
 
 /**
@@ -1040,10 +1039,6 @@ constructor(
         val endRow: Int,
         val endCol: Int,
         val hasSelection: Boolean,
-        // 选区手柄拖拽进行中（UI 线程，经 setSelectionDragging 置位）。渲染线程将其并入
-        // hasSelectionOrDrag 参与滚动复位决策；不会转发给原生 setSelection
-        // ——拖拽只影响滚动语义，绝不影响绘制出的选区范围。
-        val dragging: Boolean = false,
     )
 
     internal val selectionState =
@@ -1061,8 +1056,7 @@ constructor(
     fun setScrollOffset(offset: Int) {
         val entry = sessionRegistry.activeEntry() ?: return
         entry.scrollOffset = offset
-        // 记录手势时间，使渲染线程的 recentlyScrolled 保护能在用户滚动后的
-        // RECENT_SCROLL_WINDOW_NANOS 内抑制新输出引起的滚动复位。
+        // 记录滚动运动时间，使渲染循环在手势期间保持活跃 cadence。
         entry.lastScrollNanos = System.nanoTime()
         // 滚动事件可高于显示刷新率：立即 notifyRender 会让每个事件都产出一帧，
         // 交换链很快排满，acquire 反而等两个 vsync。这里只刷新空闲时钟，
@@ -1088,9 +1082,7 @@ constructor(
     /**
      * 清掉活动会话的亚行滚动余量，不把它记成一次滚动手势。
      *
-     * 会话切换时调用：余量属于旧会话，留着会让新会话的首个滚动先跳半行；
-     * 而 [setScrollRemainderPx] 会给 `lastScrollNanos` 盖戳，那会让新输出在
-     * 随后一段时间里被误判为「用户刚滚动过」而不再自动贴底。
+     * 会话切换时调用：余量属于旧会话，留着会让新会话的首个滚动先跳半行。
      */
     fun clearScrollRemainder() {
         val entry = sessionRegistry.activeEntry() ?: return
@@ -1098,53 +1090,15 @@ constructor(
         entry.lastSignalNanos = System.nanoTime()
     }
 
-    /** 从 TerminalViewModel 同步 SCROLL 按钮锁，使渲染线程知道新输出时是否自动复位滚动。 */
-    fun setScrollActive(active: Boolean) {
+    /**
+     * 键盘输入与粘贴触发的视口贴底：整行偏移与亚行余量同拍清零并唤醒绘制。
+     * 清零不计作滚动手势（不刷新 [SessionEntry.lastScrollNanos]）。
+     */
+    fun snapScrollToBottom() {
         val entry = sessionRegistry.activeEntry() ?: return
-        entry.scrollActive = active
-        entry.notifyRender()
-    }
-
-    /**
-     * 手指滚动手势期间的抑制标记，抬手即清除。
-     *
-     * 与 [setScrollActive] 分开是必须的：两者都是「新输出不要复位滚动」，但寿命不同。
-     * 合并时，一次手势的抬手会把用户仍然点亮的 SCROLL 按钮锁一并清掉——按钮继续
-     * 渲染为锁定，下一行输出却已把视口拽到底，正是该开关要防的情况。
-     */
-    fun setScrollGestureActive(active: Boolean) {
-        val entry = sessionRegistry.activeEntry() ?: return
-        if (entry.scrollGestureActive == active) return
-        entry.scrollGestureActive = active
-        entry.notifyRender()
-    }
-
-    /**
-     * 拖动途中按节流推送选区边界（与 [setSelection] 的区别只有 `dragging`）。
-     *
-     * MUST 保留 `dragging=true`：普通提交意味着「拖动已结束」，而节流推送发生在
-     * 拖动途中——若它也把 dragging 清成 false，[setSelectionDragging] 置的保护
-     * 最多存活一个推送间隔，新输出随即可能把视口拽回底部，手柄白拖。
-     */
-    fun pushSelectionBoundsDuringDrag(startRow: Int, startCol: Int, endRow: Int, endCol: Int) {
-        selectionState.set(
-            SelectionStateSnapshot(startRow, startCol, endRow, endCol, hasSelection = true, dragging = true),
-        )
-        sessionRegistry.activeEntry()?.notifyRender()
-    }
-
-    /**
-     * 在 UI 线程标记选区手柄拖拽的开始/结束，经既有 selectionState 通道并入
-     * SelectionStateSnapshot.dragging。渲染线程在滚动复位决策中视拖拽等同选区激活
-     * （termux skipScrolling 对等语义）。endSelection/clearSelection 经 setSelection
-     * 以 dragging=false 覆写快照，故无需专门的清除路径；拖动途中的边界推送走
-     * [pushSelectionBoundsDuringDrag]，它保留该位。
-     */
-    fun setSelectionDragging(dragging: Boolean) {
-        val current = selectionState.get()
-        if (current.dragging == dragging) return
-        selectionState.set(current.copy(dragging = dragging))
-        sessionRegistry.activeEntry()?.notifyRender()
+        entry.resetScrollToBottom()
+        entry.lastSignalNanos = System.nanoTime()
+        vsyncChain.ensureRunning()
     }
 
     fun forceRender() {
@@ -2843,9 +2797,6 @@ constructor(
             "Runtime",
             "setSelection: start=($startRow,$startCol) end=($endRow,$endCol) active=$hasSelection",
         )
-        // 全量快照覆写：dragging 在此被重置为 false
-        // ——每条提交路径（endSelection/clearSelection/syncSelectionToNative）
-        // 都汇入本调用，故已结束的拖动总能清除 dragging 保护。
         selectionState.set(
             SelectionStateSnapshot(startRow, startCol, endRow, endCol, hasSelection),
         )

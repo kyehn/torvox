@@ -4,8 +4,7 @@
 
 消除拖动与惯性滚动中的 1 行级漂移和虚浮感。像素到行的换算若用向零取整之外的
 语义，跨零点的正负亚行余量阈值就不对称：向上拖过零点时无位移、向下同样余量却
-跳一行，视觉上是内容「虚浮」。fling 被触摸打断时若不清零亚行余量，render-loop
-的 `shouldResetScroll` 会被旧 fling 残留状态挡住，新输出无法自动回底。
+跳一行，视觉上是内容「虚浮」。fling 被触摸打断时若不清零亚行余量，画面会残留半行偏移。
 
 ## Requirements
 
@@ -118,16 +117,15 @@ MUST NOT 以惯性起点为基准累加绝对行程。浏览期间新输出把�
 ### Requirement: fling 中断须收尾滚动状态
 
 `stopFlingAnimation()` 在中断进行中的 fling 时 MUST 清零亚行余量（`scrollAccumulatorPx` 与
-`clearScrollRemainder`），并发出 `onScrollingStateChanged(false)` 回调，使 render-loop 的
-`shouldResetScroll` 不被旧 fling 残留状态阻止。清零 MUST NOT 记成一次滚动手势：手势期间的
-运动事件已逐帧刷新过滚动运动时钟，收尾再刷一次只会把「新输出不贴底」的窗口顺延。
+`clearScrollRemainder`）。清零 MUST NOT 记成一次滚动手势：手势期间的运动事件已逐帧刷新过
+滚动运动时钟，收尾再刷一次会凭空延长滚动运动窗口。
 
 #### Scenario: 惯性滚动中触屏打断
 
 - **WHEN** 用户在 fling 动画进行中触摸屏幕
-- **THEN** fling 立即停止，`isScrolling` 为假，像素余量为零，后续新输出可自动回底
+- **THEN** fling 立即停止，`isScrolling` 为假，像素余量为零，视口停在当前滚动位置
 
 #### Scenario: 惯性自然结束
 
 - **WHEN** fling 动画自然减速至停止
-- **THEN** `finishFlingAnimation` 正常发出 `onScrollingStateChanged(false)`（现有行为，不回归）
+- **THEN** `finishFlingAnimation` 正常收尾滚动状态并清零像素余量（现有行为，不回归）

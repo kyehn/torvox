@@ -109,13 +109,12 @@ internal class SelectionManager(
         val nowMs = SystemClock.uptimeMillis()
         if (nowMs - lastDragNativeSyncUptimeMs < DRAG_NATIVE_SYNC_INTERVAL_MS) return
         lastDragNativeSyncUptimeMs = nowMs
-        // 走拖动途中的专用入口：普通提交会把 dragging 清成 false，
-        // 那正是「保护只存活一个推送间隔」的由来（见 TerminalRuntime 的同名方法）。
-        runtime.pushSelectionBoundsDuringDrag(
+        runtime.setSelection(
             bounds.startRow,
             bounds.startCol,
             bounds.endRow,
             bounds.endCol,
+            hasSelection = true,
         )
     }
 
@@ -185,12 +184,6 @@ internal class SelectionManager(
                     ),
                 )
             }
-        }
-        // 在运行期标记拖动进行中，使渲染线程在手柄移动期间
-        // 抑制新输出引起的滚动复位（termux skipScrolling 对等）。
-        // 由 endSelection/clearSelection 经 runtime.setSelection 清除。
-        if (terminalState.value.selection.dragging) {
-            runtime.setSelectionDragging(true)
         }
     }
 

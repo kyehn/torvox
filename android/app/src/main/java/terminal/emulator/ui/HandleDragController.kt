@@ -80,10 +80,6 @@ internal class HandleDragController(private val surface: TerminalSurface) {
                 .getOrDefault(false)
         invalidateWideCharTailCache()
         wideCharDragSession = true
-        // 在拖动开始时只调用一次 setSelectionDragging(true)，
-        // 使渲染线程抑制新输出引起的滚动复位。原先在 dragSelection 内
-        // 按每个 MOVE 调用——鉴于它是幂等的，那纯属浪费。
-        surface.viewModel?.runtime?.setSelectionDragging(true)
         // 抓住仅粘贴选区的手柄会把它升级为文本选区，
         // 使拖动能扩展范围，而不被「仅粘贴不可变」守卫吞掉。
         surface.viewModel?.beginHandleDragOnPasteOnly()
@@ -108,8 +104,7 @@ internal class HandleDragController(private val surface: TerminalSurface) {
         currentTouchY = touchY
 
         // 备用屏（TUI）：禁用边缘滚动——该拖动属于远端全屏缓冲，
-        // 而非本地回滚（termux TextSelectionCursorController :218-337 语义）。优先级：
-        // SCROLL 锁 > 备用屏禁用 > 普通滚动。
+        // 而非本地回滚（termux TextSelectionCursorController :218-337 语义）。
         // 使用拖动开始时的快照：MOVE 帧发出零次 JNI 调用。
         val altScreenActive = altScreenSnapshot
         when (edgeScrollDirection(touchY, surface.surfaceHeightPixels.toFloat(), surface.cellHeight)) {

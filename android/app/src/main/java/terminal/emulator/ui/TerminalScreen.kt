@@ -503,7 +503,7 @@ fun TerminalScreen(
             // 视口滚动偏移的 Compose 可观察镜像：搜索高亮按绝对行→视口行换算绘制，
             // 换算依赖滚动偏移。直接读 Surface 的普通方法拿不到重组通知，滚动后
             // 高亮会整体停在旧行；此处由所有改变可见偏移的路径（手势、程序化滚动、
-            // 会话切换与输出引起的贴底复位）同步。手势滚动只在搜索可见时写
+            // 会话切换与输入贴底）同步。手势滚动只在搜索可见时写
             // （见 onScrollChanged），故打开搜索时先补一次当前偏移。
             val viewportScrollOffset = remember { mutableIntStateOf(0) }
             // `AndroidView.factory` 只在视图创建时运行一次：直接捕获 showTextSearch 会让
@@ -526,8 +526,8 @@ fun TerminalScreen(
                 surfaceRef.value?.bindActivePtyWriteQueue()
             }
 
-            // Surface 持有一个用于选区坐标计算的私有 scrollOffset：会话切换、
-            // 程序化复位与自动贴底后都必须与运行时视口重新对齐，否则首个手势会按
+            // Surface 持有一个用于选区坐标计算的私有 scrollOffset：会话切换与
+            // 输入贴底后都必须与运行时视口重新对齐，否则首个手势会按
             // 旧视口折算网格行（选区、拖柄、长按菜单全部锚错位置）。
             fun resyncSurfaceScrollOffset() {
                 surfaceRef.value?.resetScrollOffset()
@@ -570,7 +570,6 @@ fun TerminalScreen(
                 semanticPromptRefreshEpoch,
                 state.activeSessionId,
                 state.scrollEpoch,
-                runtimeState.scrollResetEpoch,
                 runtimeState.rows,
                 runtimeState.cols,
                 surfaceRef.value,
@@ -690,17 +689,6 @@ fun TerminalScreen(
             // 使选区/拖动的坐标计算与运行时视口保持一致。
             LaunchedEffect(state.scrollEpoch) {
                 if (state.scrollEpoch > 0L) {
-                    resyncSurfaceScrollOffset()
-                }
-            }
-
-            // 新输出驱动的自动贴底（渲染线程复位）：同步搜索高亮的偏移镜像，
-            // 否则搜索中新输出到达后高亮按旧偏移错位绘制。
-            LaunchedEffect(runtimeState.scrollResetEpoch) {
-                if (runtimeState.scrollResetEpoch > 0L) {
-                    // Surface 的私有偏移也必须跟着归零：选区/拖柄/长按菜单都按
-                    // `scrollbackLength - scrollOffset` 折算绝对行，只同步高亮镜像
-                    // 会让自动贴底后的首次长按锚到旧视口，偏差正好是刚才滚开的行数。
                     resyncSurfaceScrollOffset()
                 }
             }
@@ -858,9 +846,6 @@ fun TerminalScreen(
                                                 recomputeSemanticNavigation()
                                                 scheduleSemanticPromptRefresh()
                                             }
-                                        }
-                                        surface.onScrollingStateChanged = { isScrolling ->
-                                            viewModel.runtime.setScrollGestureActive(isScrolling)
                                         }
                                     }
                                     .apply {
@@ -1239,9 +1224,7 @@ private fun buildModifierBarActions(
     },
     // 按键页：统一走原生键编码器，模式（DECCKM、modifyOtherKeys、kitty 键盘
     // 协议）由终端状态决定，Kotlin 不再自带序列。
-    onKey = { keyCode: Int, modifiers: Int ->
-        viewModel.runtime.bridge()?.processKeyEvent(keyCode, modifiers, 0, 0, 0) == true
-    },
+    onKey = { keyCode: Int, modifiers: Int -> viewModel.sendKey(keyCode, modifiers) },
     onDrawerClick = { scope.launch { drawerState.open() } },
     onScrollClick = { viewModel.toggleScrollMode() },
     onToggleCtrl = { viewModel.cycleCtrlState() },

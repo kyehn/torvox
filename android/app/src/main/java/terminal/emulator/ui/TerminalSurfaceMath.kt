@@ -208,7 +208,7 @@ internal data class SelectionBounds(val startRow: Int, val startCol: Int, val en
  * 词选边界解析：取上游 `select_word` 派生的有序界限，失败时退化为落点单格。
  *
  * 两条词选入口（长按、侧键点击）共用本函数，使回退形态不可能分叉：回退分支若只在
- * 其中一条路径上遗漏 `endSelection`，选区会永久停在拖动态，此后输入不再自动贴底。
+ * 其中一条路径上遗漏 `endSelection`，选区会永久停在拖动态，浮动选区菜单再也不会出现。
  */
 internal fun resolveWordSelectionBounds(wordBounds: IntArray?, gridRow: Int, col: Int): SelectionBounds =
     if (wordBounds != null && wordBounds.size == SELECTION_BOUNDS_LENGTH) {

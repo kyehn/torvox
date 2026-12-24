@@ -43,14 +43,8 @@ internal data class SessionEntry(
     // 封闭「关闭与重启」的 TOCTOU 窗口：否则并发的 resumeRendering/switchSession 可能在关闭决定之后、
     // bridge.close() 之前启动新渲染线程，留下轮询已销毁会话的孤儿线程（全局事件队列双重消费、原生 UAF 风险）。
     @Volatile var closing: Boolean = false,
-    // 为真时（SCROLL 按钮激活），新输出不应自动复位滚动——用户有意停留在回浏览位置。
-    // 手指滚动手势**不**写这里：那是一次性意图，抬手即失效；写这里会清掉用户仍然
-    // 点亮的 SCROLL 按钮锁（按钮仍在渲染为锁定，新输出却已经把视口拽到底）。
-    @Volatile var scrollActive: Boolean = false,
-    // 手指滚动进行中：同样抑制新输出引起的滚动复位，但抬手即失效，与按钮锁互不干扰。
-    @Volatile var scrollGestureActive: Boolean = false,
-    // 最近一次 UI 线程滚动手势的时间戳（System.nanoTime，在 setScrollOffset 中写入），
-    // 渲染线程据此计算 recentlyScrolled 保护；0L 表示从未滚动过。
+    // 最近一次 UI 线程滚动运动的时间戳（System.nanoTime，在 setScrollOffset 中写入），
+    // 渲染循环据此维持活跃 cadence；0L 表示从未滚动过。
     @Volatile var lastScrollNanos: Long = 0L,
     // 最近一次 Choreographer 显示帧的时间戳（System.nanoTime）。渲染循环据此判断
     // vsync 链是否健康：健康时活跃闭锁只作安全网，绝不能同时充当第二路帧节拍
@@ -274,19 +268,17 @@ internal data class SessionEntry(
     /**
      * 清掉亚行余量，且**不**把它记成一次滚动手势。
      *
-     * 清零发生在手势结束、会话切换与终端重置等非手势路径上：刷新
-     * [lastScrollNanos] 会让随后一段时间里的新输出被误判为「用户刚滚动过」
-     * 而不再自动贴底（见 `shouldResetScroll` 的 `recentlyScrolled`）。
+     * 清零发生在手势结束、会话切换与终端重置等非手势路径上，不应伪造滚动运动。
      */
     fun clearScrollRemainder() {
         scrollRemainderPx = 0f
     }
 
     /**
-     * 新输出把视口贴回底部：整行偏移与亚行余量必须同拍清零。
+     * 把视口贴回底部：整行偏移与亚行余量必须同拍清零。
      *
      * 只清偏移时，上一手势残留的余量会继续把画面推离底边一截；手势收尾再清
-     * 余量时画面又弹回，表现为新输出到来时的抽搐与闪动。
+     * 余量时画面又弹回，表现为贴底时的抽搐与闪动。
      */
     fun resetScrollToBottom() {
         scrollOffset = 0

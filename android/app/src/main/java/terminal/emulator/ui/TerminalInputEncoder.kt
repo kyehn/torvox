@@ -1,7 +1,5 @@
 package terminal.emulator.ui
 
-import android.view.KeyEvent
-
 /**
  * 按键到 PTY 字节的编码入口。
  *
@@ -33,21 +31,6 @@ object TerminalInputEncoder {
 
     private fun modifierParam(ctrlActive: Boolean, altActive: Boolean): Int =
         UNMODIFIED_MODIFIER_PARAM + (if (altActive) 2 else 0) + (if (ctrlActive) 4 else 0)
-
-    /**
-     * 回车键的全部键码，含导航键中心（`KEYCODE_DPAD_CENTER`，部分输入法与遥控器
-     * 以它代替 Enter 提交）。
-     *
-     * 单一来源：贴底判定经此集合。缺失任一键码都会让它落到
-     * [terminal.emulator.bridge.Bridge.processKeyEvent] 的 `KeyCharacterMap` 猜测
-     * 分支——该分支对导航键无定义，会回退成任意字符（实测提交后无换行，
-     * 文本与下一条命令粘连）。
-     */
-    // 这三个是全部表示回车的公开码：主回车、小键盘回车、方向键中心。
-    // （`KEYCODE_ISO_ENTER` 是 SDK 隐藏常量，编译期不可用；它只在 ISO 键盘
-    // 硬件上出现，Android 自带的虚拟键盘不发。）
-    val enterKeyCodes: Set<Int> =
-        setOf(KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER)
 
     /**
      * 输入法提交文本 → PTY 字节。

@@ -56,7 +56,6 @@ import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.ShellEntry
 import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
-import terminal.emulator.ui.TerminalInputEncoder
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
 import terminal.emulator.util.runCatchingCancellable
@@ -65,17 +64,6 @@ import java.io.FileNotFoundException
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
-
-/**
- * 输入驱动的滚动复位决策，纯函数以便表驱动测试：
- * 含换行/回车的用户输入表明了与实时屏幕交互的意图，故视口立即贴回
- * ——不等 shell 回显（在空闲提示符上单独按回车根本不产生任何输出，
- * 这正是所反馈的现象）。
- *
- * @param hasSelectionOrDrag 选区激活或手柄拖拽会像输出驱动路径一样抑制贴底。
- */
-internal fun shouldResetScrollOnInput(data: ByteArray, hasSelectionOrDrag: Boolean): Boolean = !hasSelectionOrDrag &&
-    data.any { byte -> byte == '\r'.code.toByte() || byte == '\n'.code.toByte() }
 
 // ═══════════════════════════════════════════════════════════════════════════
 // 一、字段与构造函数
@@ -147,10 +135,6 @@ constructor(
 
     /** 视图侧每次刷新回滚长度后回写（实现在 SelectionManager）。 */
     internal fun updateScrollbackLength(length: Int) = selectionManager.updateScrollbackLength(length)
-
-    // SCROLL 按钮锁最后同步到的会话 id：只在活动会话换人时才需要重新同步（见
-    // runtime.state 收集器）。同会话内的普通状态更新不必重复推。
-    private var lastScrollLockSyncedSessionId = 0L
 
     // 从运行期见到的最近网格尺寸；缩小时会钳位活跃选区（见 runtime.state 收集器）。
     @Volatile private var lastGridRows = 0
@@ -257,33 +241,30 @@ constructor(
 
     fun selectAll() = selectionManager.selectAll()
 
-    fun pasteFromClipboard() = selectionManager.pasteFromClipboard()
+    fun pasteFromClipboard() {
+        onUserInputForScrollSnap()
+        selectionManager.pasteFromClipboard()
+    }
 
     /** 拖入的文件或图片转成输入路径写入终端。 */
-    fun pasteDroppedUris(uris: List<Uri>, onFinished: () -> Unit = {}) =
+    fun pasteDroppedUris(uris: List<Uri>, onFinished: () -> Unit = {}) {
+        onUserInputForScrollSnap()
         selectionManager.pasteDroppedUris(uris, onFinished)
+    }
 
     /**
-     * 共用的输入驱动滚动处理：任何用户输入都清除 SCROLL 锁；
-     * 提交性输入（CR/LF 或硬件回车）还会把视口立即贴到实时屏幕，不等 PTY 输出。
-     * 抽出此方法使输入法 [writeToPty] 路径与硬件 [terminal.emulator.ui.TerminalSurface.onKeyDown] 路径共用一个贴底点
-     * ——硬件回车经 bridge.processKeyEvent 绕过 [writeToPty]，
-     * 正是「输入新命令 + 回车不滚动」这一反馈的根因。
+     * 键盘输入与粘贴引起的滚动吸附：任何用户输入都清除 SCROLL 锁并把视口
+     * 立即贴回实时屏幕（含亚行余量），不等 PTY 回显或输出。
+     *
+     * 鼠标/指针事件不经过此方法：滚轮与拖动手势属于浏览，不得被吸附打断。
+     * 所有键盘、输入法、粘贴与宏出口都必须显式调用此方法。
      */
-    internal fun onUserInputForScrollSnap(isCommit: Boolean) {
-        if (_state.value.scrollActive) {
-            _state.update { it.copy(scrollActive = false) }
-            runtime.setScrollActive(false)
-        }
-        if (!isCommit) return
-        val selection = _state.value.selection
-        if (selection.active || selection.dragging) return
-        runtime.setScrollOffset(0)
-        _state.update { it.copy(scrollEpoch = it.scrollEpoch + 1) }
+    internal fun onUserInputForScrollSnap() {
+        _state.update { it.copy(scrollActive = false, scrollEpoch = it.scrollEpoch + 1) }
+        runtime.snapScrollToBottom()
     }
 
     fun writeToPty(sessionId: Long, data: ByteArray) {
-        noteUserInput(data)
         // 写失败的原因（会话不存在/正在关闭，或存活但无 bridge）已由 runtime 记全，
         // 此处不再重复一条泛化错误。
         runtime.writeToPty(sessionId, data)
@@ -301,17 +282,8 @@ constructor(
      * 终端），行为与直写一致。
      */
     fun writeToPtyQueued(sessionId: Long, data: ByteArray) {
-        noteUserInput(data)
+        onUserInputForScrollSnap()
         pasteSink(sessionId, data)
-    }
-
-    /** 输入引起的滚动吸附判定：两条写出口共用，避免一条路径忘了吸底。 */
-    private fun noteUserInput(data: ByteArray) {
-        val isCommit =
-            shouldResetScrollOnInput(data, _state.value.selection.let { it.active || it.dragging })
-        // hasSelectionOrDrag 在 onUserInputForScrollSnap 内部也会检查；
-        // 此处透传，使共用的辅助函数拥有最终守卫权。
-        onUserInputForScrollSnap(isCommit)
     }
 
     /** 把字节直接送入 VT 解析器（供转义序列测试使用）。 */
@@ -627,16 +599,8 @@ constructor(
                 // 标题/目录，排序只在 mergeSessions 一处发生——「谁负责排序」只有一个答案。
                 val sortedIds = runtimeState.sessionIds
                 val active = runtimeState.activeSessionId
-                // SCROLL 按钮锁是 Compose 状态，每个 SessionEntry 各存一份镜像。
-                // 活动会话一换就把它对齐：新建会话的条目以 scrollActive=false 起步，
-                // 而前一个会话关闭后接替上来的条目带着**它自己**的锁——任一方向不
-                // 同步，按钮都会显示锁定而渲染线程并不抑制新输出引起的滚动复位。
-                // 放在这里而不是各切换入口：三处入口（switchSession / createSession /
-                // 接替）共用这一条，少一份就漏一处。
-                if (active != 0L && active != lastScrollLockSyncedSessionId) {
-                    lastScrollLockSyncedSessionId = active
-                    runtime.setScrollActive(_state.value.scrollActive)
-                }
+                // SCROLL 按钮锁是纯 UI 状态，不参与滚动跟随：新输出在任意视口位置都
+                // 不得移动视口，因此无需跨会话同步到原生侧。
                 if (active != 0L) {
                     val displayIndex = sortedIds.indexOf(active) + 1
                     val title =
@@ -990,9 +954,7 @@ constructor(
             )
         if (success) {
             // 硬件输入同样经过共用的贴底点，否则粘滞 SCROLL 永不被物理键盘解除。
-            onUserInputForScrollSnap(
-                isCommit = keyCode in TerminalInputEncoder.enterKeyCodes,
-            )
+            onUserInputForScrollSnap()
             // 清除一次性（轻点）粘滞修饰键，使其不会延续到下一次击键。
             // 上方编码器已看到本次击键的激活修饰键；消费发生在编码之后。
             consumeOneShotModifiers()
@@ -1035,8 +997,6 @@ constructor(
 
     fun toggleScrollMode() {
         _state.update { it.copy(scrollActive = !it.scrollActive) }
-        // 把 scrollActive 同步到 SessionEntry，使渲染线程知道新输出时是否自动复位滚动。
-        runtime.setScrollActive(_state.value.scrollActive)
     }
 
     /** [shellCommand] 仅在拓展菜单选中未激活入口时使用：新建该入口的会话，不改变激活项。 */
@@ -1238,13 +1198,16 @@ constructor(
      */
     fun sendKey(keyCode: Int, modifiers: Int = 0): Boolean {
         val bridge = runtime.bridge() ?: return false
-        return bridge.processKeyEvent(
-            keyCode = keyCode,
-            modifiers = modifiers,
-            action = KeyEvent.ACTION_DOWN,
-            unicodeChar = 0,
-            unshiftedChar = 0,
-        )
+        val handled =
+            bridge.processKeyEvent(
+                keyCode = keyCode,
+                modifiers = modifiers,
+                action = KeyEvent.ACTION_DOWN,
+                unicodeChar = 0,
+                unshiftedChar = 0,
+            )
+        if (handled) onUserInputForScrollSnap()
+        return handled
     }
 
     /**
@@ -1290,7 +1253,9 @@ constructor(
         val metaState = if (modifiers and KeyModifiers.SHIFT != 0) KeyEvent.META_SHIFT_ON else 0
         val text = macroCharacterMap.get(step.keyCode, metaState)
         val unshifted = macroCharacterMap.get(step.keyCode, 0)
-        if (!bridge.processKeyEvent(step.keyCode, modifiers, KeyEvent.ACTION_DOWN, text, unshifted)) {
+        if (bridge.processKeyEvent(step.keyCode, modifiers, KeyEvent.ACTION_DOWN, text, unshifted)) {
+            onUserInputForScrollSnap()
+        } else {
             LogUtil.warn("TerminalViewModel", "macro key '${step.token}' produced no bytes")
         }
     }

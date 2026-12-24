@@ -380,7 +380,7 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
             entry.vsyncRequested = false
             entry.forceRenderRequested = false
             entry.renderSignaled.set(false)
-            val selectionSnapshot = pushSelection(bridge, viewport)
+            pushSelection(bridge, viewport)
             val currentScrollOffset = entry.scrollOffset
             pushScroll(entry, bridge, viewport, currentScrollOffset)
             marks.preRenderDone = System.nanoTime()
@@ -398,7 +398,7 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
                 scrollOffset = currentScrollOffset,
             )
             if (newOutput) {
-                consumeNewOutput(entry, selectionSnapshot)
+                consumeNewOutput(entry)
             }
             // 渲染失败退避的实测时长：主动等的等待，单独计量
             // 以便从慢循环判定中扣除（见 slowLoopWorkNanos）。
@@ -524,12 +524,8 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
         if (Thread.interrupted()) throw InterruptedException()
     }
 
-    /**
-     * 选区推送：把当前选区快照交给原生，只在变化时下发。
-     *
-     * @return 本帧的选区快照（新输出复位视口时要用它判断有无选区）。
-     */
-    private fun pushSelection(bridge: Bridge, viewport: ViewportSyncState): TerminalRuntime.SelectionStateSnapshot {
+    /** 把当前选区快照交给原生，只在变化时下发。 */
+    private fun pushSelection(bridge: Bridge, viewport: ViewportSyncState) {
         // 写入可能被推迟（会话锁被 PTY 写入持有）：此时不推进
         // 记账，下一帧以同一快照重试。绝不在这里等锁——那会把
         // 每帧拖到 PTY 输出的时长（真机日志 pre 段 100ms+）。
@@ -546,7 +542,6 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
         ) {
             viewport.selection = selectionSnapshot
         }
-        return selectionSnapshot
     }
 
     /**
@@ -682,10 +677,12 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
     }
 
     /**
-     * 消费本帧的真实 PTY 摄入：刷新空闲时钟、唤醒帧回调链、记首次输出，
-     * 并在无选区/拖拽时把视口复位到底部。
+     * 消费本帧的真实 PTY 摄入：刷新空闲时钟、唤醒帧回调链、记首次输出。
+     *
+     * 新输出不得移动用户视口：用户停在回滚历史或正在拖动时保持其位置；
+     * 停在底部时由原生视口锚定自动跟随。键盘输入与粘贴的贴底由输入路径显式处理。
      */
-    private fun consumeNewOutput(entry: SessionEntry, selectionSnapshot: TerminalRuntime.SelectionStateSnapshot) {
+    private fun consumeNewOutput(entry: SessionEntry) {
         // 只有真实的 PTY 摄入才刷新空闲时钟：count 同样统计静态网格的
         // 空闲重绘，会使 lastSignalNanos 永远处于空闲阈值内，
         // 500ms 空闲闭锁因而永不生效。持续输出流
@@ -704,38 +701,6 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
             runtime.publishStartupMetrics(
                 startupToFirstOutputMs = runtime.elapsedSinceProcessStartMs(),
             )
-        }
-        // 滚动语义（termux onScreenUpdated 对等）：消费原生 new_output
-        // 标志（PTY 摄入的旁路标志，而非同样统计空闲重绘的
-        // render() 计数），且仅在无选区/拖拽、SCROLL 锁关闭、
-        // 且 RECENT_SCROLL_WINDOW_NANOS 内无滚动手势时才把视口复位到底部。
-        // 被跳过的复位就此丢弃（「跳过 = 放弃」）：标志已是读后即清，
-        // 下次输出到达时会再次复位（termux：持续输出总是胜出）。
-        if (
-            (entry.scrollOffset != 0 || entry.scrollRemainderPx != 0f) &&
-            shouldResetScroll(
-                scrollActive = entry.scrollActive || entry.scrollGestureActive,
-                hasSelectionOrDrag =
-                selectionSnapshot.hasSelection ||
-                    selectionSnapshot.dragging,
-                newOutput = true,
-                recentlyScrolled =
-                System.nanoTime() - entry.lastScrollNanos <
-                    RECENT_SCROLL_WINDOW_NANOS,
-            )
-        ) {
-            // 渲染线程上的单点复位写入；已下发的偏移保持不动，
-            // 使既有的差量推送在下一帧把偏移 0 转发给原生。
-            // 同拍清掉亚行余量，否则上一手势的残量会在贴底后再把画面推出一截，
-            // 手势收尾清量时又弹回（抽搐/闪屏）。
-            entry.resetScrollToBottom()
-            // 搜索高亮按 Compose 镜像换算绘制：此处同步递增复位计数，
-            // 使订阅方重读真实偏移，否则高亮按旧偏移错位。
-            runtime.runtimeState.update { current ->
-                current.copy(
-                    scrollResetEpoch = current.scrollResetEpoch + 1,
-                )
-            }
         }
     }
 

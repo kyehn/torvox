@@ -277,8 +277,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
      * 真值同时含「视口自己移动」的部分，直接抄会把尚未落地的那一步抹掉——滚动丢步、
      * 手感发黏。重基只挪基线，用户已请求的那部分原样保留。
      *
-     * 基线取运行时那份（见 [getScrollOffset]）：运行时是真源，新输出在渲染线程把
-     * 偏移复位为 0（自动贴底），本地字段只是手势期间的镜像。
+     * 基线取运行时那份（见 [getScrollOffset]）：运行时是真源，输入贴底会把
+     * 偏移复位为 0，本地字段只是手势期间的镜像。
      */
     internal fun rebaseScrollOffset(): Int {
         val scrollbackLen = currentScrollbackLength()
@@ -446,7 +446,6 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     var onScrollChanged: ((offset: Int) -> Unit)? = null
-    var onScrollingStateChanged: ((isScrolling: Boolean) -> Unit)? = null
     var onZoomChanged: ((fontSizeSp: Float) -> Unit)? = null
 
     // ⑥ 实时缩放预览：双指手势期间每秒数次以插值字号触发，渲染器无需网格 resize 即可跟随。
@@ -861,7 +860,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         // 亚行余量同样属于会话：留着上一次手势的半行，新会话的首个滚动会先跳半行。
         scrollAccumulatorPx = 0f
         viewModel?.runtime?.clearScrollRemainder()
-        // 显出量属于上一个浏览位置：会话切换或自动贴底后归零，位移完整生效。
+        // 显出量属于上一个浏览位置：会话切换或输入贴底后归零，位移完整生效。
         ime.imeShiftRevealPx = 0f
         scrollOffset = viewModel?.runtime?.activeSessionScrollOffset() ?: 0
         // 回滚长度可能随会话一起换掉，显出量的上界随之变化（见 applyImeShift）。
@@ -994,14 +993,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val terminalViewModel = viewModel
-        // 硬件回车（包括 maestro 的 pressKey 与 adb keyevent）经
-        // bridge.processKeyEvent 绕过 writeToPty
-        // ——正是「输入新命令 + 回车不滚动」这一反馈的根因。
-        // 共用输入驱动的贴底逻辑，使任意回车都立即贴底，
-        // 且任意硬件输入都会清除 SCROLL 锁。
-        if (terminalViewModel != null) {
-            terminalViewModel.onUserInputForScrollSnap(keyCode in TerminalInputEncoder.enterKeyCodes)
-        }
+        // 硬件输入经 bridge.processKeyEvent 绕过批缓冲写出口；
+        // 成功编码后显式触发键盘输入贴底。
         val bridge = terminalViewModel?.runtime?.bridge()
         if (bridge != null) {
             val modifiers = modifierBitmask(event)
@@ -1017,6 +1010,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
                     event.getUnicodeChar(0),
                 )
             if (success) {
+                terminalViewModel.onUserInputForScrollSnap()
                 terminalViewModel.consumeOneShotModifiers()
                 return true
             }
@@ -1033,6 +1027,17 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     internal fun handleKeyEvent(event: KeyEvent): Boolean = onKeyDown(event.keyCode, event)
+
+    /** 输入法/粘贴等用户输入的唯一写入口：先触发贴底再入批缓冲。 */
+    internal fun writeUserInput(data: ByteArray) {
+        viewModel?.onUserInputForScrollSnap()
+        inputBatchBuffer.write(data)
+    }
+
+    /** 经原生按键编码器直接写出的用户输入（前进删除等）成功后的贴底。 */
+    internal fun onNativeUserInputWritten() {
+        viewModel?.onUserInputForScrollSnap()
+    }
 
     // ══════════════════════════════════════════════════════════════════════
     // 四、触摸事件派发

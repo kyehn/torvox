@@ -780,9 +780,10 @@ MUST NOT 逐条重复；旧世代的结局记 debug，如实保留原因，不�
       - 「卡顿」「无法滚动」= 两个独立来源：重建期间渲染线程反复停在暂停位
         （`setRenderPaused: paused=true` 连发）；滚动期间渲染循环塌到 500ms idle latch
         （见 `render-loop-scroll-cadence`）
-      - 「抽搐／诡异自动翻动滚动闪屏」= 新输出贴底只清整行偏移、不清亚行余量，
-        以及重建后交换链内容跳变（见 `render-loop-scroll-cadence` 的「新输出贴底
-        必须同拍清掉亚行余量」）
+      - 「抽搐／诡异自动翻动滚动闪屏」= 贴底只清整行偏移、不清亚行余量
+        （输出驱动的贴底路径此后已整体移除，见 `render-loop-scroll-cadence` 的
+        「新输出不得移动用户视口」），以及重建后交换链内容跳变（余量同拍清零的
+        现行不变量见同文件的「输入贴底必须同拍清掉亚行余量」）
 - **AND** 这些根因的设备丢失底层驱动部分 MUST 继续记为未定位：判据只能证明应用侧
       触发条件已移除，MUST NOT 表述为「五类症状已由代码修复验证」
 - **AND** 验证 MUST 取同一 Mali-G57 设备的新日志核对丢失次数、`SLOW_*` 条数与
@@ -814,8 +815,8 @@ MUST NOT 逐条重复；旧世代的结局记 debug，如实保留原因，不�
         无 `device lost`／`surface invalidated` 连发
       - 抽搐：`ModifierBarGestureAreaTest` 的抖动半径与
         `TerminalSurfaceLogicTest` 的捏合落定，均断言小位移不触发状态跳变
-      - 诡异自动翻动／闪屏：`ScrollRemainderTest` 的「新输出贴底时亚行余量与整行偏移
-        同拍清零」与 `ImeSurfaceStabilityInstrumentedTest` 的像素稳定性
+      - 诡异自动翻动／闪屏：`ScrollRemainderTest` 的「输入贴底同时清整行偏移与亚行余量
+        且不伪造手势」与 `ImeSurfaceStabilityInstrumentedTest` 的像素稳定性
 - **AND** 复核 MUST 运行上述测试并附结果；只凭日志中未复现 MUST NOT 判定症状已消除
 - **AND** 最终树的本地全量 `:app:connectedDebugAndroidTest` MUST 全部通过
       （0 failed、0 skipped）；CI 侧仪器化、benchmark 与 nix 变种用例同样 MUST 全部通过
