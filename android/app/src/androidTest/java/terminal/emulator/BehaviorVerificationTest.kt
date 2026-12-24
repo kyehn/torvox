@@ -93,10 +93,20 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
     fun settings_screen_sections_displayed() {
         openSettings()
 
-        composeTestRule.onNodeWithTag("SettingsRow_Appearance").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("SettingsRow_Theme").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("SettingsRow_Terminal").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("SettingsRow_Bootstrap").assertIsDisplayed()
+        for (
+        section in
+        listOf(
+            "SettingsSection_Appearance",
+            "SettingsSection_Theme",
+            "SettingsSection_Terminal",
+            "SettingsSection_Bootstrap",
+        )
+        ) {
+            composeTestRule
+                .onNodeWithTag("SettingsLazyColumn")
+                .performScrollToNode(hasTestTag(section))
+            composeTestRule.onNodeWithTag(section).assertIsDisplayed()
+        }
 
         composeTestRule.openSettingsPage("SettingsRow_Appearance")
         scrollToNode("FontSizeSlider")

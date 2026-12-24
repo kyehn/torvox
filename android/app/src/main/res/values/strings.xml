@@ -43,6 +43,7 @@
 
     <!-- Terminal Theme -->
     <string name="theme">Terminal theme</string>
+    <string name="theme_selected">Selected</string>
     <string name="day">Day</string>
     <string name="night">Night</string>
     <string name="follow_system">Follow system</string>
@@ -150,7 +151,7 @@
     <string name="osc133_previous_button">Previous prompt button</string>
     <string name="osc133_next_button">Next prompt button</string>
     <string name="osc133_back_to_bottom_button">Back to bottom button</string>
-    <string name="osc133_navigation_buttons_desc">Shown in the bottom-right corner above the modifier bar while scrolled back, when prompt marks exist.</string>
+    <string name="osc133_navigation_buttons_desc">Shown above the modifier bar in the bottom-right corner while scrolled back; Back to bottom does not require OSC 133 semantic prompts.</string>
     <string name="shell_entries_empty">No startup entry configured; using the default entry</string>
     <string name="shell_entry_name">Name</string>
     <string name="shell_entry_command">Shell startup command</string>
@@ -160,7 +161,7 @@
     <string name="shell_entry_delete">Delete</string>
     <string name="shell_entries">Shell startup entries</string>
     <string name="osc133_section">OSC 133</string>
-    <string name="osc133_dependency_hint">Enable OSC 133 semantic prompts to configure the navigation buttons.</string>
+    <string name="osc133_dependency_hint">Enable OSC 133 semantic prompts to configure the previous/next prompt buttons. Back to bottom works independently.</string>
     <string name="config_files">Config files</string>
     <string name="config_files_desc">Edit terminal configuration files with an external editor. Changes apply after restarting the app.</string>
     <string name="config_termux_properties">termux.properties</string>

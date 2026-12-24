@@ -42,13 +42,20 @@ class SettingsOsc133SectionRobolectricTest {
     }
 
     @Test
-    fun `navigation switches ignore clicks while semantic prompts are disabled`() {
+    fun `previous and next switches ignore clicks while semantic prompts are disabled`() {
         showSection(enabled = false)
         composeRule.onNodeWithTag("Osc133PreviousButtonSwitch").performClick()
         composeRule.onNodeWithTag("Osc133NextButtonSwitch").performClick()
-        composeRule.onNodeWithTag("Osc133BackToBottomButtonSwitch").performClick()
         composeRule.waitForIdle()
         assertEquals(emptyList<String>(), toggles)
+    }
+
+    @Test
+    fun `back to bottom switch stays available while semantic prompts are disabled`() {
+        showSection(enabled = false)
+        composeRule.onNodeWithTag("Osc133BackToBottomButtonSwitch").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf("backToBottom:true"), toggles)
     }
 
     @Test

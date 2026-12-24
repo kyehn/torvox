@@ -1,46 +1,38 @@
-# settings-ui Specification
-
 ## Purpose
 
-设置界面的信息架构与交互契约：按 Material 3 列表-详情模式组织分类页，统一共享构件与无障碍语义。
+设置界面的信息架构与交互契约：全部设置项在单一纵向滚动列表中按分区连续呈现，不设分类导航、侧边导航栏或子页面，并统一复用共享设置构件、遵循 Material 3 交互与无障碍语义。
 
 ## Requirements
 
-### Requirement: 设置界面采用自适应列表-详情结构
+### Requirement: 设置界面采用单页纵向滚动
 
-设置界面 MUST 以总览列表列出 Appearance、Theme、Terminal、Bootstrap 四个分类页，
-并在 System 分区保留日志等级与清除应用数据。总览分类项 MUST 有标题、摘要与前置图标，
-点击后进入对应详情页；详情页 MUST 只展示该分类下的设置项。
-
-#### Scenario: 紧凑屏逐级导航
-
-- **WHEN** 屏幕宽度小于 `EXPANDED_SCREEN_WIDTH_DP` 且用户点击总览中的分类行
-- **THEN** 界面切换到该分类详情页，顶部返回箭头回总览列表，总览列表此时 MUST NOT 高亮任何分类项
-
-#### Scenario: 宽屏双栏并排
-
-- **WHEN** 屏幕宽度不小于 `EXPANDED_SCREEN_WIDTH_DP`
-- **THEN** 左侧总览与右侧当前分类详情并排显示，当前分类行 MUST 带选中语义与高亮底色
-
-#### Scenario: 紧凑屏详情页返回退出设置
-
-- **WHEN** 用户在紧凑屏处于某分类详情页并点击顶部返回箭头
-- **THEN** 先返回设置总览；再次点击返回箭头才退出设置覆盖层并回到终端页
-
-### Requirement: 分类内容归属固定
-
-设置项 MUST 归入下列分类，MUST NOT 混排在同一长页中：
+设置界面 MUST 为单页纵向滚动列表，MUST NOT 分页或设置分类子页面。
+全部分区 MUST 在同一 `LazyColumn` 内依次呈现，MUST NOT 显示侧边导航栏、
+回到底部/顶部按钮，也 MUST NOT 随滚动自动跳转或自动滚动：
 
 - Appearance：字号滑块与字体族选择行。
-- Theme：软件主题、日夜切换、终端主题模式与主题选择、主题预览。
-- Terminal：OSC 133 语义提示、Kitty 远程控制、Shell 启动入口、配置文件编辑。
+- Theme：软件主题、日夜切换、终端主题模式与终端主题选择预览。
+- Terminal：Shell 启动入口、配置文件编辑、OSC 133 语义提示、Kitty 远程控制。
 - Bootstrap：引导 URL 与安装、预设。
 - System：日志等级与清除应用数据（清除项 MUST 位于列表末尾并以错误色标识）。
 
-#### Scenario: 总览不直接展示详情控件
+顶部返回按钮 MUST 直接退出设置覆盖层回到终端页。
 
-- **WHEN** 审查设置总览页
-- **THEN** 总览只展示分类行与 System 分区项，字号滑块、主题选择器等详情控件仅在对应分类页出现
+#### Scenario: 单页直达全部设置
+
+- **WHEN** 用户打开设置界面并纵向滚动
+- **THEN** 依次看到 Appearance、Theme、Terminal、Bootstrap、System 五个分区的全部设置项，
+      不经过任何分类总览或详情页跳转
+
+#### Scenario: 返回按钮直接退出
+
+- **WHEN** 用户在设置任意滚动位置点击顶部返回按钮
+- **THEN** 直接退出设置覆盖层回到终端页
+
+#### Scenario: 无分类导航行或子页
+
+- **WHEN** 审查设置界面
+- **THEN** 不存在分类总览行、侧边导航栏、选中分类态、自动滚动跳转或分类详情页
 
 ### Requirement: 共享设置构件遵循 Material 3 语义
 

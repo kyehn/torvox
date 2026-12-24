@@ -1,6 +1,7 @@
 package terminal.emulator
 
 import android.content.Context
+import androidx.lifecycle.ViewModelStore
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -100,6 +101,17 @@ internal fun createViewModelWithSettings(
         runtime = runtime,
         transientMessages = transientMessages,
     )
+}
+
+/**
+ * 结束测试用 ViewModel 的生命周期，取消其 `viewModelScope` 下的设置读取、字体、
+ * 主题与引导协程。不清理时 IO 协程会活到测试结束之后，把 JNI/模拟对象异常抛进
+ * 后续用例的 `runTest`，表现为与失败原因无关的 `UncaughtExceptionsBeforeTest`。
+ */
+internal fun TerminalViewModel.clearForTest() {
+    val store = ViewModelStore()
+    store.put("terminalViewModel", this)
+    store.clear()
 }
 
 /**

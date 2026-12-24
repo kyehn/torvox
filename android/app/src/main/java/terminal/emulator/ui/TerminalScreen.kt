@@ -513,6 +513,7 @@ fun TerminalScreen(
             // Bridge 会做一次注册表查找，故同样经 rememberUpdatedState 取组合期快照。
             val semanticPromptEnabledState =
                 rememberUpdatedState(viewModel.runtime.bridge()?.osc133SemanticPrompt == true)
+            val backToBottomEnabledState = rememberUpdatedState(settings.osc133BackToBottomButton)
 
             LaunchedEffect(showTextSearch) {
                 if (showTextSearch) {
@@ -538,13 +539,14 @@ fun TerminalScreen(
                 val surface = surfaceRef.value
                 val bridge = viewModel.runtime.bridge()
                 val navigation =
-                    if (surface == null || bridge == null || !bridge.osc133SemanticPrompt) {
+                    if (surface == null || bridge == null) {
                         SemanticPromptNavigationState()
                     } else {
                         semanticPromptNavigationState(
-                            rows = semanticPromptRows,
+                            rows = if (bridge.osc133SemanticPrompt) semanticPromptRows else emptyList(),
                             viewportTop = surface.currentViewportTopGrid(),
                             scrollOffset = surface.getScrollOffset(),
+                            showWithoutMarks = backToBottomEnabledState.value,
                         )
                     }
                 if (semanticNavigation != navigation) semanticNavigation = navigation
@@ -573,6 +575,8 @@ fun TerminalScreen(
                 runtimeState.rows,
                 runtimeState.cols,
                 surfaceRef.value,
+                semanticPromptEnabledState.value,
+                settings.osc133BackToBottomButton,
             ) {
                 val surface = surfaceRef.value
                 val bridge = viewModel.runtime.bridge()
@@ -842,9 +846,9 @@ fun TerminalScreen(
                                                 viewportScrollOffset.intValue = offset
                                             }
                                             viewModel.runtime.setScrollOffset(offset)
-                                            if (semanticPromptEnabledState.value) {
+                                            if (semanticPromptEnabledState.value || backToBottomEnabledState.value) {
                                                 recomputeSemanticNavigation()
-                                                scheduleSemanticPromptRefresh()
+                                                if (semanticPromptEnabledState.value) scheduleSemanticPromptRefresh()
                                             }
                                         }
                                     }
@@ -1148,8 +1152,8 @@ fun TerminalScreen(
                 }
                 SemanticPromptJumpButtons(
                     navigation = semanticNavigation,
-                    showPrevious = settings.osc133PreviousButton,
-                    showNext = settings.osc133NextButton,
+                    showPrevious = settings.osc133SemanticPrompt && settings.osc133PreviousButton,
+                    showNext = settings.osc133SemanticPrompt && settings.osc133NextButton,
                     showBackToBottom = settings.osc133BackToBottomButton,
                     onPrevious = { jumpToSemanticPrompt(previous = true) },
                     onNext = { jumpToSemanticPrompt(previous = false) },

@@ -49,7 +49,8 @@ class SettingsScreenTest : ComposeTerminalLogcatTest() {
 
     @Test
     fun settings_screen_shows_appearance_section() {
-        composeTestRule.onNodeWithText(appString(R.string.appearance)).assertIsDisplayed()
+        // 设置页为单一滚动列表，无分类导航栏；按分区标题 testTag 断言。
+        composeTestRule.onNodeWithTag("SettingsSection_Appearance").assertIsDisplayed()
     }
 
     @Test

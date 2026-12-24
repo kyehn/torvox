@@ -54,6 +54,30 @@ class SemanticPromptJumpButtonsRobolectricTest {
         assertEquals(listOf("previous", "next", "back"), calls)
     }
 
+    @Test
+    fun `无提示标记时只显示回到底部按钮`() {
+        val calls = mutableListOf<String>()
+        composeRule.setContent {
+            MaterialTheme {
+                Box {
+                    SemanticPromptJumpButtons(
+                        navigation = SemanticPromptNavigationState(visible = true, hasMarks = false),
+                        showPrevious = true,
+                        showNext = true,
+                        showBackToBottom = true,
+                        onPrevious = { calls += "previous" },
+                        onNext = { calls += "next" },
+                        onBackToBottom = { calls += "back" },
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("SemanticPromptPrevious").assertDoesNotExist()
+        composeRule.onNodeWithTag("SemanticPromptNext").assertDoesNotExist()
+        composeRule.onNodeWithTag("SemanticPromptBackToBottom").assertIsDisplayed().performClick()
+        assertEquals(listOf("back"), calls)
+    }
+
     /** 节点的 (顶边, 右边)，单位为像素。 */
     private fun horizontalBounds(tag: String): Pair<Float, Float> {
         val node = composeRule.onNodeWithTag(tag).fetchSemanticsNode()

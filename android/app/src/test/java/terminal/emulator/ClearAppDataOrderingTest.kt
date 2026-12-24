@@ -90,26 +90,30 @@ class ClearAppDataOrderingTest {
 
         val clearReported = CompletableDeferred<String>()
         val collector = collectClearReported(this, messages, clearReported)
+        try {
+            // 占住队列消费者，让待写的设置变更停在队列里；清除此刻发起。
+            val gate = CompletableDeferred<Unit>()
+            queue.submit { gate.await() }
+            queue.submit { repository.setThemeName(STALE_THEME) }
+            viewModel.clearAppData()
+            gate.complete(Unit)
 
-        // 占住队列消费者，让待写的设置变更停在队列里；清除此刻发起。
-        val gate = CompletableDeferred<Unit>()
-        queue.submit { gate.await() }
-        queue.submit { repository.setThemeName(STALE_THEME) }
-        viewModel.clearAppData()
-        gate.complete(Unit)
+            // 队列排空：哨兵任务完成即表示其前的任务都已完成。
+            val drained = CompletableDeferred<Unit>()
+            queue.submit { drained.complete(Unit) }
+            withTimeout(10_000) { drained.await() }
+            withTimeout(10_000) { clearReported.await() }
+            collector.cancel()
 
-        // 队列排空：哨兵任务完成即表示其前的任务都已完成。
-        val drained = CompletableDeferred<Unit>()
-        queue.submit { drained.complete(Unit) }
-        withTimeout(10_000) { drained.await() }
-        withTimeout(10_000) { clearReported.await() }
-        collector.cancel()
-
-        assertEquals(
-            "清除前的写入不得在清除之后落盘",
-            TEST_DARK_THEME,
-            repository.settings.first().themeName,
-        )
+            assertEquals(
+                "清除前的写入不得在清除之后落盘",
+                TEST_DARK_THEME,
+                repository.settings.first().themeName,
+            )
+        } finally {
+            collector.cancel()
+            viewModel.clearForTest()
+        }
     }
 
     @Test
@@ -128,23 +132,27 @@ class ClearAppDataOrderingTest {
 
         val clearReported = CompletableDeferred<String>()
         val collector = collectClearReported(this, messages, clearReported)
+        try {
+            // 占住队列消费者，让清除停在队列里（清除尚未执行）。
+            val gate = CompletableDeferred<Unit>()
+            queue.submit { gate.await() }
+            viewModel.clearAppData()
+            // 清除已发起、尚未执行时用户又编辑了 URL。
+            repository.recordBootstrapUrlEdit(EDITED_URL)
+            gate.complete(Unit)
 
-        // 占住队列消费者，让清除停在队列里（清除尚未执行）。
-        val gate = CompletableDeferred<Unit>()
-        queue.submit { gate.await() }
-        viewModel.clearAppData()
-        // 清除已发起、尚未执行时用户又编辑了 URL。
-        repository.recordBootstrapUrlEdit(EDITED_URL)
-        gate.complete(Unit)
+            withTimeout(10_000) { clearReported.await() }
+            collector.cancel()
 
-        withTimeout(10_000) { clearReported.await() }
-        collector.cancel()
-
-        assertEquals(
-            "清除动作之后的 URL 编辑必须落盘",
-            EDITED_URL,
-            withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
-        )
+            assertEquals(
+                "清除动作之后的 URL 编辑必须落盘",
+                EDITED_URL,
+                withTimeout(10_000) { repository.bootstrapUrl.first { it == EDITED_URL } },
+            )
+        } finally {
+            collector.cancel()
+            viewModel.clearForTest()
+        }
     }
 
     @Test
@@ -163,10 +171,15 @@ class ClearAppDataOrderingTest {
             )
         val clearReported = CompletableDeferred<String>()
         val collector = collectClearReported(this, messages, clearReported)
-        viewModel.clearAppData()
-        withTimeout(10_000) { clearReported.await() }
-        collector.cancel()
-        assertTrue("清除设置后未重新下发原生设置", reapplied.get() >= 1)
+        try {
+            viewModel.clearAppData()
+            withTimeout(10_000) { clearReported.await() }
+            collector.cancel()
+            assertTrue("清除设置后未重新下发原生设置", reapplied.get() >= 1)
+        } finally {
+            collector.cancel()
+            viewModel.clearForTest()
+        }
     }
 
     /**

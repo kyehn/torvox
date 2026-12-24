@@ -50,7 +50,6 @@ internal fun Osc133SemanticPromptSection(
             title = stringResource(R.string.osc133_back_to_bottom_button),
             checked = backToBottomButton,
             onCheckedChange = onBackToBottomButtonChange,
-            enabled = enabled,
             modifier = Modifier.testTag("Osc133BackToBottomButtonSwitch"),
         )
         Text(

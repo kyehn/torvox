@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import terminal.emulator.R
@@ -173,13 +178,14 @@ private fun ThemeSelector(
 }
 
 @Composable
-private fun ThemePreview(
+internal fun ThemePreview(
     theme: TerminalTheme,
     isSelected: Boolean,
     onClick: () -> Unit,
     isSmallScreen: Boolean = false,
 ) {
     val previewWidth = if (isSmallScreen) 72.dp else 88.dp
+    val previewHeight = if (isSmallScreen) 24.dp else 28.dp
     val dotSize = if (isSmallScreen) 6.dp else 8.dp
     val padding = if (isSmallScreen) 4.dp else 6.dp
     val previewShape = RoundedCornerShape(8.dp)
@@ -197,6 +203,7 @@ private fun ThemePreview(
             modifier =
             Modifier
                 .fillMaxWidth()
+                .height(previewHeight)
                 .clip(previewShape)
                 .background(previewBackground)
                 .border(
@@ -208,11 +215,43 @@ private fun ThemePreview(
                         MaterialTheme.colorScheme.outlineVariant
                     },
                     shape = previewShape,
-                ).padding(padding),
+                )
+                .testTag("theme_preview_frame_${theme.name}"),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.padding(padding),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 theme.ansi.take(8).forEach { color ->
                     Box(modifier = Modifier.size(dotSize).clip(RoundedCornerShape(2.dp)).background(Color(color)))
+                }
+            }
+            if (isSelected) {
+                // 选中指示必须一眼可辨：仅边框变色在深色预览底上不够明显，
+                // 内部叠加遮罩并加对勾徽标，由语义给出选中描述。
+                Box(
+                    modifier =
+                    Modifier
+                        .matchParentSize()
+                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)),
+                )
+                Box(
+                    modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(2.dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary)
+                        .testTag("theme_preview_check_${theme.name}"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = stringResource(R.string.theme_selected),
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(12.dp),
+                    )
                 }
             }
         }
@@ -227,6 +266,8 @@ private fun ThemePreview(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

@@ -112,8 +112,7 @@ class ModifierBarTest : ComposeTerminalLogcatTest() {
 
     @Test
     fun modifier_bar_scroll_toggle() {
-        // SCROLL toggles the auto-scroll-reset lock; the armed state is
-        // exposed via the `selected` semantics on the key button.
+        // SCROLL 记录锁定状态，经由键帽的 `selected` 语义暴露。
         composeTestRule.onNodeWithTag("Key_SCROLL").assertIsNotSelected()
         composeTestRule.onNodeWithTag("Key_SCROLL").performClick()
         composeTestRule.onNodeWithTag("Key_SCROLL").assertIsSelected()

@@ -55,9 +55,6 @@ import java.util.Locale
 /** 设置界面进入紧凑模式的屏幕宽度阈值。 */
 val SMALL_SCREEN_WIDTH_DP = 400.dp
 
-/** 展开式双栏布局（列表-详情）的屏幕宽度阈值。 */
-val EXPANDED_SCREEN_WIDTH_DP = 840.dp
-
 /** 便捷方法：当前屏幕是否偏窄（紧凑布局）。 */
 @Composable
 @ReadOnlyComposable
@@ -68,18 +65,6 @@ fun rememberIsSmallScreen(): Boolean {
                 .toDp()
         }
     return screenWidthDp < SMALL_SCREEN_WIDTH_DP
-}
-
-/** 当前屏幕是否宽到足以并排显示设置总览与详情（Material 3 列表-详情布局）。 */
-@Composable
-@ReadOnlyComposable
-fun rememberIsExpandedScreen(): Boolean {
-    val screenWidthDp =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp()
-        }
-    return screenWidthDp >= EXPANDED_SCREEN_WIDTH_DP
 }
 
 /** 设置分区标题。 */

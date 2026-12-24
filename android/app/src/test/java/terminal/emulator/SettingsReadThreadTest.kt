@@ -74,16 +74,20 @@ class SettingsReadThreadTest {
 
         // 订阅设置快照：快照流的上游也要真的读一次，读的线程同样是断言对象。
         // 初值的主题名为空，故这条等待会等到上游那一份快照到达。
-        withTimeout(READ_TIMEOUT_MILLIS) {
-            viewModel.settings.first { it.themeName.isNotEmpty() }
-        }
+        try {
+            withTimeout(READ_TIMEOUT_MILLIS) {
+                viewModel.settings.first { it.themeName.isNotEmpty() }
+            }
 
-        val mainThread = Looper.getMainLooper().thread
-        val mainThreadReads = dataStore.readThreads.filter { it === mainThread }
-        assertTrue(
-            "设置读取不得由主线程发起，实际有 ${mainThreadReads.size} 次读发生在主线程",
-            mainThreadReads.isEmpty(),
-        )
+            val mainThread = Looper.getMainLooper().thread
+            val mainThreadReads = dataStore.readThreads.filter { it === mainThread }
+            assertTrue(
+                "设置读取不得由主线程发起，实际有 ${mainThreadReads.size} 次读发生在主线程",
+                mainThreadReads.isEmpty(),
+            )
+        } finally {
+            viewModel.clearForTest()
+        }
     }
 
     /**

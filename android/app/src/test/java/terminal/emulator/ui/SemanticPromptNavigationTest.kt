@@ -41,4 +41,27 @@ class SemanticPromptNavigationTest {
         assertEquals(0, previousSemanticPromptRow(listOf(0, 4, 8), viewportTop = 4))
         assertEquals(8, nextSemanticPromptRow(listOf(0, 4, 8), viewportTop = 4))
     }
+
+    @Test
+    fun `无标记时仅回到底部可独立显示`() {
+        val onlyBack =
+            semanticPromptNavigationState(
+                emptyList(),
+                viewportTop = 0,
+                scrollOffset = 5,
+                showWithoutMarks = true,
+            )
+        assertTrue(onlyBack.visible)
+        assertFalse(onlyBack.hasMarks)
+        assertFalse(onlyBack.canNavigateBackward)
+        assertFalse(onlyBack.canNavigateForward)
+        assertFalse(
+            semanticPromptNavigationState(
+                emptyList(),
+                viewportTop = 0,
+                scrollOffset = 0,
+                showWithoutMarks = true,
+            ).visible,
+        )
+    }
 }

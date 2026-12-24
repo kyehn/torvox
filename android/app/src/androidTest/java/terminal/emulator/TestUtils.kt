@@ -455,7 +455,7 @@ fun AndroidComposeTestRule<*, *>.sessionIndex(sessionId: Long): Int {
  */
 fun AndroidComposeTestRule<*, *>.closeSettingsOverlay() {
     if (!probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() }) return
-    // 紧凑详情页的返回箭头先回设置总览，再点一次才退出设置；宽屏双栏一次即退出。
+    // 设置已取消详情子页：返回按钮一次即退出设置；循环兼容残留旧状态。
     repeat(4) {
         if (!probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() }) {
             return
@@ -473,26 +473,22 @@ fun AndroidComposeTestRule<*, *>.closeSettingsOverlay() {
 }
 
 /**
- * 打开设置总览中的某个分类页（如 `SettingsRow_Theme`）。
+ * 滚动到设置单页中的某个分区（历史测试沿用 `SettingsRow_*` 名称）。
  *
- * 宽屏双栏下总览始终在场，直接点击分类行；紧凑屏若已停在其他详情页，先点顶部
- * 返回箭头回总览，再点击分类行。分类行未出现在语义树时（被滚出视口）会先滚到它。
+ * 设置已取消总览/详情分页：所有分区在同一 `SettingsLazyColumn` 内纵向排列，
+ * 这里按分区锚点滚动到对应位置。
  */
 fun AndroidComposeTestRule<*, *>.openSettingsPage(rowTag: String) {
-    if (probeAssertion { onNodeWithTag(rowTag, useUnmergedTree = true).assertExists() }.not()) {
-        if (probeAssertion { onNodeWithTag("SettingsBackButton", useUnmergedTree = true).assertExists() }) {
-            onNodeWithTag("SettingsBackButton").performClick()
-            waitForIdle()
+    val sectionTag =
+        when (rowTag) {
+            "SettingsRow_Appearance" -> "SettingsSection_Appearance"
+            "SettingsRow_Theme" -> "SettingsSection_Theme"
+            "SettingsRow_Terminal" -> "SettingsSection_Terminal"
+            "SettingsRow_Bootstrap" -> "SettingsSection_Bootstrap"
+            "SettingsRow_System" -> "SettingsSection_System"
+            else -> rowTag
         }
-    }
-    val listTag =
-        if (probeAssertion { onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true).assertExists() }) {
-            "SettingsLazyColumn"
-        } else {
-            "SettingsNavList"
-        }
-    onNodeWithTag(listTag, useUnmergedTree = true).performScrollToNode(hasTestTag(rowTag))
-    onNodeWithTag(rowTag, useUnmergedTree = true).performClick()
+    onNodeWithTag("SettingsLazyColumn", useUnmergedTree = true).performScrollToNode(hasTestTag(sectionTag))
     waitForIdle()
 }
 

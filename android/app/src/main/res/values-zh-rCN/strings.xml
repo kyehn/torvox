@@ -43,6 +43,7 @@
 
     <!-- Terminal Theme -->
     <string name="theme">终端主题</string>
+    <string name="theme_selected">已选择</string>
     <string name="day">日间</string>
     <string name="night">夜间</string>
     <string name="follow_system">跟随系统</string>
@@ -146,7 +147,7 @@
     <string name="osc133_previous_button">上一条提示按钮</string>
     <string name="osc133_next_button">下一条提示按钮</string>
     <string name="osc133_back_to_bottom_button">回到底部按钮</string>
-    <string name="osc133_navigation_buttons_desc">存在提示标记且上滑浏览时，在终端右下角修饰键栏上方显示。</string>
+    <string name="osc133_navigation_buttons_desc">存在提示标记且上滑浏览时在终端右下角修饰键栏上方显示；回到底部不依赖 OSC 133 语义提示。</string>
     <string name="shell_entries_empty">未配置启动入口，使用默认入口</string>
     <string name="shell_entry_name">名称</string>
     <string name="shell_entry_command">Shell 启动入口命令行</string>
@@ -160,7 +161,7 @@
     <string name="session_progress_paused">任务已暂停</string>
     <string name="shell_entries">Shell 启动入口</string>
     <string name="osc133_section">OSC 133</string>
-    <string name="osc133_dependency_hint">开启 OSC 133 语义提示后可配置跳转按钮。</string>
+    <string name="osc133_dependency_hint">开启 OSC 133 语义提示后可配置上一条/下一条提示按钮，回到底部可独立使用。</string>
     <string name="config_files">配置文件</string>
     <string name="config_files_desc">使用外部编辑器修改终端配置文件。重启应用后生效。</string>
     <string name="config_termux_properties">termux.properties</string>

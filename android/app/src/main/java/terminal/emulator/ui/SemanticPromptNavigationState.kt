@@ -21,6 +21,8 @@ internal data class SemanticPromptNavigationState(
     val visible: Boolean = false,
     val canNavigateBackward: Boolean = false,
     val canNavigateForward: Boolean = false,
+    /** 是否存在提示标记；仅启用「回到底部」且上滑时可为 false。 */
+    val hasMarks: Boolean = true,
 )
 
 /** 视口顶行之前最近的提示行（上一条）。 */
@@ -29,17 +31,22 @@ internal fun previousSemanticPromptRow(rows: List<Int>, viewportTop: Int): Int? 
 /** 视口顶行之后最近的提示行（下一条）。 */
 internal fun nextSemanticPromptRow(rows: List<Int>, viewportTop: Int): Int? = rows.firstOrNull { it > viewportTop }
 
-/** 「有标记且有上滑动作」：仅当视口离开底边且存在提示标记时显示跳转按钮。 */
+/** 「有上滑动作且有提示标记或启用回到底部」时显示跳转按钮。 */
 internal fun semanticPromptNavigationState(
     rows: List<Int>,
     viewportTop: Int,
     scrollOffset: Int,
+    showWithoutMarks: Boolean = false,
 ): SemanticPromptNavigationState {
-    if (scrollOffset <= 0 || rows.isEmpty()) return SemanticPromptNavigationState()
+    val hasMarks = rows.isNotEmpty()
+    if (scrollOffset <= 0 || (!hasMarks && !showWithoutMarks)) {
+        return SemanticPromptNavigationState(hasMarks = hasMarks)
+    }
     return SemanticPromptNavigationState(
         visible = true,
         canNavigateBackward = previousSemanticPromptRow(rows, viewportTop) != null,
         canNavigateForward = nextSemanticPromptRow(rows, viewportTop) != null,
+        hasMarks = hasMarks,
     )
 }
 
@@ -56,7 +63,7 @@ internal fun SemanticPromptJumpButtons(
 ) {
     if (!navigation.visible || !(showPrevious || showNext || showBackToBottom)) return
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (showPrevious) {
+        if (showPrevious && navigation.hasMarks) {
             FilledTonalIconButton(
                 onClick = onPrevious,
                 enabled = navigation.canNavigateBackward,
@@ -68,7 +75,7 @@ internal fun SemanticPromptJumpButtons(
                 )
             }
         }
-        if (showNext) {
+        if (showNext && navigation.hasMarks) {
             FilledTonalIconButton(
                 onClick = onNext,
                 enabled = navigation.canNavigateForward,
