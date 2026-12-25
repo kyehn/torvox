@@ -7,6 +7,11 @@
 //!
 //! 用例用假 `zig` 按指定方式退出，统计包装脚本实际调用了几次，并核对退出码
 //! 与 stderr 上的重试记录。
+//!
+//! 「被信号杀死」用退出码 128+N 模拟：包装脚本只能从 `$?` 区分二者，直接以
+//! 128+N 退出与真实信号死亡在包装脚本看来完全等价。真发信号并不可靠——dash 无法
+//! 复位继承自父进程的 SIG_IGN（POSIX 明确禁止 shell 复位），父进程忽略 SIGHUP 时
+//! `kill -1 $$` 是无操作，脚本会继续执行到 `exit 0`，测试会伪失败。
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -18,7 +23,7 @@ fn wrapper_path() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tools/zig-build")
 }
 
-/// 假 `zig` 的行为：由环境变量给出退出码与自杀信号。
+/// 假 `zig` 的行为：由环境变量给出退出码与「假装被信号杀死」的信号号。
 struct FakeZig {
     /// 放假 `zig` 的 `bin` 目录。
     bin_dir: PathBuf,
@@ -26,14 +31,14 @@ struct FakeZig {
     counter: PathBuf,
 }
 
-/// 写出假 `zig`：`FAKE_ZIG_SIGNAL` 非空时按该信号自杀，否则按
-/// `FAKE_ZIG_EXIT` 退出。核心转储关闭，避免在 CI 里留下 core 文件。
+/// 写出假 `zig`：`FAKE_ZIG_SIGNAL` 非空时以 `128 + 信号号` 退出（模拟被信号杀死），
+/// 否则按 `FAKE_ZIG_EXIT` 退出。
 fn install_fake_zig(directory: &TempDir) -> FakeZig {
     let bin_dir = directory.path().join("bin");
     std::fs::create_dir_all(&bin_dir).unwrap();
     let counter = directory.path().join("calls");
-    let script = "#!/bin/sh\nulimit -c 0\necho x >> \"$FAKE_ZIG_COUNTER\"\n\
-                  if [ -n \"$FAKE_ZIG_SIGNAL\" ]; then\n  kill -\"$FAKE_ZIG_SIGNAL\" $$\n  sleep 5\nfi\n\
+    let script = "#!/bin/sh\necho x >> \"$FAKE_ZIG_COUNTER\"\n\
+                  if [ -n \"$FAKE_ZIG_SIGNAL\" ]; then\n  exit $((128 + FAKE_ZIG_SIGNAL))\nfi\n\
                   exit \"$FAKE_ZIG_EXIT\"\n"
         .to_string();
     let zig_path = bin_dir.join("zig");
