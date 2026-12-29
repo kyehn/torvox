@@ -245,6 +245,23 @@ impl KittyGraphicsInstance {
             attributes: &Self::ATTRIBS,
         }
     }
+
+    /// 分层边界 `(under_text, deep_under_text)`：上游放置列表已按层升序，负层实例恰是前缀。
+    /// `under_text` 为 `layer < 0` 的实例数（画在文字之下）；`deep_under_text` 为
+    /// `layer < INT32_MIN/2` 的实例数（更画在单元底色之下，其余负层夹在底色与文字之间）。
+    /// 生产帧与回读脚手架共用，绘制顺序（负层先于文字）只此一份。
+    #[must_use]
+    pub fn layer_boundaries(instances: &[Self]) -> (u32, u32) {
+        let under_text = instances
+            .iter()
+            .take_while(|instance| instance.layer < 0.0)
+            .count() as u32;
+        let deep_under_text = instances
+            .iter()
+            .take_while(|instance| instance.layer < (i32::MIN / 2) as f32)
+            .count() as u32;
+        (under_text, deep_under_text)
+    }
 }
 
 #[cfg(test)]

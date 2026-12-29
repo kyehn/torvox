@@ -123,14 +123,8 @@ impl Renderer {
                 ..Default::default()
             });
             // 与生产帧同序：深负层在底色之下，普通负层夹在底色与文字之间，其余后于文字。
-            let under_text = kgp_instances
-                .iter()
-                .take_while(|instance| instance.layer < 0.0)
-                .count() as u32;
-            let deep_under_text = kgp_instances
-                .iter()
-                .take_while(|instance| instance.layer < (i32::MIN / 2) as f32)
-                .count() as u32;
+            let (under_text, deep_under_text) =
+                crate::render::KittyGraphicsInstance::layer_boundaries(kgp_instances);
             let over_text = under_text..kgp_instances.len() as u32;
             let kgp_draw = match (&self.kgp_pipeline, &self.kgp_bind_group) {
                 (Some(pipeline), Some(bind_group)) => Some((pipeline, bind_group)),

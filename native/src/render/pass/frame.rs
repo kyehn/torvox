@@ -291,14 +291,8 @@ impl Renderer {
         // kitty 图像按 z-index 分层：上游放置列表已按层升序，故负层实例恰是前缀。
         // 负层画在文字之下；其中 z < INT32_MIN/2 的更画在单元底色之下（上游文档：
         // 更低的负层才落到非默认底色之下），其余负层夹在底色与文字之间。
-        let under_text = kgp_instances
-            .iter()
-            .take_while(|instance| instance.layer < 0.0)
-            .count() as u32;
-        let deep_under_text = kgp_instances
-            .iter()
-            .take_while(|instance| instance.layer < (i32::MIN / 2) as f32)
-            .count() as u32;
+        let (under_text, deep_under_text) =
+            crate::render::KittyGraphicsInstance::layer_boundaries(kgp_instances);
         // 滚动一致性（scroll-residual）：viewport_scroll_px 只平移当帧新
         // 绘几何，累加器的旧像素不会移动；脏带部分路径以 Load 叠在新内容
         // 上，旧偏移位置与屏幕边缘条带残留旧像素（用户主诉滚动底部残留/
