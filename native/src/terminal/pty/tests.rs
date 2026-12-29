@@ -510,42 +510,12 @@ fn build_env_appends_extra_vars() {
     );
 }
 
-#[test]
-fn reserved_extra_env_is_rejected_before_spawn() {
-    // PREFIX/TMPDIR 只在有引导前缀时进入环境，故带上 prefix 一并覆盖。
-    let base = ShellEnv {
-        prefix: Some("/data/data/com.termux/files/usr".to_string()),
-        ..Default::default()
-    };
-    for key in [
-        "HOME",
-        "PATH",
-        "PREFIX",
-        "TMPDIR",
-        "KITTY_WINDOW_ID",
-        "KITTY_LISTEN_ON",
-        "LD_PRELOAD",
-        "PWD",
-        "ENV",
-        "PROMPT_COMMAND",
-        "BASH_ENV",
-        "ZDOTDIR",
-        "INPUTRC",
-        "PS0",
-        "PS1",
-        "PS2",
-        "PS3",
-        "PS4",
-        "SHELLOPTS",
-        "BASHOPTS",
-        "IFS",
-        "TMOUT",
-        "BASH_XTRACEFD",
-        "ANDROID_ROOT",
-        "EXTERNAL_STORAGE",
-        "BOOTCLASSPATH",
-        "TERMUX_VERSION",
-    ] {
+/// 断言每个键都被作为保留环境变量拒绝。
+///
+/// 有引导前缀与无引导前缀（failsafe）两个用例共用：判据恒为
+/// `ReservedEnvVar(name)` 且 `name` 等于键。
+fn assert_reserved_extra_env_rejected(base: &ShellEnv, keys: &[&str]) {
+    for &key in keys {
         let env = ShellEnv {
             extra_env: vec![(key.to_string(), "x".to_string())],
             ..base.clone()
@@ -556,6 +526,47 @@ fn reserved_extra_env_is_rejected_before_spawn() {
             "{key} 必须被拒绝: {rejected:?}"
         );
     }
+}
+
+#[test]
+fn reserved_extra_env_is_rejected_before_spawn() {
+    // PREFIX/TMPDIR 只在有引导前缀时进入环境，故带上 prefix 一并覆盖。
+    let base = ShellEnv {
+        prefix: Some("/data/data/com.termux/files/usr".to_string()),
+        ..Default::default()
+    };
+    assert_reserved_extra_env_rejected(
+        &base,
+        &[
+            "HOME",
+            "PATH",
+            "PREFIX",
+            "TMPDIR",
+            "KITTY_WINDOW_ID",
+            "KITTY_LISTEN_ON",
+            "LD_PRELOAD",
+            "PWD",
+            "ENV",
+            "PROMPT_COMMAND",
+            "BASH_ENV",
+            "ZDOTDIR",
+            "INPUTRC",
+            "PS0",
+            "PS1",
+            "PS2",
+            "PS3",
+            "PS4",
+            "SHELLOPTS",
+            "BASHOPTS",
+            "IFS",
+            "TMOUT",
+            "BASH_XTRACEFD",
+            "ANDROID_ROOT",
+            "EXTERNAL_STORAGE",
+            "BOOTCLASSPATH",
+            "TERMUX_VERSION",
+        ],
+    );
     let allowed = ShellEnv {
         extra_env: vec![("REMOTE_VAR".to_string(), "42".to_string())],
         ..Default::default()
@@ -570,26 +581,18 @@ fn reserved_extra_env_is_rejected_before_spawn() {
 fn reserved_extra_env_is_rejected_even_when_builtin_is_absent() {
     // failsafe（无 prefix）且宿主没有 PATH 时，条件产出的键仍须拒绝；
     // 否则 extra_env 可注入 PREFIX/TMPDIR/PATH 等，与后续会话认知分裂。
-    let base = ShellEnv::default();
-    for key in [
-        "PREFIX",
-        "TMPDIR",
-        "PATH",
-        "TERM",
-        "LANG",
-        "COLORTERM",
-        "HOME",
-    ] {
-        let env = ShellEnv {
-            extra_env: vec![(key.to_string(), "x".to_string())],
-            ..base.clone()
-        };
-        let rejected = super::env::validate_extra_env(&env);
-        assert!(
-            matches!(&rejected, Err(crate::terminal::pty::PtyError::ReservedEnvVar(name)) if name == key),
-            "无条件保留键 {key} 必须被拒绝: {rejected:?}"
-        );
-    }
+    assert_reserved_extra_env_rejected(
+        &ShellEnv::default(),
+        &[
+            "PREFIX",
+            "TMPDIR",
+            "PATH",
+            "TERM",
+            "LANG",
+            "COLORTERM",
+            "HOME",
+        ],
+    );
 }
 
 #[test]
