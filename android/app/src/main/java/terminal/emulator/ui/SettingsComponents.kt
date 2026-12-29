@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
@@ -27,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -67,15 +70,36 @@ fun rememberIsSmallScreen(): Boolean {
     return screenWidthDp < SMALL_SCREEN_WIDTH_DP
 }
 
-/** 设置分区标题。 */
+/** 设置分区标题；卡片内分组用 [subheading] 以更紧凑的留白区分层级。 */
 @Composable
-internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier) {
+internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier, subheading: Boolean = false) {
     Text(
         text = title,
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+        fontWeight = FontWeight.SemiBold,
+        color = if (subheading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
+        modifier =
+        modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (subheading) 12.dp else 16.dp,
+                bottom = if (subheading) 4.dp else 6.dp,
+            ),
     )
+}
+
+/** 设置分组卡片：M3 Expressive 大圆角容器，把同一分区的行聚成可扫读的整体。 */
+@Composable
+internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
+    Surface(
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Column(content = content)
+    }
 }
 
 /**
@@ -110,11 +134,17 @@ fun SettingsSliderRow(
                 modifier = Modifier.weight(1f, fill = false),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = valueFormatter(value),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
-            )
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            ) {
+                Text(
+                    text = valueFormatter(value),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            }
         }
         // 新版 Material3 的滑块以状态承载刻度与区间：外部值（拖动结果、设置改写）
         // 必须写回状态，否则拇指停在旧值。区间或步数变化时重建状态——状态只在首次
@@ -208,6 +238,7 @@ internal fun SettingsNavigationRow(
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         colors =
@@ -243,7 +274,7 @@ internal fun SettingsSingleChoiceDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            LazyColumn(modifier = Modifier.testTag(testTag).heightIn(max = 480.dp)) {
+            LazyColumn(modifier = Modifier.testTag(testTag).heightIn(max = 360.dp)) {
                 if (!description.isNullOrEmpty()) {
                     item {
                         Text(
@@ -260,6 +291,7 @@ internal fun SettingsSingleChoiceDialog(
                         modifier =
                         Modifier
                             .fillMaxWidth()
+                            .heightIn(min = 48.dp)
                             .then(
                                 if (optionTestTagPrefix != null) {
                                     Modifier.testTag("$optionTestTagPrefix$key")
@@ -284,9 +316,6 @@ internal fun SettingsSingleChoiceDialog(
     )
 }
 
-/** 字体缺 CJK 回退时的警示橙，与 [CjkFallbackMissingWarning] 配套。 */
-internal val WARNING_ORANGE = Color(0xFFFF9800)
-
 /**
  * 字体缺 CJK 回退的警告行。「无任何 CJK 回退」与「有回退但不覆盖当前字体」共用同一句提示。
  *
@@ -301,7 +330,7 @@ internal fun CjkFallbackMissingWarning() {
         Text(
             text = stringResource(R.string.cjk_fallback_missing_warning),
             style = MaterialTheme.typography.bodySmall,
-            color = WARNING_ORANGE,
+            color = MaterialTheme.colorScheme.error,
         )
     }
 }
@@ -334,7 +363,7 @@ internal fun CjkFallbackStatusLine(fontInfo: FontInfo) {
     Text(
         text = statusLine,
         style = MaterialTheme.typography.bodySmall,
-        color = if (missing) WARNING_ORANGE else MaterialTheme.colorScheme.onSurfaceVariant,
+        color = if (missing) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.testTag("CjkFallbackStatusLine"),
     )
     if (missing) {

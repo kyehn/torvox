@@ -1195,7 +1195,7 @@ internal fun DrawerSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surface,
+        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         // 顶边已由下面的 padding 让开，内容只需处理横向与底部（导航栏）内边距。
         windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         modifier = modifier.padding(top = statusBarTop).testTag("DrawerSheet"),

@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -61,6 +60,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -92,10 +92,10 @@ fun SessionDrawer(
     modifier: Modifier = Modifier,
 ) {
     var shellMenuExpanded by remember { mutableStateOf(false) }
-    val backgroundColor = MaterialTheme.colorScheme.surfaceVariant
+    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
-    val surface = MaterialTheme.colorScheme.surface
+    val surface = MaterialTheme.colorScheme.surfaceContainerHighest
 
     Column(
         modifier =
@@ -120,17 +120,17 @@ fun SessionDrawer(
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         Text(
             text = stringResource(R.string.sessions),
-            color = textColor.copy(alpha = 0.7f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
@@ -197,7 +197,7 @@ fun SessionDrawer(
             textColor = textColor,
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -224,7 +224,8 @@ private fun AddSessionButton(
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .height(IntrinsicSize.Min)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MaterialTheme.shapes.large)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .testTag("AddSessionButton"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -232,8 +233,9 @@ private fun AddSessionButton(
             modifier =
             Modifier
                 .weight(1f)
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onClick)
-                .padding(vertical = 6.dp)
+                .padding(horizontal = 8.dp)
                 .testTag("AddSessionMainButton"),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
@@ -247,8 +249,8 @@ private fun AddSessionButton(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.new_session),
+                style = MaterialTheme.typography.labelLarge,
                 color = textColor,
-                fontSize = 13.sp,
             )
         }
         // 没有可选的启动入口时不画分割线与拓展按钮：按钮点开是空菜单，等于死按钮。
@@ -387,7 +389,7 @@ private fun SessionItem(
 ) {
     val itemBackgroundColor = if (isActive) surface else Color.Transparent
     val closeDescription = stringResource(R.string.cd_close_session)
-    val labelColor = if (isActive) MaterialTheme.colorScheme.onSurface else textColor.copy(alpha = 0.8f)
+    val labelColor = if (isActive) MaterialTheme.colorScheme.onSurface else textColor
 
     Row(
         modifier =
@@ -395,7 +397,7 @@ private fun SessionItem(
             .testTag("SessionItem")
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(MaterialTheme.shapes.large)
             .background(itemBackgroundColor)
             .heightIn(min = minHeight)
             .selectable(selected = isActive, role = Role.Button, onClick = onClick)
@@ -427,7 +429,7 @@ private fun SessionItem(
         Icon(
             imageVector = Icons.Default.Close,
             contentDescription = null,
-            tint = textColor.copy(alpha = 0.6f),
+            tint = textColor,
             // 视觉 18dp，可点区域 48dp：低于 Material 最小触摸目标时，手指很难点中。
             // 描述挂在可点节点上（而不是内层图标），读屏与测试按描述找到的就是能点的那一个。
             modifier =
@@ -514,26 +516,28 @@ private fun DrawerActionButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
         modifier =
         modifier
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.large)
             .clickable(onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .padding(horizontal = 2.dp, vertical = 4.dp)
             .testTag(testTag),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = textColor.copy(alpha = 0.8f),
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            color = textColor.copy(alpha = 0.7f),
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.labelSmall,
+            color = textColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
         )
     }
 }

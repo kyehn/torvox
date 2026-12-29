@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -150,7 +151,7 @@ private fun SearchNavButton(
     IconButton(
         onClick = onClick,
         enabled = resultCount > 0,
-        modifier = Modifier.size(32.dp).testTag(testTag),
+        modifier = Modifier.size(40.dp).testTag(testTag),
     ) {
         Icon(
             imageVector = imageVector,
@@ -184,7 +185,7 @@ private fun SearchTextField(
         placeholder = {
             Text(
                 text = stringResource(R.string.search_placeholder),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 14.sp,
             )
         },
@@ -195,10 +196,13 @@ private fun SearchTextField(
         KeyboardActions(
             onNext = { onNext() },
         ),
+        shape = MaterialTheme.shapes.extraLarge,
         colors =
         OutlinedTextFieldDefaults.colors(
             focusedBorderColor = MaterialTheme.colorScheme.primary,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+            unfocusedBorderColor = Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             cursorColor = MaterialTheme.colorScheme.primary,
         ),
     )
@@ -211,7 +215,7 @@ private fun SearchCloseButton(onClose: () -> Unit, keyboardController: SoftwareK
             keyboardController?.hide()
             onClose()
         },
-        modifier = Modifier.size(32.dp).testTag("SearchClose"),
+        modifier = Modifier.size(40.dp).testTag("SearchClose"),
     ) {
         Icon(
             imageVector = Icons.Default.Close,

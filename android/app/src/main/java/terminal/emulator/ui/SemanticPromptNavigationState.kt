@@ -67,7 +67,7 @@ internal fun SemanticPromptJumpButtons(
             FilledTonalIconButton(
                 onClick = onPrevious,
                 enabled = navigation.canNavigateBackward,
-                modifier = Modifier.size(44.dp).testTag("SemanticPromptPrevious"),
+                modifier = Modifier.size(48.dp).testTag("SemanticPromptPrevious"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowUp,
@@ -79,7 +79,7 @@ internal fun SemanticPromptJumpButtons(
             FilledTonalIconButton(
                 onClick = onNext,
                 enabled = navigation.canNavigateForward,
-                modifier = Modifier.size(44.dp).testTag("SemanticPromptNext"),
+                modifier = Modifier.size(48.dp).testTag("SemanticPromptNext"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.KeyboardArrowDown,
@@ -90,7 +90,7 @@ internal fun SemanticPromptJumpButtons(
         if (showBackToBottom) {
             FilledTonalIconButton(
                 onClick = onBackToBottom,
-                modifier = Modifier.size(44.dp).testTag("SemanticPromptBackToBottom"),
+                modifier = Modifier.size(48.dp).testTag("SemanticPromptBackToBottom"),
             ) {
                 Icon(
                     imageVector = Icons.Filled.VerticalAlignBottom,

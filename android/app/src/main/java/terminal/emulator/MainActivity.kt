@@ -19,7 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -621,7 +621,7 @@ private fun TerminalNavHost(openSettingsRequests: Int = 0, viewModel: TerminalVi
     val colorScheme = resolveMaterialColorScheme(appThemeMode, isDarkTheme)
 
     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-        MaterialTheme(colorScheme = colorScheme) {
+        MaterialExpressiveTheme(colorScheme = colorScheme) {
             TerminalScreen(
                 onSettings = { showSettings = true },
                 isOverlayVisible = showSettings,

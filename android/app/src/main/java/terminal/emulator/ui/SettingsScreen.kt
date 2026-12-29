@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +35,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,7 +47,7 @@ import terminal.emulator.installer.BootstrapProgress
 /** 设置单页：全部设置项在同一纵向列表内按类别分组呈现，不分子页。 */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: TerminalViewModel = hiltViewModel()) {
-    val backgroundColor = MaterialTheme.colorScheme.surface
+    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest
 
     // 单一订阅：SettingsRepository 只暴露一条设置 flow，在列表外订阅一次向下传递，
     // 避免每个 item 各自 collect 造成多条并行管线。
@@ -101,116 +101,132 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.appearance),
-                            Modifier.testTag("SettingsSection_Appearance"),
+                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Appearance"),
                         )
                     }
                     item {
-                        AppearanceSectionContent(
-                            fontSize = settings.fontSize,
-                            spToPxScale = viewModel.runtime.spToPxScale,
-                            screenWidthDp = viewModel.runtime.screenWidthDp,
-                            fontFamily = settings.fontFamily,
-                            availableFonts = availableFonts,
-                            defaultFontName = defaultFontName,
-                            fontInfo = fontInfo,
-                            onFontSizePreview = { viewModel.setFontSizeInPlacePreview(it) },
-                            onFontSizeCommitted = { viewModel.setFontSize(it) },
-                            onFontFamilySelected = { viewModel.setFontFamily(it) },
-                            onFontsVisible = { viewModel.refreshFontList() },
-                        )
+                        SettingsSectionCard {
+                            AppearanceSectionContent(
+                                fontSize = settings.fontSize,
+                                spToPxScale = viewModel.runtime.spToPxScale,
+                                screenWidthDp = viewModel.runtime.screenWidthDp,
+                                fontFamily = settings.fontFamily,
+                                availableFonts = availableFonts,
+                                defaultFontName = defaultFontName,
+                                fontInfo = fontInfo,
+                                onFontSizePreview = { viewModel.setFontSizeInPlacePreview(it) },
+                                onFontSizeCommitted = { viewModel.setFontSize(it) },
+                                onFontFamilySelected = { viewModel.setFontFamily(it) },
+                                onFontsVisible = { viewModel.refreshFontList() },
+                            )
+                        }
                     }
-                    item { SettingsDivider() }
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.theme_settings),
-                            Modifier.testTag("SettingsSection_Theme"),
+                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Theme"),
                         )
                     }
                     item {
-                        AppThemeSection(
-                            appThemeMode = settings.appThemeMode,
-                            onAppThemeModeSelected = { viewModel.setAppThemeMode(it) },
-                        )
+                        SettingsSectionCard {
+                            AppThemeSection(
+                                appThemeMode = settings.appThemeMode,
+                                onAppThemeModeSelected = { viewModel.setAppThemeMode(it) },
+                            )
+                        }
                     }
                     item {
-                        TerminalThemeSection(
-                            themeMode = settings.themeMode,
-                            dayThemeName = settings.dayThemeName,
-                            nightThemeName = settings.nightThemeName,
-                            themeName = settings.themeName,
-                            onThemeModeSelected = { viewModel.setThemeMode(it) },
-                            onDayThemeSelected = { viewModel.setDayThemeName(it) },
-                            onNightThemeSelected = { viewModel.setNightThemeName(it) },
-                            onFixedThemeSelected = { viewModel.setThemeName(it) },
-                        )
+                        SettingsSectionCard {
+                            TerminalThemeSection(
+                                themeMode = settings.themeMode,
+                                dayThemeName = settings.dayThemeName,
+                                nightThemeName = settings.nightThemeName,
+                                themeName = settings.themeName,
+                                onThemeModeSelected = { viewModel.setThemeMode(it) },
+                                onDayThemeSelected = { viewModel.setDayThemeName(it) },
+                                onNightThemeSelected = { viewModel.setNightThemeName(it) },
+                                onFixedThemeSelected = { viewModel.setThemeName(it) },
+                            )
+                        }
                     }
-                    item { SettingsDivider() }
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.terminal),
-                            Modifier.testTag("SettingsSection_Terminal"),
+                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Terminal"),
                         )
                     }
                     item {
-                        TerminalConfigSection(
-                            activeShellName = settings.activeShellName,
-                            shellEntries = settings.shellEntries,
-                            onShellEntrySaved = { name, command -> viewModel.saveShellEntry(name, command) },
-                            onShellEntryRemoved = { viewModel.removeShellEntry(it) },
-                            onShellEntryActivated = { viewModel.activateShellEntry(it) },
-                        )
+                        SettingsSectionCard {
+                            TerminalConfigSection(
+                                activeShellName = settings.activeShellName,
+                                shellEntries = settings.shellEntries,
+                                onShellEntrySaved = { name, command -> viewModel.saveShellEntry(name, command) },
+                                onShellEntryRemoved = { viewModel.removeShellEntry(it) },
+                                onShellEntryActivated = { viewModel.activateShellEntry(it) },
+                            )
+                        }
                     }
-                    item { ConfigFilesSection() }
+                    item { SettingsSectionCard { ConfigFilesSection() } }
                     item {
-                        Osc133SemanticPromptSection(
-                            enabled = settings.osc133SemanticPrompt,
-                            onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
-                            previousButton = settings.osc133PreviousButton,
-                            onPreviousButtonChange = { viewModel.setOsc133PreviousButton(it) },
-                            nextButton = settings.osc133NextButton,
-                            onNextButtonChange = { viewModel.setOsc133NextButton(it) },
-                            backToBottomButton = settings.osc133BackToBottomButton,
-                            onBackToBottomButtonChange = { viewModel.setOsc133BackToBottomButton(it) },
-                        )
+                        SettingsSectionCard {
+                            Osc133SemanticPromptSection(
+                                enabled = settings.osc133SemanticPrompt,
+                                onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
+                                previousButton = settings.osc133PreviousButton,
+                                onPreviousButtonChange = { viewModel.setOsc133PreviousButton(it) },
+                                nextButton = settings.osc133NextButton,
+                                onNextButtonChange = { viewModel.setOsc133NextButton(it) },
+                                backToBottomButton = settings.osc133BackToBottomButton,
+                                onBackToBottomButtonChange = { viewModel.setOsc133BackToBottomButton(it) },
+                            )
+                        }
                     }
                     item {
-                        KittyRemoteSection(
-                            enabled = settings.kittyRemoteControl,
-                            onEnabledChange = { viewModel.setKittyRemoteControl(it) },
-                        )
+                        SettingsSectionCard {
+                            KittyRemoteSection(
+                                enabled = settings.kittyRemoteControl,
+                                onEnabledChange = { viewModel.setKittyRemoteControl(it) },
+                            )
+                        }
                     }
-                    item { SettingsDivider() }
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.bootstrap),
-                            Modifier.testTag("SettingsSection_Bootstrap"),
+                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Bootstrap"),
                         )
                     }
                     item {
-                        BootstrapSectionFromSettings(
-                            bootstrapUrl = settings.bootstrapUrl,
-                            bootstrapRunning = bootstrapRunning,
-                            bootstrapResult = bootstrapResult,
-                            bootstrapProgress = bootstrapProgress,
-                            onUrlChanged = { viewModel.setBootstrapUrl(it) },
-                            onRunBootstrap = { viewModel.runBootstrap() },
-                            onInstallOffline = { viewModel.installOffline(it) },
-                        )
+                        SettingsSectionCard {
+                            BootstrapSectionFromSettings(
+                                bootstrapUrl = settings.bootstrapUrl,
+                                bootstrapRunning = bootstrapRunning,
+                                bootstrapResult = bootstrapResult,
+                                bootstrapProgress = bootstrapProgress,
+                                onUrlChanged = { viewModel.setBootstrapUrl(it) },
+                                onRunBootstrap = { viewModel.runBootstrap() },
+                                onInstallOffline = { viewModel.installOffline(it) },
+                            )
+                        }
                     }
-                    item { SettingsDivider() }
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.system),
-                            Modifier.testTag("SettingsSection_System"),
+                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_System"),
                         )
                     }
                     item {
-                        LogLevelSection(
-                            logLevel = settings.logLevel,
-                            onLogLevelSelected = { viewModel.setLogLevel(it) },
-                        )
+                        SettingsSectionCard {
+                            LogLevelSection(
+                                logLevel = settings.logLevel,
+                                onLogLevelSelected = { viewModel.setLogLevel(it) },
+                            )
+                        }
                     }
-                    item { ClearAppDataSectionItem(onClearAppData = { viewModel.clearAppData() }) }
+                    item {
+                        SettingsSectionCard {
+                            ClearAppDataSectionItem(onClearAppData = { viewModel.clearAppData() })
+                        }
+                    }
                 }
             }
             // 应用内瞬时提示：贴在内容底部，避开系统导航条。
@@ -225,14 +241,9 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
 }
 
 @Composable
-private fun SettingsDivider() {
-    HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-}
-
-@Composable
 private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp),
+        modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onNavigateUp, modifier = Modifier.testTag("SettingsBackButton")) {
@@ -244,7 +255,8 @@ private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
         Spacer(modifier = Modifier.width(4.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )
     }

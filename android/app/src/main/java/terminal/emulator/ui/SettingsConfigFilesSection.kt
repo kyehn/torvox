@@ -33,7 +33,7 @@ internal fun ConfigFilesSection() {
         }
     }
     Column {
-        SettingsSectionHeader(stringResource(R.string.config_files))
+        SettingsSectionHeader(stringResource(R.string.config_files), subheading = true)
         Text(
             text = stringResource(R.string.config_files_desc),
             style = MaterialTheme.typography.bodyMedium,

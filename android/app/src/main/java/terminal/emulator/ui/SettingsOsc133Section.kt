@@ -24,7 +24,7 @@ internal fun Osc133SemanticPromptSection(
     onBackToBottomButtonChange: (Boolean) -> Unit,
 ) {
     Column {
-        SettingsSectionHeader(stringResource(R.string.osc133_section))
+        SettingsSectionHeader(stringResource(R.string.osc133_section), subheading = true)
         SettingsSwitchRow(
             title = stringResource(R.string.osc133_semantic_prompt),
             supportingText = stringResource(R.string.osc133_semantic_prompt_desc),

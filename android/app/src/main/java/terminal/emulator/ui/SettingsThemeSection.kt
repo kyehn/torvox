@@ -97,7 +97,7 @@ internal fun TerminalThemeSection(
     val allThemes = ThemeRepository.allCached
 
     Column {
-        SettingsSectionHeader(stringResource(R.string.theme))
+        SettingsSectionHeader(stringResource(R.string.theme), subheading = true)
         Column(modifier = Modifier.testTag("TerminalThemeModeSelector")) {
             SettingsSwitchRow(
                 title = stringResource(R.string.day_night_switch),
@@ -184,7 +184,7 @@ internal fun ThemePreview(
     onClick: () -> Unit,
     isSmallScreen: Boolean = false,
 ) {
-    val previewWidth = if (isSmallScreen) 72.dp else 88.dp
+    val previewWidth = 96.dp
     val previewHeight = if (isSmallScreen) 24.dp else 28.dp
     val dotSize = if (isSmallScreen) 6.dp else 8.dp
     val padding = if (isSmallScreen) 4.dp else 6.dp
@@ -259,7 +259,7 @@ internal fun ThemePreview(
         // 主题名位于预览框下方，长名称必须完整可读（DESIGN 终端主题节），不截断。
         Text(
             text = theme.name,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color =
             if (isSelected) {
                 MaterialTheme.colorScheme.onSurface

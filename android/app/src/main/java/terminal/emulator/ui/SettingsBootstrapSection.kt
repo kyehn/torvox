@@ -91,6 +91,7 @@ private fun BootstrapSection(
     Column(modifier = Modifier.testTag("BootstrapSection")) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             OutlinedTextField(
+                shape = MaterialTheme.shapes.medium,
                 value = url,
                 onValueChange = {
                     url = it
@@ -125,7 +126,7 @@ private fun BootstrapSection(
                     }
             }
         if (presetUrl != null) {
-            SettingsSectionHeader(stringResource(R.string.bootstrap_presets))
+            SettingsSectionHeader(stringResource(R.string.bootstrap_presets), subheading = true)
             val isNixPreset = presetKind == BootstrapPreset.NIX_ON_DROID
             val presetLabel =
                 stringResource(

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
@@ -23,8 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import terminal.emulator.R
 import terminal.emulator.settings.ShellEntry
@@ -39,7 +39,7 @@ internal fun TerminalConfigSection(
     onShellEntryActivated: (String) -> Unit,
 ) {
     Column {
-        SettingsSectionHeader(stringResource(R.string.shell_entries))
+        SettingsSectionHeader(stringResource(R.string.shell_entries), subheading = true)
         if (shellEntries.isEmpty()) {
             Text(
                 text = stringResource(R.string.shell_entries_empty),
@@ -50,23 +50,20 @@ internal fun TerminalConfigSection(
         }
         shellEntries.forEach { entry ->
             val active = entry.name == activeShellName
-            val actionLabel =
-                stringResource(if (active) R.string.shell_entry_active else R.string.shell_entry_activate)
             Row(
                 modifier =
                 Modifier
                     .fillMaxWidth()
+                    .testTag("ShellActivate-${entry.name}")
+                    .selectable(
+                        selected = active,
+                        role = Role.RadioButton,
+                        onClick = { if (!active) onShellEntryActivated(entry.name) },
+                    )
                     .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                RadioButton(
-                    selected = active,
-                    onClick = { if (!active) onShellEntryActivated(entry.name) },
-                    modifier =
-                    Modifier
-                        .testTag("ShellActivate-${entry.name}")
-                        .semantics { contentDescription = actionLabel },
-                )
+                RadioButton(selected = active, onClick = null)
                 Column(
                     modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -78,7 +75,7 @@ internal fun TerminalConfigSection(
                     )
                     Text(
                         text = entry.command,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -103,6 +100,7 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedTextField(
+            shape = MaterialTheme.shapes.medium,
             value = name,
             onValueChange = { name = it },
             label = { Text(stringResource(R.string.shell_entry_name)) },
@@ -110,6 +108,7 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryName"),
         )
         OutlinedTextField(
+            shape = MaterialTheme.shapes.medium,
             value = command,
             onValueChange = { command = it },
             label = { Text(stringResource(R.string.shell_entry_command)) },

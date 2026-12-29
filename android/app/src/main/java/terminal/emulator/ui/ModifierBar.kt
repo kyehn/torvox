@@ -1043,7 +1043,7 @@ private fun RowScope.ExtraKeyButton(
             .then(
                 Modifier.background(
                     animatedBg,
-                    RoundedCornerShape(4.dp),
+                    RoundedCornerShape(8.dp),
                 ),
             ).then(
                 Modifier.semantics(mergeDescendants = true) {
