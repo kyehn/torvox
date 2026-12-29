@@ -106,26 +106,6 @@ impl GpuError {
     }
 }
 
-#[cfg(test)]
-mod gpu_error_recoverability {
-    use super::GpuError;
-
-    /// 本帧没有可呈现的纹理属可恢复一类：宿主换新窗口重挂载后即恢复，
-    /// 不得按 error 记（否则每次切后台都刷一条 E 级，淹没真缺陷）。
-    #[test]
-    fn surface_unavailable_is_recoverable() {
-        assert!(GpuError::SurfaceUnavailable("begin_frame failed".into()).is_recoverable());
-    }
-
-    /// 其余错误都是真异常：管线缺失、单元转换失败、attach 失败、适配器缺失。
-    #[test]
-    fn other_errors_are_not_recoverable() {
-        assert!(!GpuError::Surface("No render pipeline".into()).is_recoverable());
-        assert!(!GpuError::NoAdapter("no suitable backend".into()).is_recoverable());
-        assert!(!GpuError::DeviceRequest("no device".into()).is_recoverable());
-    }
-}
-
 // ── GPU 实例类型 ────────────────────────────────────────────────────────
 
 /// 实例标志：只画墨迹，不铺底色。
@@ -264,5 +244,25 @@ impl KittyGraphicsInstance {
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &Self::ATTRIBS,
         }
+    }
+}
+
+#[cfg(test)]
+mod gpu_error_recoverability {
+    use super::GpuError;
+
+    /// 本帧没有可呈现的纹理属可恢复一类：宿主换新窗口重挂载后即恢复，
+    /// 不得按 error 记（否则每次切后台都刷一条 E 级，淹没真缺陷）。
+    #[test]
+    fn surface_unavailable_is_recoverable() {
+        assert!(GpuError::SurfaceUnavailable("begin_frame failed".into()).is_recoverable());
+    }
+
+    /// 其余错误都是真异常：管线缺失、单元转换失败、attach 失败、适配器缺失。
+    #[test]
+    fn other_errors_are_not_recoverable() {
+        assert!(!GpuError::Surface("No render pipeline".into()).is_recoverable());
+        assert!(!GpuError::NoAdapter("no suitable backend".into()).is_recoverable());
+        assert!(!GpuError::DeviceRequest("no device".into()).is_recoverable());
     }
 }

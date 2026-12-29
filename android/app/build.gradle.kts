@@ -150,7 +150,7 @@ dependencies {
 
   implementation("androidx.datastore:datastore-preferences:1.3.0")
 
-  implementation("de.peilicke.sascha:log4k:1.7.1")
+  implementation("de.peilicke.sascha:log4k:1.7.2")
   implementation("com.squareup.okhttp3:okhttp:5.5.1")
   // match 表达式来自远程控制客户端：RE2/J 线性时间匹配，杜绝病态正则的回溯爆炸。
   implementation("com.google.re2j:re2j:1.9")

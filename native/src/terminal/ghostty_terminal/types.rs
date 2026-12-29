@@ -238,51 +238,6 @@ pub(crate) fn build_row_ranges(
     Some(ranges)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cell_data_size() {
-        assert_eq!(std::mem::size_of::<CellData>(), 96);
-    }
-    #[test]
-    fn cell_data_is_bytemuck() {
-        fn assert_pod_zeroable<T: bytemuck::Pod + bytemuck::Zeroable>() {}
-        assert_pod_zeroable::<CellData>();
-    }
-    #[test]
-    fn cell_flags_bits_are_disjoint_and_reserve_bit_four() {
-        // 对标上游闪烁/下划线位重叠回归：已定义位必须互不重叠。
-        let defined_bits = [
-            cell_flags::BOLD,
-            cell_flags::ITALIC,
-            cell_flags::REVERSE,
-            cell_flags::UNDERLINE,
-            cell_flags::BLINK,
-            cell_flags::STRIKETHROUGH,
-            cell_flags::OVERLINE,
-            cell_flags::FAINT,
-            cell_flags::DOUBLE_UNDERLINE,
-            cell_flags::CONCEAL,
-        ];
-        let mut used_mask = 0u32;
-        for bit in defined_bits {
-            assert!(bit < 32, "样式位必须在单个 u32 内：{bit}");
-            assert_eq!(used_mask & (1 << bit), 0, "样式位重叠：{bit}");
-            used_mask |= 1 << bit;
-        }
-        // blink 占位 4：下划线形状字段不得与其交叠（上游真实踩坑）。
-        assert_eq!(cell_flags::BLINK, 4);
-        // 着色器装饰掩码与位定义一致（cell.wgsl 读取 8/32/64/128/256）。
-        assert_eq!(1 << cell_flags::UNDERLINE, 8);
-        assert_eq!(1 << cell_flags::BLINK, 16);
-        assert_eq!(1 << cell_flags::STRIKETHROUGH, 32);
-        assert_eq!(1 << cell_flags::OVERLINE, 64);
-        assert_eq!(1 << cell_flags::FAINT, 128);
-        assert_eq!(1 << cell_flags::DOUBLE_UNDERLINE, 256);
-    }
-}
-
 /// 终端网格的渲染快照：终端线程构建，渲染线程消费。
 #[derive(Clone, Debug, Default)]
 pub struct GridSnapshot {
@@ -516,4 +471,49 @@ pub struct ProgressUpdate {
     /// 上游解析并钳制后的 0..=100 百分比；`Remove`/`Indeterminate` 为 `None`，
     /// `Set` 缺省为 0，`Error`/`Pause` 仅在携带时存在。
     pub progress: Option<u8>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cell_data_size() {
+        assert_eq!(std::mem::size_of::<CellData>(), 96);
+    }
+    #[test]
+    fn cell_data_is_bytemuck() {
+        fn assert_pod_zeroable<T: bytemuck::Pod + bytemuck::Zeroable>() {}
+        assert_pod_zeroable::<CellData>();
+    }
+    #[test]
+    fn cell_flags_bits_are_disjoint_and_reserve_bit_four() {
+        // 对标上游闪烁/下划线位重叠回归：已定义位必须互不重叠。
+        let defined_bits = [
+            cell_flags::BOLD,
+            cell_flags::ITALIC,
+            cell_flags::REVERSE,
+            cell_flags::UNDERLINE,
+            cell_flags::BLINK,
+            cell_flags::STRIKETHROUGH,
+            cell_flags::OVERLINE,
+            cell_flags::FAINT,
+            cell_flags::DOUBLE_UNDERLINE,
+            cell_flags::CONCEAL,
+        ];
+        let mut used_mask = 0u32;
+        for bit in defined_bits {
+            assert!(bit < 32, "样式位必须在单个 u32 内：{bit}");
+            assert_eq!(used_mask & (1 << bit), 0, "样式位重叠：{bit}");
+            used_mask |= 1 << bit;
+        }
+        // blink 占位 4：下划线形状字段不得与其交叠（上游真实踩坑）。
+        assert_eq!(cell_flags::BLINK, 4);
+        // 着色器装饰掩码与位定义一致（cell.wgsl 读取 8/32/64/128/256）。
+        assert_eq!(1 << cell_flags::UNDERLINE, 8);
+        assert_eq!(1 << cell_flags::BLINK, 16);
+        assert_eq!(1 << cell_flags::STRIKETHROUGH, 32);
+        assert_eq!(1 << cell_flags::OVERLINE, 64);
+        assert_eq!(1 << cell_flags::FAINT, 128);
+        assert_eq!(1 << cell_flags::DOUBLE_UNDERLINE, 256);
+    }
 }
