@@ -130,8 +130,8 @@ enum ReadState {
     Csi,
     /// OSC 且命令号是 52 的候选：等待 `5`。
     OscStart,
-    OscNum5,
-    OscNum2,
+    Osc52ExpectTwo,
+    Osc52ExpectSemicolon,
     OscSelection,
     OscQuestion,
     OscQuestionEnd,
@@ -168,8 +168,8 @@ impl ReadScan {
             ReadState::EscapeIntermediate => self.step_escape_intermediate(byte, snapshot),
             ReadState::Csi => self.step_csi(byte, snapshot),
             ReadState::OscStart => self.step_osc_start(byte, snapshot),
-            ReadState::OscNum5 => self.step_osc_num5(byte, snapshot),
-            ReadState::OscNum2 => self.step_osc_num2(byte, snapshot),
+            ReadState::Osc52ExpectTwo => self.step_osc52_expect_two(byte, snapshot),
+            ReadState::Osc52ExpectSemicolon => self.step_osc52_expect_semicolon(byte, snapshot),
             ReadState::OscSelection => self.step_osc_selection(byte, snapshot),
             ReadState::OscQuestion => self.step_osc_question(byte, snapshot),
             ReadState::OscQuestionEnd => self.step_osc_question_end(byte, snapshot),
@@ -263,22 +263,22 @@ impl ReadScan {
     fn step_osc_start(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
         self.buf.push(byte);
         if byte == b'5' {
-            self.state = ReadState::OscNum5;
+            self.state = ReadState::Osc52ExpectTwo;
         } else {
             self.leave_candidate(byte, &mut snapshot.filtered);
         }
     }
 
-    fn step_osc_num5(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+    fn step_osc52_expect_two(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
         self.buf.push(byte);
         if byte == b'2' {
-            self.state = ReadState::OscNum2;
+            self.state = ReadState::Osc52ExpectSemicolon;
         } else {
             self.leave_candidate(byte, &mut snapshot.filtered);
         }
     }
 
-    fn step_osc_num2(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
+    fn step_osc52_expect_semicolon(&mut self, byte: u8, snapshot: &mut OutputSnapshot) {
         self.buf.push(byte);
         if byte == b';' {
             self.state = ReadState::OscSelection;
