@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -196,7 +197,7 @@ private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("FontInfoSection"),
     ) {
         Column(
@@ -207,6 +208,7 @@ private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
                 Text(
                     text = stringResource(R.string.font_info_active, fontInfo.activeName),
                     style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }

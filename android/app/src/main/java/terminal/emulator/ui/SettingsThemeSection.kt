@@ -10,33 +10,37 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import terminal.emulator.R
@@ -135,7 +139,7 @@ internal fun TerminalThemeSection(
                 onThemeSelected = { onFixedThemeSelected(it) },
             )
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
@@ -147,19 +151,40 @@ private fun ThemeSelector(
     onThemeSelected: (String) -> Unit,
 ) {
     val isSmallScreen = rememberIsSmallScreen()
+    val itemWidth = if (isSmallScreen) 100.dp else 112.dp
+    // 每个主题名称的可用区域必须等高：按最长名称在本项宽度下测出的高度铺到每一项，
+    // 名称换行不会让横向滚动中的列表高度变化，下方控件也不会被顶动。
+    val nameStyle = MaterialTheme.typography.labelMedium
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val nameAreaHeight =
+        remember(themes, itemWidth, nameStyle, density) {
+            val maxWidthPx = with(density) { itemWidth.roundToPx() }
+            with(density) {
+                themes
+                    .maxOf { theme ->
+                        textMeasurer.measure(
+                            text = theme.name,
+                            style = nameStyle,
+                            constraints = Constraints(maxWidth = maxWidthPx),
+                        ).size.height
+                    }.toDp()
+            }
+        }
     Column(modifier = Modifier.testTag("ThemeSelector")) {
         if (label.isNotEmpty()) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
         }
         LazyRow(
             modifier = Modifier.testTag("ThemeList"),
-            horizontalArrangement = Arrangement.spacedBy(if (isSmallScreen) 6.dp else 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (isSmallScreen) 8.dp else 10.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) {
             items(themes, key = { it.name }) { theme ->
@@ -170,6 +195,8 @@ private fun ThemeSelector(
                     // 都会高亮默认那张卡片。
                     isSelected = theme.name == selectedTheme,
                     onClick = { onThemeSelected(theme.name) },
+                    itemWidth = itemWidth,
+                    nameAreaHeight = nameAreaHeight,
                     isSmallScreen = isSmallScreen,
                 )
             }
@@ -182,30 +209,28 @@ internal fun ThemePreview(
     theme: TerminalTheme,
     isSelected: Boolean,
     onClick: () -> Unit,
+    itemWidth: Dp = 100.dp,
+    nameAreaHeight: Dp = 32.dp,
     isSmallScreen: Boolean = false,
 ) {
-    val previewWidth = 96.dp
-    val previewHeight = if (isSmallScreen) 24.dp else 28.dp
-    val dotSize = if (isSmallScreen) 6.dp else 8.dp
-    val padding = if (isSmallScreen) 4.dp else 6.dp
-    val previewShape = RoundedCornerShape(8.dp)
+    val previewHeight = if (isSmallScreen) 28.dp else 32.dp
+    val dotSize = if (isSmallScreen) 5.dp else 6.dp
+    val previewShape = RoundedCornerShape(10.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
         Modifier
             .testTag("theme_preview_${theme.name}")
-            .width(previewWidth)
-            .heightIn(min = 48.dp)
+            .width(itemWidth)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick),
     ) {
-        val previewBackground = Color(theme.background)
         Box(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .height(previewHeight)
                 .clip(previewShape)
-                .background(previewBackground)
+                .background(Color(theme.background))
                 .border(
                     width = if (isSelected) 2.dp else 1.dp,
                     color =
@@ -217,57 +242,45 @@ internal fun ThemePreview(
                     shape = previewShape,
                 )
                 .testTag("theme_preview_frame_${theme.name}"),
+            contentAlignment = Alignment.Center,
         ) {
             Row(
-                modifier = Modifier.padding(padding),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 theme.ansi.take(8).forEach { color ->
                     Box(modifier = Modifier.size(dotSize).clip(RoundedCornerShape(2.dp)).background(Color(color)))
                 }
             }
-            if (isSelected) {
-                // 选中指示必须一眼可辨：仅边框变色在深色预览底上不够明显，
-                // 内部叠加遮罩并加对勾徽标，由语义给出选中描述。
-                Box(
-                    modifier =
-                    Modifier
-                        .matchParentSize()
-                        .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f)),
-                )
-                Box(
-                    modifier =
-                    Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(2.dp)
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary)
-                        .testTag("theme_preview_check_${theme.name}"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = stringResource(R.string.theme_selected),
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-            }
         }
         Spacer(modifier = Modifier.height(4.dp))
         // 主题名位于预览框下方，长名称必须完整可读（DESIGN 终端主题节），不截断。
-        Text(
-            text = theme.name,
-            style = MaterialTheme.typography.labelMedium,
-            color =
-            if (isSelected) {
-                MaterialTheme.colorScheme.onSurface
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Box(
+            modifier = Modifier.fillMaxWidth().height(nameAreaHeight),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Text(
+                text = theme.name,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                color =
+                if (isSelected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        // 单选框只是选中指示，整项已可选中；不额外占 48dp 触摸目标高度。
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 24.dp) {
+            RadioButton(
+                selected = isSelected,
+                onClick = null,
+                modifier = Modifier.size(24.dp).testTag("theme_preview_radio_${theme.name}"),
+            )
+        }
     }
 }

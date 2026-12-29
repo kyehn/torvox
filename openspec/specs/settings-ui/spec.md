@@ -54,10 +54,12 @@
 
 ### Requirement: 设置分区采用卡片容器分组
 
-同一分区的设置行 MUST 聚合在同一圆角卡片容器（`surfaceContainerLow`）内，
+同一分区的设置行 MUST 聚合在同一大圆角卡片容器（`surfaceContainer`）内，
 分区标题位于卡片外；卡片内的子分组 MUST 用紧凑小标题标识而非额外嵌套卡片。
 数值读数 MUST 以主题表面容器色胶囊呈现，警告与错误 MUST 使用主题错误色，
-不得硬编码颜色。窄屏下卡片外边距与行留白 MUST 保持紧凑。
+不得硬编码颜色。单选对话框中的当前选项 MUST 以 `secondaryContainer` 行底色区分；
+滑块读数胶囊使用 `secondaryContainer` / `onSecondaryContainer`，禁用态退回
+`surfaceContainerHighest` / `onSurfaceVariant`。窄屏下卡片外边距与行留白 MUST 保持紧凑。
 
 #### Scenario: 同一分区形成一张卡片
 

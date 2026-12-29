@@ -226,7 +226,10 @@ MUST 来自同一时刻，MUST NOT 由两次独立读取拼成。
 点击新建默认会话，中间存在分割线，右侧拓展菜单按钮点击显示未被激活的 Shell 启动入口
 名称列表（MUST NOT 含当前激活条目与 Failsafe），点击条目以对应启动命令行新建会话。
 动作区 MUST 排成两行两列，MUST 按「重置终端
-文本搜索 / 显示/隐藏输入法 设置」排列。
+文本搜索 / 显示/隐藏输入法 设置」排列。四个动作 MUST 聚合在 `surfaceContainerHigh`
+大圆角容器内；会话列表 MUST 聚合在同抽屉的 `surface` 圆角容器内；「新建会话」主按钮
+使用 `primaryContainer` / `onPrimaryContainer` 配色。动作按钮点击后 MUST 先关闭抽屉
+再执行动作。
 
 #### Scenario: 新建会话入口位于列表底部
 

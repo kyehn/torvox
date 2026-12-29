@@ -3,6 +3,7 @@ package terminal.emulator.ui
 // 设置界面的共享构件：Material 3 列表项（开关行、导航行、滑块行）、分区标题与单选对话框。
 
 import android.annotation.SuppressLint
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -40,6 +42,7 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -84,8 +87,8 @@ internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier,
             .padding(
                 start = 16.dp,
                 end = 16.dp,
-                top = if (subheading) 12.dp else 16.dp,
-                bottom = if (subheading) 4.dp else 6.dp,
+                top = if (subheading) 8.dp else 12.dp,
+                bottom = if (subheading) 2.dp else 5.dp,
             ),
     )
 }
@@ -95,8 +98,8 @@ internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier,
 internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
     Surface(
         shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
     ) {
         Column(content = content)
     }
@@ -136,12 +139,22 @@ fun SettingsSliderRow(
             Spacer(modifier = Modifier.width(8.dp))
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                color =
+                if (enabled) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                },
             ) {
                 Text(
                     text = valueFormatter(value),
                     style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f),
+                    color =
+                    if (enabled) {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
@@ -272,26 +285,46 @@ internal fun SettingsSingleChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
         text = {
-            LazyColumn(modifier = Modifier.testTag(testTag).heightIn(max = 360.dp)) {
+            LazyColumn(
+                modifier = Modifier.testTag(testTag).heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 if (!description.isNullOrEmpty()) {
                     item {
                         Text(
                             text = description,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 8.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
                 }
                 items(options, key = { it.first }) { (key, label) ->
                     val isSelected = key == selectedKey
+                    val contentColor =
+                        if (isSelected) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     Row(
                         modifier =
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
+                            .clip(MaterialTheme.shapes.medium)
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.secondaryContainer
+                                } else {
+                                    Color.Transparent
+                                },
+                            )
                             .then(
                                 if (optionTestTagPrefix != null) {
                                     Modifier.testTag("$optionTestTagPrefix$key")
@@ -300,12 +333,30 @@ internal fun SettingsSingleChoiceDialog(
                                 },
                             )
                             .selectable(selected = isSelected, role = Role.RadioButton) { onSelected(key) }
-                            .padding(vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        RadioButton(selected = isSelected, onClick = null)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(text = label, style = MaterialTheme.typography.bodyLarge)
+                        RadioButton(
+                            selected = isSelected,
+                            onClick = null,
+                            colors =
+                            RadioButtonDefaults.colors(
+                                selectedColor =
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            color = contentColor,
+                        )
                     }
                 }
             }

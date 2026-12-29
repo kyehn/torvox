@@ -43,7 +43,6 @@
 
     <!-- Terminal Theme -->
     <string name="theme">终端主题</string>
-    <string name="theme_selected">已选择</string>
     <string name="day">日间</string>
     <string name="night">夜间</string>
     <string name="follow_system">跟随系统</string>

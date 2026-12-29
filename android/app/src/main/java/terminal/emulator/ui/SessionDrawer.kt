@@ -38,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -95,7 +96,8 @@ fun SessionDrawer(
     val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val accent = MaterialTheme.colorScheme.primary
-    val surface = MaterialTheme.colorScheme.surfaceContainerHighest
+    val activeContainer = MaterialTheme.colorScheme.secondaryContainer
+    val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
 
     Column(
         modifier =
@@ -126,7 +128,7 @@ fun SessionDrawer(
             text = stringResource(R.string.sessions),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = textColor,
+            color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
@@ -163,7 +165,8 @@ fun SessionDrawer(
                             onCloseSession(session.sessionId)
                         },
                         accent = accent,
-                        surface = surface,
+                        activeContainer = activeContainer,
+                        activeContentColor = activeContentColor,
                         textColor = textColor,
                     )
                 }
@@ -184,8 +187,6 @@ fun SessionDrawer(
                 onClose()
                 onAddSessionFromEntry(command)
             },
-            textColor = textColor,
-            accent = accent,
         )
 
         SessionDrawerActions(
@@ -215,9 +216,8 @@ private fun AddSessionButton(
     onExpand: () -> Unit,
     onDismiss: () -> Unit,
     onEntrySelected: (String) -> Unit,
-    textColor: Color,
-    accent: Color,
 ) {
+    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
     Row(
         modifier =
         Modifier
@@ -225,7 +225,7 @@ private fun AddSessionButton(
             .padding(horizontal = 12.dp)
             .height(IntrinsicSize.Min)
             .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.primaryContainer)
             .testTag("AddSessionButton"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -243,21 +243,21 @@ private fun AddSessionButton(
             Icon(
                 imageVector = Icons.Default.Add,
                 contentDescription = stringResource(R.string.cd_new_session),
-                tint = accent,
+                tint = contentColor,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = stringResource(R.string.new_session),
                 style = MaterialTheme.typography.labelLarge,
-                color = textColor,
+                color = contentColor,
             )
         }
         // 没有可选的启动入口时不画分割线与拓展按钮：按钮点开是空菜单，等于死按钮。
         if (entries.isNotEmpty()) {
             VerticalDivider(
                 modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
-                color = textColor.copy(alpha = 0.24f),
+                color = contentColor.copy(alpha = 0.24f),
             )
             Box(contentAlignment = Alignment.Center) {
                 Box(
@@ -272,7 +272,7 @@ private fun AddSessionButton(
                     Icon(
                         imageVector = Icons.Default.ArrowDropDown,
                         contentDescription = stringResource(R.string.cd_new_session_entry_menu),
-                        tint = textColor,
+                        tint = contentColor,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -281,7 +281,7 @@ private fun AddSessionButton(
         DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
             entries.forEach { entry ->
                 DropdownMenuItem(
-                    text = { Text(entry.name, color = textColor) },
+                    text = { Text(entry.name, color = MaterialTheme.colorScheme.onSurface) },
                     onClick = { onEntrySelected(entry.command) },
                 )
             }
@@ -308,30 +308,33 @@ private fun SessionDrawerActions(
             DrawerAction(Icons.Default.Keyboard, R.string.toggle_keyboard, "KeyboardToggle", onKeyboardToggle),
             DrawerAction(Icons.Default.Settings, R.string.settings_button, "SettingsButton", onSettings),
         )
-    Column(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
     ) {
-        actions.chunked(ACTIONS_PER_ROW).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                row.forEach { action ->
-                    DrawerActionButton(
-                        icon = action.icon,
-                        label = stringResource(action.labelRes),
-                        onClick = {
-                            onClose()
-                            action.onClick()
-                        },
-                        textColor = textColor,
-                        testTag = action.testTag,
-                        modifier = Modifier.weight(1f),
-                    )
+        Column(
+            modifier = Modifier.padding(horizontal = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            actions.chunked(ACTIONS_PER_ROW).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                ) {
+                    row.forEach { action ->
+                        DrawerActionButton(
+                            icon = action.icon,
+                            label = stringResource(action.labelRes),
+                            onClick = {
+                                onClose()
+                                action.onClick()
+                            },
+                            textColor = textColor,
+                            testTag = action.testTag,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -384,12 +387,13 @@ private fun SessionItem(
     onClick: () -> Unit,
     onClose: () -> Unit,
     accent: Color,
-    surface: Color,
+    activeContainer: Color,
+    activeContentColor: Color,
     textColor: Color,
 ) {
-    val itemBackgroundColor = if (isActive) surface else Color.Transparent
+    val itemBackgroundColor = if (isActive) activeContainer else Color.Transparent
     val closeDescription = stringResource(R.string.cd_close_session)
-    val labelColor = if (isActive) MaterialTheme.colorScheme.onSurface else textColor
+    val labelColor = if (isActive) activeContentColor else textColor
 
     Row(
         modifier =
@@ -423,13 +427,17 @@ private fun SessionItem(
             )
             if (progress != null) {
                 Spacer(modifier = Modifier.height(4.dp))
-                SessionItemProgress(progress = progress, accent = accent, textColor = textColor)
+                SessionItemProgress(
+                    progress = progress,
+                    accent = accent,
+                    textColor = if (isActive) activeContentColor else textColor,
+                )
             }
         }
         Icon(
             imageVector = Icons.Default.Close,
             contentDescription = null,
-            tint = textColor,
+            tint = if (isActive) activeContentColor else textColor,
             // 视觉 18dp，可点区域 48dp：低于 Material 最小触摸目标时，手指很难点中。
             // 描述挂在可点节点上（而不是内层图标），读屏与测试按描述找到的就是能点的那一个。
             modifier =
