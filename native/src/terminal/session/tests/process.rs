@@ -1,7 +1,7 @@
 use super::super::lifecycle::exit_signal_target;
 use super::super::spawn::{ReaderErrorAction, read_error_action};
 use super::super::*;
-use super::{drain_output, spawn_test_session, wait_for_reported_exit};
+use super::{child_process_exited, drain_output, spawn_test_session, wait_for_reported_exit};
 
 use crate::terminal::shell_env::ShellEnv;
 use nix::errno::Errno;
@@ -161,20 +161,8 @@ fn request_exit_kills_child_while_session_still_alive() {
     session.request_exit();
 
     // 子进程必须在 request_exit 返回后即已消失（信号已投递）。
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut still_running = true;
-    while std::time::Instant::now() < deadline {
-        match nix::sys::signal::kill(pid, None) {
-            Err(nix::errno::Errno::ESRCH) => {
-                still_running = false;
-                break;
-            }
-            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => panic!("unexpected kill probe error: {error}"),
-        }
-    }
     assert!(
-        !still_running,
+        child_process_exited(pid),
         "request_exit returned but child {} is still alive — destroySession would \
              report success while the shell keeps running",
         pid.as_raw()
@@ -196,20 +184,8 @@ fn request_exit_still_signals_when_the_exit_flag_is_already_set() {
     session.request_exit();
 
     // 子进程必须在 request_exit 返回后即已消失（信号已投递）。
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    let mut still_running = true;
-    while std::time::Instant::now() < deadline {
-        match nix::sys::signal::kill(pid, None) {
-            Err(nix::errno::Errno::ESRCH) => {
-                still_running = false;
-                break;
-            }
-            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
-            Err(error) => panic!("unexpected kill probe error: {error}"),
-        }
-    }
     assert!(
-        !still_running,
+        child_process_exited(pid),
         "exited 标志已置位（PTY EOF）时 request_exit 仍必须杀掉子进程 {}",
         pid.as_raw()
     );

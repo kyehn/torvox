@@ -58,6 +58,22 @@ fn spawn_and_exit() -> Session {
     session
 }
 
+/// 最多等 5 秒让子进程消失（信号已投递），返回是否已消失。
+///
+/// `request_exit` 同步投递信号，但进程回收是异步的，故用例需轮询。ESRCH 之外的
+/// kill 探测错误属意外，直接 panic 而不当作「尚未退出」。
+fn child_process_exited(pid: nix::unistd::Pid) -> bool {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while std::time::Instant::now() < deadline {
+        match nix::sys::signal::kill(pid, None) {
+            Err(nix::errno::Errno::ESRCH) => return true,
+            Ok(()) => std::thread::sleep(Duration::from_millis(10)),
+            Err(error) => panic!("unexpected kill probe error: {error}"),
+        }
+    }
+    false
+}
+
 /// 持住主端写入锁的守卫：放行并回收那条「用户输入」线程。
 ///
 /// 放行绑在守卫上：忘记放行的用例会持着锁不放，把整个测试进程拖死，
