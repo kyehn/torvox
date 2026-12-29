@@ -11,30 +11,46 @@ fn blend_highlight_semi_transparent() {
     assert!((blended[3] - 1.0).abs() < 0.01);
 }
 
-#[test]
-fn search_highlight_blends_on_non_cursor_cell() {
-    use crate::terminal::ghostty_terminal::CellData;
-    let mut font_pipeline = ascii_font();
+/// 为单个单元格装上给定搜索高亮并返回其唯一主实例。
+///
+/// 单格搜索高亮用例共用：单元格内容、光标状态与高亮色由调用方给出，网格恒为 1x1。
+fn build_highlighted_main_instance(
+    cell_data: &[crate::terminal::ghostty_terminal::CellData],
+    cursor: CellCursor,
+    highlight_color: [u8; 4],
+    font_pipeline: &mut crate::render::font::FontPipeline,
+) -> crate::render::CellInstance {
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
-    let cell_data = vec![CellData {
-        background: [0.0, 0.0, 0.0, 1.0],
-        ..test_cell_data('X' as u32, 0, 0)
-    }];
-    let cursor = test_cell_cursor(false);
     let highlights = vec![SearchHighlight {
         row: 0,
         start_col: 0,
         end_col_exclusive: 1,
-        color: [255, 0, 0, 128],
+        color: highlight_color,
     }];
     let instances = build_instances(
-        &cell_data,
+        cell_data,
         test_config(1, 1, cell_width, cell_height, cursor, &highlights),
+        font_pipeline,
+    );
+    let mut instances = main_instances(&instances);
+    assert_eq!(instances.len(), 1, "单个单元格必须恰好发出一个主实例");
+    instances.pop().expect("单个实例")
+}
+
+#[test]
+fn search_highlight_blends_on_non_cursor_cell() {
+    use crate::terminal::ghostty_terminal::CellData;
+    let mut font_pipeline = ascii_font();
+    let cell_data = vec![CellData {
+        background: [0.0, 0.0, 0.0, 1.0],
+        ..test_cell_data('X' as u32, 0, 0)
+    }];
+    let cell = build_highlighted_main_instance(
+        &cell_data,
+        test_cell_cursor(false),
+        [255, 0, 0, 128],
         &mut font_pipeline,
     );
-    let instances = main_instances(&instances);
-    assert_eq!(instances.len(), 1);
-    let cell = &instances[0];
     assert!(
         cell.background[0] > 0.4,
         "highlighted cell background should have red tint from blending: {:?}",
@@ -46,7 +62,6 @@ fn search_highlight_blends_on_non_cursor_cell() {
 fn cursor_cell_not_affected_by_search_highlight() {
     use crate::terminal::ghostty_terminal::CellData;
     let mut font_pipeline = ascii_font();
-    let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let cell_data = vec![CellData {
         foreground: [0.0, 1.0, 0.0, 1.0],
         background: [0.0, 0.0, 0.0, 1.0],
@@ -57,20 +72,8 @@ fn cursor_cell_not_affected_by_search_highlight() {
         color: [0.5, 0.5, 1.0, 1.0],
         ..test_cell_cursor(true)
     };
-    let highlights = vec![SearchHighlight {
-        row: 0,
-        start_col: 0,
-        end_col_exclusive: 1,
-        color: [200, 0, 0, 200],
-    }];
-    let instances = build_instances(
-        &cell_data,
-        test_config(1, 1, cell_width, cell_height, cursor, &highlights),
-        &mut font_pipeline,
-    );
-    let instances = main_instances(&instances);
-    assert_eq!(instances.len(), 1);
-    let cell = &instances[0];
+    let cell =
+        build_highlighted_main_instance(&cell_data, cursor, [200, 0, 0, 200], &mut font_pipeline);
     assert!(
         f32_arrays_equal(&cell.background, &[0.5, 0.5, 1.0, 1.0]),
         "cursor cell background should be the opaque cursor color, not highlight color"
@@ -322,7 +325,6 @@ fn selection_intersect_current_match_double_swap() {
     // background becomes the fully-opaque highlight color.
     use crate::terminal::ghostty_terminal::CellData;
     let mut font_pipeline = ascii_font();
-    let (cell_width, cell_height) = font_pipeline.cell_metrics();
     // Terminal-baked selection: white-on-black becomes black-on-white.
     let cell_data = vec![CellData {
         foreground: [0.0, 0.0, 0.0, 1.0],
@@ -330,21 +332,12 @@ fn selection_intersect_current_match_double_swap() {
         underline_color: [0.0, 0.0, 0.0, 1.0],
         ..test_cell_data('X' as u32, 0, 0)
     }];
-    let cursor = test_cell_cursor(false);
-    let highlights = vec![SearchHighlight {
-        row: 0,
-        start_col: 0,
-        end_col_exclusive: 1,
-        color: [255, 200, 0, 255], // CURRENT_MATCH_ALPHA = 255 >= 128
-    }];
-    let instances = build_instances(
+    let cell = build_highlighted_main_instance(
         &cell_data,
-        test_config(1, 1, cell_width, cell_height, cursor, &highlights),
+        test_cell_cursor(false),
+        [255, 200, 0, 255], // CURRENT_MATCH_ALPHA = 255 >= 128
         &mut font_pipeline,
     );
-    let instances = main_instances(&instances);
-    assert_eq!(instances.len(), 1);
-    let cell = &instances[0];
     // Double swap cancels: the text keeps its ORIGINAL foreground...
     assert!(
         f32_arrays_equal(&cell.foreground, &[1.0, 1.0, 1.0, 1.0]),
@@ -965,6 +958,77 @@ fn kitty_frame(
     }
 }
 
+/// 在指定层渲染一幅占满整格的红色 Kitty 图像并回读像素。
+///
+/// 层叠用例共用：图像打包、图集装载与回读序列只此一份，绘制顺序（负层先于文字）
+/// 在各路径间保持一致。
+fn render_with_layer(
+    context: &mut crate::render::Renderer,
+    text: &[crate::render::CellInstance],
+    layer: i32,
+    cell_width: f32,
+    cell_height: f32,
+) -> Vec<u8> {
+    let mut image = kitty_frame(
+        0,
+        1,
+        1,
+        cell_width as u32,
+        cell_height as u32,
+        [255, 0, 0, 255],
+    );
+    image.layer = layer;
+    let images = [image];
+    let (atlas, atlas_width, atlas_height, _entries, instances) =
+        crate::render::kitty::pack_and_build(
+            &images,
+            cell_width,
+            cell_height,
+            context.max_texture_side(),
+        )
+        .expect("atlas");
+    assert!(
+        context.set_kgp_atlas(&atlas, atlas_width, atlas_height),
+        "图集必须装载成功"
+    );
+
+    context
+        .render_to_buffer(text, &instances)
+        .expect("readback")
+}
+
+/// 从回读帧采样一个像素：测试表面固定 50 像素宽，行距与表面宽度一致。
+fn sample_pixel(frame: &[u8], x: u32, y: u32) -> [u8; 4] {
+    let index = ((y * 50 + x) * 4) as usize;
+    [
+        frame[index],
+        frame[index + 1],
+        frame[index + 2],
+        frame[index + 3],
+    ]
+}
+
+/// 统计帧内与图像色相同的像素（图像像素）与不同的像素（墨迹像素）。
+fn count_image_and_ink_pixels(
+    frame: &[u8],
+    image_color: [u8; 4],
+    width: u32,
+    height: u32,
+) -> (u32, u32) {
+    let mut ink_pixels = 0;
+    let mut image_pixels = 0;
+    for y in 0..height {
+        for x in 0..width {
+            if sample_pixel(frame, x, y) == image_color {
+                image_pixels += 1;
+            } else {
+                ink_pixels += 1;
+            }
+        }
+    }
+    (ink_pixels, image_pixels)
+}
+
 /// Kitty 图像的层叠次序必须生效：负层画在文字之下（但仍压在单元底色之上），
 /// 层 0 画在文字之上。
 ///
@@ -994,77 +1058,24 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
         None,
     );
 
-    fn render_with_layer(
-        context: &mut crate::render::Renderer,
-        text: &[crate::render::CellInstance],
-        layer: i32,
-        cell_width: f32,
-        cell_height: f32,
-    ) -> Vec<u8> {
-        let mut image = kitty_frame(
-            0,
-            1,
-            1,
-            cell_width as u32,
-            cell_height as u32,
-            [255, 0, 0, 255],
-        );
-        image.layer = layer;
-        let images = [image];
-        let (atlas, atlas_width, atlas_height, _entries, instances) =
-            crate::render::kitty::pack_and_build(
-                &images,
-                cell_width,
-                cell_height,
-                context.max_texture_side(),
-            )
-            .expect("atlas");
-        assert!(
-            context.set_kgp_atlas(&atlas, atlas_width, atlas_height),
-            "图集必须装载成功"
-        );
-
-        context
-            .render_to_buffer(text, &instances)
-            .expect("readback")
-    }
-
     let over_text = render_with_layer(&mut context, &text, 0, cell_width, cell_height);
     let under_text = render_with_layer(&mut context, &text, -1, cell_width, cell_height);
     let width = cell_width as u32;
     let height = cell_height as u32;
-    let sample = |frame: &[u8], x: u32, y: u32| -> [u8; 4] {
-        let index = ((y * 50 + x) * 4) as usize;
-        [
-            frame[index],
-            frame[index + 1],
-            frame[index + 2],
-            frame[index + 3],
-        ]
-    };
 
     // 层 0 的图像盖住整格：处处都是图像色（取一个角作参照，与像素格式无关）。
-    let image_color = sample(&over_text, 0, 0);
+    let image_color = sample_pixel(&over_text, 0, 0);
     for y in 0..height {
         for x in 0..width {
             assert_eq!(
-                sample(&over_text, x, y),
+                sample_pixel(&over_text, x, y),
                 image_color,
                 "层 0 的图像必须盖住文字 ({x},{y})"
             );
         }
     }
-    let mut ink_pixels = 0;
-    let mut image_pixels = 0;
-    for y in 0..height {
-        for x in 0..width {
-            if sample(&under_text, x, y) == image_color {
-                image_pixels += 1;
-            } else {
-                ink_pixels += 1;
-            }
-        }
-    }
+    let (ink_pixels, image_pixels) =
+        count_image_and_ink_pixels(&under_text, image_color, width, height);
     assert!(ink_pixels > 0, "负层图像先画，文字墨迹必须留在其上");
     assert!(image_pixels > 0, "图像本身仍必须可见");
 }
@@ -1094,22 +1105,13 @@ fn kitty_deep_negative_image_shows_through_default_background_cells() {
         row: 0,
         col: 0,
     }];
-    let mut cache = cell_builder::CachedInstances::new(1, 1);
-    let config = cell_builder::CellInstanceConfig {
-        rows: 1,
-        cols: 1,
-        grid_cell_width: cell_width,
-        grid_cell_height: cell_height,
-        cursor: test_cell_cursor(false),
-        search_highlights: &[],
-        default_background: default_bg,
-    };
-    assert!(
-        cache
-            .rebuild(&cells, config, &mut font_pipeline, None)
-            .is_some()
+    let text = build_configured_cell_instance(
+        &cells,
+        test_cell_cursor(false),
+        cell_width,
+        cell_height,
+        &mut font_pipeline,
     );
-    let text = cache.instances().to_vec();
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
     context.upload_atlas(
         font_pipeline.atlas_bitmap(),
@@ -1118,49 +1120,10 @@ fn kitty_deep_negative_image_shows_through_default_background_cells() {
         None,
     );
 
-    let mut image = kitty_frame(
-        0,
-        1,
-        1,
-        cell_width as u32,
-        cell_height as u32,
-        [255, 0, 0, 255],
-    );
-    image.layer = i32::MIN;
-    let images = [image];
-    let (atlas, atlas_width, atlas_height, _entries, instances) =
-        crate::render::kitty::pack_and_build(
-            &images,
-            cell_width,
-            cell_height,
-            context.max_texture_side(),
-        )
-        .expect("atlas");
-    assert!(context.set_kgp_atlas(&atlas, atlas_width, atlas_height));
-    let frame = context
-        .render_to_buffer(&text, &instances)
-        .expect("readback");
-    let sample = |x: u32, y: u32| -> [u8; 4] {
-        let index = ((y * 50 + x) * 4) as usize;
-        [
-            frame[index],
-            frame[index + 1],
-            frame[index + 2],
-            frame[index + 3],
-        ]
-    };
-    let image_color = sample(0, 0);
-    let mut ink_pixels = 0;
-    let mut image_pixels = 0;
-    for y in 0..cell_height as u32 {
-        for x in 0..cell_width as u32 {
-            if sample(x, y) == image_color {
-                image_pixels += 1;
-            } else {
-                ink_pixels += 1;
-            }
-        }
-    }
+    let frame = render_with_layer(&mut context, &text, i32::MIN, cell_width, cell_height);
+    let image_color = sample_pixel(&frame, 0, 0);
+    let (ink_pixels, image_pixels) =
+        count_image_and_ink_pixels(&frame, image_color, cell_width as u32, cell_height as u32);
     assert!(image_pixels > 0, "深负层图像必须从默认底色格中透出");
     assert!(ink_pixels > 0, "文字墨迹须画在深负层图像之上");
 }
@@ -1194,22 +1157,8 @@ fn kitty_negative_layer_does_not_cover_cursor_background() {
         color: [0.0, 1.0, 0.0, 1.0],
         ..test_cell_cursor(true)
     };
-    let mut cache = cell_builder::CachedInstances::new(1, 1);
-    let config = cell_builder::CellInstanceConfig {
-        rows: 1,
-        cols: 1,
-        grid_cell_width: cell_width,
-        grid_cell_height: cell_height,
-        cursor,
-        search_highlights: &[],
-        default_background: default_bg,
-    };
-    assert!(
-        cache
-            .rebuild(&cells, config, &mut font_pipeline, None)
-            .is_some()
-    );
-    let text = cache.instances().to_vec();
+    let text =
+        build_configured_cell_instance(&cells, cursor, cell_width, cell_height, &mut font_pipeline);
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
     context.upload_atlas(
         font_pipeline.atlas_bitmap(),
@@ -1218,38 +1167,8 @@ fn kitty_negative_layer_does_not_cover_cursor_background() {
         None,
     );
 
-    let mut image = kitty_frame(
-        0,
-        1,
-        1,
-        cell_width as u32,
-        cell_height as u32,
-        [255, 0, 0, 255],
-    );
-    image.layer = -1;
-    let images = [image];
-    let (atlas, atlas_width, atlas_height, _entries, instances) =
-        crate::render::kitty::pack_and_build(
-            &images,
-            cell_width,
-            cell_height,
-            context.max_texture_side(),
-        )
-        .expect("atlas");
-    assert!(context.set_kgp_atlas(&atlas, atlas_width, atlas_height));
-    let frame = context
-        .render_to_buffer(&text, &instances)
-        .expect("readback");
-    let sample = |x: u32, y: u32| -> [u8; 4] {
-        let index = ((y * 50 + x) * 4) as usize;
-        [
-            frame[index],
-            frame[index + 1],
-            frame[index + 2],
-            frame[index + 3],
-        ]
-    };
-    let cursor_color = sample(0, 0);
+    let frame = render_with_layer(&mut context, &text, -1, cell_width, cell_height);
+    let cursor_color = sample_pixel(&frame, 0, 0);
     assert_ne!(
         cursor_color,
         [255, 0, 0, 255],
