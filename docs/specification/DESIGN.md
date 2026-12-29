@@ -32,7 +32,7 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
-- 视觉设计保证美观和可读性，对比充足、层级分明、无冗余装饰，并遵循最新标准和潮流，不要使用过时的设计。
+- 视觉设计保证美观和可读性，对比充足、层级分明、无冗余装饰，并遵循最新标准和潮流，不要使用过时的设计，对低分辨率屏幕进行优化，确保合理的信息密度。
 
 ## 架构
 
