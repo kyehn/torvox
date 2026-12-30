@@ -52,6 +52,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,7 +170,7 @@ private fun SearchResultCounter(
             stringResource(R.string.search_no_results)
         } else if (currentResultIndex == null) {
             // 还没按过上一个/下一个：上游此刻没有选中命中，报「第 1 个」是假话。
-            stringResource(R.string.search_results_total, resultCount)
+            pluralStringResource(R.plurals.search_results_total, resultCount, resultCount)
         } else {
             stringResource(R.string.search_result_of, currentResultIndex + 1, resultCount)
         },

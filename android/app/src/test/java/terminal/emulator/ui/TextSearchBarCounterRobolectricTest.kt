@@ -32,6 +32,9 @@ class TextSearchBarCounterRobolectricTest {
     private fun resourceString(id: Int, vararg args: Any): String =
         ApplicationProvider.getApplicationContext<Context>().getString(id, *args)
 
+    private fun pluralString(id: Int, quantity: Int, vararg args: Any): String =
+        ApplicationProvider.getApplicationContext<Context>().resources.getQuantityString(id, quantity, *args)
+
     private fun showCounter(resultCount: Int, currentResultIndex: Int?) {
         composeRule.setContent {
             MaterialTheme {
@@ -53,7 +56,7 @@ class TextSearchBarCounterRobolectricTest {
         showCounter(resultCount = 3, currentResultIndex = null)
         composeRule
             .onNodeWithTag("SearchResultCount")
-            .assertTextEquals(resourceString(R.string.search_results_total, 3))
+            .assertTextEquals(pluralString(R.plurals.search_results_total, 3, 3))
     }
 
     @Test

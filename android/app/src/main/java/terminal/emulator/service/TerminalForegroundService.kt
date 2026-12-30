@@ -153,12 +153,14 @@ class TerminalForegroundService : Service() {
         return START_STICKY
     }
 
+    // 中英文均无随数量变化的分类词修饰，无需 Slack 内部 LocalizationUtils.getFormattedCount。
+    @SuppressLint("ArgInFormattedQuantityStringRes")
     private fun startForegroundWithSessionCount(count: Int) {
         val text =
             when {
                 count <= 0 -> getString(R.string.notification_starting)
                 count == 1 -> getString(R.string.notification_active_single)
-                else -> getString(R.string.notification_active_multiple, count)
+                else -> resources.getQuantityString(R.plurals.notification_active_multiple, count, count)
             }
         val openIntent =
             Intent(this, MainActivity::class.java).apply {

@@ -84,7 +84,7 @@ class TerminalForegroundServiceTest {
         startWith(2)
         assertEquals(
             "counted text",
-            context.getString(R.string.notification_active_multiple, 2),
+            context.resources.getQuantityString(R.plurals.notification_active_multiple, 2, 2),
             postedNotificationText(),
         )
     }

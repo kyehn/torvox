@@ -10,10 +10,6 @@
     <string name="theme_settings">Theme</string>
     <string name="system">System</string>
     <string name="appearance">Appearance</string>
-    <string name="appearance_summary">Font family, font size and terminal metrics</string>
-    <string name="theme_summary">App theme and terminal colors</string>
-    <string name="terminal_summary">Shell entries, prompt marks and remote control</string>
-    <string name="bootstrap_summary">Bootstrap package source and installation</string>
     <string name="font_size">Font size</string>
     <string name="font_family">Font</string>
     <string name="select_font_family">Select font</string>
@@ -74,7 +70,10 @@
     <string name="notification_desktop_channel_name">Desktop notification</string>
     <string name="notification_desktop_channel_desc">Notifications requested by the terminal (OSC 9 / OSC 777)</string>
     <string name="notification_active_single">A terminal session is active</string>
-    <string name="notification_active_multiple">%d terminal sessions active</string>
+    <plurals name="notification_active_multiple">
+        <item quantity="one">%d terminal session active</item>
+        <item quantity="other">%d terminal sessions active</item>
+    </plurals>
     <string name="notification_starting">Starting terminal</string>
     <string name="notification_exit">Exit</string>
     <string name="notification_wake_lock">Acquire wake lock</string>
@@ -93,7 +92,10 @@
     <string name="search_close">Close search</string>
     <string name="search_no_results">No results</string>
     <string name="search_result_of">%1$d of %2$d</string>
-    <string name="search_results_total">%1$d total</string>
+    <plurals name="search_results_total">
+        <item quantity="one">%1$d result</item>
+        <item quantity="other">%1$d results</item>
+    </plurals>
 
     <!-- CJK Warning -->
     <string name="cjk_fallback_missing_warning">No CJK fallback font detected. East Asian characters can only be covered by a full font scan, so glyphs may be missing or slow.</string>
@@ -155,8 +157,6 @@
     <string name="shell_entry_name">Name</string>
     <string name="shell_entry_command">Shell startup command</string>
     <string name="shell_entry_add">Add entry</string>
-    <string name="shell_entry_activate">Activate</string>
-    <string name="shell_entry_active">Active</string>
     <string name="shell_entry_delete">Delete</string>
     <string name="shell_entries">Shell startup entries</string>
     <string name="osc133_section">OSC 133</string>

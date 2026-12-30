@@ -10,10 +10,6 @@
     <string name="theme_settings">主题</string>
     <string name="system">系统</string>
     <string name="appearance">外观</string>
-    <string name="appearance_summary">字体族、字号与终端度量</string>
-    <string name="theme_summary">应用主题与终端配色</string>
-    <string name="terminal_summary">Shell 入口、提示标记与远程控制</string>
-    <string name="bootstrap_summary">引导包来源与安装</string>
     <string name="font_size">字体大小</string>
     <string name="font_family">字体</string>
     <string name="select_font_family">选择字体</string>
@@ -74,7 +70,9 @@
     <string name="notification_desktop_channel_name">桌面通知</string>
     <string name="notification_desktop_channel_desc">程序在终端里请求的通知（OSC 9 / OSC 777）</string>
     <string name="notification_active_single">终端会话活跃中</string>
-    <string name="notification_active_multiple">%d 个终端会话活跃中</string>
+    <plurals name="notification_active_multiple">
+        <item quantity="other">%d 个终端会话活跃中</item>
+    </plurals>
     <string name="notification_starting">终端启动中</string>
     <string name="notification_exit">退出</string>
     <string name="notification_wake_lock">申请唤醒锁</string>
@@ -93,7 +91,9 @@
     <string name="search_close">关闭搜索</string>
     <string name="search_no_results">无结果</string>
     <string name="search_result_of">第 %1$d 个，共 %2$d 个</string>
-    <string name="search_results_total">共 %1$d 个</string>
+    <plurals name="search_results_total">
+        <item quantity="other">共 %1$d 个</item>
+    </plurals>
 
     <!-- CJK Warning -->
     <string name="cjk_fallback_missing_warning">未检测到 CJK 备用字体。东亚字符只能由全库扫描补齐，可能缺字或更慢。</string>
@@ -151,8 +151,6 @@
     <string name="shell_entry_name">名称</string>
     <string name="shell_entry_command">Shell 启动入口命令行</string>
     <string name="shell_entry_add">添加入口</string>
-    <string name="shell_entry_activate">激活</string>
-    <string name="shell_entry_active">已激活</string>
     <string name="shell_entry_delete">删除</string>
     <string name="session_progress_indeterminate">任务进行中</string>
     <string name="session_progress_percent">任务已完成 %1$d%%</string>
