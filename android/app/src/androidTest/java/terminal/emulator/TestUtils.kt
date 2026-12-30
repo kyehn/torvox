@@ -67,6 +67,10 @@ internal inline fun probeAssertion(crossinline check: () -> Unit): Boolean = try
     true
 } catch (_: AssertionError) {
     false
+} catch (error: IllegalStateException) {
+    // Activity 已启动但 Compose 根节点尚未注册时，任何节点查询都会抛此异常；
+    // 对探针而言这只是「还没就绪」，不是真实失败。其他 IllegalStateException 照常外抛。
+    if (error.message?.startsWith("No compose hierarchies found") == true) false else throw error
 }
 
 fun AndroidComposeTestRule<*, *>.waitForSession(timeoutMs: Long = 60_000) {
@@ -118,9 +122,9 @@ fun AndroidComposeTestRule<*, *>.waitForTerminalScreen(timeoutMs: Long = 60_000)
  */
 fun AndroidComposeTestRule<*, *>.waitForTerminalScreenNode(timeoutMs: Long) {
     waitUntil(timeoutMillis = timeoutMs) {
-        onAllNodes(hasTestTag("TerminalScreen"), useUnmergedTree = true)
-            .fetchSemanticsNodes()
-            .isNotEmpty()
+        probeAssertion {
+            onNodeWithTag("TerminalScreen", useUnmergedTree = true).assertExists()
+        }
     }
 }
 
