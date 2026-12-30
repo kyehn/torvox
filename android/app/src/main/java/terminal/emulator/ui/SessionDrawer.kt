@@ -231,7 +231,7 @@ private fun AddSessionButton(
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp)
                 .testTag("AddSessionMainButton"),
-            horizontalArrangement = Arrangement.Start,
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
