@@ -35,7 +35,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -120,17 +119,17 @@ fun SessionDrawer(
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
 
         Text(
             text = stringResource(R.string.sessions),
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 16.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
@@ -139,7 +138,7 @@ fun SessionDrawer(
                 (SESSION_ITEM_BASE_MIN_HEIGHT_DP + SESSION_ITEM_MAX_HEIGHT_GROWTH_DP * expansion).dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(sessions, key = { _, session -> session.sessionId }) { index, session ->
                     val label =
@@ -194,7 +193,7 @@ fun SessionDrawer(
             textColor = textColor,
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }
 
@@ -218,10 +217,8 @@ private fun AddSessionButton(
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 8.dp)
             .height(IntrinsicSize.Min)
-            .clip(MaterialTheme.shapes.small)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .testTag("AddSessionButton"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -230,6 +227,7 @@ private fun AddSessionButton(
             Modifier
                 .weight(1f)
                 .heightIn(min = 48.dp)
+                .clip(MaterialTheme.shapes.small)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp)
                 .testTag("AddSessionMainButton"),
@@ -304,33 +302,24 @@ private fun SessionDrawerActions(
             DrawerAction(Icons.Default.Keyboard, R.string.toggle_keyboard, "KeyboardToggle", onKeyboardToggle),
             DrawerAction(Icons.Default.Settings, R.string.settings_button, "SettingsButton", onSettings),
         )
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
-        HorizontalDivider(
-            modifier = Modifier.padding(bottom = 4.dp),
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        )
-        Column(
-            modifier = Modifier.padding(horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            actions.chunked(ACTIONS_PER_ROW).forEach { row ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    row.forEach { action ->
-                        DrawerActionButton(
-                            icon = action.icon,
-                            label = stringResource(action.labelRes),
-                            onClick = {
-                                onClose()
-                                action.onClick()
-                            },
-                            textColor = textColor,
-                            testTag = action.testTag,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
+        actions.chunked(ACTIONS_PER_ROW).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                row.forEach { action ->
+                    DrawerActionButton(
+                        icon = action.icon,
+                        label = stringResource(action.labelRes),
+                        onClick = {
+                            onClose()
+                            action.onClick()
+                        },
+                        textColor = textColor,
+                        testTag = action.testTag,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
         }
@@ -399,20 +388,41 @@ private fun SessionItem(
                 if (isActive) {
                     MaterialTheme.colorScheme.surfaceContainerHighest
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow
+                    Color.Transparent
                 },
             )
             .heightIn(min = minHeight)
             .selectable(selected = isActive, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 12.dp),
+            .padding(start = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Box(
+            modifier =
+            Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(
+                    if (isActive) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        Color.Transparent
+                    },
+                )
+                .then(
+                    if (isActive) {
+                        Modifier.testTag("SessionActiveIndicator")
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
                 color = labelColor,
                 fontSize = 14.sp,
-                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -520,19 +530,19 @@ private fun DrawerActionButton(
             .heightIn(min = 48.dp)
             .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp)
+            .padding(horizontal = 2.dp, vertical = 2.dp)
             .testTag(testTag),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
             tint = textColor,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(1.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             color = textColor,
             textAlign = TextAlign.Center,
             maxLines = 2,

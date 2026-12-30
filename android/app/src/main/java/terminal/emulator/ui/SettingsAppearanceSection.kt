@@ -195,8 +195,8 @@ private fun SystemFontSelector(
 private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("FontInfoSection"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("FontInfoSection"),
+        verticalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         if (fontInfo.activeName.isNotEmpty()) {
             Text(

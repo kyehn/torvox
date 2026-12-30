@@ -38,7 +38,7 @@ internal fun ConfigFilesSection() {
             text = stringResource(R.string.config_files_desc),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 2.dp),
         )
         SettingsNavigationRow(
             title = stringResource(R.string.config_termux_properties),

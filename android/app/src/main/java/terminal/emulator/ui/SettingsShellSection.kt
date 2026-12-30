@@ -45,7 +45,7 @@ internal fun TerminalConfigSection(
                 text = stringResource(R.string.shell_entries_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             )
         }
         shellEntries.forEach { entry ->
@@ -96,8 +96,8 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var command by rememberSaveable { mutableStateOf("") }
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         OutlinedTextField(
             value = name,

@@ -225,15 +225,9 @@ MUST 来自同一时刻，MUST NOT 由两次独立读取拼成。
 位于会话列表底部，MUST NOT 放在标题栏。该入口 MUST 为分体按钮：左侧主按钮占大部分宽度、
 点击新建默认会话，中间存在分割线，右侧拓展菜单按钮点击显示未被激活的 Shell 启动入口
 名称列表（MUST NOT 含当前激活条目与 Failsafe），点击条目以对应启动命令行新建会话。
-动作区 MUST 排成两行两列，MUST 按「重置终端
-文本搜索 / 显示/隐藏输入法 设置」排列。四个动作 MUST 直接排列在抽屉表面，不得聚合进
-外层容器卡片；动作图标与文字 MUST 使用中性色（`onSurfaceVariant`），不得用 `primary` 强调。
-会话列表每个条目 MUST 使用独立的平面小圆角（`MaterialTheme.shapes.small`）容器承载：
-未选中项使用 `surfaceContainerLow`，当前会话使用 `surfaceContainerHighest` 与
-`onSurface` 半粗体文字，不得使用 `primary` 竖线或其他强调色选中标记；「新建会话」分体按钮
-MUST 使用 `surfaceContainerHigh` 平面小圆角（`MaterialTheme.shapes.small`）容器、
-无阴影，文字与图标使用中性色 `onSurface`，不得使用 `primary` 强调。动作按钮点击后 MUST 先关闭抽屉
-再执行动作。
+动作区 MUST 排成两行两列，MUST 按「重置终端 文本搜索 / 显示/隐藏输入法 设置」排列。
+四个动作 MUST 直接排列在抽屉表面，不得聚合进外层容器卡片；动作图标与文字 MUST 使用
+中性色（`onSurfaceVariant`），不得用 `primary` 强调。
 
 #### Scenario: 新建会话入口位于列表底部
 
@@ -261,6 +255,20 @@ MUST 使用 `surfaceContainerHigh` 平面小圆角（`MaterialTheme.shapes.small
 
 - **WHEN** 可用宽度小于 240dp 的设备打开会话抽屉
 - **THEN** 面板宽度 MUST 不超过可用宽度，四个动作 MUST 直接可见且不溢出
+
+### Requirement: 抽屉列表与按钮使用平面样式
+
+会话列表行间 MUST 无卡片、无分隔线：未选中条目不显示容器背景，仅当前活动会话 MUST 使用
+`surfaceContainerHighest` 平面小圆角（`MaterialTheme.shapes.small`）容器底色、`onSurface`
+粗体文字与 `onSurfaceVariant` 指示点，不得使用 `primary` 竖线或其他强调色选中标记。
+「新建会话」分体按钮 MUST 不使用容器背景包裹、无阴影，文字与图标使用中性色 `onSurface`，
+不得使用 `primary` 强调。动作按钮 MUST 直接排列在抽屉表面，图标与文字使用中性色，点击后
+MUST 先关闭抽屉再执行动作。
+
+#### Scenario: 非活动条目不显示容器背景
+
+- **WHEN** 会话列表中存在非活动会话
+- **THEN** 该条目不显示容器背景或分隔线，仅活动条目显示活动容器、指示点与已选中语义
 
 ### Requirement: 抽屉面板宽度上限
 

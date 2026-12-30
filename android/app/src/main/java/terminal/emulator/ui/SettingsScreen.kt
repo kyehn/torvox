@@ -96,7 +96,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                 SettingsTopBar(title = stringResource(R.string.settings), onNavigateUp = onBack)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("SettingsLazyColumn"),
-                    contentPadding = PaddingValues(bottom = 32.dp),
+                    contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
                     item {
                         SettingsSectionHeader(
@@ -243,7 +243,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
 @Composable
 private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onNavigateUp, modifier = Modifier.testTag("SettingsBackButton")) {
@@ -253,10 +253,10 @@ private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurface,
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(2.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )

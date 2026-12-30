@@ -2,6 +2,7 @@ package terminal.emulator.ui
 
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -87,6 +88,32 @@ class ThemePreviewSelectedTest {
             ).fetchSemanticsNode().size.width,
             composeRule.onNodeWithTag("theme_preview_frame_on", useUnmergedTree = true).fetchSemanticsNode().size.width,
         )
+    }
+
+    @Test
+    fun `preview frame and item keep compact dimensions`() {
+        var expectedWidth = 0
+        var expectedHeight = 0
+        composeRule.setContent {
+            MaterialTheme {
+                val density = LocalDensity.current
+                expectedWidth = with(density) { 84.dp.roundToPx() }
+                expectedHeight = with(density) { 20.dp.roundToPx() }
+                ThemePreview(theme = theme, isSelected = false, onClick = {})
+            }
+        }
+        val itemWidth =
+            composeRule.onNodeWithTag(
+                "theme_preview_test_theme",
+                useUnmergedTree = true,
+            ).fetchSemanticsNode().size.width
+        val frameHeight =
+            composeRule.onNodeWithTag("theme_preview_frame_test_theme", useUnmergedTree = true)
+                .fetchSemanticsNode()
+                .size
+                .height
+        assertEquals(expectedWidth, itemWidth)
+        assertEquals(expectedHeight, frameHeight)
     }
 
     @Test

@@ -10,11 +10,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -291,10 +293,25 @@ class SessionDrawerNarrowTest {
     }
 
     @Test
-    fun active_session_item_is_selected_without_accent_indicator() {
+    fun active_session_item_is_selected_with_indicator() {
         setDrawerWithSession()
         composeRule.onNodeWithTag("SessionItem").assertIsSelected()
-        composeRule.onNodeWithTag("SessionActiveIndicator", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("SessionActiveIndicator", useUnmergedTree = true).assertExists()
+    }
+
+    @Test
+    fun only_active_session_shows_indicator() {
+        setDrawer(
+            sessions = listOf(SessionInfo(1L, "one"), SessionInfo(2L, "two")),
+            activeSessionId = 2L,
+        )
+        val items = composeRule.onAllNodesWithTag("SessionItem")
+        items[0].assertIsNotSelected()
+        items[1].assertIsSelected()
+        assertEquals(
+            1,
+            composeRule.onAllNodesWithTag("SessionActiveIndicator", useUnmergedTree = true).fetchSemanticsNodes().size,
+        )
     }
 
     @Test

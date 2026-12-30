@@ -3,7 +3,6 @@ package terminal.emulator.ui
 // 设置界面的共享构件：基于 ComposePreference 的统一偏好行、分区标题、滑块行与单选对话框。
 
 import android.annotation.SuppressLint
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -37,8 +36,6 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -79,18 +76,18 @@ internal fun SettingsPreferenceTheme(content: @Composable () -> Unit) {
     ProvidePreferenceTheme(
         theme =
         preferenceTheme(
-            categoryPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
-            categoryColor = MaterialTheme.colorScheme.primary,
-            categoryTextStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-            padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            horizontalSpacing = 12.dp,
-            verticalSpacing = 12.dp,
-            iconContainerMinWidth = 40.dp,
+            categoryPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 2.dp),
+            categoryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            categoryTextStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+            padding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+            horizontalSpacing = 8.dp,
+            verticalSpacing = 4.dp,
+            iconContainerMinWidth = 32.dp,
             titleColor = MaterialTheme.colorScheme.onSurface,
             titleTextStyle = MaterialTheme.typography.bodyLarge,
             summaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            summaryTextStyle = MaterialTheme.typography.bodyMedium,
-            dividerHeight = 12.dp,
+            summaryTextStyle = MaterialTheme.typography.bodySmall,
+            dividerHeight = 8.dp,
         ),
         content = content,
     )
@@ -108,14 +105,9 @@ internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier,
             title = {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.labelLarge,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    color =
-                    if (subheading) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             },
             modifier = modifier.fillMaxWidth(),
@@ -245,7 +237,7 @@ internal fun SettingsSwitchRow(
                 }
             },
             enabled = enabled,
-            modifier = modifier.fillMaxWidth(),
+            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
         )
     }
 }
@@ -300,10 +292,10 @@ internal fun SettingsNavigationRow(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 12.dp, end = 16.dp),
+                    modifier = Modifier.padding(start = 8.dp, end = 16.dp),
                 )
             },
-            modifier = modifier.fillMaxWidth().then(interaction),
+            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).then(interaction),
         )
     }
 }
@@ -347,25 +339,11 @@ internal fun SettingsSingleChoiceDialog(
                 }
                 items(options, key = { it.first }) { (key, label) ->
                     val isSelected = key == selectedKey
-                    val contentColor =
-                        if (isSelected) {
-                            MaterialTheme.colorScheme.onSecondaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
                     Row(
                         modifier =
                         Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .clip(MaterialTheme.shapes.medium)
-                            .background(
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.secondaryContainer
-                                } else {
-                                    Color.Transparent
-                                },
-                            )
                             .then(
                                 if (optionTestTagPrefix != null) {
                                     Modifier.testTag("$optionTestTagPrefix$key")
@@ -374,7 +352,7 @@ internal fun SettingsSingleChoiceDialog(
                                 },
                             )
                             .selectable(selected = isSelected, role = Role.RadioButton) { onSelected(key) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 4.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
@@ -382,16 +360,15 @@ internal fun SettingsSingleChoiceDialog(
                             onClick = null,
                             colors =
                             RadioButtonDefaults.colors(
-                                selectedColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                         )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = label,
                             style = MaterialTheme.typography.bodyLarge,
                             fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
-                            color = contentColor,
+                            color = MaterialTheme.colorScheme.onSurface,
                         )
                     }
                 }

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -108,11 +108,11 @@ internal fun TerminalThemeSection(
                 modifier = Modifier.testTag("TerminalThemeDayNightSwitch"),
             )
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         if (TerminalThemeMode.normalize(themeMode) == TerminalThemeMode.DAY_NIGHT) {
             Column(
                 modifier = Modifier.testTag("DayNightThemeSection"),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 ThemeSelector(
                     label = stringResource(R.string.day_theme),
@@ -135,7 +135,7 @@ internal fun TerminalThemeSection(
                 onThemeSelected = { onFixedThemeSelected(it) },
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(4.dp))
     }
 }
 
@@ -147,10 +147,10 @@ private fun ThemeSelector(
     onThemeSelected: (String) -> Unit,
 ) {
     val isSmallScreen = rememberIsSmallScreen()
-    val itemWidth = if (isSmallScreen) 100.dp else 112.dp
+    val itemWidth = if (isSmallScreen) 76.dp else 84.dp
     // 每个主题名称的可用区域必须等高：按最长名称在本项宽度下测出的高度铺到每一项，
     // 名称换行不会让横向滚动中的列表高度变化，下方控件也不会被顶动。
-    val nameStyle = MaterialTheme.typography.labelMedium
+    val nameStyle = MaterialTheme.typography.labelSmall
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val nameAreaHeight =
@@ -171,16 +171,15 @@ private fun ThemeSelector(
         if (label.isNotEmpty()) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
             )
-            Spacer(modifier = Modifier.height(2.dp))
         }
         LazyRow(
             modifier = Modifier.testTag("ThemeList"),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) {
             items(themes, key = { it.name }) { theme ->
@@ -205,13 +204,13 @@ internal fun ThemePreview(
     theme: TerminalTheme,
     isSelected: Boolean,
     onClick: () -> Unit,
-    itemWidth: Dp = 100.dp,
+    itemWidth: Dp = 84.dp,
     nameAreaHeight: Dp = 32.dp,
     isSmallScreen: Boolean = false,
 ) {
-    val previewHeight = if (isSmallScreen) 28.dp else 32.dp
-    val dotSize = if (isSmallScreen) 5.dp else 6.dp
-    val previewShape = MaterialTheme.shapes.small
+    val previewHeight = if (isSmallScreen) 18.dp else 20.dp
+    val dotSize = if (isSmallScreen) 3.dp else 4.dp
+    val previewShape = MaterialTheme.shapes.extraSmall
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
@@ -227,7 +226,7 @@ internal fun ThemePreview(
                 },
             )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 2.dp),
     ) {
         Box(
             modifier =
@@ -244,11 +243,11 @@ internal fun ThemePreview(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 theme.ansi.take(8).forEach { color ->
-                    Box(modifier = Modifier.size(dotSize).clip(RoundedCornerShape(2.dp)).background(Color(color)))
+                    Box(modifier = Modifier.size(dotSize).clip(CircleShape).background(Color(color)))
                 }
             }
         }
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(2.dp))
         // 主题名位于预览框下方，长名称必须完整可读（DESIGN 终端主题节），不截断。
         Box(
             modifier = Modifier.fillMaxWidth().height(nameAreaHeight),
@@ -256,7 +255,7 @@ internal fun ThemePreview(
         ) {
             Text(
                 text = theme.name,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color =
                 if (isSelected) {
