@@ -44,7 +44,7 @@
 - 开关行 MUST 使用 `SwitchPreference` 实现，整行 `toggleable` 且角色为 `Role.Switch`，开关控件自身不重复响应点击。
 - 导航/选择行 MUST 使用共享导航行，整行可点击或可选，标题为主内容，状态摘要为支持内容，不显示独立的重复操作按钮。
 - 单选设置（软件主题、字体族、日志等级等）MUST 经单选对话框或单选项列表呈现，选中项 MUST 带 `Role.RadioButton` 与选中语义。
-- 滑块行 MUST 使用 ComposePreference `SliderPreference`，拖动中只预览、松手提交。
+- 字体大小 MUST 使用与原版一致的带刻度滑块（Material 3 `Slider` + 步数刻度，标题与数值同行、滑块整行在下），拖动中只预览、松手提交。
 - 软件主题与日志等级 MUST 使用 ComposePreference `ListPreference` 单选行；字体族因需打开时才枚举，保留共享单选对话框。
 
 #### Scenario: 开关行整行切换

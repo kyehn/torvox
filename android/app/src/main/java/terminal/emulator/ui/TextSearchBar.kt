@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
@@ -149,8 +150,11 @@ private fun SearchResultCounter(
             textColor.copy(alpha = 0.72f)
         },
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.testTag("SearchResultCount"),
+        // 计数封顶宽度：长计数（第 123 个，共 456 个）只省略自身，
+        // 不挤压输入区、不与清除按钮重叠。
+        modifier = modifier.padding(start = 8.dp).widthIn(max = 104.dp).testTag("SearchResultCount"),
     )
 }
 
@@ -252,7 +256,7 @@ private fun SearchTextField(
                             Modifier
                         },
                     )
-                    .padding(horizontal = 12.dp),
+                    .padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -278,7 +282,7 @@ private fun SearchTextField(
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(40.dp).testTag("SearchClear"),
+                        modifier = Modifier.size(36.dp).testTag("SearchClear"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,

@@ -75,4 +75,41 @@ class TextSearchBarCompactTest {
         composeRule.waitUntil(timeoutMillis = 1_000) { latest == "abc" }
         assertEquals("abc", latest)
     }
+
+    @Test
+    fun `very narrow width with long counter does not overlap`() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(modifier = Modifier.width(236.dp)) {
+                    TextSearchBar(
+                        query = "needle",
+                        onQueryChange = {},
+                        resultCount = 456,
+                        currentResultIndex = 122,
+                        onPrevious = {},
+                        onNext = {},
+                        onClose = {},
+                    )
+                }
+            }
+        }
+        fun bounds(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val field = bounds("SearchTextField")
+        val counter = bounds("SearchResultCount")
+        val clear = bounds("SearchClear")
+        val previous = bounds("SearchPrevious")
+        val next = bounds("SearchNext")
+        val close = bounds("SearchClose")
+
+        // 计数与清除按钮完整落在输入框内且互不重叠。
+        assertTrue(counter.left >= field.left && counter.right <= clear.left)
+        assertTrue(clear.right <= field.right)
+        assertTrue(counter.top >= field.top && counter.bottom <= field.bottom)
+        assertTrue(clear.top >= field.top && clear.bottom <= field.bottom)
+        // 输入框与三个按钮同行、横向依次排开、不重叠不溢出。
+        assertTrue(field.right <= previous.left)
+        assertTrue(previous.right <= next.left)
+        assertTrue(next.right <= close.left)
+        assertTrue(field.left >= 0f)
+    }
 }

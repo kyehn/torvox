@@ -2,8 +2,11 @@ package terminal.emulator.ui
 
 // 设置界面的共享构件：基于 ComposePreference 的统一偏好行、分区标题、滑块行与单选对话框。
 
+import android.annotation.SuppressLint
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,10 +26,15 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,7 +51,6 @@ import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.PreferenceCategory
 import me.zhanghai.compose.preference.ProvidePreferenceTheme
-import me.zhanghai.compose.preference.SliderPreference
 import me.zhanghai.compose.preference.SwitchPreference
 import me.zhanghai.compose.preference.preferenceTheme
 import terminal.emulator.R
@@ -119,12 +126,12 @@ internal fun SettingsSection(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * 滑块行：使用 ComposePreference 的 [SliderPreference]。
- *
- * 拖动中只回调 [onValueChange] 做预览，松手才回调 [onValueChangeFinished] 提交，
- * 与库的 value/sliderValue 分离语义一致。
+ * 滑块行：标题 + 格式化数值 + 带刻度的滑块，与原版一致。
+ * [enabled] 为假时滑块置灰且忽略改动。
+ * lint 按函数名标记弃用，实际调用的 SliderState 重载并未弃用（Kotlin 编译器无告警）。
  */
 @Composable
+@SuppressLint("DeprecatedCall")
 fun SettingsSliderRow(
     title: String,
     value: Float,
@@ -137,30 +144,67 @@ fun SettingsSliderRow(
     onValueChangeFinished: () -> Unit = {},
 ) {
     SettingsPreferenceTheme {
-        SliderPreference(
-            value = value,
-            onValueChange = { latest -> onValueChange(latest); onValueChangeFinished() },
-            sliderValue = value,
-            onSliderValueChange = onValueChange,
-            title = { Text(text = title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            modifier = modifier.fillMaxWidth(),
-            valueRange = valueRange,
-            valueSteps = steps,
-            enabled = enabled,
-            valueText = {
-                Text(
-                    text = valueFormatter(value),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color =
+        Column(modifier = modifier.fillMaxWidth()) {
+            Preference(
+                title = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color =
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = valueFormatter(value),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color =
+                            if (enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                        )
+                    }
+                },
+                enabled = enabled,
+            )
+            // 新版 Material3 的滑块以状态承载刻度与区间：外部值（拖动结果、设置改写）
+            // 必须写回状态，否则拇指停在旧值。区间或步数变化时重建状态。
+            val sliderState =
+                key(valueRange, steps) {
+                    rememberSliderState(value = value, steps = steps, trackRange = valueRange)
+                }
+            LaunchedEffect(value) { sliderState.value = value }
+            Slider(
+                sliderState,
+                onValueChange = { newValue: Float ->
                     if (enabled) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    },
-                )
-            },
-        )
+                        sliderState.value = newValue
+                        onValueChange(newValue)
+                    }
+                },
+                onValueChangeFinished = { if (enabled) onValueChangeFinished() },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                colors =
+                SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    activeTickColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    inactiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
+            )
+        }
     }
 }
 
