@@ -12,7 +12,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.hypot
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -59,17 +58,7 @@ class LauncherAdaptiveIconRobolectricTest {
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         drawable.setBounds(0, 0, size, size)
         drawable.draw(Canvas(bitmap))
-        val centerX = (size - 1) / 2f
-        val centerY = (size - 1) / 2f
-        var maxRadius = 0f
-        for (pixelY in 0 until bitmap.height) {
-            for (pixelX in 0 until bitmap.width) {
-                if ((bitmap.getPixel(pixelX, pixelY) ushr 24) < SOLID_ALPHA_FLOOR) continue
-                val distance = hypot(pixelX + 0.5f - centerX, pixelY + 0.5f - centerY)
-                if (distance > maxRadius) maxRadius = distance
-            }
-        }
-        return maxRadius
+        return iconInkRadius(bitmap, SOLID_ALPHA_FLOOR)
     }
 
     private companion object {

@@ -19,7 +19,6 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
-import kotlin.math.hypot
 
 /**
  * nix 变种的启动屏几何与名称覆盖。
@@ -93,7 +92,7 @@ class NixVariantSplashTest {
         }
         canvas.restore()
 
-        val ratio = inkRadius(cell) / MASK_RADIUS_DP
+        val ratio = iconInkRadius(cell, NIX_ALPHA_FLOOR) / ICON_MASK_RADIUS_DP
         assertTrue(
             "墨迹半径必须落在蒙版安全半径的 40%..65%，实际 $ratio",
             ratio in MIN_RATIO..MAX_RATIO,
@@ -133,26 +132,9 @@ class NixVariantSplashTest {
         return overrides
     }
 
-    private fun inkRadius(bitmap: Bitmap): Float {
-        val centerX = (bitmap.width - 1) / 2f
-        val centerY = (bitmap.height - 1) / 2f
-        var maxRadius = 0f
-        for (pixelY in 0 until bitmap.height) {
-            for (pixelX in 0 until bitmap.width) {
-                if ((bitmap.getPixel(pixelX, pixelY) ushr 24) < ALPHA_FLOOR) continue
-                val distance = hypot(pixelX + 0.5f - centerX, pixelY + 0.5f - centerY)
-                if (distance > maxRadius) maxRadius = distance
-            }
-        }
-        return maxRadius
-    }
-
     private companion object {
-        const val SPLASH_CELL_DP = 192
-        const val VIEWPORT_UNITS = 108f
-        const val MASK_RADIUS_DP: Float = SPLASH_CELL_DP * 50f / VIEWPORT_UNITS
         const val MIN_RATIO = 0.40f
         const val MAX_RATIO = 0.65f
-        const val ALPHA_FLOOR = 8
+        const val NIX_ALPHA_FLOOR = 8
     }
 }

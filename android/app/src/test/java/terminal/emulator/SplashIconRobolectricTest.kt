@@ -18,7 +18,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.hypot
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -90,7 +89,7 @@ class SplashIconRobolectricTest {
         val cell = Bitmap.createBitmap(SPLASH_CELL_DP, SPLASH_CELL_DP, Bitmap.Config.ARGB_8888)
         splashIcon.setBounds(0, 0, SPLASH_CELL_DP, SPLASH_CELL_DP)
         splashIcon.draw(Canvas(cell))
-        val splashInkOnCell = inkRadius(cell) / MASK_RADIUS_DP
+        val splashInkOnCell = iconInkRadius(cell, SPLASH_ALPHA_FLOOR) / ICON_MASK_RADIUS_DP
         assertTrue(
             "启动屏墨迹半径必须是蒙版的 ${SPLASH_ART_MIN_RATIO}..${SPLASH_ART_MAX_RATIO}，实际 $splashInkOnCell",
             splashInkOnCell in SPLASH_ART_MIN_RATIO..SPLASH_ART_MAX_RATIO,
@@ -102,20 +101,6 @@ class SplashIconRobolectricTest {
         R.style.Theme_Terminal_Splash,
     )
 
-    private fun inkRadius(bitmap: Bitmap): Float {
-        val centerX = (bitmap.width - 1) / 2f
-        val centerY = (bitmap.height - 1) / 2f
-        var maxRadius = 0f
-        for (pixelY in 0 until bitmap.height) {
-            for (pixelX in 0 until bitmap.width) {
-                if ((bitmap.getPixel(pixelX, pixelY) ushr 24) < ALPHA_FLOOR) continue
-                val distance = hypot(pixelX + 0.5f - centerX, pixelY + 0.5f - centerY)
-                if (distance > maxRadius) maxRadius = distance
-            }
-        }
-        return maxRadius
-    }
-
     private fun renderBits(drawable: Drawable, sizePx: Int): IntArray {
         val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
         drawable.setBounds(0, 0, sizePx, sizePx)
@@ -126,11 +111,8 @@ class SplashIconRobolectricTest {
     }
 
     private companion object {
-        const val VIEWPORT_UNITS = 108
-        const val SPLASH_CELL_DP = 192
-        const val MASK_RADIUS_DP: Float = SPLASH_CELL_DP * 50f / VIEWPORT_UNITS
         const val SPLASH_ART_MIN_RATIO = 0.40f
         const val SPLASH_ART_MAX_RATIO = 0.65f
-        const val ALPHA_FLOOR = 0x70
+        const val SPLASH_ALPHA_FLOOR = 0x70
     }
 }
