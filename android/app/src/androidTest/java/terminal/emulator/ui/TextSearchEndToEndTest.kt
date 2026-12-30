@@ -4,6 +4,7 @@ package terminal.emulator.ui
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.StringRes
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasTestTag
@@ -118,12 +119,14 @@ class TextSearchEndToEndTest : ComposeTerminalLogcatTest() {
      * 硬编码文案会在改字时静默失配——断言要么永假要么永真，看不出是文案变了
      * 还是搜索坏了。从资源串推导则文案与断言同源。
      */
-    private fun countPattern(resourceId: Int): Regex {
-        // 用固定数字填一遍资源串，再把数字段换成「若干位数字」：文案与断言同源，
-        // 且测试里不必重复写 `%1$d` 一类占位符语法。
+    private fun stringPattern(@StringRes resourceId: Int): Regex = digitPattern(appContext.getString(resourceId, 1, 2))
+
+    private fun pluralPattern(@StringRes pluralId: Int): Regex =
+        digitPattern(appContext.resources.getQuantityString(pluralId, 2, 2))
+
+    private fun digitPattern(sample: String): Regex {
         // 逐段引用而非整串引用：`Regex.escape` 会把整串包进 \Q…\E，数字段
         // 也会随之变成字面量，正则就再也匹配不到真实计数。
-        val sample = appContext.getString(resourceId, 1, 2)
         val pattern = sample.split(Regex("\\d+")).joinToString("\\d+") { Regex.escape(it) }
         return Regex(pattern)
     }
@@ -132,7 +135,7 @@ class TextSearchEndToEndTest : ComposeTerminalLogcatTest() {
     private fun awaitSearchCount(timeoutMs: Long = 20_000) {
         val settled =
             UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 100) {
-                countPattern(R.string.search_results_total).containsMatchIn(searchResultCountText().orEmpty())
+                pluralPattern(R.plurals.search_results_total).containsMatchIn(searchResultCountText().orEmpty())
             }
         assertNotNull("搜索命中计数未落定（当前文本：${searchResultCountText()}）", settled)
     }
@@ -141,7 +144,7 @@ class TextSearchEndToEndTest : ComposeTerminalLogcatTest() {
     private fun awaitSelectedCount(timeoutMs: Long = 20_000) {
         val settled =
             UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 100) {
-                countPattern(R.string.search_result_of).containsMatchIn(searchResultCountText().orEmpty())
+                stringPattern(R.string.search_result_of).containsMatchIn(searchResultCountText().orEmpty())
             }
         assertNotNull("搜索选中计数未落定（当前文本：${searchResultCountText()}）", settled)
     }

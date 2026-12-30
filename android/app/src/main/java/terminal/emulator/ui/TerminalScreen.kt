@@ -721,6 +721,25 @@ fun TerminalScreen(
                 applySearchIntent(sessionId, query, generation)
             }
 
+            fun closeTextSearch() {
+                showTextSearch = false
+                searchState = SearchState()
+                searchDebouncer.cancel()
+                searchJobHolder.get()?.cancel()
+                surfaceRef.value?.clearSearchHighlights()
+                val sessionId = viewModel.runtime.inputTargetSessionId
+                val generation = searchGate.beginIntent(sessionId)
+                searchJobHolder.set(
+                    scope.launch { applySearchIntent(sessionId, "", generation) },
+                )
+            }
+
+            // 搜索栏是独立顶层输入态：优先于选区吞掉返回键（注册在选区 BackHandler 之后），
+            // 抽屉打开时仍让抽屉先关。系统软键盘可见时返回键先由 IME 消费，收起后落到这里。
+            BackHandler(enabled = showTextSearch && !drawerState.isOpen) {
+                closeTextSearch()
+            }
+
             /**
              * 把选中命中居中：上游按 `Scroll::None` 选中、不移动视口，
              * 居中由视图侧执行，命中行上下各留半屏可读内容。
@@ -1099,18 +1118,7 @@ fun TerminalScreen(
                                     scope.launch { selectSearchMatch(forward = true) }
                                 }
                             },
-                            onClose = {
-                                showTextSearch = false
-                                searchState = SearchState()
-                                searchDebouncer.cancel()
-                                searchJobHolder.get()?.cancel()
-                                surfaceRef.value?.clearSearchHighlights()
-                                val sessionId = viewModel.runtime.inputTargetSessionId
-                                val generation = searchGate.beginIntent(sessionId)
-                                searchJobHolder.set(
-                                    scope.launch { applySearchIntent(sessionId, "", generation) },
-                                )
-                            },
+                            onClose = { closeTextSearch() },
                             modifier = Modifier.testTag("TextSearchBar"),
                         )
                     } else {

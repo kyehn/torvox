@@ -106,6 +106,28 @@ class TextSearchImeStateInstrumentedTest : ComposeTerminalLogcatTest() {
     }
 
     @Test
+    fun backClosesSearchAndReturnsToTerminal() {
+        composeTestRule.waitForSession()
+        composeTestRule.hideImeAndAwaitHidden()
+
+        openSearchFromDrawer()
+        awaitImeVisible(true)
+
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitUntil(WAIT_TIMEOUT_MS) {
+            composeTestRule
+                .onAllNodes(hasTestTag("TextSearchBar"), useUnmergedTree = true)
+                .fetchSemanticsNodes()
+                .isEmpty()
+        }
+        awaitImeVisible(false)
+        awaitTerminalFocused()
+        assertTrue(!composeTestRule.activity.isFinishing)
+    }
+
+    @Test
     fun navigatingMatchesDoesNotChangeImeState() {
         composeTestRule.waitForSession()
         composeTestRule.hideImeAndAwaitHidden()
