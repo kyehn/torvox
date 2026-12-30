@@ -4,10 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
@@ -55,12 +53,10 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
 import terminal.emulator.R
-
-/** 低分辨率屏幕的判定阈值：输入框、计数与按钮无法在单行内保持可读宽度。 */
-private val COMPACT_SEARCH_BAR_WIDTH = 480.dp
 
 @Composable
 fun TextSearchBar(
@@ -72,6 +68,9 @@ fun TextSearchBar(
     onNext: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    textColor: Color = MaterialTheme.colorScheme.onSurface,
+    backgroundColor: Color = MaterialTheme.colorScheme.surface,
+    barHeight: Dp = 72.dp,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -89,68 +88,36 @@ fun TextSearchBar(
         keyboardController?.show()
     }
 
-    BoxWithConstraints(
+    // 单行布局，高度与修饰键栏一致（DESIGN 文本搜索节）：计数收进输入框尾部，
+    // 窄屏也不分行、不遮挡更多终端内容；按钮保持 48dp 触摸目标。
+    Row(
         modifier =
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .onPreviewKeyEvent(escapeHandler),
+            .height(barHeight)
+            .background(backgroundColor)
+            .onPreviewKeyEvent(escapeHandler)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (maxWidth < COMPACT_SEARCH_BAR_WIDTH) {
-            // 窄屏分两行：搜索框保留完整可读宽度，按钮保持 48dp 触摸目标。
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    SearchTextField(
-                        query = query,
-                        onQueryChange = onQueryChange,
-                        focusRequester = focusRequester,
-                        onNext = onNext,
-                        modifier = Modifier.weight(1f),
-                    )
-                    SearchCloseButton(onClose)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (query.isEmpty()) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    } else {
-                        SearchResultCounter(
-                            query = query,
-                            resultCount = resultCount,
-                            currentResultIndex = currentResultIndex,
-                            modifier = Modifier.weight(1f).padding(start = 8.dp),
-                        )
-                    }
-                    SearchNavButtons(resultCount, onPrevious, onNext)
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SearchTextField(
-                    query = query,
-                    onQueryChange = onQueryChange,
-                    focusRequester = focusRequester,
-                    onNext = onNext,
-                    modifier = Modifier.weight(1f),
-                )
+        SearchTextField(
+            query = query,
+            onQueryChange = onQueryChange,
+            focusRequester = focusRequester,
+            onNext = onNext,
+            textColor = textColor,
+            counter = {
                 SearchResultCounter(
                     query = query,
                     resultCount = resultCount,
                     currentResultIndex = currentResultIndex,
-                    modifier = Modifier.padding(start = 4.dp),
+                    textColor = textColor,
                 )
-                SearchNavButtons(resultCount, onPrevious, onNext)
-                SearchCloseButton(onClose)
-            }
-        }
+            },
+            modifier = Modifier.weight(1f),
+        )
+        SearchNavButtons(resultCount, onPrevious, onNext, textColor)
+        SearchCloseButton(onClose, textColor)
     }
 }
 
@@ -159,6 +126,7 @@ private fun SearchResultCounter(
     query: String,
     resultCount: Int,
     currentResultIndex: Int?,
+    textColor: Color,
     modifier: Modifier = Modifier,
 ) {
     // 没有查询词时整块不发射：否则会在按钮前留下一个空节点。
@@ -178,7 +146,7 @@ private fun SearchResultCounter(
         if (resultCount == 0) {
             MaterialTheme.colorScheme.error
         } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
+            textColor.copy(alpha = 0.72f)
         },
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
@@ -187,7 +155,7 @@ private fun SearchResultCounter(
 }
 
 @Composable
-private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: () -> Unit) {
+private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: () -> Unit, textColor: Color) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SearchNavButton(
             imageVector = Icons.Filled.KeyboardArrowUp,
@@ -195,6 +163,7 @@ private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: (
             resultCount = resultCount,
             onClick = onPrevious,
             testTag = "SearchPrevious",
+            textColor = textColor,
         )
         SearchNavButton(
             imageVector = Icons.Filled.KeyboardArrowDown,
@@ -202,6 +171,7 @@ private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: (
             resultCount = resultCount,
             onClick = onNext,
             testTag = "SearchNext",
+            textColor = textColor,
         )
     }
 }
@@ -214,6 +184,7 @@ private fun SearchNavButton(
     resultCount: Int,
     onClick: () -> Unit,
     testTag: String,
+    textColor: Color,
 ) {
     IconButton(
         onClick = onClick,
@@ -223,12 +194,7 @@ private fun SearchNavButton(
         Icon(
             imageVector = imageVector,
             contentDescription = description,
-            tint =
-            if (resultCount > 0) {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-            },
+            tint = textColor.copy(alpha = if (resultCount > 0) 0.85f else 0.38f),
             modifier = Modifier.size(22.dp),
         )
     }
@@ -240,6 +206,8 @@ private fun SearchTextField(
     onQueryChange: (String) -> Unit,
     focusRequester: FocusRequester,
     onNext: () -> Unit,
+    textColor: Color,
+    counter: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberTextFieldState(initialText = query)
@@ -260,15 +228,15 @@ private fun SearchTextField(
         state = state,
         modifier =
         modifier
-            .height(48.dp)
+            .height(44.dp)
             .focusRequester(focusRequester)
             .testTag("SearchTextField"),
-        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
         onKeyboardAction = { onNext() },
         lineLimits = TextFieldLineLimits.SingleLine,
         interactionSource = interactionSource,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(textColor),
         decorator = TextFieldDecorator { innerTextField ->
             val shape = MaterialTheme.shapes.small
             Row(
@@ -276,7 +244,7 @@ private fun SearchTextField(
                 Modifier
                     .fillMaxSize()
                     .clip(shape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(textColor.copy(alpha = 0.08f))
                     .then(
                         if (focused) {
                             Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
@@ -290,7 +258,7 @@ private fun SearchTextField(
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = textColor.copy(alpha = 0.72f),
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -299,12 +267,26 @@ private fun SearchTextField(
                         Text(
                             text = stringResource(R.string.search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = textColor.copy(alpha = 0.55f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                     innerTextField()
+                }
+                counter()
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.size(40.dp).testTag("SearchClear"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.search_clear),
+                            tint = textColor.copy(alpha = 0.72f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
         },
@@ -312,7 +294,7 @@ private fun SearchTextField(
 }
 
 @Composable
-private fun SearchCloseButton(onClose: () -> Unit) {
+private fun SearchCloseButton(onClose: () -> Unit, textColor: Color) {
     IconButton(
         onClick = onClose,
         modifier = Modifier.size(48.dp).testTag("SearchClose"),
@@ -320,7 +302,7 @@ private fun SearchCloseButton(onClose: () -> Unit) {
         Icon(
             imageVector = Icons.Default.Close,
             contentDescription = stringResource(R.string.search_close),
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = textColor,
             modifier = Modifier.size(22.dp),
         )
     }

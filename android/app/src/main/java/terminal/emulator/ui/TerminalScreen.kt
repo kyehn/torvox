@@ -1121,6 +1121,14 @@ fun TerminalScreen(
                             },
                             onClose = { closeTextSearch() },
                             modifier = Modifier.testTag("TextSearchBar"),
+                            textColor = Color(resolvedTerminalTheme.foreground),
+                            backgroundColor = Color(resolvedTerminalTheme.background),
+                            barHeight =
+                            (modifierLayout.size.coerceAtLeast(1) *
+                                36f *
+                                termuxProperties.properties.terminalToolbarHeightScale)
+                                .coerceAtLeast(56f)
+                                .dp,
                         )
                     } else {
                         // 按键回调整体 `remember`：强跳过模式（Compose 编译器 2.x 起

@@ -1,11 +1,6 @@
 package terminal.emulator.ui
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -24,31 +19,14 @@ import terminal.emulator.runtime.LogLevel
 internal fun LogLevelSection(logLevel: Int, onLogLevelSelected: (LogLevel) -> Unit) {
     val levels = LogLevel.availableLevels
     val selected = LogLevel.fromOrdinal(logLevel)
-    var showPicker by rememberSaveable { mutableStateOf(false) }
-
-    Column {
-        SettingsNavigationRow(
-            title = stringResource(R.string.log_level),
-            supportingText = logLevelLabel(selected),
-            onClick = { showPicker = true },
-            modifier = Modifier.testTag("LogLevelSelector"),
-        )
-    }
-
-    if (showPicker) {
-        SettingsSingleChoiceDialog(
-            title = stringResource(R.string.log_level),
-            options = levels.map { it.name to logLevelLabel(it) },
-            selectedKey = selected.name,
-            onSelected = { key ->
-                levels.firstOrNull { it.name == key }?.let(onLogLevelSelected)
-                showPicker = false
-            },
-            onDismiss = { showPicker = false },
-            testTag = "LogLevelDialog",
-            description = stringResource(R.string.log_level_desc),
-        )
-    }
+    SettingsListRow(
+        title = stringResource(R.string.log_level),
+        options = levels.map { it.name to logLevelLabel(it) },
+        selectedKey = selected.name,
+        onSelected = { key -> levels.firstOrNull { it.name == key }?.let(onLogLevelSelected) },
+        modifier = Modifier.testTag("LogLevelSelector"),
+        summary = logLevelLabel(selected),
+    )
 }
 
 /**

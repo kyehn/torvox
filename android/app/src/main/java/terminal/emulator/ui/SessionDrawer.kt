@@ -94,7 +94,7 @@ fun SessionDrawer(
     var shellMenuExpanded by remember { mutableStateOf(false) }
     val backgroundColor = MaterialTheme.colorScheme.surface
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val activeContentColor = MaterialTheme.colorScheme.onSurface
+    val activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
     Column(
         modifier =
@@ -123,13 +123,13 @@ fun SessionDrawer(
 
         Text(
             text = stringResource(R.string.sessions),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp),
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(6.dp))
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
@@ -231,7 +231,7 @@ private fun AddSessionButton(
                 .clickable(onClick = onClick)
                 .padding(horizontal = 8.dp)
                 .testTag("AddSessionMainButton"),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = Arrangement.Start,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
@@ -386,7 +386,7 @@ private fun SessionItem(
             .clip(MaterialTheme.shapes.small)
             .background(
                 if (isActive) {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
                     Color.Transparent
                 },
@@ -403,7 +403,7 @@ private fun SessionItem(
                 .clip(CircleShape)
                 .background(
                     if (isActive) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
+                        MaterialTheme.colorScheme.primary
                     } else {
                         Color.Transparent
                     },

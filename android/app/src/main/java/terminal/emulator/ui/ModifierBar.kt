@@ -40,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEvent
@@ -741,8 +742,8 @@ private fun RowScope.ExtraKeyButton(
 
     val targetBg =
         when {
-            isLocked -> MaterialTheme.colorScheme.primary
-            isOnce -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+            isLocked -> textColor
+            isOnce -> textColor.copy(alpha = 0.18f)
             isPressed -> textColor.copy(alpha = PRESSED_SCRIM_ALPHA)
             else -> Color.Transparent
         }
@@ -760,8 +761,8 @@ private fun RowScope.ExtraKeyButton(
         )
     val activeFg =
         when {
-            isLocked -> MaterialTheme.colorScheme.onPrimary
-            isOnce -> MaterialTheme.colorScheme.primary
+            isLocked -> if (textColor.luminance() > 0.5f) Color.Black else Color.White
+            isOnce -> textColor
             else -> textColor
         }
     val fontWeight =

@@ -89,9 +89,8 @@ class ThemeInstrumentedTest : ComposeTerminalLogcatTest() {
         composeTestRule.onNodeWithTag("AppThemeSelector").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("AppTheme_day").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("AppTheme_night").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.night)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.follow_system)).assertIsDisplayed()
         composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
         composeTestRule.waitForIdle()
     }

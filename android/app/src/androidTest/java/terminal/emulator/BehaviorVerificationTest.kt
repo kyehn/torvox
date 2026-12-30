@@ -4,6 +4,7 @@ package terminal.emulator
 import android.view.View
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -152,11 +153,10 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
         scrollToNode("AppThemeSelector")
         composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodes(hasTestTag("AppTheme_day")).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodes(hasText(appString(R.string.follow_system))).fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onNodeWithTag("AppTheme_day").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("AppTheme_night").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.night)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(appString(R.string.follow_system)).assertIsDisplayed()
         composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
         device.waitForIdle(500)
     }

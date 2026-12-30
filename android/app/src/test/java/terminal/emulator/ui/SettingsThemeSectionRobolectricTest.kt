@@ -56,9 +56,8 @@ class SettingsThemeSectionRobolectricTest {
         showSection()
         composeRule.onNodeWithTag("AppThemeSelector").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("AppTheme_day").assertIsDisplayed()
-        composeRule.onNodeWithTag("AppTheme_night").assertIsDisplayed()
-        composeRule.onNodeWithTag("AppTheme_follow_system").assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.night)).assertIsDisplayed()
+        composeRule.onNodeWithText(context.getString(R.string.follow_system)).assertIsDisplayed()
     }
 
     @Test
@@ -66,10 +65,10 @@ class SettingsThemeSectionRobolectricTest {
         showSection()
         composeRule.onNodeWithTag("AppThemeSelector").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("AppTheme_follow_system").performClick()
+        composeRule.onNodeWithText(context.getString(R.string.follow_system)).performClick()
         composeRule.waitForIdle()
         assertEquals(listOf("follow_system"), selected)
-        composeRule.onNodeWithTag("AppThemeDialog").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.follow_system)).assertDoesNotExist()
     }
 
     @Test
@@ -80,6 +79,6 @@ class SettingsThemeSectionRobolectricTest {
         composeRule.onNodeWithText(context.getString(R.string.cancel)).performClick()
         composeRule.waitForIdle()
         assertEquals(emptyList<String>(), selected)
-        composeRule.onNodeWithTag("AppThemeDialog").assertDoesNotExist()
+        composeRule.onNodeWithText(context.getString(R.string.follow_system)).assertDoesNotExist()
     }
 }

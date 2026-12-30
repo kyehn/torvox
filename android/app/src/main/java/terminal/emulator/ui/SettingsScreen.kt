@@ -256,7 +256,7 @@ private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
         Spacer(modifier = Modifier.width(2.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
         )

@@ -88,6 +88,7 @@
     <string name="search_placeholder">搜索终端…</string>
     <string name="search_next">下一个</string>
     <string name="search_previous">上一个</string>
+    <string name="search_clear">清除搜索</string>
     <string name="search_close">关闭搜索</string>
     <string name="search_no_results">无结果</string>
     <string name="search_result_of">第 %1$d 个，共 %2$d 个</string>

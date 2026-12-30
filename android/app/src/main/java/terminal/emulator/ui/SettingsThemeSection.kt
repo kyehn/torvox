@@ -15,15 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,39 +40,22 @@ import terminal.emulator.theme.AppThemeMode
 import terminal.emulator.theme.TerminalTheme
 import terminal.emulator.theme.TerminalThemeMode
 
-/** 软件主题（日间/夜间/跟随系统）：当前值作为摘要，点开单选对话框设置。 */
+/** 软件主题（日间/夜间/跟随系统）：ComposePreference 单选行，当前值作摘要。 */
 @Composable
 internal fun AppThemeSection(appThemeMode: String, onAppThemeModeSelected: (String) -> Unit) {
-    var showDialog by rememberSaveable { mutableStateOf(false) }
     val options =
         listOf(
             AppThemeMode.DAY to stringResource(R.string.day),
             AppThemeMode.NIGHT to stringResource(R.string.night),
             AppThemeMode.FOLLOW_SYSTEM to stringResource(R.string.follow_system),
         )
-    val currentLabel = options.firstOrNull { it.first == appThemeMode }?.second ?: options.last().second
-
-    SettingsNavigationRow(
+    SettingsListRow(
         title = stringResource(R.string.software_theme),
-        supportingText = currentLabel,
-        onClick = { showDialog = true },
+        options = options,
+        selectedKey = appThemeMode,
+        onSelected = onAppThemeModeSelected,
         modifier = Modifier.testTag("AppThemeSelector"),
     )
-
-    if (showDialog) {
-        SettingsSingleChoiceDialog(
-            title = stringResource(R.string.software_theme),
-            options = options,
-            selectedKey = appThemeMode,
-            onSelected = { mode ->
-                onAppThemeModeSelected(mode)
-                showDialog = false
-            },
-            onDismiss = { showDialog = false },
-            testTag = "AppThemeDialog",
-            optionTestTagPrefix = "AppTheme_",
-        )
-    }
 }
 
 /** 终端主题分区：日夜切换开关与主题预览列表。 */
@@ -147,7 +125,7 @@ private fun ThemeSelector(
     onThemeSelected: (String) -> Unit,
 ) {
     val isSmallScreen = rememberIsSmallScreen()
-    val itemWidth = if (isSmallScreen) 76.dp else 84.dp
+    val itemWidth = if (isSmallScreen) 80.dp else 88.dp
     // 每个主题名称的可用区域必须等高：按最长名称在本项宽度下测出的高度铺到每一项，
     // 名称换行不会让横向滚动中的列表高度变化，下方控件也不会被顶动。
     val nameStyle = MaterialTheme.typography.labelSmall
@@ -204,13 +182,13 @@ internal fun ThemePreview(
     theme: TerminalTheme,
     isSelected: Boolean,
     onClick: () -> Unit,
-    itemWidth: Dp = 84.dp,
+    itemWidth: Dp = 88.dp,
     nameAreaHeight: Dp = 32.dp,
     isSmallScreen: Boolean = false,
 ) {
-    val previewHeight = if (isSmallScreen) 18.dp else 20.dp
-    val dotSize = if (isSmallScreen) 3.dp else 4.dp
-    val previewShape = MaterialTheme.shapes.extraSmall
+    // 预览框是缩小的终端窗口：主题背景上放前景示例与 ANSI 色段，
+    // 一眼能看出实际对比度，而不是一排色点。
+    val previewHeight = if (isSmallScreen) 48.dp else 54.dp
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
@@ -226,28 +204,46 @@ internal fun ThemePreview(
                 },
             )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(vertical = 2.dp),
+            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
-        Box(
+        Column(
             modifier =
             Modifier
                 .fillMaxWidth()
                 .height(previewHeight)
-                .clip(previewShape)
+                .clip(MaterialTheme.shapes.small)
                 .background(Color(theme.background))
+                .padding(horizontal = 7.dp, vertical = 6.dp)
                 .testTag("theme_preview_frame_${theme.name}"),
-            contentAlignment = Alignment.Center,
+            verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                theme.ansi.take(8).forEach { color ->
-                    Box(modifier = Modifier.size(dotSize).clip(CircleShape).background(Color(color)))
+            Text(
+                text = "$ ls",
+                color = Color(theme.foreground),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                theme.ansi.take(6).forEach { color ->
+                    Box(
+                        modifier =
+                        Modifier
+                            .width(8.dp)
+                            .height(5.dp)
+                            .clip(MaterialTheme.shapes.extraSmall)
+                            .background(Color(color)),
+                    )
                 }
             }
+            Box(
+                modifier =
+                Modifier
+                    .width(7.dp)
+                    .height(10.dp)
+                    .background(Color(theme.foreground)),
+            )
         }
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         // 主题名位于预览框下方，长名称必须完整可读（DESIGN 终端主题节），不截断。
         Box(
             modifier = Modifier.fillMaxWidth().height(nameAreaHeight),

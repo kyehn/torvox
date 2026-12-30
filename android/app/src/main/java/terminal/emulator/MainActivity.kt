@@ -19,7 +19,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +58,7 @@ import terminal.emulator.ui.SettingsRenderPauseEffect
 import terminal.emulator.ui.SettingsScreen
 import terminal.emulator.ui.TerminalScreen
 import terminal.emulator.ui.theme.AppShapes
+import terminal.emulator.ui.theme.AppTypography
 import terminal.emulator.ui.theme.resolveMaterialColorScheme
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.urlOrigin
@@ -622,7 +623,7 @@ private fun TerminalNavHost(openSettingsRequests: Int = 0, viewModel: TerminalVi
     val colorScheme = resolveMaterialColorScheme(appThemeMode, isDarkTheme)
 
     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-        MaterialExpressiveTheme(colorScheme = colorScheme, shapes = AppShapes) {
+        MaterialTheme(colorScheme = colorScheme, shapes = AppShapes, typography = AppTypography) {
             TerminalScreen(
                 onSettings = { showSettings = true },
                 isOverlayVisible = showSettings,

@@ -44,7 +44,8 @@
 - 开关行 MUST 使用 `SwitchPreference` 实现，整行 `toggleable` 且角色为 `Role.Switch`，开关控件自身不重复响应点击。
 - 导航/选择行 MUST 使用共享导航行，整行可点击或可选，标题为主内容，状态摘要为支持内容，不显示独立的重复操作按钮。
 - 单选设置（软件主题、字体族、日志等级等）MUST 经单选对话框或单选项列表呈现，选中项 MUST 带 `Role.RadioButton` 与选中语义。
-- 滑块行 MUST 使用共享滑块构件与 Material 3 `SliderState`，保证拖动值与外部设置值双向同步。
+- 滑块行 MUST 使用 ComposePreference `SliderPreference`，拖动中只预览、松手提交。
+- 软件主题与日志等级 MUST 使用 ComposePreference `ListPreference` 单选行；字体族因需打开时才枚举，保留共享单选对话框。
 
 #### Scenario: 开关行整行切换
 
@@ -62,10 +63,10 @@
 不得包入大圆角卡片、嵌套卡片或额外表面容器，也不得用分隔线堆叠；分区之间只通过
 留白与分区标题区分，分区标题直接位于页面背景上，子分组 MUST 用紧凑小标题标识。
 数值读数 MUST 以主色文本直接显示，不得包入胶囊或徽章容器；警告与错误 MUST 使用
-主题错误色，不得硬编码颜色。分区标题 MUST 使用中性色 `onSurfaceVariant`。
+主题错误色，不得硬编码颜色。分区标题 MUST 使用强调色 `primary` 与 `titleSmall` 字重分级。
 单选对话框中的当前选项 MUST 以 RadioButton 选中态与半粗体文字区分，不附加整行强调色背景。
 滑块的禁用态 MUST 使用主题禁用色与 `onSurfaceVariant` 轨道。
-设置列表 MUST 保持紧凑：行垂直内边距 8dp、分组间距 8dp、分区标题仅保留小标题留白，
+设置列表 MUST 保持紧凑：行垂直内边距 10dp、分组间距 8dp、分区标题仅保留小标题留白，
 可交互设置行 MUST 至少具备 48dp 触控高度。
 
 #### Scenario: 同一分区不出现卡片容器

@@ -1,5 +1,6 @@
 package terminal.emulator.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -195,8 +197,15 @@ private fun SystemFontSelector(
 private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).testTag("FontInfoSection"),
-        verticalArrangement = Arrangement.spacedBy(1.dp),
+        modifier =
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(MaterialTheme.shapes.medium)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("FontInfoSection"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         if (fontInfo.activeName.isNotEmpty()) {
             Text(
