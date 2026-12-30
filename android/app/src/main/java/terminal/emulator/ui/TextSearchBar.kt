@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -94,7 +95,7 @@ fun TextSearchBar(
     // 输入框 44dp、按钮 48dp 触摸目标，同行居中、不重叠不错位。
     val buttonSize = 48.dp
     val fieldHeight = 44.dp
-    Row(
+    BoxWithConstraints(
         modifier =
         modifier
             .fillMaxWidth()
@@ -102,28 +103,37 @@ fun TextSearchBar(
             .background(backgroundColor)
             .onPreviewKeyEvent(escapeHandler)
             .padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchTextField(
-            query = query,
-            onQueryChange = onQueryChange,
-            focusRequester = focusRequester,
-            onNext = onNext,
-            textColor = textColor,
-            fieldHeight = fieldHeight,
-            modifier = Modifier.weight(1f),
-        )
-        // 计数在输入框外（DESIGN 文本搜索栏节），位于输入框与导航按钮之间。
-        SearchResultCounter(
-            query = query,
-            resultCount = resultCount,
-            currentResultIndex = currentResultIndex,
-            textColor = textColor,
-        )
-        SearchNavButtons(resultCount, onPrevious, onNext, textColor, buttonSize)
-        SearchCloseButton(onClose, textColor, buttonSize)
+        // 计数封顶 104dp，但必须先保住输入框图标与清除按钮的最小宽度，
+        // 否则窄屏上计数会把输入框挤没、清除按钮溢出。
+        val counterMaxWidth =
+            (maxWidth - buttonSize * 3 - SEARCH_FIELD_MIN_WIDTH).coerceIn(0.dp, 104.dp)
+        Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            SearchTextField(
+                query = query,
+                onQueryChange = onQueryChange,
+                focusRequester = focusRequester,
+                onNext = onNext,
+                textColor = textColor,
+                fieldHeight = fieldHeight,
+                modifier = Modifier.weight(1f),
+            )
+            // 计数在输入框外（DESIGN 文本搜索栏节），位于输入框与导航按钮之间。
+            SearchResultCounter(
+                query = query,
+                resultCount = resultCount,
+                currentResultIndex = currentResultIndex,
+                textColor = textColor,
+                maxWidth = counterMaxWidth,
+            )
+            SearchNavButtons(resultCount, onPrevious, onNext, textColor, buttonSize)
+            SearchCloseButton(onClose, textColor, buttonSize)
+        }
     }
 }
+
+/** 输入框内图标、间距与清除按钮所需的最小宽度。 */
+private val SEARCH_FIELD_MIN_WIDTH = 56.dp
 
 @Composable
 private fun SearchResultCounter(
@@ -131,7 +141,7 @@ private fun SearchResultCounter(
     resultCount: Int,
     currentResultIndex: Int?,
     textColor: Color,
-    modifier: Modifier = Modifier,
+    maxWidth: Dp,
 ) {
     // 没有查询词时整块不发射：否则会在按钮前留下一个空节点。
     if (query.isEmpty()) return
@@ -157,7 +167,7 @@ private fun SearchResultCounter(
         overflow = TextOverflow.Ellipsis,
         // 计数封顶宽度：长计数（第 123 个，共 456 个）只省略自身，
         // 不挤压输入区、不与清除按钮重叠。
-        modifier = modifier.padding(start = 8.dp).widthIn(max = 104.dp).testTag("SearchResultCount"),
+        modifier = Modifier.widthIn(max = maxWidth).padding(start = 8.dp).testTag("SearchResultCount"),
     )
 }
 
@@ -262,29 +272,29 @@ private fun SearchTextField(
                             Modifier
                         },
                     )
-                    .padding(start = 12.dp, end = 4.dp),
+                    .padding(start = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
                     tint = textColor.copy(alpha = 0.72f),
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier                    .size(16.dp),
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     innerTextField()
                 }
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(fieldHeight - 8.dp).testTag("SearchClear"),
+                        modifier = Modifier.size(fieldHeight - 16.dp).testTag("SearchClear"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
                             contentDescription = stringResource(R.string.search_clear),
                             tint = textColor.copy(alpha = 0.72f),
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }
