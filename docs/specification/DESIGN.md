@@ -32,7 +32,12 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
-- 视觉设计保证可读性，对比充足、层级分明、无冗余装饰，对低分辨率屏幕进行优化，确保合理的信息密度，并遵循最新标准和潮流，不要使用过时的设计。
+- 视觉设计保证美观和可读性，对比充足、层级分明、无冗余装饰，对低分辨率屏幕进行优化，确保合理的信息密度，并遵循最新标准和潮流，不要使用过时的设计。
+  - 尽量避免显示容器层背景和边框，避免无用的嵌套卡片
+  - 慎重使用大圆角
+  - 布局确保合理，保证合理的信息密度，避免松散
+  - 合理使用强调色表示选中状态，谨慎使用强调色
+  - 谨慎使用 Material 3 Expressive
 
 ## 架构
 
@@ -106,7 +111,7 @@
   - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark flexoki-light flexoki horizon_dark kanagawa_wave kanagawa_dragon miasma solarized_osaka_day solarized_osaka rose_pine_moon rose_pine_dawn rose_pine，不得转换名称，不使用 Dracula Plus 命名。
   - 默认主题在第一次使用时即被应用。
   - 主题效果支持预览，主题名称不在预览框内，而是在其下方，长主题名称可以被正常显示。
-  - 主题列表横向滚动。激活与未激活的预览框尺寸一致，颜色居中排列，设计合理的尺寸大小，主题名称位于预览框下方，主题名称起始高度对齐，长名称允许多行显示，每个主题名称可用区域尺寸一致（适应最长名称），主题名称下方显示单选框，主题列表中每一项的尺寸相同，滚动主题列表不能导致其他控件位移。
+  - 主题列表横向滚动。激活与未激活的预览框尺寸一致，颜色居中排列，设计合理的尺寸大小，空白区域小，预览框不显示边框，主题名称位于预览框下方，主题名称起始高度对齐，长名称允许多行显示，每个主题名称可用区域尺寸一致（适应最长名称），主题列表中每一项的尺寸相同，滚动主题列表不能导致其他控件位移。对选中项包括预览框和主题名称整体附加强调色背景。
 - **Shell 启动入口**：支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
   - 默认列表为空。
   - “名称”不可重复。
@@ -209,7 +214,7 @@
 - 布局与 Termux 保持一致。
 - 支持左右滑动在按键页与文本输入页之间切换，和 Termux 实现一致。
 - 修饰键栏不被输入法遮挡，在输入法弹出/隐藏时跟随移动。
-- **文本搜索输入框**：当文本搜索时，文本搜索输入框取代修饰键栏位置，显示文本输入框、当前位置/总匹配数、上一个、下一个、关闭等按钮。
+- **文本搜索输入框**：当文本搜索时，文本搜索输入框取代修饰键栏位置，显示文本输入框、当前位置/总匹配数、上一个、下一个、关闭等按钮，这些组件一行显示，不得分行，占用空间和修饰键栏一致，避免遮挡终端页面内容。
   - 使用 `libghostty-vt` 提供的功能。
   - 超出查询长度直接判为无命中且不截断，命中规模上限走上游，不另设命中表。
   - 搜索存在延迟，避免浪费资源，避免未完成输入时搜索。
@@ -258,7 +263,7 @@
 - 参考 termux-app 实现前台通知常驻，显示会话数量，提供“唤醒锁”、“退出”按钮，申请通知权限。
 - **不得修改用户文件**：`/data/data/com.termux/files` 由用户管理，应用自身不得修改 `/data/data/com.termux/files/home`，不得创建 `/data/data/com.termux/files/home/.termux/fonts` `/data/data/com.termux/files/home/storage` `/data/data/com.termux/files/home/storage/shared` 等路径，对于 `/data/data/com.termux/files/usr` 只有在 Bootstrap 安装阶段可以作为重命名目标，其他情况不得修改。不自动清理 `/data/data/com.termux/files/usr/tmp` 等目录。
 - 适配 Android 软件启动屏动画，启动屏显示直到首帧呈现，超时不死等。
-- 遵循 Material Design 3 和 M3 Expressive。
+- 遵循 Material Design 3
 - 声明文件权限（不提示，允许用户自行授权），支持 `/sdcard` 目录。
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
