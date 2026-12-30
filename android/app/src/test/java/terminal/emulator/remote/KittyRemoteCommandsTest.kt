@@ -407,6 +407,20 @@ class KittyRemoteCommandsTest {
     }
 
     @Test
+    fun `send-text legacy text field is literal even with encoding prefixes`() = runTest {
+        dispatch("send-text", payload = """{"match":"id:5","text":"base64:!!"}""")
+        dispatch("send-text", payload = """{"match":"id:5","text":"text:hi"}""")
+
+        assertEquals(
+            listOf(
+                Triple(5L, "base64:!!", KittyBracketedPaste.Disable),
+                Triple(5L, "text:hi", KittyBracketedPaste.Disable),
+            ),
+            host.written,
+        )
+    }
+
+    @Test
     fun `send-text rejects invalid base64 instead of sending garbage`() = runTest {
         val response = dispatch("send-text", payload = """{"match":"id:5","data":"base64:!!"}""")
 

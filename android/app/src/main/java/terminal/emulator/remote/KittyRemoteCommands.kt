@@ -455,19 +455,22 @@ internal class KittyCommandDispatcher(
         if (data != null && text != null) {
             throw KittyRemoteException("send-text 的 data 与 text 只能给一个")
         }
-        val raw = data ?: text
-            ?: throw KittyRemoteException("send-text 缺少 data")
+        // 只有官方 `data` 字段带编码前缀；旧式 `text` 是纯文本，不能把字面量
+        // 如 `base64:...` 当编码解析或拒绝。
         val bytes =
             when {
-                raw.startsWith("text:") -> raw.removePrefix("text:").toByteArray(Charsets.UTF_8)
+                data == null -> {
+                    val legacy = text ?: throw KittyRemoteException("send-text 缺少 data")
+                    legacy.toByteArray(Charsets.UTF_8)
+                }
 
-                raw.startsWith("base64:") -> decodeBase64(raw.removePrefix("base64:"))
+                data.startsWith("text:") -> data.removePrefix("text:").toByteArray(Charsets.UTF_8)
+
+                data.startsWith("base64:") -> decodeBase64(data.removePrefix("base64:"))
 
                 // `data` 的其他前缀（如广播会话的 session:）是未接入的语义，
                 // 当普通文本打给 shell 会污染输入，必须明确拒绝。
-                data != null -> throw KittyRemoteException("send-text 的 data 编码不受支持: ${raw.substringBefore(':')}")
-
-                else -> raw.toByteArray(Charsets.UTF_8)
+                else -> throw KittyRemoteException("send-text 的 data 编码不受支持: ${data.substringBefore(':')}")
             }
         val bracketed =
             when (val mode = payload.string("bracketed_paste") ?: "disable") {
