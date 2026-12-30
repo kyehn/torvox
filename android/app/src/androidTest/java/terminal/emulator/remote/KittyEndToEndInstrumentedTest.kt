@@ -18,8 +18,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import terminal.emulator.MainActivity
+import terminal.emulator.TerminalViewModel
 import terminal.emulator.UxTestUtils
 import terminal.emulator.runtime.SessionEntry
+import terminal.emulator.terminalViewModel
 import terminal.emulator.waitForSession
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicReference
@@ -42,25 +44,14 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun sendTextAndSendKeyReachTheShellThroughTheRealHost() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         val sessionId =
             runBlocking {
-                viewModel.setKittyRemoteControl(true)
-                val ready =
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isNotEmpty()
-                    }
-                assertTrue("kitty Remote Control 开关必须在期限内生效", ready != null)
+                enableKittyAndWait(viewModel)
                 viewModel.createSessionAwait(null) ?: error("新建会话失败")
             }
         try {
-            val windowId =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
-                    ?: error("新会话没有 kitty 窗口 id")
+            val windowId = windowIdFor(viewModel, sessionId)
             // 屏幕回显里出现的是未展开的命令行，断言展开后的结果才证明命令真的执行了。
             sendWithoutResponse(
                 """{"cmd":"send-text","no_response":true,"kitty_window_id":$windowId,""" +
@@ -93,11 +84,7 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun aSessionCreatedBeforeTheSwitchIsEnabledGetsAWindowId() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         val sessionId =
             runBlocking {
                 disableKittyAndWait(viewModel)
@@ -105,9 +92,7 @@ class KittyEndToEndInstrumentedTest {
             }
         try {
             // 窗口 id 恒分配、开关只管监听与环境注入：开启前创建的会话也必须可寻址。
-            val windowId =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
-                    ?: error("开关关闭时创建的会话也必须有窗口 id")
+            val windowId = windowIdFor(viewModel, sessionId)
             assertEquals(sessionId, viewModel.runtime.kittySessionId(windowId))
         } finally {
             runBlocking {
@@ -128,11 +113,7 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun aChildThatExitsDuringCreationStillDeliversItsExitCode() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         repeat(3) { round ->
             var registered: SessionEntry? = null
             val sessionId =
@@ -161,26 +142,14 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun getTextExtentsFollowTheScreenState() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         val sessionId =
             runBlocking {
-                viewModel.setKittyRemoteControl(true)
-                assertTrue(
-                    "kitty Remote Control 开关必须在期限内生效",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isNotEmpty()
-                    } != null,
-                )
+                enableKittyAndWait(viewModel)
                 viewModel.createSessionAwait(null) ?: error("新建会话失败")
             }
         try {
-            val windowId =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
-                    ?: error("新会话没有 kitty 窗口 id")
+            val windowId = windowIdFor(viewModel, sessionId)
             // 先写主屏标记，再刷出超过一屏的回滚内容，使标记只剩在回滚区。
             writeText(windowId, "printf 'MAIN_MARKER\\n'; seq 1 100\n")
             // 等「100」独占一行：命令回显里也有 "100"（`seq 1 100`），子串匹配会在
@@ -235,31 +204,8 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun getTextSelectionBelongsToTheActiveSessionOnly() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
-        var first: Long? = null
-        var second: Long? = null
-        try {
-            runBlocking {
-                viewModel.setKittyRemoteControl(true)
-                assertTrue(
-                    "kitty Remote Control 开关必须在期限内生效",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isNotEmpty()
-                    } != null,
-                )
-                first = viewModel.createSessionAwait(null) ?: error("新建会话失败")
-                second = viewModel.createSessionAwait(null) ?: error("新建会话失败")
-            }
-            val firstWindow =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == first }?.windowId
-                    ?: error("会话 $first 没有 kitty 窗口 id")
-            val secondWindow =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == second }?.windowId
-                    ?: error("会话 $second 没有 kitty 窗口 id")
+        val viewModel = composeTestRule.terminalViewModel()
+        withTwoSessions(viewModel) { firstWindow, secondWindow ->
             writeText(firstWindow, "echo SELECTION_FIRST\n")
             writeText(secondWindow, "echo SELECTION_SECOND\n")
             assertTrue(
@@ -278,12 +224,6 @@ class KittyEndToEndInstrumentedTest {
                 } != null,
             )
             assertEquals("后台会话不得返回活动会话的选区", "", textOf(firstWindow, "selection"))
-        } finally {
-            runBlocking {
-                first?.let { viewModel.closeSessionAwait(it) }
-                second?.let { viewModel.closeSessionAwait(it) }
-                disableKittyAndWait(viewModel)
-            }
         }
     }
 
@@ -294,31 +234,8 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun getColorsReadsTheTargetedSession() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
-        var first: Long? = null
-        var second: Long? = null
-        try {
-            runBlocking {
-                viewModel.setKittyRemoteControl(true)
-                assertTrue(
-                    "kitty Remote Control 开关必须在期限内生效",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        viewModel.runtime.kittyListenOn.isNotEmpty()
-                    } != null,
-                )
-                first = viewModel.createSessionAwait(null) ?: error("新建会话失败")
-                second = viewModel.createSessionAwait(null) ?: error("新建会话失败")
-            }
-            val firstWindow =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == first }?.windowId
-                    ?: error("会话 $first 没有 kitty 窗口 id")
-            val secondWindow =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == second }?.windowId
-                    ?: error("会话 $second 没有 kitty 窗口 id")
+        val viewModel = composeTestRule.terminalViewModel()
+        withTwoSessions(viewModel) { firstWindow, secondWindow ->
             val configuredBefore = configuredColors()
             writeText(firstWindow, "printf '\\033]4;1;#ff0000\\007'\n")
             writeText(secondWindow, "printf '\\033]4;1;#00ff00\\007'\n")
@@ -334,12 +251,6 @@ class KittyEndToEndInstrumentedTest {
                 configuredBefore,
                 configuredColors(),
             )
-        } finally {
-            runBlocking {
-                first?.let { viewModel.closeSessionAwait(it) }
-                second?.let { viewModel.closeSessionAwait(it) }
-                disableKittyAndWait(viewModel)
-            }
         }
     }
 
@@ -350,27 +261,15 @@ class KittyEndToEndInstrumentedTest {
     @Test
     fun getTextLastCommandOutputFollowsOsc133Marks() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         var sessionId: Long? = null
         try {
             sessionId =
                 runBlocking {
-                    viewModel.setKittyRemoteControl(true)
-                    assertTrue(
-                        "kitty Remote Control 开关必须在期限内生效",
-                        UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                            viewModel.runtime.kittyListenOn.isNotEmpty()
-                        } != null,
-                    )
+                    enableKittyAndWait(viewModel)
                     viewModel.createSessionAwait(null) ?: error("新建会话失败")
                 }
-            val windowId =
-                viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
-                    ?: error("新会话没有 kitty 窗口 id")
+            val windowId = windowIdFor(viewModel, sessionId)
 
             // 普通 shell 提示符不带 OSC 133 标记：无法界定输出区，必须明确报错。
             val noMarks = getText(windowId, "last_cmd_output")
@@ -458,13 +357,7 @@ class KittyEndToEndInstrumentedTest {
         val before = currentViewModel()
         val listenOn =
             runBlocking {
-                before.setKittyRemoteControl(true)
-                assertTrue(
-                    "kitty Remote Control 开关必须在期限内生效",
-                    UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
-                        before.runtime.kittyListenOn.isNotEmpty()
-                    } != null,
-                )
+                enableKittyAndWait(before)
                 before.runtime.kittyListenOn
             }
         try {
@@ -486,14 +379,49 @@ class KittyEndToEndInstrumentedTest {
     }
 
     /** 当前 Activity 的终端 ViewModel（Activity 重建后取到的是新实例）。 */
-    private fun currentViewModel(): terminal.emulator.TerminalViewModel {
-        val reference = AtomicReference<terminal.emulator.TerminalViewModel>()
+    private fun currentViewModel(): TerminalViewModel {
+        val reference = AtomicReference<TerminalViewModel>()
         composeTestRule.activityRule.scenario.onActivity { activity -> reference.set(activity.terminalViewModel) }
         return reference.get()
     }
 
+    /** 开启 kitty Remote Control 并等到监听端就绪（设置写入是异步的）。 */
+    private suspend fun enableKittyAndWait(viewModel: TerminalViewModel) {
+        viewModel.setKittyRemoteControl(true)
+        assertTrue(
+            "kitty Remote Control 开关必须在期限内生效",
+            UxTestUtils.pollUntilTrue(timeoutMs = SETTINGS_TIMEOUT_MS, intervalMs = 100) {
+                viewModel.runtime.kittyListenOn.isNotEmpty()
+            } != null,
+        )
+    }
+
+    private fun windowIdFor(viewModel: TerminalViewModel, sessionId: Long?): Long =
+        viewModel.runtime.kittyWindows().firstOrNull { it.sessionId == sessionId }?.windowId
+            ?: error("会话 $sessionId 没有 kitty 窗口 id")
+
+    /** 启用远程控制并在同一宿主上建两个会话，用例结束或失败时统一清理。 */
+    private fun withTwoSessions(viewModel: TerminalViewModel, block: (firstWindow: Long, secondWindow: Long) -> Unit) {
+        var first: Long? = null
+        var second: Long? = null
+        try {
+            runBlocking {
+                enableKittyAndWait(viewModel)
+                first = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+                second = viewModel.createSessionAwait(null) ?: error("新建会话失败")
+            }
+            block(windowIdFor(viewModel, first), windowIdFor(viewModel, second))
+        } finally {
+            runBlocking {
+                first?.let { viewModel.closeSessionAwait(it) }
+                second?.let { viewModel.closeSessionAwait(it) }
+                disableKittyAndWait(viewModel)
+            }
+        }
+    }
+
     /** 关闭开关并等到监听端真正停止（设置写入是异步的，只看 runtime 会提前返回）。 */
-    private suspend fun disableKittyAndWait(viewModel: terminal.emulator.TerminalViewModel) {
+    private suspend fun disableKittyAndWait(viewModel: TerminalViewModel) {
         viewModel.setKittyRemoteControl(false)
         assertTrue(
             "开关必须关闭且监听端停止",

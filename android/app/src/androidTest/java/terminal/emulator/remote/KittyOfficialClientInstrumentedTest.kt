@@ -16,12 +16,12 @@ import org.junit.Rule
 import org.junit.Test
 import terminal.emulator.MainActivity
 import terminal.emulator.UxTestUtils
+import terminal.emulator.terminalViewModel
 import terminal.emulator.waitForSession
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 用官方 release 的 `kitten` 客户端验证 kitty Remote Control。
@@ -38,11 +38,7 @@ class KittyOfficialClientInstrumentedTest {
     @Test
     fun officialKittenClientDrivesTheActiveSession() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         val kitten = downloadOfficialKitten()
         var sessionId: Long? = null
         try {
@@ -106,11 +102,7 @@ class KittyOfficialClientInstrumentedTest {
     @Test
     fun officialKittenClientDrivesColorsLaunchFocusAndScroll() {
         composeTestRule.waitForSession()
-        val terminalViewModel = AtomicReference<terminal.emulator.TerminalViewModel>()
-        composeTestRule.activityRule.scenario.onActivity { activity ->
-            terminalViewModel.set(activity.terminalViewModel)
-        }
-        val viewModel = terminalViewModel.get()
+        val viewModel = composeTestRule.terminalViewModel()
         val kitten = downloadOfficialKitten()
         var first: Long? = null
         try {

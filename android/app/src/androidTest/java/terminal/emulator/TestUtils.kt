@@ -73,6 +73,9 @@ internal inline fun probeAssertion(crossinline check: () -> Unit): Boolean = try
     if (error.message?.startsWith("No compose hierarchies found") == true) false else throw error
 }
 
+/** 当前 Activity 的终端 ViewModel（Activity 重建后取到的是新实例）。 */
+fun AndroidComposeTestRule<*, *>.terminalViewModel(): TerminalViewModel = (activity as MainActivity).terminalViewModel
+
 fun AndroidComposeTestRule<*, *>.waitForSession(timeoutMs: Long = 60_000) {
     // 「会话可用」包含「有 shell 可交互」：依赖真实 shell 的用例要往 PTY 里打标记并
     // 等回显，而 `:app:connectedAndroidTest` 开跑前会全新安装（应用数据清空，prefix
