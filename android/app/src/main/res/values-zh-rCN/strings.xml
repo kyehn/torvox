@@ -136,7 +136,6 @@
     <string name="soft_keyboard_enabled">软键盘已启用，轻点终端即可输入</string>
     <string name="toggle_keyboard">显示/隐藏输入法</string>
     <string name="log_level">日志等级</string>
-    <string name="log_level_desc">同时作用于应用与原生日志。等级低于所选值的日志不写入 logcat。</string>
     <string name="kitty_remote_control">kitty Remote control</string>
     <string name="kitty_remote_control_desc">通过抽象 Unix socket 向本机 kitten 客户端暴露终端，可列举、新建、聚焦、关闭会话，可发送文本、读取输出。</string>
     <string name="semantic_prompt_previous">上一条提示</string>

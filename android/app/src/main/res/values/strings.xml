@@ -142,7 +142,6 @@
     <string name="soft_keyboard_enabled">Soft keyboard enabled; tap the terminal to type</string>
     <string name="toggle_keyboard">Show/hide keyboard</string>
     <string name="log_level">Log level</string>
-    <string name="log_level_desc">Applies to both app and native logs. Entries below the selected level are not written to logcat.</string>
     <string name="kitty_remote_control">kitty Remote control</string>
     <string name="kitty_remote_control_desc">Expose the terminal over an abstract Unix socket so local clients (kitten @) can list, create, focus and close sessions, send text, and read output.</string>
     <string name="semantic_prompt_previous">Previous prompt</string>
