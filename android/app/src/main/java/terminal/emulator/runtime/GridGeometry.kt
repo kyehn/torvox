@@ -61,6 +61,19 @@ internal fun computeGridDimensions(
  *
  * @param imeReserve [TerminalRuntime.imeGridReserve]：只在备用屏非零，主屏恒 0。
  */
+/**
+ * 底部栏实际占高：搜索关闭时是修饰键栏高度（单行 36dp、隐藏 0、随缩放变）；
+ * 搜索打开时钳到 56–72dp——搜索栏不随单行/隐藏的键栏收缩到不可用，
+ * 也不随三行/放大的键栏变高，差值由网格预留增减吸收（行数随之增减），
+ * 搜索栏永不覆盖终端行。
+ */
+internal fun bottomBarHeightPx(modifierBarHeightPx: Int, density: Float, textSearchOpen: Boolean): Int {
+    if (!textSearchOpen) return modifierBarHeightPx
+    val minimumPx = (56f * density + 0.5f).toInt()
+    val maximumPx = (72f * density + 0.5f).toInt()
+    return modifierBarHeightPx.coerceIn(minimumPx, maximumPx)
+}
+
 internal fun computeGridAvailableHeight(surfaceHeight: Int, modifierBarHeightPx: Int, imeReserve: Int): Int =
     (surfaceHeight - modifierBarHeightPx - imeReserve).coerceAtLeast(1)
 

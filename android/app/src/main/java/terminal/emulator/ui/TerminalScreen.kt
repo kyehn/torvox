@@ -523,6 +523,7 @@ fun TerminalScreen(
 
             val searchWasOpen = remember { AtomicReference(false) }
             LaunchedEffect(showTextSearch) {
+                viewModel.runtime.setTextSearchOpen(showTextSearch)
                 if (showTextSearch) {
                     viewportScrollOffset.intValue = viewModel.runtime.activeSessionScrollOffset()
                 } else if (searchWasOpen.get()) {
@@ -1123,12 +1124,9 @@ fun TerminalScreen(
                             modifier = Modifier.testTag("TextSearchBar"),
                             textColor = Color(resolvedTerminalTheme.foreground),
                             backgroundColor = Color(resolvedTerminalTheme.background),
-                            barHeight =
-                            (modifierLayout.size.coerceAtLeast(1) *
-                                36f *
-                                termuxProperties.properties.terminalToolbarHeightScale)
-                                .coerceAtLeast(56f)
-                                .dp,
+                            // 与网格预留同源：搜索打开时 modifierBarHeight 已钳到
+                            // 56–72dp，终端行数随之让位，搜索栏不覆盖终端。
+                            barHeight = modifierBarHeight.coerceIn(56.dp, 72.dp),
                         )
                     } else {
                         // 按键回调整体 `remember`：强跳过模式（Compose 编译器 2.x 起

@@ -112,4 +112,34 @@ class TextSearchBarCompactTest {
         assertTrue(next.right <= close.left)
         assertTrue(field.left >= 0f)
     }
+
+    @Test
+    fun `minimum search bar height keeps search aligned`() {
+        composeRule.setContent {
+            MaterialTheme {
+                Box(modifier = Modifier.width(360.dp)) {
+                    TextSearchBar(
+                        query = "needle",
+                        onQueryChange = {},
+                        resultCount = 2,
+                        currentResultIndex = 0,
+                        onPrevious = {},
+                        onNext = {},
+                        onClose = {},
+                        barHeight = 56.dp,
+                    )
+                }
+            }
+        }
+        fun bounds(tag: String) = composeRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+        val field = bounds("SearchTextField")
+        val clear = bounds("SearchClear")
+        val next = bounds("SearchNext")
+        val close = bounds("SearchClose")
+        // 56dp 最小栏高（键栏单行/隐藏时）：输入框与按钮居中、互不重叠。
+        assertTrue(field.height <= next.height)
+        assertTrue(clear.top >= field.top && clear.bottom <= field.bottom)
+        assertTrue(field.right <= next.left && next.right <= close.left)
+        assertTrue(next.top < field.bottom && next.bottom > field.top)
+    }
 }

@@ -673,15 +673,30 @@ constructor(
      * `termux.properties`。写死两行会让键栏在自定义布局下盖住终端底部几行——键栏
      * 盖在 Surface 之上，被盖的行既看不见也点不到。
      */
+    @Volatile private var textSearchOpen: Boolean = false
+
+    /** 文本搜索开关：底部栏占高随之切换（见 [bottomBarHeightPx]），网格立即重算。 */
+    internal fun setTextSearchOpen(open: Boolean) {
+        if (textSearchOpen == open) return
+        textSearchOpen = open
+        recomputeGridFromFontMetrics()
+    }
+
     internal val modifierBarHeightPx: Int
         get() {
             val properties = termuxProperties.configuration.value.properties
-            // 零行（`extra-keys = []`）返回 0：此时键栏整条不画，网格也不该为它留高度，
-            // 否则终端底部会挂着一条点不出东西、也看不见内容的空白带。
+            val density = context.resources.displayMetrics.density
+            // 零行（`extra-keys = []`）键栏整条不画、占高 0，网格不为它留高度；
+            // 搜索打开时由 bottomBarHeightPx 钳到 56–72dp 并由网格让位。
             val rows = extraKeyRowCount(properties.extraKeys)
-            if (rows == 0) return 0
-            val rowHeightDp = buttonHeightDp(properties.terminalToolbarHeightScale)
-            return (rows * rowHeightDp * context.resources.displayMetrics.density + 0.5f).toInt()
+            val modifierHeightPx =
+                if (rows == 0) {
+                    0
+                } else {
+                    val rowHeightDp = buttonHeightDp(properties.terminalToolbarHeightScale)
+                    (rows * rowHeightDp * density + 0.5f).toInt()
+                }
+            return bottomBarHeightPx(modifierHeightPx, density, textSearchOpen)
         }
 
     /**

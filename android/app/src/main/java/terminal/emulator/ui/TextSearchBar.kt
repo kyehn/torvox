@@ -90,7 +90,10 @@ fun TextSearchBar(
     }
 
     // 单行布局，高度与修饰键栏一致（DESIGN 文本搜索节）：计数收进输入框尾部，
-    // 窄屏也不分行、不遮挡更多终端内容；按钮保持 48dp 触摸目标。
+    // 窄屏也不分行。栏高由调用方钳到 56–72dp，内部尺寸恒定：
+    // 输入框 44dp、按钮 48dp 触摸目标，同行居中、不重叠不错位。
+    val buttonSize = 48.dp
+    val fieldHeight = 44.dp
     Row(
         modifier =
         modifier
@@ -107,6 +110,7 @@ fun TextSearchBar(
             focusRequester = focusRequester,
             onNext = onNext,
             textColor = textColor,
+            fieldHeight = fieldHeight,
             counter = {
                 SearchResultCounter(
                     query = query,
@@ -117,8 +121,8 @@ fun TextSearchBar(
             },
             modifier = Modifier.weight(1f),
         )
-        SearchNavButtons(resultCount, onPrevious, onNext, textColor)
-        SearchCloseButton(onClose, textColor)
+        SearchNavButtons(resultCount, onPrevious, onNext, textColor, buttonSize)
+        SearchCloseButton(onClose, textColor, buttonSize)
     }
 }
 
@@ -159,7 +163,7 @@ private fun SearchResultCounter(
 }
 
 @Composable
-private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: () -> Unit, textColor: Color) {
+private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: () -> Unit, textColor: Color, buttonSize: Dp) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SearchNavButton(
             imageVector = Icons.Filled.KeyboardArrowUp,
@@ -168,6 +172,7 @@ private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: (
             onClick = onPrevious,
             testTag = "SearchPrevious",
             textColor = textColor,
+            buttonSize = buttonSize,
         )
         SearchNavButton(
             imageVector = Icons.Filled.KeyboardArrowDown,
@@ -176,6 +181,7 @@ private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: (
             onClick = onNext,
             testTag = "SearchNext",
             textColor = textColor,
+            buttonSize = buttonSize,
         )
     }
 }
@@ -189,11 +195,12 @@ private fun SearchNavButton(
     onClick: () -> Unit,
     testTag: String,
     textColor: Color,
+    buttonSize: Dp,
 ) {
     IconButton(
         onClick = onClick,
         enabled = resultCount > 0,
-        modifier = Modifier.size(48.dp).testTag(testTag),
+        modifier = Modifier.size(buttonSize).testTag(testTag),
     ) {
         Icon(
             imageVector = imageVector,
@@ -211,6 +218,7 @@ private fun SearchTextField(
     focusRequester: FocusRequester,
     onNext: () -> Unit,
     textColor: Color,
+    fieldHeight: Dp,
     counter: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -232,7 +240,7 @@ private fun SearchTextField(
         state = state,
         modifier =
         modifier
-            .height(44.dp)
+            .height(fieldHeight)
             .focusRequester(focusRequester)
             .testTag("SearchTextField"),
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
@@ -282,7 +290,7 @@ private fun SearchTextField(
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },
-                        modifier = Modifier.size(36.dp).testTag("SearchClear"),
+                        modifier = Modifier.size(fieldHeight - 8.dp).testTag("SearchClear"),
                     ) {
                         Icon(
                             imageVector = Icons.Default.Close,
@@ -298,10 +306,10 @@ private fun SearchTextField(
 }
 
 @Composable
-private fun SearchCloseButton(onClose: () -> Unit, textColor: Color) {
+private fun SearchCloseButton(onClose: () -> Unit, textColor: Color, buttonSize: Dp) {
     IconButton(
         onClick = onClose,
-        modifier = Modifier.size(48.dp).testTag("SearchClose"),
+        modifier = Modifier.size(buttonSize).testTag("SearchClose"),
     ) {
         Icon(
             imageVector = Icons.Default.Close,

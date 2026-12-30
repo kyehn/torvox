@@ -60,4 +60,15 @@ class ComputeGridAvailableHeightTest {
         assertEquals(1, rows)
         assertEquals(36, cols)
     }
+
+    @Test
+    fun `search open clamps bottom bar to 56 to 72 dp`() {
+        // density=2：单行 36dp=72px、隐藏 0、默认两行 72dp=144px、三行 108dp=216px。
+        assertEquals(72, bottomBarHeightPx(72, 2f, textSearchOpen = false))
+        assertEquals(0, bottomBarHeightPx(0, 2f, textSearchOpen = false))
+        assertEquals(112, bottomBarHeightPx(72, 2f, textSearchOpen = true))
+        assertEquals(112, bottomBarHeightPx(0, 2f, textSearchOpen = true))
+        assertEquals(144, bottomBarHeightPx(144, 2f, textSearchOpen = true))
+        assertEquals(144, bottomBarHeightPx(216, 2f, textSearchOpen = true))
+    }
 }
