@@ -41,21 +41,21 @@ class ThemePreviewSelectedTest {
     }
 
     @Test
-    fun `selected theme has selected semantics and radio indicator`() {
+    fun `selected theme uses selection semantics without a radio button`() {
         show(selected = true)
         composeRule.onNodeWithTag("theme_preview_test_theme").assertIsSelected()
         composeRule
             .onNodeWithTag("theme_preview_radio_test_theme", useUnmergedTree = true)
-            .assertIsDisplayed()
+            .assertDoesNotExist()
     }
 
     @Test
-    fun `unselected theme is not selected and keeps the radio indicator`() {
+    fun `unselected theme is not selected and has no radio button`() {
         show(selected = false)
         composeRule.onNodeWithTag("theme_preview_test_theme").assertIsDisplayed().assertIsNotSelected()
         composeRule
             .onNodeWithTag("theme_preview_radio_test_theme", useUnmergedTree = true)
-            .assertExists()
+            .assertDoesNotExist()
     }
 
     @Test

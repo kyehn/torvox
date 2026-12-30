@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldDecorator
@@ -94,7 +93,7 @@ fun TextSearchBar(
         modifier =
         modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .background(MaterialTheme.colorScheme.surface)
             .onPreviewKeyEvent(escapeHandler),
     ) {
         if (maxWidth < COMPACT_SEARCH_BAR_WIDTH) {
@@ -226,9 +225,9 @@ private fun SearchNavButton(
             contentDescription = description,
             tint =
             if (resultCount > 0) {
-                MaterialTheme.colorScheme.onSurface
+                MaterialTheme.colorScheme.onSurfaceVariant
             } else {
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
             },
             modifier = Modifier.size(22.dp),
         )
@@ -271,21 +270,19 @@ private fun SearchTextField(
         interactionSource = interactionSource,
         cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
         decorator = TextFieldDecorator { innerTextField ->
+            val shape = MaterialTheme.shapes.small
             Row(
                 modifier =
                 Modifier
                     .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-                    .border(
-                        width = if (focused) 2.dp else 1.dp,
-                        color =
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .then(
                         if (focused) {
-                            MaterialTheme.colorScheme.primary
+                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
                         } else {
-                            MaterialTheme.colorScheme.outlineVariant
+                            Modifier
                         },
-                        shape = CircleShape,
                     )
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

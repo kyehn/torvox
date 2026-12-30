@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -107,7 +106,7 @@ private fun FontSizeSlider(
         title = stringResource(R.string.font_size),
         value = value,
         valueRange =
-            SettingsRepository.FONT_SIZE_MIN_SP..SettingsRepository.fontSizeRangeMaxSp(spToPxScale, screenWidthDp),
+        SettingsRepository.FONT_SIZE_MIN_SP..SettingsRepository.fontSizeRangeMaxSp(spToPxScale, screenWidthDp),
         steps = SettingsRepository.fontSizeRangeSteps(spToPxScale, screenWidthDp),
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,
@@ -195,49 +194,43 @@ private fun SystemFontSelector(
 @Composable
 private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
     val secondaryText = MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("FontInfoSection"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (fontInfo.activeName.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.font_info_active, fontInfo.activeName),
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            // CJK 状态行与缺失警告同出一处（见 CjkFallbackStatusLine）：
-            // 同一事实发两次会让人以为是两个问题。
-            CjkFallbackStatusLine(fontInfo = fontInfo)
-            if (fontInfo.otherFamilies.isNotEmpty()) {
-                Text(
-                    text = stringResource(R.string.font_info_other_families, fontInfo.otherFamilies.joinToString(", ")),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryText,
-                )
-            }
-            if (fontInfo.cellWidthPx > 0f && fontInfo.cellHeightPx > 0f) {
-                Text(
-                    text =
-                    stringResource(R.string.font_info_cell, fontInfo.cellWidthPx, fontInfo.cellHeightPx),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryText,
-                )
-            }
-            if (fontInfo.fontSizeSp > 0f) {
-                val sizePx = fontSpToPx(fontInfo.fontSizeSp, pixelPerSp)
-                Text(
-                    text = stringResource(R.string.font_info_size_sp, fontInfo.fontSizeSp, sizePx),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryText,
-                )
-            }
+        if (fontInfo.activeName.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.font_info_active, fontInfo.activeName),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        // CJK 状态行与缺失警告同出一处（见 CjkFallbackStatusLine）：
+        // 同一事实发两次会让人以为是两个问题。
+        CjkFallbackStatusLine(fontInfo = fontInfo)
+        if (fontInfo.otherFamilies.isNotEmpty()) {
+            Text(
+                text = stringResource(R.string.font_info_other_families, fontInfo.otherFamilies.joinToString(", ")),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryText,
+            )
+        }
+        if (fontInfo.cellWidthPx > 0f && fontInfo.cellHeightPx > 0f) {
+            Text(
+                text =
+                stringResource(R.string.font_info_cell, fontInfo.cellWidthPx, fontInfo.cellHeightPx),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryText,
+            )
+        }
+        if (fontInfo.fontSizeSp > 0f) {
+            val sizePx = fontSpToPx(fontInfo.fontSizeSp, pixelPerSp)
+            Text(
+                text = stringResource(R.string.font_info_size_sp, fontInfo.fontSizeSp, sizePx),
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryText,
+            )
         }
     }
 }

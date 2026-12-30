@@ -100,7 +100,6 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         OutlinedTextField(
-            shape = MaterialTheme.shapes.medium,
             value = name,
             onValueChange = { name = it },
             label = { Text(stringResource(R.string.shell_entry_name)) },
@@ -108,7 +107,6 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryName"),
         )
         OutlinedTextField(
-            shape = MaterialTheme.shapes.medium,
             value = command,
             onValueChange = { command = it },
             label = { Text(stringResource(R.string.shell_entry_command)) },
@@ -125,6 +123,7 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
                     command = ""
                 }
             },
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().testTag("ShellEntrySaveButton"),
         ) {
             Text(stringResource(R.string.shell_entry_add))

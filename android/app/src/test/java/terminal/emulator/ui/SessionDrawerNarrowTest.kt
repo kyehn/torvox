@@ -291,10 +291,10 @@ class SessionDrawerNarrowTest {
     }
 
     @Test
-    fun active_session_item_is_selected_and_shows_indicator() {
+    fun active_session_item_is_selected_without_accent_indicator() {
         setDrawerWithSession()
         composeRule.onNodeWithTag("SessionItem").assertIsSelected()
-        composeRule.onNodeWithTag("SessionActiveIndicator", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag("SessionActiveIndicator", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

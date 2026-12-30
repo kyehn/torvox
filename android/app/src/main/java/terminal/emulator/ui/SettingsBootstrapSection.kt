@@ -3,7 +3,6 @@ package terminal.emulator.ui
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -25,10 +22,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import terminal.emulator.BuildConfig
 import terminal.emulator.R
@@ -91,7 +86,6 @@ private fun BootstrapSection(
     Column(modifier = Modifier.testTag("BootstrapSection")) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             OutlinedTextField(
-                shape = MaterialTheme.shapes.medium,
                 value = url,
                 onValueChange = {
                     url = it
@@ -184,6 +178,7 @@ private fun BootstrapSection(
             OutlinedButton(
                 onClick = { offlineLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                 enabled = !bootstrapRunning,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().testTag("OfflineInstallButton"),
             ) {
                 Text(stringResource(R.string.bootstrap_install_offline))
@@ -268,6 +263,7 @@ private fun BootstrapInstallButton(
         Button(
             onClick = onRunBootstrap,
             enabled = !bootstrapRunning,
+            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().testTag("BootstrapInstallButton"),
         ) {
             Text(
@@ -299,17 +295,10 @@ private fun BootstrapPresetItem(
     modifier: Modifier = Modifier,
     onAction: () -> Unit,
 ) {
-    ListItem(
-        supportingContent = { Text(description) },
-        trailingContent = {
-            Text(
-                text = stringResource(R.string.install),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(start = 8.dp),
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onAction),
-    ) { Text(label) }
+    SettingsNavigationRow(
+        title = label,
+        supportingText = description,
+        onClick = onAction,
+        modifier = modifier,
+    )
 }

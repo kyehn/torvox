@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1212,7 +1213,8 @@ internal fun DrawerSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalDrawerSheet(
-        drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        drawerShape = RectangleShape,
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
         // 顶边已由下面的 padding 让开，内容只需处理横向与底部（导航栏）内边距。
         windowInsets = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
         modifier = modifier.padding(top = statusBarTop).testTag("DrawerSheet"),

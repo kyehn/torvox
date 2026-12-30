@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.safeGestures
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
@@ -326,8 +325,8 @@ private fun rememberSystemGestureArea(): SystemGestureArea {
 // 按下态的缩放。
 private const val PRESSED_SCALE = 0.90f
 
-// 按下态的灰色遮罩（无主题色时的中性反馈）。
-private val PRESSED_SCRIM = Color(0xFF7F7F7F)
+// 按下态遮罩的不透明度：取当前前景色而非固定灰色，适配任意终端主题。
+private const val PRESSED_SCRIM_ALPHA = 0.14f
 
 /** 横向分页：第 0 页按键，第 1 页文本输入。 */
 private const val TEXT_INPUT_PAGE_INDEX = 1
@@ -744,7 +743,7 @@ private fun RowScope.ExtraKeyButton(
         when {
             isLocked -> MaterialTheme.colorScheme.primary
             isOnce -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-            isPressed -> PRESSED_SCRIM
+            isPressed -> textColor.copy(alpha = PRESSED_SCRIM_ALPHA)
             else -> Color.Transparent
         }
     val animatedBg by
@@ -1043,7 +1042,7 @@ private fun RowScope.ExtraKeyButton(
             .then(
                 Modifier.background(
                     animatedBg,
-                    RoundedCornerShape(8.dp),
+                    MaterialTheme.shapes.small,
                 ),
             ).then(
                 Modifier.semantics(mergeDescendants = true) {

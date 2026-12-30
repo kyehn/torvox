@@ -149,6 +149,7 @@ dependencies {
   implementation("androidx.hilt:hilt-lifecycle-viewmodel-compose:1.4.0")
 
   implementation("androidx.datastore:datastore-preferences:1.3.0")
+  implementation("me.zhanghai.compose.preference:preference:2.2.0")
 
   implementation("de.peilicke.sascha:log4k:1.7.2")
   implementation("com.squareup.okhttp3:okhttp:5.5.1")

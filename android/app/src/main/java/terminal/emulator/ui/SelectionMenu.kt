@@ -1,8 +1,12 @@
 package terminal.emulator.ui
 
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.LinearLayout
@@ -15,7 +19,7 @@ import terminal.emulator.SelectionState
 import terminal.emulator.runtime.LogUtil
 
 private const val MENU_BAR_CORNER_RADIUS_DP = 8
-private const val MENU_ELEVATION_DP = 6
+private const val MENU_ELEVATION_DP = 2
 private const val MENU_ITEM_TEXT_SIZE_SP = 14f
 private const val MENU_ITEM_HORIZONTAL_PADDING_DP = 16
 private const val MENU_ITEM_VERTICAL_PADDING_DP = 12
@@ -332,6 +336,8 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                     text = label
                     setTextColor(resolveThemeColor(R.attr.colorOnSurface, R.color.material_color_on_surface))
                     textSize = MENU_ITEM_TEXT_SIZE_SP
+                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                    gravity = Gravity.CENTER
                     val horizontalPadding = densityPixels(MENU_ITEM_HORIZONTAL_PADDING_DP)
                     setPadding(
                         horizontalPadding,
@@ -341,6 +347,10 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                     )
                     isClickable = true
                     isFocusable = false
+                    val rippleColor =
+                        resolveThemeColor(R.attr.colorOnSurface, R.color.material_color_on_surface)
+                            .let { color -> (color and 0x00FFFFFF) or (0x1F shl 24) }
+                    background = RippleDrawable(ColorStateList.valueOf(rippleColor), null, null)
                     setOnClickListener { action() }
                 }
             menuBar.addView(item)

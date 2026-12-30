@@ -9,6 +9,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.VerticalAlignBottom
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -67,6 +68,7 @@ internal fun SemanticPromptJumpButtons(
             FilledTonalIconButton(
                 onClick = onPrevious,
                 enabled = navigation.canNavigateBackward,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.size(48.dp).testTag("SemanticPromptPrevious"),
             ) {
                 Icon(
@@ -79,6 +81,7 @@ internal fun SemanticPromptJumpButtons(
             FilledTonalIconButton(
                 onClick = onNext,
                 enabled = navigation.canNavigateForward,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.size(48.dp).testTag("SemanticPromptNext"),
             ) {
                 Icon(
@@ -90,6 +93,7 @@ internal fun SemanticPromptJumpButtons(
         if (showBackToBottom) {
             FilledTonalIconButton(
                 onClick = onBackToBottom,
+                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.size(48.dp).testTag("SemanticPromptBackToBottom"),
             ) {
                 Icon(

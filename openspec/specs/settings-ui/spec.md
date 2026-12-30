@@ -34,13 +34,17 @@
 - **WHEN** 审查设置界面
 - **THEN** 不存在分类总览行、侧边导航栏、选中分类态、自动滚动跳转或分类详情页
 
-### Requirement: 共享设置构件遵循 Material 3 语义
+### Requirement: 共享设置构件复用 ComposePreference 并遵循 Material 3 语义
 
-设置控件 MUST 复用共享构件并满足整行可点击与无障碍角色：
+设置界面 MUST 使用 `me.zhanghai.compose.preference`（ComposePreference）呈现设置行，并通过
+`ProvidePreferenceTheme` / `preferenceTheme` 统一分区标题、行内边距、间距与排版；不得另行
+重复实现该库已提供的开关行与偏好行外观。设置控件 MUST 复用共享构件并满足整行可点击与
+无障碍角色：
 
-- 开关行 MUST 整行 `toggleable` 且角色为 `Role.Switch`，开关控件自身不重复响应点击。
-- 导航/选择行 MUST 整行可点击或可选，标题为主内容，状态摘要为支持内容，不显示独立的重复操作按钮。
+- 开关行 MUST 使用 `SwitchPreference` 实现，整行 `toggleable` 且角色为 `Role.Switch`，开关控件自身不重复响应点击。
+- 导航/选择行 MUST 使用共享导航行，整行可点击或可选，标题为主内容，状态摘要为支持内容，不显示独立的重复操作按钮。
 - 单选设置（软件主题、字体族、日志等级等）MUST 经单选对话框或单选项列表呈现，选中项 MUST 带 `Role.RadioButton` 与选中语义。
+- 滑块行 MUST 使用共享滑块构件与 Material 3 `SliderState`，保证拖动值与外部设置值双向同步。
 
 #### Scenario: 开关行整行切换
 
@@ -52,16 +56,18 @@
 - **WHEN** 用户点击软件主题导航行并选择某个模式
 - **THEN** 对话框关闭且只回写所选模式；点击取消 MUST NOT 修改设置
 
-### Requirement: 设置分区采用卡片容器分组
+### Requirement: 设置分区采用无卡片扁平分组
 
-同一分区的设置行 MUST 聚合在同一大圆角卡片容器（`surfaceContainer`）内，
-分区标题位于卡片外；卡片内的子分组 MUST 用紧凑小标题标识而非额外嵌套卡片。
-数值读数 MUST 以主题表面容器色胶囊呈现，警告与错误 MUST 使用主题错误色，
-不得硬编码颜色。单选对话框中的当前选项 MUST 以 `secondaryContainer` 行底色区分；
-滑块读数胶囊使用 `secondaryContainer` / `onSecondaryContainer`，禁用态退回
-`surfaceContainerHighest` / `onSurfaceVariant`。窄屏下卡片外边距与行留白 MUST 保持紧凑。
+设置界面 MUST 采用无卡片扁平分组：同一分区的设置行 MUST 直接排列在页面表面，
+不得包入大圆角卡片、嵌套卡片或额外表面容器，也不得用分隔线堆叠；分区之间只通过
+留白与分区标题区分，分区标题直接位于页面背景上，子分组 MUST 用紧凑小标题标识。
+数值读数 MUST 以主色文本直接显示，不得包入胶囊或徽章容器；警告与错误 MUST 使用
+主题错误色，不得硬编码颜色。单选对话框中的当前选项 MUST 以 `secondaryContainer`
+行底色区分。滑块的禁用态 MUST 使用主题禁用色与 `onSurfaceVariant` 轨道。
+窄屏下外边距与行留白 MUST 保持紧凑。
 
-#### Scenario: 同一分区形成一张卡片
+#### Scenario: 同一分区不出现卡片容器
 
 - **WHEN** 审查设置界面
-- **THEN** 同一分区的设置行位于同一圆角卡片内，分区标题在卡片外，卡片内子分组以小标题区分
+- **THEN** 同一分区的设置行直接位于页面表面，分区标题直接位于页面背景上，
+      不存在卡片背景、未使用的表面容器或分隔线分组，子分组以小标题区分

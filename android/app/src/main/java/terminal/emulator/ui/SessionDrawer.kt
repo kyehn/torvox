@@ -35,10 +35,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
@@ -93,11 +93,9 @@ fun SessionDrawer(
     modifier: Modifier = Modifier,
 ) {
     var shellMenuExpanded by remember { mutableStateOf(false) }
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow
+    val backgroundColor = MaterialTheme.colorScheme.surface
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
-    val accent = MaterialTheme.colorScheme.primary
-    val activeContainer = MaterialTheme.colorScheme.secondaryContainer
-    val activeContentColor = MaterialTheme.colorScheme.onSecondaryContainer
+    val activeContentColor = MaterialTheme.colorScheme.onSurface
 
     Column(
         modifier =
@@ -126,13 +124,13 @@ fun SessionDrawer(
 
         Text(
             text = stringResource(R.string.sessions),
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
@@ -141,7 +139,7 @@ fun SessionDrawer(
                 (SESSION_ITEM_BASE_MIN_HEIGHT_DP + SESSION_ITEM_MAX_HEIGHT_GROWTH_DP * expansion).dp
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 itemsIndexed(sessions, key = { _, session -> session.sessionId }) { index, session ->
                     val label =
@@ -164,8 +162,6 @@ fun SessionDrawer(
                         onClose = {
                             onCloseSession(session.sessionId)
                         },
-                        accent = accent,
-                        activeContainer = activeContainer,
                         activeContentColor = activeContentColor,
                         textColor = textColor,
                     )
@@ -217,15 +213,15 @@ private fun AddSessionButton(
     onDismiss: () -> Unit,
     onEntrySelected: (String) -> Unit,
 ) {
-    val contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val contentColor = MaterialTheme.colorScheme.onSurface
     Row(
         modifier =
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
             .height(IntrinsicSize.Min)
-            .clip(MaterialTheme.shapes.large)
-            .background(MaterialTheme.colorScheme.primaryContainer)
+            .clip(MaterialTheme.shapes.small)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .testTag("AddSessionButton"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -308,11 +304,11 @@ private fun SessionDrawerActions(
             DrawerAction(Icons.Default.Keyboard, R.string.toggle_keyboard, "KeyboardToggle", onKeyboardToggle),
             DrawerAction(Icons.Default.Settings, R.string.settings_button, "SettingsButton", onSettings),
         )
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        HorizontalDivider(
+            modifier = Modifier.padding(bottom = 4.dp),
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        )
         Column(
             modifier = Modifier.padding(horizontal = 4.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -386,12 +382,9 @@ private fun SessionItem(
     minHeight: Dp,
     onClick: () -> Unit,
     onClose: () -> Unit,
-    accent: Color,
-    activeContainer: Color,
     activeContentColor: Color,
     textColor: Color,
 ) {
-    val itemBackgroundColor = if (isActive) activeContainer else Color.Transparent
     val closeDescription = stringResource(R.string.cd_close_session)
     val labelColor = if (isActive) activeContentColor else textColor
 
@@ -401,27 +394,25 @@ private fun SessionItem(
             .testTag("SessionItem")
             .fillMaxWidth()
             .padding(horizontal = 8.dp)
-            .clip(MaterialTheme.shapes.large)
-            .background(itemBackgroundColor)
+            .clip(MaterialTheme.shapes.small)
+            .background(
+                if (isActive) {
+                    MaterialTheme.colorScheme.surfaceContainerHighest
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                },
+            )
             .heightIn(min = minHeight)
             .selectable(selected = isActive, role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier =
-            Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(if (isActive) accent else Color.Transparent)
-                .then(if (isActive) Modifier.testTag("SessionActiveIndicator") else Modifier),
-        )
-        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
                 color = labelColor,
                 fontSize = 14.sp,
+                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -429,7 +420,6 @@ private fun SessionItem(
                 Spacer(modifier = Modifier.height(4.dp))
                 SessionItemProgress(
                     progress = progress,
-                    accent = accent,
                     textColor = if (isActive) activeContentColor else textColor,
                 )
             }
@@ -459,7 +449,7 @@ private fun SessionItem(
  * Error/Pause 显示不同文案，避免仅靠颜色区分。进度百分比与状态由语义描述提供给读屏。
  */
 @Composable
-private fun SessionItemProgress(progress: SessionProgress, accent: Color, textColor: Color) {
+private fun SessionItemProgress(progress: SessionProgress, textColor: Color) {
     when (progress) {
         is SessionProgress.Determinate -> {
             val description = stringResource(R.string.session_progress_percent, progress.percent)
@@ -470,7 +460,7 @@ private fun SessionItemProgress(progress: SessionProgress, accent: Color, textCo
                     .fillMaxWidth()
                     .height(3.dp)
                     .semantics { contentDescription = description },
-                color = accent,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
@@ -483,7 +473,7 @@ private fun SessionItemProgress(progress: SessionProgress, accent: Color, textCo
                     .fillMaxWidth()
                     .height(3.dp)
                     .semantics { contentDescription = description },
-                color = accent,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
@@ -528,7 +518,7 @@ private fun DrawerActionButton(
         modifier =
         modifier
             .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.large)
+            .clip(MaterialTheme.shapes.small)
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 4.dp)
             .testTag(testTag),
@@ -536,13 +526,13 @@ private fun DrawerActionButton(
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = MaterialTheme.colorScheme.primary,
+            tint = textColor,
             modifier = Modifier.size(20.dp),
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = textColor,
             textAlign = TextAlign.Center,
             maxLines = 2,

@@ -47,7 +47,7 @@ import terminal.emulator.installer.BootstrapProgress
 /** 设置单页：全部设置项在同一纵向列表内按类别分组呈现，不分子页。 */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: TerminalViewModel = hiltViewModel()) {
-    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val backgroundColor = MaterialTheme.colorScheme.surface
 
     // 单一订阅：SettingsRepository 只暴露一条设置 flow，在列表外订阅一次向下传递，
     // 避免每个 item 各自 collect 造成多条并行管线。
@@ -96,16 +96,16 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                 SettingsTopBar(title = stringResource(R.string.settings), onNavigateUp = onBack)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().testTag("SettingsLazyColumn"),
-                    contentPadding = PaddingValues(bottom = 24.dp),
+                    contentPadding = PaddingValues(bottom = 32.dp),
                 ) {
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.appearance),
-                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Appearance"),
+                            Modifier.testTag("SettingsSection_Appearance"),
                         )
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             AppearanceSectionContent(
                                 fontSize = settings.fontSize,
                                 spToPxScale = viewModel.runtime.spToPxScale,
@@ -124,11 +124,11 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.theme_settings),
-                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Theme"),
+                            Modifier.testTag("SettingsSection_Theme"),
                         )
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             AppThemeSection(
                                 appThemeMode = settings.appThemeMode,
                                 onAppThemeModeSelected = { viewModel.setAppThemeMode(it) },
@@ -136,7 +136,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                         }
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             TerminalThemeSection(
                                 themeMode = settings.themeMode,
                                 dayThemeName = settings.dayThemeName,
@@ -152,11 +152,11 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.terminal),
-                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Terminal"),
+                            Modifier.testTag("SettingsSection_Terminal"),
                         )
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             TerminalConfigSection(
                                 activeShellName = settings.activeShellName,
                                 shellEntries = settings.shellEntries,
@@ -166,9 +166,9 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                             )
                         }
                     }
-                    item { SettingsSectionCard { ConfigFilesSection() } }
+                    item { SettingsSection { ConfigFilesSection() } }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             Osc133SemanticPromptSection(
                                 enabled = settings.osc133SemanticPrompt,
                                 onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
@@ -182,7 +182,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                         }
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             KittyRemoteSection(
                                 enabled = settings.kittyRemoteControl,
                                 onEnabledChange = { viewModel.setKittyRemoteControl(it) },
@@ -192,11 +192,11 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.bootstrap),
-                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_Bootstrap"),
+                            Modifier.testTag("SettingsSection_Bootstrap"),
                         )
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             BootstrapSectionFromSettings(
                                 bootstrapUrl = settings.bootstrapUrl,
                                 bootstrapRunning = bootstrapRunning,
@@ -211,11 +211,11 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     item {
                         SettingsSectionHeader(
                             stringResource(R.string.system),
-                            Modifier.padding(horizontal = 12.dp).testTag("SettingsSection_System"),
+                            Modifier.testTag("SettingsSection_System"),
                         )
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             LogLevelSection(
                                 logLevel = settings.logLevel,
                                 onLogLevelSelected = { viewModel.setLogLevel(it) },
@@ -223,7 +223,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                         }
                     }
                     item {
-                        SettingsSectionCard {
+                        SettingsSection {
                             ClearAppDataSectionItem(onClearAppData = { viewModel.clearAppData() })
                         }
                     }
@@ -250,6 +250,7 @@ private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
                 contentDescription = stringResource(R.string.back),
+                tint = MaterialTheme.colorScheme.onSurface,
             )
         }
         Spacer(modifier = Modifier.width(4.dp))

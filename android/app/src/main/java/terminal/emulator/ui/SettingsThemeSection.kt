@@ -1,7 +1,6 @@
 package terminal.emulator.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +16,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -184,7 +180,7 @@ private fun ThemeSelector(
         }
         LazyRow(
             modifier = Modifier.testTag("ThemeList"),
-            horizontalArrangement = Arrangement.spacedBy(if (isSmallScreen) 8.dp else 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(horizontal = 16.dp),
         ) {
             items(themes, key = { it.name }) { theme ->
@@ -215,14 +211,23 @@ internal fun ThemePreview(
 ) {
     val previewHeight = if (isSmallScreen) 28.dp else 32.dp
     val dotSize = if (isSmallScreen) 5.dp else 6.dp
-    val previewShape = RoundedCornerShape(10.dp)
+    val previewShape = MaterialTheme.shapes.small
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
         Modifier
             .testTag("theme_preview_${theme.name}")
             .width(itemWidth)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick),
+            .clip(MaterialTheme.shapes.medium)
+            .background(
+                if (isSelected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    Color.Transparent
+                },
+            )
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .padding(vertical = 4.dp),
     ) {
         Box(
             modifier =
@@ -231,16 +236,6 @@ internal fun ThemePreview(
                 .height(previewHeight)
                 .clip(previewShape)
                 .background(Color(theme.background))
-                .border(
-                    width = if (isSelected) 2.dp else 1.dp,
-                    color =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                    shape = previewShape,
-                )
                 .testTag("theme_preview_frame_${theme.name}"),
             contentAlignment = Alignment.Center,
         ) {
@@ -265,21 +260,12 @@ internal fun ThemePreview(
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color =
                 if (isSelected) {
-                    MaterialTheme.colorScheme.onSurface
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(modifier = Modifier.height(2.dp))
-        // 单选框只是选中指示，整项已可选中；不额外占 48dp 触摸目标高度。
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 24.dp) {
-            RadioButton(
-                selected = isSelected,
-                onClick = null,
-                modifier = Modifier.size(24.dp).testTag("theme_preview_radio_${theme.name}"),
             )
         }
     }

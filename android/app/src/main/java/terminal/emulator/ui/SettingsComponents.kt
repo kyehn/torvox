@@ -1,6 +1,6 @@
 package terminal.emulator.ui
 
-// 设置界面的共享构件：Material 3 列表项（开关行、导航行、滑块行）、分区标题与单选对话框。
+// 设置界面的共享构件：基于 ComposePreference 的统一偏好行、分区标题、滑块行与单选对话框。
 
 import android.annotation.SuppressLint
 import androidx.compose.foundation.background
@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,21 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
@@ -53,6 +48,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import me.zhanghai.compose.preference.Preference
+import me.zhanghai.compose.preference.PreferenceCategory
+import me.zhanghai.compose.preference.ProvidePreferenceTheme
+import me.zhanghai.compose.preference.SwitchPreference
+import me.zhanghai.compose.preference.preferenceTheme
 import terminal.emulator.R
 import terminal.emulator.bridge.CjkState
 import terminal.emulator.bridge.FontInfo
@@ -73,35 +73,61 @@ fun rememberIsSmallScreen(): Boolean {
     return screenWidthDp < SMALL_SCREEN_WIDTH_DP
 }
 
-/** 设置分区标题；卡片内分组用 [subheading] 以更紧凑的留白区分层级。 */
+/** 统一的 ComposePreference 主题：扁平列表、克制的留白与标准 Material 排版。 */
 @Composable
-internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier, subheading: Boolean = false) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = if (subheading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .padding(
-                start = 16.dp,
-                end = 16.dp,
-                top = if (subheading) 8.dp else 12.dp,
-                bottom = if (subheading) 2.dp else 5.dp,
-            ),
+internal fun SettingsPreferenceTheme(content: @Composable () -> Unit) {
+    ProvidePreferenceTheme(
+        theme =
+        preferenceTheme(
+            categoryPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 4.dp),
+            categoryColor = MaterialTheme.colorScheme.primary,
+            categoryTextStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            horizontalSpacing = 12.dp,
+            verticalSpacing = 12.dp,
+            iconContainerMinWidth = 40.dp,
+            titleColor = MaterialTheme.colorScheme.onSurface,
+            titleTextStyle = MaterialTheme.typography.bodyLarge,
+            summaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            summaryTextStyle = MaterialTheme.typography.bodyMedium,
+            dividerHeight = 12.dp,
+        ),
+        content = content,
     )
 }
 
-/** 设置分组卡片：M3 Expressive 大圆角容器，把同一分区的行聚成可扫读的整体。 */
+/**
+ * 设置分区标题；同一分区内的子标题用 [subheading] 区分层级。
+ *
+ * 使用 ComposePreference 的 [PreferenceCategory] 统一分区间距与排版。
+ */
 @Composable
-internal fun SettingsSectionCard(content: @Composable ColumnScope.() -> Unit) {
-    Surface(
-        shape = MaterialTheme.shapes.extraLarge,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp),
-    ) {
-        Column(content = content)
+internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier, subheading: Boolean = false) {
+    SettingsPreferenceTheme {
+        PreferenceCategory(
+            title = {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color =
+                    if (subheading) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            },
+            modifier = modifier.fillMaxWidth(),
+        )
+    }
+}
+
+/** 设置分区：扁平纵向列表，分组只靠留白与标题表达，不套卡片或分隔线。 */
+@Composable
+internal fun SettingsSection(content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        content()
     }
 }
 
@@ -122,74 +148,72 @@ fun SettingsSliderRow(
     enabled: Boolean = true,
     onValueChangeFinished: () -> Unit = {},
 ) {
-    Column(modifier = modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Surface(
-                shape = CircleShape,
-                color =
-                if (enabled) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHighest
+    SettingsPreferenceTheme {
+        Column(modifier = modifier.fillMaxWidth()) {
+            Preference(
+                title = {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color =
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = valueFormatter(value),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color =
+                            if (enabled) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                            },
+                        )
+                    }
                 },
-            ) {
-                Text(
-                    text = valueFormatter(value),
-                    style = MaterialTheme.typography.labelLarge,
-                    color =
-                    if (enabled) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                    },
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                )
-            }
-        }
-        // 新版 Material3 的滑块以状态承载刻度与区间：外部值（拖动结果、设置改写）
-        // 必须写回状态，否则拇指停在旧值。区间或步数变化时重建状态——状态只在首次
-        // 组合时记下刻度与区间，屏幕尺寸变化改了上界后旧区间会继续生效。
-        val sliderState =
-            key(valueRange, steps) {
-                rememberSliderState(value = value, steps = steps, trackRange = valueRange)
-            }
-        LaunchedEffect(value) { sliderState.value = value }
-        Slider(
-            sliderState,
-            onValueChange = { newValue: Float ->
-                if (enabled) {
-                    sliderState.value = newValue
-                    onValueChange(newValue)
+                enabled = enabled,
+            )
+            // 新版 Material3 的滑块以状态承载刻度与区间：外部值（拖动结果、设置改写）
+            // 必须写回状态，否则拇指停在旧值。区间或步数变化时重建状态。
+            val sliderState =
+                key(valueRange, steps) {
+                    rememberSliderState(value = value, steps = steps, trackRange = valueRange)
                 }
-            },
-            onValueChangeFinished = { if (enabled) onValueChangeFinished() },
-            enabled = enabled,
-            colors =
-            SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-            ),
-        )
+            LaunchedEffect(value) { sliderState.value = value }
+            Slider(
+                sliderState,
+                onValueChange = { newValue: Float ->
+                    if (enabled) {
+                        sliderState.value = newValue
+                        onValueChange(newValue)
+                    }
+                },
+                onValueChangeFinished = { if (enabled) onValueChangeFinished() },
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                colors =
+                SliderDefaults.colors(
+                    thumbColor = MaterialTheme.colorScheme.primary,
+                    activeTrackColor = MaterialTheme.colorScheme.primary,
+                    activeTickColor = MaterialTheme.colorScheme.primary,
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    inactiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                ),
+            )
+        }
     }
 }
 
-/**
- * 开关行：标题（可带说明）+ 开关。整行可点击切换，避免把点击区限制在右侧小控件上；
- * 开关本身不接收点击，避免重复语义与双击切换。
- */
+/** 开关行：整行可切换，使用 ComposePreference 的 [SwitchPreference] 统一交互与无障碍语义。 */
 @Composable
 internal fun SettingsSwitchRow(
     title: String,
@@ -199,15 +223,31 @@ internal fun SettingsSwitchRow(
     supportingText: String? = null,
     enabled: Boolean = true,
 ) {
-    ListItem(
-        supportingContent = supportingText?.takeIf { it.isNotEmpty() }?.let { { Text(it) } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
-        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier =
-        modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange),
-    ) { Text(title) }
+    SettingsPreferenceTheme {
+        SwitchPreference(
+            value = checked,
+            onValueChange = onCheckedChange,
+            title = {
+                Text(
+                    text = title,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            summary =
+            supportingText?.takeIf { it.isNotEmpty() }?.let {
+                {
+                    Text(
+                        text = it,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            enabled = enabled,
+            modifier = modifier.fillMaxWidth(),
+        )
+    }
 }
 
 /** 可点击的导航/选择行：图标 + 标题 + 状态摘要 + 右箭头。 */
@@ -226,45 +266,46 @@ internal fun SettingsNavigationRow(
         } else {
             Modifier.clickable(role = Role.Button, onClick = onClick)
         }
-    ListItem(
-        supportingContent =
-        supportingText?.takeIf { it.isNotEmpty() }?.let {
-            {
+    SettingsPreferenceTheme {
+        Preference(
+            title = {
                 Text(
-                    text = it,
+                    text = title,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        },
-        leadingContent =
-        leadingIcon?.let {
-            {
+            },
+            summary =
+            supportingText?.takeIf { it.isNotEmpty() }?.let {
+                {
+                    Text(
+                        text = it,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            icon =
+            leadingIcon?.let {
+                {
+                    Icon(
+                        imageVector = it,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            widgetContainer = {
                 Icon(
-                    imageVector = it,
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, end = 16.dp),
                 )
-            }
-        },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        },
-        colors =
-        ListItemDefaults.colors(
-            containerColor =
-            if (selected == true) {
-                MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
             },
-        ),
-        modifier = modifier.fillMaxWidth().then(interaction),
-    ) { Text(title) }
+            modifier = modifier.fillMaxWidth().then(interaction),
+        )
+    }
 }
 
 /**
@@ -285,6 +326,7 @@ internal fun SettingsSingleChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -292,7 +334,6 @@ internal fun SettingsSingleChoiceDialog(
         text = {
             LazyColumn(
                 modifier = Modifier.testTag(testTag).heightIn(max = 360.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 if (!description.isNullOrEmpty()) {
                     item {
@@ -300,7 +341,7 @@ internal fun SettingsSingleChoiceDialog(
                             text = description,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            modifier = Modifier.padding(bottom = 8.dp),
                         )
                     }
                 }
@@ -341,12 +382,7 @@ internal fun SettingsSingleChoiceDialog(
                             onClick = null,
                             colors =
                             RadioButtonDefaults.colors(
-                                selectedColor =
-                                if (isSelected) {
-                                    MaterialTheme.colorScheme.onSecondaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
+                                selectedColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                 unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                         )
@@ -354,7 +390,7 @@ internal fun SettingsSingleChoiceDialog(
                         Text(
                             text = label,
                             style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                             color = contentColor,
                         )
                     }

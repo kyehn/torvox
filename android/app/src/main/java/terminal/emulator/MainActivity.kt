@@ -57,6 +57,7 @@ import terminal.emulator.settings.VolumeKeysBehaviour
 import terminal.emulator.ui.SettingsRenderPauseEffect
 import terminal.emulator.ui.SettingsScreen
 import terminal.emulator.ui.TerminalScreen
+import terminal.emulator.ui.theme.AppShapes
 import terminal.emulator.ui.theme.resolveMaterialColorScheme
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.urlOrigin
@@ -621,7 +622,7 @@ private fun TerminalNavHost(openSettingsRequests: Int = 0, viewModel: TerminalVi
     val colorScheme = resolveMaterialColorScheme(appThemeMode, isDarkTheme)
 
     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-        MaterialExpressiveTheme(colorScheme = colorScheme) {
+        MaterialExpressiveTheme(colorScheme = colorScheme, shapes = AppShapes) {
             TerminalScreen(
                 onSettings = { showSettings = true },
                 isOverlayVisible = showSettings,
