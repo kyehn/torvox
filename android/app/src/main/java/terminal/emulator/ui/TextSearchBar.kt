@@ -89,7 +89,7 @@ fun TextSearchBar(
         keyboardController?.show()
     }
 
-    // 单行布局，高度与修饰键栏一致（DESIGN 文本搜索节）：计数收进输入框尾部，
+    // 单行布局，高度与修饰键栏一致（DESIGN 文本搜索节）：计数在输入框外，
     // 窄屏也不分行。栏高由调用方钳到 56–72dp，内部尺寸恒定：
     // 输入框 44dp、按钮 48dp 触摸目标，同行居中、不重叠不错位。
     val buttonSize = 48.dp
@@ -111,15 +111,14 @@ fun TextSearchBar(
             onNext = onNext,
             textColor = textColor,
             fieldHeight = fieldHeight,
-            counter = {
-                SearchResultCounter(
-                    query = query,
-                    resultCount = resultCount,
-                    currentResultIndex = currentResultIndex,
-                    textColor = textColor,
-                )
-            },
             modifier = Modifier.weight(1f),
+        )
+        // 计数在输入框外（DESIGN 文本搜索栏节），位于输入框与导航按钮之间。
+        SearchResultCounter(
+            query = query,
+            resultCount = resultCount,
+            currentResultIndex = currentResultIndex,
+            textColor = textColor,
         )
         SearchNavButtons(resultCount, onPrevious, onNext, textColor, buttonSize)
         SearchCloseButton(onClose, textColor, buttonSize)
@@ -219,7 +218,6 @@ private fun SearchTextField(
     onNext: () -> Unit,
     textColor: Color,
     fieldHeight: Dp,
-    counter: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberTextFieldState(initialText = query)
@@ -275,18 +273,8 @@ private fun SearchTextField(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.search_placeholder),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = textColor.copy(alpha = 0.55f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                     innerTextField()
                 }
-                counter()
                 if (query.isNotEmpty()) {
                     IconButton(
                         onClick = { onQueryChange("") },

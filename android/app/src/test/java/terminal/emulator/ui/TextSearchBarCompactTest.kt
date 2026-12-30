@@ -17,7 +17,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** 低分辨率屏幕上搜索栏保持单行与修饰键栏等高，计数收进输入框，按钮保住 48dp 触摸目标。 */
+/** 低分辨率屏幕上搜索栏保持单行与修饰键栏等高，计数在输入框外，按钮保住 48dp 触摸目标。 */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34])
@@ -101,13 +101,11 @@ class TextSearchBarCompactTest {
         val next = bounds("SearchNext")
         val close = bounds("SearchClose")
 
-        // 计数与清除按钮完整落在输入框内且互不重叠。
-        assertTrue(counter.left >= field.left && counter.right <= clear.left)
-        assertTrue(clear.right <= field.right)
-        assertTrue(counter.top >= field.top && counter.bottom <= field.bottom)
+        // 清除按钮完整落在输入框内；计数在输入框外、与各组件互不重叠。
+        assertTrue(clear.left >= field.left && clear.right <= field.right)
         assertTrue(clear.top >= field.top && clear.bottom <= field.bottom)
-        // 输入框与三个按钮同行、横向依次排开、不重叠不溢出。
-        assertTrue(field.right <= previous.left)
+        assertTrue(field.right <= counter.left && counter.right <= previous.left)
+        // 输入框、计数与三个按钮同行、横向依次排开、不重叠不溢出。
         assertTrue(previous.right <= next.left)
         assertTrue(next.right <= close.left)
         assertTrue(field.left >= 0f)

@@ -213,71 +213,75 @@ private fun AddSessionButton(
     onEntrySelected: (String) -> Unit,
 ) {
     val contentColor = MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier =
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .height(IntrinsicSize.Min)
-            .testTag("AddSessionButton"),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // 整体水平居中：主按钮占大部分宽度，有拓展菜单时与菜单一起居中。
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
             Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(MaterialTheme.shapes.small)
-                .clickable(onClick = onClick)
+                .fillMaxWidth()
                 .padding(horizontal = 8.dp)
-                .testTag("AddSessionMainButton"),
+                .height(IntrinsicSize.Min)
+                .testTag("AddSessionButton"),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                imageVector = Icons.Default.Add,
-                contentDescription = stringResource(R.string.cd_new_session),
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.new_session),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-            )
-        }
-        // 没有可选的启动入口时不画分割线与拓展按钮：按钮点开是空菜单，等于死按钮。
-        if (entries.isNotEmpty()) {
-            VerticalDivider(
-                modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
-                color = contentColor.copy(alpha = 0.24f),
-            )
-            Box(contentAlignment = Alignment.Center) {
-                Box(
-                    modifier =
-                    Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onExpand)
-                        .testTag("AddSessionMenuButton"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowDropDown,
-                        contentDescription = stringResource(R.string.cd_new_session_entry_menu),
-                        tint = contentColor,
-                        modifier = Modifier.size(20.dp),
-                    )
+            Row(
+                modifier =
+                Modifier
+                    .width(maxWidth * 0.62f)
+                    .heightIn(min = 48.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 8.dp)
+                    .testTag("AddSessionMainButton"),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = stringResource(R.string.cd_new_session),
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(R.string.new_session),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = contentColor,
+                )
+            }
+            // 没有可选的启动入口时不画分割线与拓展按钮：按钮点开是空菜单，等于死按钮。
+            if (entries.isNotEmpty()) {
+                VerticalDivider(
+                    modifier = Modifier.fillMaxHeight().testTag("AddSessionDivider"),
+                    color = contentColor.copy(alpha = 0.24f),
+                )
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier =
+                        Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onExpand)
+                            .testTag("AddSessionMenuButton"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.ArrowDropDown,
+                            contentDescription = stringResource(R.string.cd_new_session_entry_menu),
+                            tint = contentColor,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
-        }
-        DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
-            entries.forEach { entry ->
-                DropdownMenuItem(
-                    text = { Text(entry.name, color = MaterialTheme.colorScheme.onSurface) },
-                    onClick = { onEntrySelected(entry.command) },
-                )
+            DropdownMenu(expanded = expanded && entries.isNotEmpty(), onDismissRequest = onDismiss) {
+                entries.forEach { entry ->
+                    DropdownMenuItem(
+                        text = { Text(entry.name, color = MaterialTheme.colorScheme.onSurface) },
+                        onClick = { onEntrySelected(entry.command) },
+                    )
+                }
             }
         }
     }

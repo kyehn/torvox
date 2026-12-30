@@ -86,7 +86,6 @@
     <!-- Text Search -->
     <string name="text_search">Text search</string>
     <string name="reset_terminal">Reset terminal</string>
-    <string name="search_placeholder">Search terminal…</string>
     <string name="search_next">Next</string>
     <string name="search_previous">Previous</string>
     <string name="search_clear">Clear search</string>
