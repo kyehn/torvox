@@ -97,8 +97,8 @@ class ThemePreviewSelectedTest {
         composeRule.setContent {
             MaterialTheme {
                 val density = LocalDensity.current
-                expectedWidth = with(density) { 84.dp.roundToPx() }
-                expectedHeight = with(density) { 20.dp.roundToPx() }
+                expectedWidth = with(density) { 88.dp.roundToPx() }
+                expectedHeight = with(density) { 54.dp.roundToPx() }
                 ThemePreview(theme = theme, isSelected = false, onClick = {})
             }
         }

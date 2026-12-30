@@ -213,8 +213,8 @@ internal fun ThemePreview(
                 .height(previewHeight)
                 .clip(MaterialTheme.shapes.small)
                 .background(Color(theme.background))
-                .padding(horizontal = 7.dp, vertical = 6.dp)
-                .testTag("theme_preview_frame_${theme.name}"),
+                .testTag("theme_preview_frame_${theme.name}")
+                .padding(horizontal = 7.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
