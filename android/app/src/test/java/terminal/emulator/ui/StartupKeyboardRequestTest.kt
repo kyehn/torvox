@@ -36,4 +36,21 @@ class StartupKeyboardRequestTest {
         surface.requestKeyboardOnStart()
         assertFalse(surface.onCheckIsTextEditor())
     }
+
+    /** 搜索前键盘可见：关闭搜索后视图仍接管文本输入以恢复键盘。 */
+    @Test
+    fun `restoring visible keyboard keeps the terminal accepting text input`() {
+        val surface = surface()
+        surface.restoreFocusAfterSearch(showKeyboard = true)
+        assertTrue(surface.onCheckIsTextEditor())
+    }
+
+    /** 搜索前键盘隐藏：关闭搜索后请求焦点不得触发平台自动弹键盘。 */
+    @Test
+    fun `restoring hidden keyboard does not auto show it on focus`() {
+        val surface = surface()
+        surface.keyboardRequested = true
+        surface.restoreFocusAfterSearch(showKeyboard = false)
+        assertFalse(surface.onCheckIsTextEditor())
+    }
 }

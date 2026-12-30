@@ -51,7 +51,6 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
@@ -78,7 +77,6 @@ fun TextSearchBar(
     val keyboardController = LocalSoftwareKeyboardController.current
     val escapeHandler: (KeyEvent) -> Boolean = {
         if (it.type == KeyEventType.KeyUp && it.key == Key.Escape) {
-            keyboardController?.hide()
             onClose()
             true
         } else {
@@ -86,7 +84,10 @@ fun TextSearchBar(
         }
     }
 
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    LaunchedEffect(Unit) {
+        focusRequester.requestFocus()
+        keyboardController?.show()
+    }
 
     BoxWithConstraints(
         modifier =
@@ -109,7 +110,7 @@ fun TextSearchBar(
                         onNext = onNext,
                         modifier = Modifier.weight(1f),
                     )
-                    SearchCloseButton(onClose, keyboardController)
+                    SearchCloseButton(onClose)
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -147,7 +148,7 @@ fun TextSearchBar(
                     modifier = Modifier.padding(start = 4.dp),
                 )
                 SearchNavButtons(resultCount, onPrevious, onNext)
-                SearchCloseButton(onClose, keyboardController)
+                SearchCloseButton(onClose)
             }
         }
     }
@@ -267,7 +268,7 @@ private fun SearchTextField(
         onKeyboardAction = { onNext() },
         lineLimits = TextFieldLineLimits.SingleLine,
         interactionSource = interactionSource,
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
         decorator = TextFieldDecorator { innerTextField ->
             Row(
                 modifier =
@@ -300,7 +301,7 @@ private fun SearchTextField(
                         Text(
                             text = stringResource(R.string.search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -313,12 +314,9 @@ private fun SearchTextField(
 }
 
 @Composable
-private fun SearchCloseButton(onClose: () -> Unit, keyboardController: SoftwareKeyboardController?) {
+private fun SearchCloseButton(onClose: () -> Unit) {
     IconButton(
-        onClick = {
-            keyboardController?.hide()
-            onClose()
-        },
+        onClick = onClose,
         modifier = Modifier.size(48.dp).testTag("SearchClose"),
     ) {
         Icon(

@@ -636,6 +636,27 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     }
 
     /**
+     * 关闭文本搜索后把焦点交回终端，并恢复打开搜索前的输入法可见性。
+     *
+     * [keyboardRequested] 必须与本次恢复一致：原本键盘隐藏时若仍报
+     * `onCheckIsTextEditor` 为真，`requestFocus` 会触发平台自动弹出键盘。
+     */
+    fun restoreFocusAfterSearch(showKeyboard: Boolean) {
+        val shouldShowKeyboard = showKeyboard && softKeyboardEnabled
+        keyboardRequested = shouldShowKeyboard
+        requestFocus()
+        if (shouldShowKeyboard) {
+            windowInsetsController?.show(Type.ime())
+        } else {
+            context.getSystemService(InputMethodManager::class.java)?.let { inputMethodManager ->
+                windowToken?.let { token ->
+                    inputMethodManager.hideSoftInputFromWindow(token, 0)
+                }
+            }
+        }
+    }
+
+    /**
      * `hide-soft-keyboard-on-startup = false`：启动时主动请求一次输入法。
      *
      * 本函数只做「这一次请求」本身：把 [keyboardRequested] 置真后平台才会在焦点变化时

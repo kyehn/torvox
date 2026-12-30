@@ -221,6 +221,7 @@ fun TerminalScreen(
     // 写成状态会在组合期多触发一次重组。
     val appliedWindowBackground = remember { AtomicInteger(0) }
     var showTextSearch by remember { mutableStateOf(false) }
+    var imeVisibleBeforeSearch by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val view = LocalView.current
     // 覆盖层（设置页）打开时终端页不得再写系统栏明暗：设置页与终端页同处一棵
@@ -434,7 +435,11 @@ fun TerminalScreen(
                         onSettings()
                     },
                     onSearch = {
-                        showTextSearch = true
+                        if (!showTextSearch) {
+                            imeVisibleBeforeSearch =
+                                view.rootWindowInsets?.isVisible(Type.ime()) == true
+                            showTextSearch = true
+                        }
                     },
                     onKeyboardToggle = toggleKeyboard,
                     onResetTerminal = { viewModel.resetActiveTerminal() },
@@ -515,10 +520,14 @@ fun TerminalScreen(
                 rememberUpdatedState(viewModel.runtime.bridge()?.osc133SemanticPrompt == true)
             val backToBottomEnabledState = rememberUpdatedState(settings.osc133BackToBottomButton)
 
+            val searchWasOpen = remember { AtomicReference(false) }
             LaunchedEffect(showTextSearch) {
                 if (showTextSearch) {
                     viewportScrollOffset.intValue = viewModel.runtime.activeSessionScrollOffset()
+                } else if (searchWasOpen.get()) {
+                    surfaceRef.value?.restoreFocusAfterSearch(imeVisibleBeforeSearch)
                 }
+                searchWasOpen.set(showTextSearch)
             }
 
             // 冷启动时视图 attach 早于首个 Bridge 出现，会话切换又会换掉 Bridge：
