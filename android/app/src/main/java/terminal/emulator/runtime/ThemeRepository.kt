@@ -78,9 +78,9 @@ object ThemeRepository {
         return ThemeCatalog(
             themes = themes,
             defaultDarkName =
-            requireNotNull(defaultDarkName) { "Theme catalog names no default dark theme" },
+                requireNotNull(defaultDarkName) { "Theme catalog names no default dark theme" },
             defaultLightName =
-            requireNotNull(defaultLightName) { "Theme catalog names no default light theme" },
+                requireNotNull(defaultLightName) { "Theme catalog names no default light theme" },
         )
     }
 

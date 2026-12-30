@@ -268,6 +268,22 @@ impl Session {
         }
     }
 
+    /// 把一条应答排入续写队尾：队满时丢最旧并按窗口汇总记错误。
+    ///
+    /// 所有把应答推回 `pty_write_back_queue` 的路径共用这一处，避免「把应答排入
+    /// 队列却漏掉溢出裁剪」——那样队列就绕过了上限。
+    fn enqueue_pty_write_back(&mut self, response: Vec<u8>) {
+        self.pty_write_back_queue.push_back(response);
+        if let Some(dropped_in_window) = drop_excess_pty_responses(
+            &mut self.pty_write_back_queue,
+            &self.pty_write_back_drop_log,
+        ) {
+            log::error!(
+                "session: dropped {dropped_in_window} VT responses, child is not reading stdin"
+            );
+        }
+    }
+
     /// 处理本帧所有可用输出与用户输入；处理过任何 VT 输出时返回 `true`
     /// （调用方应重建显示快照）。
     pub fn process_output(&mut self) -> bool {
@@ -436,16 +452,7 @@ impl Session {
         // 尾巴，插进去会把两条转义序列拼坏，也会打乱应答顺序。此时排到队尾
         // （受与逐帧收割相同的上限约束），由逐帧收割按序写出。
         if !self.pty_write_back_queue.is_empty() {
-            self.pty_write_back_queue.push_back(response);
-            let overflow_reported = drop_excess_pty_responses(
-                &mut self.pty_write_back_queue,
-                &self.pty_write_back_drop_log,
-            );
-            if let Some(dropped_in_window) = overflow_reported {
-                log::error!(
-                    "session: dropped {dropped_in_window} VT responses, child is not reading stdin"
-                );
-            }
+            self.enqueue_pty_write_back(response);
             return Ok(());
         }
         match self.pty.write_with_timeout_counted(&response, budget) {
@@ -454,8 +461,7 @@ impl Session {
                 // 只退回**未写出**的部分：整条退回会让下一帧把已发出的前缀再发一遍，
                 // 子应用于是收到两条应答；而全部丢掉又让子应用永远等不到一个完整回答。
                 if written < response.len() {
-                    self.pty_write_back_queue
-                        .push_back(response[written..].to_vec());
+                    self.enqueue_pty_write_back(response[written..].to_vec());
                 }
                 Err(SessionError::Io(error))
             }
@@ -464,7 +470,7 @@ impl Session {
                 // 应答不丢——子应用正等它，丢了就永远等不到。此处也不算失败：
                 // 写入只是被推迟，逐帧收割会补上，故只记调试日志。
                 log::debug!("session: OSC 52 应答未即时写出（主端写入锁忙），已排入续写队列");
-                self.pty_write_back_queue.push_back(response);
+                self.enqueue_pty_write_back(response);
                 Ok(())
             }
         }

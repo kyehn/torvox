@@ -92,11 +92,11 @@ internal fun initialSpawnGrid(
     return computeGridDimensions(
         surfaceWidth = surfaceWidth,
         surfaceHeight =
-        computeGridAvailableHeight(
-            surfaceHeight = surfaceHeight,
-            modifierBarHeightPx = modifierBarHeightPx,
-            imeReserve = imeReserve,
-        ),
+            computeGridAvailableHeight(
+                surfaceHeight = surfaceHeight,
+                modifierBarHeightPx = modifierBarHeightPx,
+                imeReserve = imeReserve,
+            ),
         cellWidth = cellWidth,
         cellHeight = cellHeight,
     )
