@@ -1029,6 +1029,24 @@ fn count_image_and_ink_pixels(
     (ink_pixels, image_pixels)
 }
 
+/// 不透明黑底的 GPU 上下文与 ASCII 字体管线，供 Kitty 负层用例共用。
+fn gpu_context_with_ascii_font() -> (
+    crate::render::Renderer,
+    crate::render::font::FontPipeline,
+    f32,
+    f32,
+) {
+    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
+        panic!("requires GPU adapter but none available");
+    };
+    let mut context = setup_test_gpu_context(device, queue);
+    context.set_background_color(libghostty_vt::color::Rgb { r: 0, g: 0, b: 0 });
+    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
+    font_pipeline.rasterize_ascii();
+    let (cell_width, cell_height) = font_pipeline.cell_metrics();
+    (context, font_pipeline, cell_width, cell_height)
+}
+
 /// Kitty 图像的层叠次序必须生效：负层画在文字之下（但仍压在单元底色之上），
 /// 层 0 画在文字之上。
 ///
@@ -1085,25 +1103,10 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
 /// 底色通道会整格铺不透明默认底色，红色图像像素为 0。
 #[test]
 fn kitty_deep_negative_image_shows_through_default_background_cells() {
-    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
-        panic!("requires GPU adapter but none available");
-    };
-    let mut context = setup_test_gpu_context(device, queue);
-    context.set_background_color(libghostty_vt::color::Rgb { r: 0, g: 0, b: 0 });
-    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
-    font_pipeline.rasterize_ascii();
-    let (cell_width, cell_height) = font_pipeline.cell_metrics();
-    let default_bg = [0.0, 0.0, 0.0, 1.0];
+    let (mut context, mut font_pipeline, cell_width, cell_height) = gpu_context_with_ascii_font();
     let cells = vec![crate::terminal::ghostty_terminal::CellData {
-        codepoint: 'A' as u32,
-        width: 1,
-        grapheme_extra: [0; 7],
-        foreground: [1.0; 4],
-        background: default_bg,
-        underline_color: [1.0; 4],
-        flags: 0,
-        row: 0,
-        col: 0,
+        background: [0.0, 0.0, 0.0, 1.0],
+        ..test_cell_data('A' as u32, 0, 0)
     }];
     let text = build_configured_cell_instance(
         &cells,
@@ -1132,25 +1135,10 @@ fn kitty_deep_negative_image_shows_through_default_background_cells() {
 /// 判别力：未重铺高亮底色时，负层红色图像盖满光标格，绿色像素为 0。
 #[test]
 fn kitty_negative_layer_does_not_cover_cursor_background() {
-    let Some((_instance, _adapter, device, queue)) = create_test_device() else {
-        panic!("requires GPU adapter but none available");
-    };
-    let mut context = setup_test_gpu_context(device, queue);
-    context.set_background_color(libghostty_vt::color::Rgb { r: 0, g: 0, b: 0 });
-    let mut font_pipeline = crate::render::font::FontPipeline::new(256, 256, 14.0);
-    font_pipeline.rasterize_ascii();
-    let (cell_width, cell_height) = font_pipeline.cell_metrics();
-    let default_bg = [0.0, 0.0, 0.0, 1.0];
+    let (mut context, mut font_pipeline, cell_width, cell_height) = gpu_context_with_ascii_font();
     let cells = vec![crate::terminal::ghostty_terminal::CellData {
-        codepoint: ' ' as u32,
-        width: 1,
-        grapheme_extra: [0; 7],
-        foreground: [1.0; 4],
-        background: default_bg,
-        underline_color: [1.0; 4],
-        flags: 0,
-        row: 0,
-        col: 0,
+        background: [0.0, 0.0, 0.0, 1.0],
+        ..test_cell_data(' ' as u32, 0, 0)
     }];
     let cursor = CellCursor {
         visible: true,
