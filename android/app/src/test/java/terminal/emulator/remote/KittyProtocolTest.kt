@@ -79,4 +79,24 @@ class KittyProtocolTest {
         assertEquals(body, decoded.single().decodeToString())
         assertFalse(decoder.overflow)
     }
+
+    /**
+     * 帧尾与载荷分两次到达时，帧头字节不得计入载荷上限：载荷恰好达到上限的帧
+     * 仍须等到帧尾并正常解码，而非在帧尾到达前误判超限。
+     */
+    @Test
+    fun `a full size payload split before the frame end is not overflow`() {
+        val body = "z".repeat(KittyProtocol.MAX_FRAME_BYTES)
+        val input = frame(body)
+        val decoder = KittyProtocol.Decoder()
+        val withoutEnd = input.copyOfRange(0, input.size - 2)
+
+        assertTrue(decoder.accept(withoutEnd).isEmpty())
+        assertFalse(decoder.overflow)
+
+        val decoded = decoder.accept(input.copyOfRange(input.size - 2, input.size))
+        assertEquals(1, decoded.size)
+        assertEquals(body, decoded.single().decodeToString())
+        assertFalse(decoder.overflow)
+    }
 }

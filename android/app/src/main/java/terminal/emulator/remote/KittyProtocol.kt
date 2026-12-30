@@ -74,7 +74,7 @@ internal object KittyProtocol {
                 }
                 val end = indexOf(FRAME_END, maxOf(start + FRAME_START.size, endScanFrom))
                 if (end < 0) {
-                    if (size - start > MAX_FRAME_BYTES) overflow = true
+                    if (size - (start + FRAME_START.size) > MAX_FRAME_BYTES) overflow = true
                     offset = start
                     // 重叠边界：只有最后一个 needle-1 字节起的匹配可能尚未检查。
                     endScanFrom = maxOf(start + FRAME_START.size, size - (FRAME_END.size - 1))
