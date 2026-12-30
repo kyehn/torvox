@@ -27,6 +27,19 @@ class KittyConnectionHandlerTest {
     private val host = FakeKittyHost()
     private val handler = KittyConnectionHandler(KittyCommandDispatcher(host))
 
+    private fun hostGatedOn(gate: CompletableDeferred<KittyLaunchOutcome>): KittyRemoteHost =
+        object : KittyRemoteHost by host {
+            override suspend fun launch(
+                args: List<String>,
+                cwd: String?,
+                env: Map<String, String>,
+                windowTitle: String?,
+                tabTitle: String?,
+                keepFocus: Boolean,
+                waitForChildExit: Boolean,
+            ): KittyLaunchOutcome = gate.await()
+        }
+
     /** 响应上限在写出处统一执行：任何命令的超大响应都换成明确错误。 */
     @Test
     fun `an oversized response is replaced by an explicit error`() {
@@ -223,18 +236,7 @@ class KittyConnectionHandlerTest {
     @Test
     fun `an async request does not block later requests on the same connection`() = runBlocking {
         val gate = CompletableDeferred<KittyLaunchOutcome>()
-        val gatedHost =
-            object : KittyRemoteHost by host {
-                override suspend fun launch(
-                    args: List<String>,
-                    cwd: String?,
-                    env: Map<String, String>,
-                    windowTitle: String?,
-                    tabTitle: String?,
-                    keepFocus: Boolean,
-                    waitForChildExit: Boolean,
-                ): KittyLaunchOutcome = gate.await()
-            }
+        val gatedHost = hostGatedOn(gate)
         val output = ByteArrayOutputStream()
         val input =
             FrameThenBlockInputStream(
@@ -272,18 +274,7 @@ class KittyConnectionHandlerTest {
     @Test
     fun `async requests beyond the in-flight cap are rejected without queuing`() = runBlocking {
         val gate = CompletableDeferred<KittyLaunchOutcome>()
-        val gatedHost =
-            object : KittyRemoteHost by host {
-                override suspend fun launch(
-                    args: List<String>,
-                    cwd: String?,
-                    env: Map<String, String>,
-                    windowTitle: String?,
-                    tabTitle: String?,
-                    keepFocus: Boolean,
-                    waitForChildExit: Boolean,
-                ): KittyLaunchOutcome = gate.await()
-            }
+        val gatedHost = hostGatedOn(gate)
         val cap = 32
         val requests =
             ByteArrayOutputStream().apply {
@@ -428,18 +419,7 @@ class KittyConnectionHandlerTest {
     @Test
     fun `a read timeout keeps waiting while an async request is in flight`() = runBlocking {
         val gate = CompletableDeferred<KittyLaunchOutcome>()
-        val gatedHost =
-            object : KittyRemoteHost by host {
-                override suspend fun launch(
-                    args: List<String>,
-                    cwd: String?,
-                    env: Map<String, String>,
-                    windowTitle: String?,
-                    tabTitle: String?,
-                    keepFocus: Boolean,
-                    waitForChildExit: Boolean,
-                ): KittyLaunchOutcome = gate.await()
-            }
+        val gatedHost = hostGatedOn(gate)
         val input =
             TimeoutAfterFrameInputStream(
                 frame("""{"cmd":"launch","async":"abc","payload":{"wait_for_child_to_exit":true}}"""),
