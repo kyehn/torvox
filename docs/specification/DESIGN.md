@@ -32,12 +32,14 @@
   - Termux 前景图案：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_foreground.xml>
   - Termux 自适应图标定义：<https://github.com/termux/termux-app/blob/master/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml>
   - Termux 通知图标：<https://github.com/termux/termux-app/blob/master/app/src/main/res/drawable/ic_service_notification.xml>
-- 视觉设计保证美观和可读性，对比充足、层级分明、无冗余装饰，对低分辨率屏幕进行优化，确保合理的信息密度，并遵循最新标准和潮流，不要使用过时的设计。
-  - 尽量避免显示容器层背景和边框，避免无用的嵌套卡片
-  - 慎重使用大圆角
-  - 布局确保合理，保证合理的信息密度，避免松散
-  - 合理使用强调色表示选中状态，谨慎使用强调色
+- 视觉设计保证美观和可读性，对比充足、层级分明、无冗余装饰，确保合理的信息密度，并遵循最新标准和潮流，不要使用过时的设计。
+  - 对低分辨率屏幕进行优化，不要浪费空间。
+  - 尽量避免显示容器层背景和边框，避免无用的嵌套卡片。
+  - 慎重使用大圆角。
+  - 布局确保合理，保证合理的信息密度，避免松散。
+  - 合理使用强调色表示选中状态，谨慎使用强调色，不要随意显示强调色背景。
   - 谨慎使用 Material 3 Expressive
+  - 使用 <https://github.com/zhanghai/ComposePreference>，并尽量遵循相同的设计风格
 
 ## 架构
 
@@ -111,7 +113,7 @@
   - 构建时从 <https://github.com/alacritty/alacritty-theme> 读取主题配置，仓库不硬编码颜色，`catppuccin_mocha` 等主题名称在代码中应该只出现一次，硬编码主题列表 dracula_plus catppuccin_latte catppuccin_mocha monokai gruvbox_light gruvbox_dark tomorrow tomorrow_night tokyo_night tokyo_night_light github_dark_high_contrast moonfly pastel_dark flexoki-light flexoki horizon_dark kanagawa_wave kanagawa_dragon miasma solarized_osaka_day solarized_osaka rose_pine_moon rose_pine_dawn rose_pine，不得转换名称，不使用 Dracula Plus 命名。
   - 默认主题在第一次使用时即被应用。
   - 主题效果支持预览，主题名称不在预览框内，而是在其下方，长主题名称可以被正常显示。
-  - 主题列表横向滚动。激活与未激活的预览框尺寸一致，颜色居中排列，设计合理的尺寸大小，空白区域小，预览框不显示边框，主题名称位于预览框下方，主题名称起始高度对齐，长名称允许多行显示，每个主题名称可用区域尺寸一致（适应最长名称），主题列表中每一项的尺寸相同，滚动主题列表不能导致其他控件位移。对选中项包括预览框和主题名称整体附加强调色背景。
+  - 主题列表横向滚动。激活与未激活的预览框尺寸一致，颜色居中排列，设计合理的尺寸大小，空白区域小，不要存在大量空白，预览框不显示边框，没有强调色边框，主题名称位于预览框下方，主题名称起始高度对齐，长名称允许多行显示，每个主题名称可用区域尺寸一致（适应最长名称），主题列表中每一项的尺寸相同，滚动主题列表不能导致其他控件位移。不需要显示单选框，对选中项包括预览框和主题名称整体附加强调色背景以表明选择状态。
 - **Shell 启动入口**：支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
   - 默认列表为空。
   - “名称”不可重复。
@@ -245,8 +247,8 @@
   - 切换会话时清空上一会话的选区。
   - 处理 `OSC 9;4`，条目底部显示进度条。
   - 条目高度根据屏幕大小和是否需要显示进度条等适当合理调整，确保充分利用空间，不同条目的高度可以不同。
-  - 当前会话条目高亮并显示指示点。
-- **添加会话按钮**：仅当存在其他“Shell 启动入口”时在添加会话右侧区域显示拓展菜单按钮，未配置时不显示扩展菜单按钮，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。
+  - 列表行间无卡片、无分割线，仅当前会话条目容器背景高亮、粗体文本并显示指示点。
+- **添加会话按钮**：仅当存在其他“Shell 启动入口”时在添加会话右侧区域显示拓展菜单按钮，未配置时不显示扩展菜单按钮，中间存在分割线，添加会话按钮占大部分区域，拓展菜单按钮点击显示“未被激活的 Shell 启动入口列表”（显示的是每个“Shell 启动入口”的名称），不包括激活的条目，也不包括 Failsafe，点击条目以对应的“Shell 启动入口命令行”启动新会话。不需要容器包裹。
 - “重置终端”按钮，重置终端状态以恢复卡住的终端，重置 VT 状态、显示状态、会话/渲染缓存等，不得终止进程。终端页面应该干净，没有残余内容。
 - 文本搜索按钮。
 - 显示/隐藏输入法按钮。
