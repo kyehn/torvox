@@ -215,6 +215,7 @@ private fun AddSessionButton(
     val contentColor = MaterialTheme.colorScheme.onSurface
     // 整体水平居中：主按钮占大部分宽度，有拓展菜单时与菜单一起居中。
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val mainButtonWidth = maxWidth * 0.62f
         Row(
             modifier =
             Modifier
@@ -228,7 +229,7 @@ private fun AddSessionButton(
             Row(
                 modifier =
                 Modifier
-                    .width(maxWidth * 0.62f)
+                    .width(mainButtonWidth)
                     .heightIn(min = 48.dp)
                     .clip(MaterialTheme.shapes.small)
                     .clickable(onClick = onClick)

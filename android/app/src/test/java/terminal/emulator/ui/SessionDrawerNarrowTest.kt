@@ -293,6 +293,21 @@ class SessionDrawerNarrowTest {
     }
 
     @Test
+    fun add_session_button_is_centered() {
+        setDrawer(shellEntries = listOf(ShellEntry("alpha", "/usr/bin/alpha")))
+        val outer = bounds("AddSessionButton")
+        val main = bounds("AddSessionMainButton")
+        val menu = bounds("AddSessionMenuButton")
+        val tolerance = 1f
+        val groupCenter = (main.left + menu.right) / 2f
+        val drawerCenter = (outer.left + outer.right) / 2f
+        assertTrue(
+            "添加会话主按钮与拓展菜单整体须水平居中（组中心 $groupCenter，抽屉中心 $drawerCenter）",
+            abs(groupCenter - drawerCenter) <= tolerance,
+        )
+    }
+
+    @Test
     fun active_session_item_is_selected_with_indicator() {
         setDrawerWithSession()
         composeRule.onNodeWithTag("SessionItem").assertIsSelected()
