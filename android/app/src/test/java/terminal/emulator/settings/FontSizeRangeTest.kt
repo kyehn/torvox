@@ -206,6 +206,20 @@ class FontSizeRangeTest {
     }
 
     @Test
+    fun clampStaysOnGridWhenUpperBoundIsFractional() {
+        // 极端系数（高密度叠加系统放大）下上界由自适应默认值兜底，可能不是整数档位。
+        // 收敛结果仍须落在 4sp 起的档位网格上且不越过上界，不能把上界原样钳回来。
+        val scale = 20f
+        val widthDp = 650f
+        val upperBound = SettingsRepository.fontSizeMaxSp(scale, widthDp)
+        assertTrue(upperBound > 20f && upperBound < 21f)
+        assertEquals(20f, SettingsRepository.clampFontSize(1e9f, scale, widthDp), 0f)
+        assertEquals(20f, SettingsRepository.clampFontSize(upperBound, scale, widthDp), 0f)
+        assertEquals(20f, SettingsRepository.fontSizeRangeMaxSp(scale, widthDp), 0f)
+        assertEquals(15, SettingsRepository.fontSizeRangeSteps(scale, widthDp))
+    }
+
+    @Test
     fun adaptiveDefaultStaysInsideSelectableRange() {
         // 自适应默认值只取决于屏宽，与 sp→px 系数无关；故对整个系数域取最紧上界
         // 一次判定，不逐个系数重复同一条断言。`fontSizeMaxSp` 随系数单调不增，

@@ -107,7 +107,7 @@ private fun FontSizeSlider(
         title = stringResource(R.string.font_size),
         value = value,
         valueRange =
-        SettingsRepository.FONT_SIZE_MIN_SP..SettingsRepository.fontSizeMaxSp(spToPxScale, screenWidthDp),
+        SettingsRepository.FONT_SIZE_MIN_SP..SettingsRepository.fontSizeRangeMaxSp(spToPxScale, screenWidthDp),
         steps = SettingsRepository.fontSizeRangeSteps(spToPxScale, screenWidthDp),
         onValueChange = onValueChange,
         onValueChangeFinished = onValueChangeFinished,

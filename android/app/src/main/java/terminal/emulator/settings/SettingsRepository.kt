@@ -195,12 +195,21 @@ constructor(
                 .coerceAtLeast(FONT_SIZE_MIN_SP + FONT_SIZE_STEP_SP)
         }
 
+        /** 上界内的最大档位序号；上界本身不在档位网格时向下取整。 */
+        private fun fontSizeMaxSteps(spToPxScale: Float, screenWidthDp: Float): Int = floor(
+            (fontSizeMaxSp(spToPxScale, screenWidthDp) - FONT_SIZE_MIN_SP) / FONT_SIZE_STEP_SP,
+        ).toInt()
+
+        /** 调节条终点（sp），恒落在 [FONT_SIZE_MIN_SP] 起的档位网格上且不越过 [fontSizeMaxSp]。 */
+        fun fontSizeRangeMaxSp(spToPxScale: Float, screenWidthDp: Float): Float =
+            FONT_SIZE_MIN_SP + fontSizeMaxSteps(spToPxScale, screenWidthDp) * FONT_SIZE_STEP_SP
+
         /**
          * 调节条档数（Material `steps` 语义：两端点之间的中间档数）。
-         * 跨度恒被步长整除，故不会出现半档。
+         * 档位网格与 [fontSizeRangeMaxSp] 同源，故不会出现半档。
          */
         fun fontSizeRangeSteps(spToPxScale: Float, screenWidthDp: Float): Int =
-            ((fontSizeMaxSp(spToPxScale, screenWidthDp) - FONT_SIZE_MIN_SP) / FONT_SIZE_STEP_SP).roundToInt() - 1
+            fontSizeMaxSteps(spToPxScale, screenWidthDp) - 1
 
         /**
          * 把任意字号收敛到**本机当前的可设档位**：调节条、捏合预览、落盘值与设置页展示
@@ -225,11 +234,11 @@ constructor(
          * 取整不得越过上界：上界本身不是档位时，结果取不高于上界的档位。
          */
         fun clampFontSize(sp: Float, spToPxScale: Float, screenWidthDp: Float): Float {
-            val upperBound = fontSizeMaxSp(spToPxScale, screenWidthDp)
-            val clamped = sp.coerceIn(FONT_SIZE_MIN_SP, upperBound)
-            val steps = ((clamped - FONT_SIZE_MIN_SP) / FONT_SIZE_STEP_SP).roundToInt()
-            return (FONT_SIZE_MIN_SP + steps * FONT_SIZE_STEP_SP)
-                .coerceIn(FONT_SIZE_MIN_SP, upperBound)
+            val clamped = sp.coerceIn(FONT_SIZE_MIN_SP, fontSizeMaxSp(spToPxScale, screenWidthDp))
+            val steps = ((clamped - FONT_SIZE_MIN_SP) / FONT_SIZE_STEP_SP)
+                .roundToInt()
+                .coerceAtMost(fontSizeMaxSteps(spToPxScale, screenWidthDp))
+            return FONT_SIZE_MIN_SP + steps * FONT_SIZE_STEP_SP
         }
     }
 
