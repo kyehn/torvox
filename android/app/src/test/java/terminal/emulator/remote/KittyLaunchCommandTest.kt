@@ -23,7 +23,7 @@ class KittyLaunchCommandTest {
 
     @Test
     fun `a bare first word is resolved by the system shell`() {
-        val command = kittyLaunchCommand(listOf("true"))!!
+        val command = requireNotNull(kittyLaunchCommand(listOf("true")))
 
         assertTrue(command.startsWith("/system/bin/sh -c "))
         assertTrue(command.contains("exec"))
@@ -32,7 +32,7 @@ class KittyLaunchCommandTest {
 
     @Test
     fun `arguments with spaces stay one argv element`() {
-        val command = kittyLaunchCommand(listOf("sh", "-c", "echo hi there"))!!
+        val command = requireNotNull(kittyLaunchCommand(listOf("sh", "-c", "echo hi there")))
 
         assertTrue(command.contains("echo hi there"))
     }

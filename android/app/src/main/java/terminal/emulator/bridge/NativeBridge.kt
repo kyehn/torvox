@@ -5,6 +5,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import terminal.emulator.runtime.LogUtil
 import java.io.File
 import java.io.IOException
@@ -508,7 +510,7 @@ object NativeBridge {
                     color = Color.WHITE
                 }
             val side = (sizePx * 2).toInt().coerceAtLeast(8)
-            val bitmap = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(side, side, Bitmap.Config.ARGB_8888)
             val baseline = -paint.fontMetrics.ascent.toInt()
             Canvas(bitmap).drawText(String(Character.toChars(codePoint)), 0f, baseline.toFloat(), paint)
 
@@ -518,7 +520,7 @@ object NativeBridge {
             var maxY = -1
             for (pixelY in 0 until side) {
                 for (pixelX in 0 until side) {
-                    if (Color.alpha(bitmap.getPixel(pixelX, pixelY)) != 0) {
+                    if (Color.alpha(bitmap[pixelX, pixelY]) != 0) {
                         minX = minOf(minX, pixelX)
                         minY = minOf(minY, pixelY)
                         maxX = maxOf(maxX, pixelX)
@@ -539,7 +541,7 @@ object NativeBridge {
             packed.putInt(baseline - minY)
             for (pixelY in minY..maxY) {
                 for (pixelX in minX..maxX) {
-                    val pixel = bitmap.getPixel(pixelX, pixelY)
+                    val pixel = bitmap[pixelX, pixelY]
                     packed.put(Color.red(pixel).toByte())
                     packed.put(Color.green(pixel).toByte())
                     packed.put(Color.blue(pixel).toByte())

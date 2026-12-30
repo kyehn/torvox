@@ -1,5 +1,6 @@
 package terminal.emulator.runtime
 
+import android.annotation.SuppressLint
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -22,6 +23,7 @@ import terminal.emulator.settings.TermuxPropertiesRepository
  */
 @RunWith(RobolectricTestRunner::class)
 class ExitFrameEventDispatchTest {
+    @SuppressLint("DeprecatedCall")
     @Test
     fun `exit frame writes clipboard and replies to reads exactly once`() {
         val replies = mutableListOf<Long>()

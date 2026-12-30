@@ -1700,11 +1700,6 @@ constructor(
         if (cmdline.isEmpty()) return emptyList()
         return listOf(KittyForegroundProcess(pid = pgid.toLong(), cmdline = cmdline))
     }
-
-    override fun onCleared() {
-        // 监听端归运行期（进程级）：这里不停止它，否则新活动刚启动的实例会被旧实例清掉。
-        super.onCleared()
-    }
 }
 
 /**

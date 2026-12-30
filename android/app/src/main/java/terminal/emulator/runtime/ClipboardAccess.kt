@@ -30,7 +30,7 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
      * OSC 52 读取应答把两者都写成空串会让远端 tmux/ssh 粘出空白，
      * 且看上去像是用户清空了剪贴板。
      */
-    @SuppressLint("DeprecatedCall")
+    @SuppressLint("DeprecatedCall", "InlinedApi")
     fun clipboardText(): Result<String?> = runCatchingCancellable {
         val clipboard = manager() ?: error("clipboard service unavailable")
         // hasPrimaryClip()/primaryClip：无替代方案的弃用 API（API 36），
@@ -50,7 +50,7 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
         LogUtil.error(tag, "剪贴板读取失败: ${failure.javaClass.simpleName}")
     }
 
-    @SuppressLint("DeprecatedCall")
+    @SuppressLint("DeprecatedCall", "InlinedApi")
     fun setClipboardText(text: String, label: String = "terminal clipboard") {
         val clipboard = manager() ?: return
         // setPrimaryClip()：无替代方案的弃用 API（API 36）。
@@ -79,7 +79,7 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
      * `getPrimaryClip()` 读取不可能粘贴的内容并触发系统剪贴板读取提示。文本剪贴仍复用
      * [clipboardText]，使空文本与真正粘贴出去的口径一致。
      */
-    @SuppressLint("DeprecatedCall")
+    @SuppressLint("DeprecatedCall", "InlinedApi")
     fun hasClipboardText(): Boolean {
         val hasText = runCatchingCancellable {
             manager()?.primaryClipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
@@ -95,7 +95,7 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
      * 逐项按内容解析器判类型：剪贴板可同时持有文本与图片项，只有图片项能转成
      * 输入路径，读描述里的 MIME 不足以定位具体是哪一项。
      */
-    @SuppressLint("DeprecatedCall")
+    @SuppressLint("DeprecatedCall", "InlinedApi")
     fun clipboardImageUri(): Uri? {
         val clipboard = manager() ?: return null
         val clip =
