@@ -203,8 +203,9 @@ private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainer)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("FontInfoSection"),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (fontInfo.activeName.isNotEmpty()) {
             Text(

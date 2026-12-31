@@ -119,7 +119,7 @@ fun SessionDrawer(
             .imePadding()
             .navigationBarsPadding(),
     ) {
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         Text(
             text = stringResource(R.string.sessions),
@@ -129,7 +129,7 @@ fun SessionDrawer(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(12.dp))
 
         BoxWithConstraints(modifier = Modifier.weight(1f)) {
             val expansion = ((maxHeight - SESSION_ITEM_HEIGHT_GROWTH_START) / SESSION_ITEM_HEIGHT_GROWTH_SPAN)
@@ -387,8 +387,8 @@ private fun SessionItem(
         Modifier
             .testTag("SessionItem")
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
-            .clip(MaterialTheme.shapes.small)
+            .padding(horizontal = 12.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(
                 if (isActive) {
                     MaterialTheme.colorScheme.primaryContainer
@@ -420,7 +420,7 @@ private fun SessionItem(
                     },
                 ),
         )
-        Spacer(modifier = Modifier.width(6.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
@@ -474,7 +474,7 @@ private fun SessionItemProgress(progress: SessionProgress, textColor: Color) {
                     .fillMaxWidth()
                     .height(3.dp)
                     .semantics { contentDescription = description },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = textColor,
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
@@ -487,7 +487,7 @@ private fun SessionItemProgress(progress: SessionProgress, textColor: Color) {
                     .fillMaxWidth()
                     .height(3.dp)
                     .semantics { contentDescription = description },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = textColor,
                 trackColor = textColor.copy(alpha = 0.2f),
             )
         }
@@ -531,8 +531,8 @@ private fun DrawerActionButton(
         verticalArrangement = Arrangement.Center,
         modifier =
         modifier
-            .heightIn(min = 48.dp)
-            .clip(MaterialTheme.shapes.small)
+            .heightIn(min = 56.dp)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .padding(horizontal = 2.dp, vertical = 2.dp)
             .testTag(testTag),
@@ -541,12 +541,12 @@ private fun DrawerActionButton(
             imageVector = icon,
             contentDescription = label,
             tint = textColor,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(20.dp),
         )
-        Spacer(modifier = Modifier.height(1.dp))
+        Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium,
             color = textColor,
             textAlign = TextAlign.Center,
             maxLines = 2,

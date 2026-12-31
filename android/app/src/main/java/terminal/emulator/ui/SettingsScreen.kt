@@ -252,7 +252,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
 @Composable
 private fun SettingsTopBar(title: String, onNavigateUp: () -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onNavigateUp, modifier = Modifier.testTag("SettingsBackButton")) {

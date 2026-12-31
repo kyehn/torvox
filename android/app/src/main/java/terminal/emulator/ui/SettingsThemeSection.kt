@@ -208,6 +208,7 @@ internal fun ThemePreview(
                 },
             )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .padding(6.dp)
     ) {
         Column(
             modifier =

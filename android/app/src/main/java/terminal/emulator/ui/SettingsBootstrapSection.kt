@@ -84,7 +84,7 @@ private fun BootstrapSection(
     }
 
     Column(modifier = Modifier.testTag("BootstrapSection")) {
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             OutlinedTextField(
                 value = url,
                 onValueChange = {
@@ -159,7 +159,7 @@ private fun BootstrapSection(
                 )
             }
         }
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             BootstrapInstallButton(
                 onRunBootstrap = onRunBootstrap,
                 bootstrapRunning = bootstrapRunning,
@@ -168,7 +168,7 @@ private fun BootstrapSection(
             )
 
             // 离线安装：经 SAF 选择 .zip 文件，无需网络。
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             val offlineLauncher =
                 rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.OpenDocument(),

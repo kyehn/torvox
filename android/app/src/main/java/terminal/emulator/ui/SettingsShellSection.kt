@@ -60,7 +60,7 @@ internal fun TerminalConfigSection(
                         role = Role.RadioButton,
                         onClick = { if (!active) onShellEntryActivated(entry.name) },
                     )
-                    .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    .padding(start = 8.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 RadioButton(selected = active, onClick = null)
@@ -96,8 +96,8 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
     var name by rememberSaveable { mutableStateOf("") }
     var command by rememberSaveable { mutableStateOf("") }
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         OutlinedTextField(
             value = name,

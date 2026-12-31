@@ -80,10 +80,10 @@ internal fun SettingsPreferenceTheme(content: @Composable () -> Unit) {
     ProvidePreferenceTheme(
         theme =
         preferenceTheme(
-            categoryPadding = PaddingValues(start = 16.dp, top = 20.dp, end = 16.dp, bottom = 4.dp),
+            categoryPadding = PaddingValues(start = 16.dp, top = 24.dp, end = 16.dp, bottom = 8.dp),
             categoryColor = MaterialTheme.colorScheme.primary,
             categoryTextStyle = MaterialTheme.typography.titleSmall,
-            padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            padding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             horizontalSpacing = 8.dp,
             verticalSpacing = 4.dp,
             iconContainerMinWidth = 32.dp,
@@ -338,7 +338,7 @@ internal fun SettingsNavigationRow(
                     imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 8.dp, end = 16.dp),
+                    modifier = Modifier.padding(start = 8.dp),
                 )
             },
             modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).then(interaction),
@@ -364,8 +364,7 @@ internal fun SettingsSingleChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.padding(horizontal = 24.dp),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.extraLarge,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -399,7 +398,7 @@ internal fun SettingsSingleChoiceDialog(
                                 },
                             )
                             .selectable(selected = isSelected, role = Role.RadioButton) { onSelected(key) }
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         RadioButton(
