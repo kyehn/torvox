@@ -36,7 +36,8 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import terminal.emulator.detectDeviceArchitecture
@@ -49,6 +50,7 @@ import terminal.emulator.installer.TermuxBootstrap
 import terminal.emulator.installer.bootstrapPresetFor
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.runtime.RuntimeState
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.runtime.sha256Hex
 import terminal.emulator.settings.BackKeyBehaviour
@@ -65,9 +67,6 @@ import javax.inject.Inject
 
 /** 冷启动后，设置覆盖层的暂停逻辑等待 bridge 出现的时间预算（毫秒）。 */
 private const val BRIDGE_READY_TIMEOUT_MS = 2_500L
-
-/** 等待 bridge 出现期间的轮询间隔（毫秒）。 */
-private const val BRIDGE_READY_POLL_INTERVAL_MS = 50L
 
 /** 系统启动屏的最长驻留：终端首帧迟迟不来（引导未装、会话起不来）时不得永久遮挡界面。 */
 private const val SPLASH_MAX_WAIT_MS = 5_000L
@@ -601,7 +600,7 @@ private fun TerminalNavHost(openSettingsRequests: Int = 0, viewModel: TerminalVi
         // bridge 由运行期在首个会话 spawn 之后异步创建；原生暂停标志落在全局渲染器
         // 上，渲染器尚未建立时写入即丢失，故打开设置页前先等它出现（有界等待，
         // 只在带 `openSettingsOnLaunch` 的冷启动才真正等待）。
-        awaitReady = { awaitBridgeReady { viewModel.runtime.bridge() != null } },
+        awaitReady = { awaitBridgeReady(viewModel.runtime.state) { viewModel.runtime.bridge() != null } },
         acquire = { viewModel.runtime.acquireRenderPause() },
         release = { viewModel.runtime.releaseRenderPause(it) },
         // 关设置页要的是「立刻出一帧」：账本归还不是无条件恢复，Surface 已就绪时
@@ -674,18 +673,19 @@ internal fun shouldKeepSplashOnScreen(framePresented: Boolean, waitedMs: Long): 
  * 等待 bridge 出现，最多等 [BRIDGE_READY_TIMEOUT_MS] 毫秒。
  *
  * bridge 由运行期在首个会话 spawn 之后异步创建；原生暂停标志落在全局渲染器上，
- * 渲染器尚未建立时写入即丢失，故打开设置页前先等它出现。等待以时间预算表达，不用
- * 「轮询次数」——次数隐含「每次间隔恰好固定时长」的前提，负载高时实际等待会远超标称值。
+ * 渲染器尚未建立时写入即丢失，故打开设置页前先等它出现。等待挂在会话状态流上，
+ * 会话激活事件即唤醒，不做固定节拍轮询。
  *
  * @param isReady bridge 是否已就绪的判据
  * @return 预算内就绪返回 true，超时返回 false
  */
-internal suspend fun awaitBridgeReady(isReady: () -> Boolean): Boolean = withTimeoutOrNull(BRIDGE_READY_TIMEOUT_MS) {
-    while (!isReady()) {
-        delay(BRIDGE_READY_POLL_INTERVAL_MS)
-    }
-    true
-} ?: false
+internal suspend fun awaitBridgeReady(state: StateFlow<RuntimeState>, isReady: () -> Boolean): Boolean =
+    withTimeoutOrNull(BRIDGE_READY_TIMEOUT_MS) {
+        if (!isReady()) {
+            state.first { it.activeSessionId != 0L && isReady() }
+        }
+        true
+    } ?: false
 
 /**
  * 会话表清空 → 关闭应用的判据。
