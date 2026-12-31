@@ -99,7 +99,6 @@
 
     <!-- CJK Warning -->
     <string name="cjk_fallback_missing_warning">No CJK fallback font detected. East Asian characters can only be covered by a full font scan, so glyphs may be missing or slow.</string>
-    <string name="install">Install</string>
 
     <string name="bootstrap_already_in_progress">Bootstrap installation is already running</string>
     <string name="bootstrap_complete">Bootstrap installation finished!</string>

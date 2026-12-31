@@ -97,7 +97,6 @@
 
     <!-- CJK Warning -->
     <string name="cjk_fallback_missing_warning">未检测到 CJK 备用字体。东亚字符只能由全库扫描补齐，可能缺字或更慢。</string>
-    <string name="install">安装</string>
 
     <string name="bootstrap_already_in_progress">引导程序安装已在进行中</string>
     <string name="bootstrap_complete">引导程序安装完成！</string>
