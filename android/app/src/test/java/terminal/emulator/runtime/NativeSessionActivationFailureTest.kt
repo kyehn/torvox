@@ -1,9 +1,5 @@
 package terminal.emulator.runtime
 
-import android.graphics.SurfaceTexture
-import android.view.Surface
-import io.mockk.every
-import io.mockk.mockk
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -15,7 +11,6 @@ import org.junit.BeforeClass
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import terminal.emulator.bridge.Bridge
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
@@ -37,22 +32,12 @@ class NativeSessionActivationFailureTest {
     @Before
     fun setUp() {
         runtime = createRuntimeWithStubbedSettings()
-        forceBackgroundPause()
+        forceBackgroundPause(runtime)
     }
 
     @After
     fun tearDown() {
         unmockkStatic("terminal.emulator.bridge.RenderContractKt")
-    }
-
-    private fun forceBackgroundPause() {
-        val backgroundPause =
-            TerminalRuntime::class.java.getDeclaredField("backgroundRenderPause").apply {
-                isAccessible = true
-            }.get(runtime)
-        BackgroundRenderPause::class.java.getDeclaredField("pauseToken").apply {
-            isAccessible = true
-        }.set(backgroundPause, 0L)
     }
 
     @Test
@@ -63,7 +48,7 @@ class NativeSessionActivationFailureTest {
         runtime.sessionRegistry.register(target)
         runtime.sessionRegistry.setActive(current.sessionId)
 
-        val switched = runtime.switchSession(target.sessionId, surface(), 1080, 2209)
+        val switched = runtime.switchSession(target.sessionId, testSurface(), 1080, 2209)
 
         assertFalse(switched)
         assertFalse(runtime.sessionRegistry.contains(target.sessionId))
@@ -103,15 +88,6 @@ class NativeSessionActivationFailureTest {
         assertEquals(0L, runtime.state.value.activeSessionId)
         assertTrue(runtime.state.value.sessionIds.isEmpty())
     }
-
-    private fun sessionEntry(sessionId: Long, activates: Boolean): SessionEntry {
-        val bridge = mockk<Bridge>(relaxed = true)
-        every { bridge.activateNativeSession(any()) } returns activates
-        every { bridge.render() } returns 0
-        every { bridge.cellSize() } returns Pair(10f, 20f)
-        every { bridge.getGridRowsColsPacked() } returns 0L
-        return SessionEntry(sessionId, bridge, renderThreadRef = null, running = false)
-    }
-
-    private fun surface(): Surface = Surface(SurfaceTexture(0))
 }
+
+

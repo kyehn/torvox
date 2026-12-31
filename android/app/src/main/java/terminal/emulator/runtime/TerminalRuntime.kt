@@ -3086,6 +3086,17 @@ constructor(
             replacement.closeBridgeUnlessRenderThreadAlive("native replacement activation failed")
             return false
         }
+        // 接替会话必须接上当前 Surface：旧活动会话关闭时 releaseGpuSurface() 已把
+        // 全局渲染器的 Surface 拆走，接替会话若不重新绑定就没有 Surface——渲染循环
+        // 每帧索要重推而帧通道无人消费，VT 线程推帧即唤醒渲染线程再索要，
+        // 形成自我唤醒风暴（真机实测 10k+ fps，CPU 打满，终端停在旧画面上）。
+        // pendingSurface 在持有者销毁瞬间即被清空（见 [onSurfaceDestroyed]），
+        // 绑定的必是活 Surface；切后台时它已为 null，绑定交给恢复路径与
+        // Surface 回调，与 switchSession 的显式绑定同源同判据。
+        val pending = pendingSurface
+        if (pending != null && pending.surface.isValid) {
+            bridge.attachSurface(pending.surface, pending.width, pending.height)
+        }
         // 无条件重启：仍存活的旧线程正在退出；
         // startRenderThread 会 interrupt+join 它并强制换上一个新线程。
         if (isBackgroundPaused) {
@@ -3097,6 +3108,11 @@ constructor(
             )
         } else {
             renderSupervisor.startRenderThread(replacement)
+            // 接替会话的空闲时钟可能已过期（后台静置超阈值）：vsync 链的
+            // isSessionActive 不会为它置位，渲染循环将落进 500ms 空闲闭锁，
+            // 关闭会话后白屏/冻结半秒。立即唤醒首帧，与 switchSession 的首帧
+            // 唤醒同语义。必须在 startRenderThread 之后：它会清空 renderSignaled。
+            replacement.notifyRender()
         }
         if (syncGrid) {
             syncGridDimensions(bridge)

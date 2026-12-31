@@ -1,6 +1,8 @@
 package terminal.emulator.runtime
 
 import android.content.Context
+import android.graphics.SurfaceTexture
+import android.view.Surface
 import androidx.test.core.app.ApplicationProvider
 import io.mockk.every
 import io.mockk.mockk
@@ -8,6 +10,7 @@ import io.mockk.mockkStatic
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import terminal.emulator.TransientMessageChannel
+import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.rasterScaleRange
 import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxConfiguration
@@ -46,3 +49,33 @@ internal fun createRuntimeWithStubbedSettings(): TerminalRuntime {
         transientMessages = TransientMessageChannel(),
     )
 }
+
+/**
+ * 把 [runtime] 置为切后台暂停态：会话接替/切换用例据此跳过真实渲染线程的启动
+ * ——桩 bridge 的 waitOutput 立即返回，真实渲染循环会在测试 JVM 里空转。
+ */
+internal fun forceBackgroundPause(runtime: TerminalRuntime) {
+    val backgroundPause =
+        TerminalRuntime::class.java.getDeclaredField("backgroundRenderPause").apply {
+            isAccessible = true
+        }.get(runtime)
+    BackgroundRenderPause::class.java.getDeclaredField("pauseToken").apply {
+        isAccessible = true
+    }.set(backgroundPause, 0L)
+}
+
+/**
+ * 带桩 bridge 的会话条目：原生激活开关可控，渲染/度量/网格查询给确定桩值，
+ * 其余走宽松桩。bridge 供用例 verify 绑定与唤醒调用。
+ */
+internal fun sessionEntry(sessionId: Long, activates: Boolean): SessionEntry {
+    val bridge = mockk<Bridge>(relaxed = true)
+    every { bridge.activateNativeSession(any()) } returns activates
+    every { bridge.render() } returns 0
+    every { bridge.cellSize() } returns Pair(10f, 20f)
+    every { bridge.getGridRowsColsPacked() } returns 0L
+    return SessionEntry(sessionId, bridge, renderThreadRef = null, running = false)
+}
+
+/** JVM 测试可用的 Surface：Robolectric 下 `isValid` 为真，能通过挂载判据。 */
+internal fun testSurface(): Surface = Surface(SurfaceTexture(0))
