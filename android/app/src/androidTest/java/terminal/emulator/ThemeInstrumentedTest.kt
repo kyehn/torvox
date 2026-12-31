@@ -5,8 +5,10 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -89,8 +91,12 @@ class ThemeInstrumentedTest : ComposeTerminalLogcatTest() {
         composeTestRule.onNodeWithTag("AppThemeSelector").assertIsDisplayed()
         composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText(appString(R.string.night)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(appString(R.string.follow_system)).assertIsDisplayed()
+        composeTestRule
+            .onNode(hasText(appString(R.string.night)) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed()
+        composeTestRule
+            .onNode(hasText(appString(R.string.follow_system)) and hasAnyAncestor(isDialog()))
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText(appString(R.string.cancel)).performClick()
         composeTestRule.waitForIdle()
     }
