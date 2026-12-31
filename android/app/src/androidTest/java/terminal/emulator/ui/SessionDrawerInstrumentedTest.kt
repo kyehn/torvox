@@ -196,11 +196,21 @@ class SessionDrawerInstrumentedTest : ComposeTerminalLogcatTest() {
         val closeDescription = composeTestRule.activity.getString(R.string.cd_close_session)
         val closeIndex = composeTestRule.sessionIndex(secondSessionId)
         assertTrue("抽屉中必须找到待关闭会话", closeIndex >= 0)
+        // A 在后台期间没有渲染线程，已呈现帧序号冻结：关闭前记录，作为接替出帧的基线。
+        val presentedBefore = NativeBridge.getPresentedFrameSeq(firstSessionId)
         composeTestRule.onAllNodesWithContentDescription(closeDescription)[closeIndex].performClick()
         val closedBack =
             UxTestUtils.pollUntilTrue(timeoutMs = STATE_TIMEOUT_MS, intervalMs = 200) {
                 composeTestRule.sessionCount() == countBefore && composeTestRule.activeSessionId() == firstSessionId
             }
         assertNotNull("关闭 B 后必须回落到 A 且数量恢复", closedBack)
+        // 接替会话必须真正出帧，不得停在旧画面上。回归锚点（真机 logcat 2026-12-31）：
+        // 旧活动会话关闭时 releaseGpuSurface() 已把全局渲染器的 Surface 拆走，接替
+        // 会话若不重新绑定就没有 Surface——渲染循环无帧可呈现，画面冻结且 CPU 空转。
+        val presentedAfter =
+            UxTestUtils.pollUntilTrue(timeoutMs = GRID_TIMEOUT_MS, intervalMs = 100) {
+                NativeBridge.getPresentedFrameSeq(firstSessionId) > presentedBefore
+            }
+        assertNotNull("关闭 B 后 A 必须出帧（接替会话须接管 Surface）", presentedAfter)
     }
 }
