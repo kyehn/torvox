@@ -804,6 +804,13 @@ fn bitmap_equality_ignores_atlas_position_but_not_pixels() {
 #[test]
 fn vs16_switches_to_the_emoji_presentation_font() {
     let mut pipeline = FontPipeline::new(512, 512, 14.0);
+    // 主字体显式钉住：宿主等宽面的枚举顺序随文件系统扫描顺序变化，不钉住时
+    // 主字体可能落在不覆盖 emoji 基础字符的面（如 Liberation Mono）上。
+    // DejaVu Sans Mono 由开发环境的字体集保证存在。
+    assert!(
+        pipeline.set_font_family("DejaVu Sans Mono", &[]),
+        "DejaVu Sans Mono must be present (run inside nix develop)"
+    );
     let primary = pipeline.font_id.expect("宿主字体库应有主字体面");
     // 取一个主字体确实覆盖的基础字符：宿主等宽字体不必覆盖全部 emoji 基础字符。
     let base = ['\u{2764}', '\u{2600}', '\u{2699}']

@@ -302,15 +302,23 @@ fn incremental_frame_with_midframe_eviction_has_current_uvs() {
         font_pipeline.atlas_generation() > generation_before_frame2,
         "frame 2 must relocate glyphs mid-frame (generation stuck at {generation_before_frame2})"
     );
+    // 负左边距等字形会溢出单元格，溢出部分另发只画墨迹的四边形（合法渲染输出，
+    // 非独立单元格身份）：单元级断言按 INSTANCE_INK_ONLY 过滤，与 render/tests
+    // 的逐单元格断言同口径。
+    let cell_instances: Vec<&CellInstance> = cache
+        .instances()
+        .iter()
+        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .collect();
     assert_eq!(
-        cache.instances().len(),
+        cell_instances.len(),
         frame2.len(),
         "each non-empty cell yields exactly one instance (no cursor/highlights)"
     );
     // 逐实例断言 UV 与当前查询一致；验证查询本身必须零变更
     // （纯命中），否则断言失去意义。
     let generation_before_verify = font_pipeline.atlas_generation();
-    for (cell, instance) in frame2.iter().zip(cache.instances()) {
+    for (cell, instance) in frame2.iter().zip(cell_instances) {
         let character = char::from_u32(cell.codepoint).expect("test cells are valid");
         let bold = (cell.flags >> cell_flags::BOLD) & 1 == 1;
         let info = font_pipeline.glyph_information_styled(character, bold, false);
