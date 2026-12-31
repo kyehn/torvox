@@ -216,6 +216,24 @@ pub(super) fn ensure_cell_pipeline(render_state: &mut RenderState) -> bool {
     true
 }
 
+/// 是否需要按当前会话索要一次重推（纯函数，表驱动单测）。
+///
+/// 缓存帧属于别的会话才索要：空闲路径会拒绘它（防止把旧会话网格画到新会话），
+/// 不索要则新会话永远不推帧，屏幕停在旧会话内容上直到碰巧有输出（实测切换后
+/// 25s 未变）。`frame_consumable` 为假（无 surface 或渲染暂停）时帧通道无人消费，
+/// 索要只会堆积 Repaint 命令——VT 线程每条命令推一帧并经 `frame_wake` 唤醒渲染
+/// 线程，渲染线程随即再索要，形成自我唤醒风暴（真机实测 10k+ fps、CPU 打满，
+/// 模拟器上拖垮 system_server）。surface 重挂或恢复渲染后的下一帧缓存会话仍
+/// 不一致，届时自然重新索要，不会漏帧。
+pub(crate) fn should_request_repaint(
+    cached_frame_session: Option<u64>,
+    session_id: u64,
+    frame_consumable: bool,
+) -> bool {
+    cached_frame_session.is_some_and(|cached_session| cached_session != session_id)
+        && frame_consumable
+}
+
 /// 阶段 0 + 阶段 1：切会话后索要一帧，并完成渲染前准备（单次持有 `RENDER_STATE` 锁）。
 ///
 /// 返回 false 表示本帧不渲染（无渲染态、无 surface 或管线尺寸未知）。
@@ -226,14 +244,22 @@ pub(super) fn prepare_render(session_id: u64) -> bool {
     // 故此处按当前会话索要一次重推：内容去重在 VT 线程上被失效，下一帧即为
     // `FrameData::New`，阶段 3 对会话变化的 `_ => fill(true)` 分支整幅重画。
     // 只读一次 RENDER_STATE 并立即释放，随后才按注册表 → 会话的锁序取句柄。
-    let cached_frame_session = {
+    // 重推仅在帧可被消费时索要（见 [`should_request_repaint`]）：无 surface 或
+    // 渲染暂停时帧通道不消费，逐帧索要即自我唤醒风暴。
+    let (cached_frame_session, frame_consumable) = {
         let state = render_state_mut();
-        state
-            .as_ref()
-            .and_then(|render_state| render_state.last_frame.as_ref())
-            .map(|(_, _, _, _, cached_session)| *cached_session)
+        let Some(render_state) = state.as_ref() else {
+            return false;
+        };
+        (
+            render_state
+                .last_frame
+                .as_ref()
+                .map(|(_, _, _, _, cached_session)| *cached_session),
+            render_state.renderer.surface.is_some() && !render_state.renderer.render_paused,
+        )
     };
-    if cached_frame_session.is_some_and(|cached_session| cached_session != session_id) {
+    if should_request_repaint(cached_frame_session, session_id, frame_consumable) {
         request_session_repaint(session_id);
     }
 
@@ -895,8 +921,42 @@ mod tests {
     use super::super::super::registry::{
         occupy_session_lock, register_mock_session, remove_session,
     };
-    use super::{NewFrame, render_new_frame, sync_cell_pixel_size};
+    use super::{NewFrame, render_new_frame, should_request_repaint, sync_cell_pixel_size};
     use crate::terminal::ghostty_terminal::{CursorInfo, CursorStyle};
+
+    /// 重推索要的门控：缓存会话不一致且帧可消费才索要（表驱动）。
+    ///
+    /// 判别力来自「不可消费仍索要」一列：那正是自我唤醒风暴的形态——帧通道
+    /// 无人消费，Repaint 命令逐帧堆积，VT 线程推帧即唤醒渲染线程再索要。
+    #[test]
+    fn repaint_request_gating() {
+        const SESSION_ID: u64 = 7;
+        const OTHER_SESSION_ID: u64 = 8;
+        let cases: &[(&str, Option<u64>, bool, bool)] = &[
+            (
+                "缓存属于别的会话且帧可消费：索要",
+                Some(OTHER_SESSION_ID),
+                true,
+                true,
+            ),
+            (
+                "缓存属于别的会话但帧不可消费：不索要（风暴防线）",
+                Some(OTHER_SESSION_ID),
+                false,
+                false,
+            ),
+            ("缓存属于本会话：不索要", Some(SESSION_ID), true, false),
+            ("尚无缓存帧：不索要", None, true, false),
+            ("尚无缓存帧且不可消费：不索要", None, false, false),
+        ];
+        for (name, cached_session, frame_consumable, expected) in cases {
+            assert_eq!(
+                should_request_repaint(*cached_session, SESSION_ID, *frame_consumable),
+                *expected,
+                "门控判定错误：{name}"
+            );
+        }
+    }
 
     fn single_cell_frame(kitty_generation: u64, kitty_placement_generation: u64) -> NewFrame {
         NewFrame {
