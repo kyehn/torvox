@@ -24,6 +24,10 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_waitFor
     timeout_millis: jlong,
 ) -> jlong {
     jni_export_guard!(&mut unowned_env, last_generation, |_env| {
+        // 负值是调用方缺陷：记日志并按 0 处理，不静默吞掉。
+        if timeout_millis < 0 || last_generation < 0 {
+            log::warn!("waitForOutput 负参数 timeout={timeout_millis} generation={last_generation}");
+        }
         let timeout = Duration::from_millis(u64::try_from(timeout_millis).unwrap_or(0));
         let last_generation = u64::try_from(last_generation).unwrap_or(0);
         // 注册表读锁只用于取一份 Arc：等待期间绝不能持注册表锁（销毁会话要写锁）。
