@@ -200,10 +200,9 @@ private fun FontInfoSection(fontInfo: FontInfo, pixelPerSp: Float) {
         modifier =
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp)
             .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceContainer)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("FontInfoSection"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {

@@ -55,6 +55,7 @@ internal fun AppThemeSection(appThemeMode: String, onAppThemeModeSelected: (Stri
         selectedKey = appThemeMode,
         onSelected = onAppThemeModeSelected,
         modifier = Modifier.testTag("AppThemeSelector"),
+        optionTestTagPrefix = "AppTheme_",
     )
 }
 
@@ -128,12 +129,15 @@ private fun ThemeSelector(
     val itemWidth = if (isSmallScreen) 80.dp else 88.dp
     // 每个主题名称的可用区域必须等高：按最长名称在本项宽度下测出的高度铺到每一项，
     // 名称换行不会让横向滚动中的列表高度变化，下方控件也不会被顶动。
-    val nameStyle = MaterialTheme.typography.labelSmall
+    // 名称区是选中态用 SemiBold，且占据项全宽（不再预留左右内边距），必须按最宽样式和
+    // 实际可用宽度测量，否则最长名称在选中或窄屏换行后会超出预留高度。
+    val nameStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val nameAreaHeight =
         remember(themes, itemWidth, nameStyle, density) {
-            val maxWidthPx = with(density) { itemWidth.roundToPx() }
+            val actualTextWidth = itemWidth
+            val maxWidthPx = with(density) { actualTextWidth.roundToPx() }
             with(density) {
                 themes
                     .maxOf { theme ->
@@ -204,7 +208,6 @@ internal fun ThemePreview(
                 },
             )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(horizontal = 6.dp, vertical = 6.dp),
     ) {
         Column(
             modifier =
@@ -223,12 +226,12 @@ internal fun ThemePreview(
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 theme.ansi.take(6).forEach { color ->
                     Box(
                         modifier =
                         Modifier
-                            .width(8.dp)
+                            .weight(1f)
                             .height(5.dp)
                             .clip(MaterialTheme.shapes.extraSmall)
                             .background(Color(color)),

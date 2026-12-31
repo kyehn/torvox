@@ -1,6 +1,8 @@
 package terminal.emulator.ui
 
+import android.content.Context
 import android.net.Uri
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -70,9 +72,16 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
     }
 
     BackHandler(enabled = true, onBack = onBack)
+    val view = LocalView.current
+    // 设置页覆盖终端时收起输入法，否则从终端打开设置会有一半页面被键盘挡住。
+    LaunchedEffect(view) {
+        val inputMethodManager =
+            view.context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        inputMethodManager.hideSoftInputFromWindow(view.windowToken, 0)
+    }
     // 系统栏图标明暗按**设置页自己的底色**判定：设置页是浅色面，若沿用终端页
     // （深底）的判定，状态栏时钟会是浅色压浅底，几乎看不清。
-    SystemBarsFollowBackground(LocalView.current, backgroundColor)
+    SystemBarsFollowBackground(view, backgroundColor)
     Surface(
         modifier =
         modifier

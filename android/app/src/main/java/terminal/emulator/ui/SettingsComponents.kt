@@ -33,7 +33,11 @@ import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -42,11 +46,9 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import me.zhanghai.compose.preference.ListPreference
 import me.zhanghai.compose.preference.Preference
 import me.zhanghai.compose.preference.PreferenceCategory
 import me.zhanghai.compose.preference.ProvidePreferenceTheme
@@ -108,7 +110,12 @@ internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier,
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color =
+                    if (subheading) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                 )
             },
             modifier = modifier.fillMaxWidth(),
@@ -198,9 +205,7 @@ fun SettingsSliderRow(
                 SliderDefaults.colors(
                     thumbColor = MaterialTheme.colorScheme.primary,
                     activeTrackColor = MaterialTheme.colorScheme.primary,
-                    activeTickColor = MaterialTheme.colorScheme.primary,
                     inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    inactiveTickColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ),
             )
         }
@@ -208,8 +213,9 @@ fun SettingsSliderRow(
 }
 
 /**
- * 单选行：使用 ComposePreference 的 [ListPreference]，当前值作摘要，点开单选对话框。
+ * 单选行：当前值作摘要，点开单选对话框。
  * 选项是 (键, 标签) 对，键用于回调，标签是显示文本。
+ * 对话框复用 [SettingsSingleChoiceDialog]，与字体选择等弹窗保持一致的边距与样式。
  */
 @Composable
 internal fun SettingsListRow(
@@ -219,23 +225,28 @@ internal fun SettingsListRow(
     onSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
     summary: String? = null,
+    optionTestTagPrefix: String? = null,
 ) {
     val labels = options.toMap()
-    SettingsPreferenceTheme {
-        ListPreference(
-            value = selectedKey,
-            onValueChange = onSelected,
-            values = options.map { it.first },
-            title = { Text(text = title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
-            summary = {
-                Text(
-                    text = summary ?: labels[selectedKey].orEmpty(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    var showDialog by rememberSaveable { mutableStateOf(false) }
+    SettingsNavigationRow(
+        title = title,
+        supportingText = summary ?: labels[selectedKey].orEmpty(),
+        onClick = { showDialog = true },
+        modifier = modifier,
+    )
+    if (showDialog) {
+        SettingsSingleChoiceDialog(
+            title = title,
+            options = options,
+            selectedKey = selectedKey,
+            onSelected = {
+                showDialog = false
+                onSelected(it)
             },
-            valueToText = { key -> AnnotatedString(labels[key] ?: key) },
+            onDismiss = { showDialog = false },
+            testTag = "SettingsListRowDialog",
+            optionTestTagPrefix = optionTestTagPrefix,
         )
     }
 }
@@ -353,6 +364,7 @@ internal fun SettingsSingleChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.padding(horizontal = 24.dp),
         shape = MaterialTheme.shapes.medium,
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,

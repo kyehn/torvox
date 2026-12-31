@@ -105,9 +105,11 @@ fun TextSearchBar(
             .padding(horizontal = 8.dp),
     ) {
         // 计数封顶 104dp，但必须先保住输入框图标与清除按钮的最小宽度，
-        // 否则窄屏上计数会把输入框挤没、清除按钮溢出。
+        // 并扣除计数自身起始边距，否则窄屏上计数会把输入框挤没、
+        // 清除按钮溢出或与导航按钮重叠。（Box 的两侧边距已体现在 maxWidth 内，
+        // 勿重复扣除。）
         val counterMaxWidth =
-            (maxWidth - buttonSize * 3 - SEARCH_FIELD_MIN_WIDTH).coerceIn(0.dp, 104.dp)
+            (maxWidth - buttonSize * 3 - SEARCH_FIELD_MIN_WIDTH - 8.dp).coerceIn(0.dp, 104.dp)
         Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
             SearchTextField(
                 query = query,
@@ -279,7 +281,7 @@ private fun SearchTextField(
                     imageVector = Icons.Default.Search,
                     contentDescription = null,
                     tint = textColor.copy(alpha = 0.72f),
-                    modifier = Modifier                    .size(16.dp),
+                    modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
