@@ -50,7 +50,7 @@ API 31+ 由 `TerminalAsciiGlyphs` 单独 shaping 可打印 ASCII，按属性 fla
 
 ## 与本仓对照
 
-- 本仓 `native/src/terminal/output_processor.rs` 自己扫 OSC 52 读取请求，等于 VT 之外的第二份解析状态，且 `reset()` 必须在 RIS 后调用；termlib 把 OSC 处理放在 parser 回调链上，没有这份重复状态。这是本仓特有约束，不能照搬，但要继续守住重置路径的测试。
+- 本仓 `native/src/terminal/ghostty_terminal/internal/input_filter.rs` 自己扫 OSC 52 读取请求，等于 VT 解析器之外的第二份解析状态，且块尾扣留（`CommandState::vt_carry`）必须在重置（RIS）时同步清除；termlib 把 OSC 处理放在 parser 回调链上，没有这份重复状态。这是本仓特有约束，不能照搬，但要继续守住重置路径的测试。
 - `render/cell_builder.rs` 的 `compute_dirty_bands` 与 `diff_dirty_rows_into` 对应 termlib 的 damage 合并；脏行复用必须和图集代际守卫一起看，拆开就会显示旧字形。
 - `ui/ImeConnection.kt` 的 paste/IME 与键入共用队列、`MAX_SURROUNDING_DELETES`/`MAX_FORWARD_DELETES` 对不可信长度设上界，与 termlib 的 FIFO 与不可分命令组是同一类问题，适合作为回归测试目标。
 - 冻结快照加独立导航的无障碍审阅属于本地规范未定义功能，不实现。

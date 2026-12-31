@@ -16,8 +16,8 @@ OSC 段的处理归属与核对表：每个常见 OSC 段在本仓的行为归�
 
 生态参照面为 `8dmusichannels-star/terminator` 的 OSC 注释清单（该仓 CI 虚假绿灯、
 零测试资产，仅其 checklist 构成对照）；判定口径与「上游 API 取用判定登记」一致——
-本仓不自建 OSC 解析器（`output_processor.rs` 模块文档），除 OSC 52 读取请求的
-收割外不再自研识别。
+本仓不自建 OSC 解析器（VT 输入预处理层见 `ghostty_terminal/internal/input_filter.rs`），
+除 OSC 52 读取请求的收割外不再自研识别。
 
 #### Scenario: 某段 OSC 的行为可脱离代码检索直接读到
 
@@ -43,7 +43,7 @@ OSC 段的处理归属与核对表：每个常见 OSC 段在本仓的行为归�
 | 9（iTerm2 通知） | 上游解析并观察：本仓注册 `on_desktop_notification` 回调，通知按会话归属投递 | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 通知（前台 Toast、后台系统通知、点击切换会话）；回调注册见 `ghostty_terminal/internal/run.rs`，分派见 `runtime/DesktopNotificationPlayer.kt`，规约见 `desktop-notification` |
 | 9;4（ConEmu 进度上报） | 上游解析并观察：注册 `on_progress_report` 回调，最近值锁存后按会话上报，Kotlin 按状态渲染 | `docs/specification/DESIGN.md` 会话列表节已按裁定写明五种状态的呈现与清理语义（`docs/research/specification-update-review-2026.md` 问题 6）；回调注册见 `ghostty_terminal/internal/run.rs`，最近值锁存见 `ghostty_terminal/progress.rs`，Kotlin 解码与渲染见 `session-list` 的「OSC 9;4 进度呈现」，测试见 `tests/osc_progress.rs` |
 | 10 / 11 / 12（默认前背景色 / 光标色查询与设置） | 上游不处理，默认值归内嵌方；本仓经原生主题 setter 置默认色 | `internal/run.rs` 初始主题段落三处注释（默认色归内嵌方、OSC 4 覆盖归上游、故走原生 setter 而非手写 OSC 序列） |
-| 52（剪贴板读写） | 写走上游回调；读取请求由本仓扫描器收割并拼帧应答；扫描器跟踪 VT 字符串状态（DCS/APC/SOS/PM 载荷与普通 OSC 内的伪序列不拦截）；序列内 ESC 中止时整段原样透传不应答，与 VT 解析状态保持一致 | `pty-lifecycle`「OSC 52 读取请求的收割与应答须对每个会话有界」；`output_processor.rs` `ReadScan` 状态机及其 `esc_aborted_osc_does_not_swallow_following_read`、`pseudo_read_requests_inside_control_strings_are_passed_through` 测试 |
+| 52（剪贴板读写） | 写走上游回调；读取请求由本仓扫描器收割并拼帧应答；扫描器跟踪 VT 字符串状态（DCS/APC/SOS/PM 载荷与普通 OSC 内的伪序列不拦截）；序列内 ESC 中止时整段原样透传不应答，与 VT 解析状态保持一致 | `pty-lifecycle`「OSC 52 读取请求的收割与应答须对每个会话有界」；`ghostty_terminal/internal/input_filter.rs` 的 OSC 52 扫描及其 `escape_aborted_osc_is_passed_through_and_following_read_is_collected`、`osc52_write_and_other_oscs_pass_through` 测试 |
 | 104 / 110 / 111 / 112（色重置） | 上游处理；跨分块重组有测试 | `tests.rs` OSC color reset 跨分块用例 |
 | 133（shell 集成标记） | 上游解析；本仓消费行级与 cell 级语义状态（提示行探测、上/下一条跳转、长按扩选），不注册回调 | `docs/specification/DESIGN.md` 设置节：以上游语义状态为唯一数据源、开关默认关闭且关闭时完全忽略语义提示，含上/下一条跳转与扩选；「回到底部」跳转按钮独立于 OSC 133 开关，上滑浏览时可单独显示。已接线：`Query::SemanticPromptRows` 与 `Query::SemanticSelectionBounds`（`internal/selection.rs`，备用屏恒空）经 JNI 暴露；Kotlin 在滚动静默后防抖刷新并显示右下角横向排列的跳转按钮（无提示标记时只显示已启用的「回到底部」），长按菜单按落点提供「扩选」，且网格上无任何标记时不扩选（上游对无标记单元格默认 Output）。上/下一条 MUST 按输入法弹出后的实际可见区域选择相邻提示并定位目标，目标提示 MUST NOT 落在可见区域外或跳回自身。不注册 `on_semantic_prompt`：查询已覆盖且无事件流消费者，判定见 `code-health` |
 | 777（rxvt 桌面通知） | 上游解析并观察：走上游 `on_desktop_notification` 回调（同 OSC 9） | 上游 `rxvt_extension.zig` 把 `777;notify;标题;正文` 归到 `show_desktop_notification`，与 OSC 9 同一条命令 |

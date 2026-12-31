@@ -48,7 +48,7 @@
 - `Terminal.kt`：维护 `TerminalView` 的绘制请求与滚动偏移；线程切换通过 handler 完成，UI 线程只消费不可变快照。
 - `PackedCells.kt`：把单元格属性打包为紧凑整数，降低大屏终端的内存占用；`TerminalShaping.kt` 与 `TerminalBoxDrawing.kt` 分别处理字形整形和 box-drawing 映射。
 - `SelectionManager.kt` 与 `TerminalView.kt`：选择以 (row, column) 网格端点表示，复制时按行拼接；无障碍文本由屏幕快照生成。
-- 与本地代码对照：本地 `output_processor.rs` 对应 termlib 的解析输出边界；本地 `TerminalInputEncoder.kt` 对应 termlib 的按键编码层，但本地更完整地覆盖了 CSI 修饰形式与 application cursor 分支。
+- 与本地代码对照：本地 `session/output.rs` 与 `ghostty_terminal/internal/input_filter.rs` 共同对应 termlib 的解析输出边界；本地 `TerminalInputEncoder.kt` 对应 termlib 的按键编码层，但本地更完整地覆盖了 CSI 修饰形式与 application cursor 分支。
 
 ## mtty-term
 
@@ -82,7 +82,7 @@
 - `src/remote/host.rs`：`nex-host` 安装写入临时文件后 rename；`watch_script()` 把版本检查和 watch 合并为一次连接；`read()` 只在收到 FINISH 后把快照交给解码器，解决分片快照被重复解码导致的二次复杂度。
 - `src/remote/mux.rs`：按目标复用一条 SSH 连接；`windows/file_manager/dbus.rs` 手写 D-Bus 头字段解析，限制 body 长度和 header 长度，并在返回前再次校验调用者身份。
 - `tools/demo/agents/pipeline.toml` 与 `stub-agent`：演示流水线用 stub-agent 替代真实 agent，因此录制不会计费或推送；`nex-host-handover` 通过 `/proc/<pid>/environ` 携带 agent 环境并在静默后重启它们。
-- 与本地对照：nex 的 `Snapshot` 复制可见单元格后释放终端锁，与本地 `output_processor.rs` 的边界一致；但 nex 额外做了字体图集 epoch、剪贴板顺序保持和 D-Bus 字段长度校验，这些是本地可借鉴的防御点。
+- 与本地对照：nex 的 `Snapshot` 复制可见单元格后释放终端锁，与本地 `session/output.rs` 的边界一致；但 nex 额外做了字体图集 epoch、剪贴板顺序保持和 D-Bus 字段长度校验，这些是本地可借鉴的防御点。
 
 ## 逐分块补读：velo-android
 
@@ -114,7 +114,7 @@
 - `src/main/kotlin/com/spizganed/mtty/term/BoxTable.kt`：由 `UnicodeData.txt` 生成的 U+2500–U+259F 几何位表，避免手工维护 box-drawing 映射。
 - `src/main/kotlin/com/spizganed/mtty/term/TermView.kt`：Android 视图在 resize 时冻结上一帧直到输出安静或超时，避免看到半屏；`onDraw` 用 `RenderNode` 缓存行；DECSET 2026 下延迟到帧尾绘制。
 - `Keys.kt` 的编码在仓库测试中按 core 模式生成字节；已知差异是 libghostty 只保留 OSC 8 的 URI，两个 URI 相同但 `id=` 不同的链接会共享 link id。
-- 结论：mtty-term 的 `nReadRows` 拉取模型和本地 `output_processor.rs` 最接近，但其“resize 冻结帧”和生成式 box 表是本地缺的边际改进。
+- 结论：mtty-term 的 `nReadRows` 拉取模型和本地 `session/output.rs` 最接近，但其“resize 冻结帧”和生成式 box 表是本地缺的边际改进。
 
 ## 续读：plyra-terminal 分块读到文件末尾
 
@@ -158,7 +158,7 @@
 - 测试侧逐文件核对了 `TerminalNativeTest.kt`、`InlineImageTest.kt`、`ImeInputViewTest.kt`、`SelectionManagerTest.kt`、`AccessibilityOverlayTest.kt`、`BoundaryBenchmarkTest.kt`、`BoxDrawingGoldenTest.kt`、`ComplexScriptGoldenTest.kt`、`PipelineThreadingTest.kt`、`TerminalPageGestureTest.kt` 等：覆盖了光标合并、分片 OSC、NFC 预组合、宽字符/组合字符、死键、图像同意、内存预算、选择锚点、可访问性冻结视图与手势冲突。
 - 构建与工具侧核对了 `macrobenchmark/`、`test-app/`、`tools/generate-unicode.py` 与 `tools/talkback-touch-bridge.py`：基准固定 60 Hz 与 Perfetto 数据源；Unicode 表由固定版本缓存生成且 `--check` 校验哈希；TalkBack 桥通过模拟器 gRPC 注入触摸事件。
 
-与本地实现对照：termlib 的 `damageLock → Handler → TerminalDispatcher → StateFlow` 线程模型、快照不可变与行级复用、OSC 8/OscParser 的段归属、IME 的 NFC/组合态处理，均比本地 `native/src/terminal/output_processor.rs` 与 `TerminalInputEncoder.kt` 的当前形态更细；可优先借鉴其输出日志节流、URL 续行边界与选择锚点重映射。
+与本地实现对照：termlib 的 `damageLock → Handler → TerminalDispatcher → StateFlow` 线程模型、快照不可变与行级复用、OSC 8/OscParser 的段归属、IME 的 NFC/组合态处理，均比本地 `native/src/terminal/session/output.rs` 与 `TerminalInputEncoder.kt` 的当前形态更细；可优先借鉴其输出日志节流、URL 续行边界与选择锚点重映射。
 
 ## nex：逐分块读到文件末尾（chunk 1–28）
 

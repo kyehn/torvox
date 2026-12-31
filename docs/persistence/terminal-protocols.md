@@ -33,13 +33,13 @@
 | 0 / 2 | 设置窗口标题/图标名 | 上游解析，`Query::Title` 与快照 `title` 观察（会话列表标题） |
 | 1 | 图标名查询 | 上游解析，本仓无消费者 |
 | 4 | 调色板覆盖 | 上游处理，`osc4_palette_override_reaches_dumped_grid` 钉住 |
-| 7 | 工作目录（`file://` URI） | 上游解析，本仓用于会话标题在 OSC 0/2 缺失时的回退（`Query::Title` 同时返回 pwd）；透传行为有测试（`output_processor.rs` 的 `osc7_and_osc8_pass_through`） |
+| 7 | 工作目录（`file://` URI） | 上游解析，本仓用于会话标题在 OSC 0/2 缺失时的回退（`Query::Title` 同时返回 pwd）；透传行为有测试（`ghostty_terminal/internal/input_filter.rs` 的 `osc52_write_and_other_oscs_pass_through`） |
 | 8 | 超链接 | 上游解析，`commands.rs` 的 `hyperlink_at` 查询网格单元 URI → 长按选区「打开链接」（`text-selection` 规约） |
 | 9 | 桌面通知（iTerm2 扩展） | 上游解析并观察：本仓注册 `on_desktop_notification` 回调，通知按会话归属投递（`desktop-notification` 规约） |
 | 9;4 | 进度上报（ConEmu 扩展） | 上游解析并观察：本仓注册 `on_progress_report` 回调，锁存最近状态，会话列表按状态呈现（`session-list` 的「OSC 9;4 进度呈现」） |
 | 10 / 11 / 12 | 默认前背景色/光标色设置与查询 | 上游不处理，默认值归内嵌方；本仓经原生主题 setter 置默认色，查询以主题色应答（`tests/osc_state.rs` 的 `osc11_reports_theme_background`） |
 | 22 | 鼠标指针形状 | 上游解析（`mouse::Shape`） |
-| 52 | 剪贴板读写 | 写走上游 `on_clipboard_write` 回调；读取请求由本仓 `output_processor.rs` 的 `ReadScan` 状态机收割并拼帧应答（FR-036） |
+| 52 | 剪贴板读写 | 写走上游 `on_clipboard_write` 回调；读取请求由本仓 `ghostty_terminal/internal/input_filter.rs` 的扫描收割并拼帧应答（FR-036） |
 | 99 | 桌面通知（kitty 扩展） | 上游解析器识别为 `CommandType::KittyDesktopNotification`，但绑定未向嵌入方暴露回调，本仓无法采集 |
 | 104 / 110 / 111 / 112 | 颜色重置 | 上游处理，跨分块重组有测试 |
 | 133 | shell 集成标记（prompt 起止） | 上游解析，本仓在设置开启时消费（语义提示行、上/下一条提示跳转、扩选边界；默认关闭时完全忽略，见 `osc133-semantic-prompt`） |
