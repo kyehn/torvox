@@ -123,7 +123,6 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
                     command = ""
                 }
             },
-            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().testTag("ShellEntrySaveButton"),
         ) {
             Text(stringResource(R.string.shell_entry_add))

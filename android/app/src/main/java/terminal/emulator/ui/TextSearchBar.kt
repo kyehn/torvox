@@ -174,7 +174,13 @@ private fun SearchResultCounter(
 }
 
 @Composable
-private fun SearchNavButtons(resultCount: Int, onPrevious: () -> Unit, onNext: () -> Unit, textColor: Color, buttonSize: Dp) {
+private fun SearchNavButtons(
+    resultCount: Int,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    textColor: Color,
+    buttonSize: Dp,
+) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         SearchNavButton(
             imageVector = Icons.Filled.KeyboardArrowUp,

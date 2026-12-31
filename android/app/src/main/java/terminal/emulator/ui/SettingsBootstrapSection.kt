@@ -100,7 +100,7 @@ private fun BootstrapSection(
             Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = stringResource(R.string.bootstrap_desc),
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -178,7 +178,6 @@ private fun BootstrapSection(
             OutlinedButton(
                 onClick = { offlineLauncher.launch(arrayOf("application/zip", "application/octet-stream")) },
                 enabled = !bootstrapRunning,
-                shape = MaterialTheme.shapes.small,
                 modifier = Modifier.fillMaxWidth().testTag("OfflineInstallButton"),
             ) {
                 Text(stringResource(R.string.bootstrap_install_offline))
@@ -263,7 +262,6 @@ private fun BootstrapInstallButton(
         Button(
             onClick = onRunBootstrap,
             enabled = !bootstrapRunning,
-            shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth().testTag("BootstrapInstallButton"),
         ) {
             Text(

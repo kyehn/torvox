@@ -57,7 +57,7 @@ internal fun Osc133SemanticPromptSection(
             stringResource(
                 if (enabled) R.string.osc133_navigation_buttons_desc else R.string.osc133_dependency_hint,
             ),
-            style = MaterialTheme.typography.bodySmall,
+            style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
         )

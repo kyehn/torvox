@@ -139,7 +139,7 @@ dependencies {
   implementation("androidx.compose.ui:ui")
   implementation("androidx.compose.ui:ui-graphics")
   implementation("androidx.compose.material3:material3")
-  implementation("androidx.compose.material:material-icons-extended")
+  implementation("androidx.compose.material:material-icons-core")
   implementation("androidx.compose.foundation:foundation")
 
   implementation("com.google.dagger:hilt-android:2.61")

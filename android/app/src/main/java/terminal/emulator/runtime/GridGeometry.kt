@@ -50,18 +50,6 @@ internal fun computeGridDimensions(
 }
 
 /**
- * 网格的可用高度：Surface 高度扣掉修饰键栏覆盖层与输入法遮挡。
- *
- * 三条网格重算路径（运行期的 `recomputeGridFromFontMetrics`、
- * `TerminalSurface.ResizeManager.applyGridResize` 与 `recomputeRowsColsImmediate`）
- * MUST 共用本函数：它们此前各自展开这行算式，其中运行期那条还漏了 `coerceAtLeast`，
- * 于是「Surface 不高于键栏 + 输入法」这一几何下它返回 (0,0) 并**静默保持旧网格**
- * （输入法扣减被丢掉），另两条却收敛到一行——同一几何两种网格，正是
- * 「扣减量单一来源」要防的分叉。
- *
- * @param imeReserve [TerminalRuntime.imeGridReserve]：只在备用屏非零，主屏恒 0。
- */
-/**
  * 底部栏实际占高：搜索关闭时是修饰键栏高度（单行 36dp、隐藏 0、随缩放变）；
  * 搜索打开时钳到 56–72dp——搜索栏不随单行/隐藏的键栏收缩到不可用，
  * 也不随三行/放大的键栏变高，差值由网格预留增减吸收（行数随之增减），
@@ -74,6 +62,18 @@ internal fun bottomBarHeightPx(modifierBarHeightPx: Int, density: Float, textSea
     return modifierBarHeightPx.coerceIn(minimumPx, maximumPx)
 }
 
+/**
+ * 网格的可用高度：Surface 高度扣掉修饰键栏覆盖层与输入法遮挡。
+ *
+ * 三条网格重算路径（运行期的 `recomputeGridFromFontMetrics`、
+ * `TerminalSurface.ResizeManager.applyGridResize` 与 `recomputeRowsColsImmediate`）
+ * MUST 共用本函数：它们此前各自展开这行算式，其中运行期那条还漏了 `coerceAtLeast`，
+ * 于是「Surface 不高于键栏 + 输入法」这一几何下它返回 (0,0) 并**静默保持旧网格**
+ * （输入法扣减被丢掉），另两条却收敛到一行——同一几何两种网格，正是
+ * 「扣减量单一来源」要防的分叉。
+ *
+ * @param imeReserve [TerminalRuntime.imeGridReserve]：只在备用屏非零，主屏恒 0。
+ */
 internal fun computeGridAvailableHeight(surfaceHeight: Int, modifierBarHeightPx: Int, imeReserve: Int): Int =
     (surfaceHeight - modifierBarHeightPx - imeReserve).coerceAtLeast(1)
 

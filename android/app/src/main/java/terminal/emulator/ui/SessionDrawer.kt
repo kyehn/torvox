@@ -29,7 +29,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -65,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import terminal.emulator.R
 import terminal.emulator.SessionInfo
 import terminal.emulator.SessionProgress
@@ -92,7 +90,7 @@ fun SessionDrawer(
     modifier: Modifier = Modifier,
 ) {
     var shellMenuExpanded by remember { mutableStateOf(false) }
-    val backgroundColor = MaterialTheme.colorScheme.surface
+    val backgroundColor = MaterialTheme.colorScheme.surfaceContainerLow
     val textColor = MaterialTheme.colorScheme.onSurfaceVariant
     val activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer
 
@@ -240,7 +238,7 @@ private fun AddSessionButton(
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.cd_new_session),
+                    contentDescription = null,
                     tint = contentColor,
                     modifier = Modifier.size(18.dp),
                 )
@@ -304,7 +302,7 @@ private fun SessionDrawerActions(
         listOf(
             DrawerAction(Icons.Default.Refresh, R.string.reset_terminal, "ResetTerminalButton", onResetTerminal),
             DrawerAction(Icons.Default.Search, R.string.text_search, "SearchButton", onSearch),
-            DrawerAction(Icons.Default.Keyboard, R.string.toggle_keyboard, "KeyboardToggle", onKeyboardToggle),
+            DrawerAction(LocalMaterialIcons.Keyboard, R.string.toggle_keyboard, "KeyboardToggle", onKeyboardToggle),
             DrawerAction(Icons.Default.Settings, R.string.settings_button, "SettingsButton", onSettings),
         )
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp)) {
@@ -424,8 +422,8 @@ private fun SessionItem(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
+                style = MaterialTheme.typography.bodyMedium,
                 color = labelColor,
-                fontSize = 14.sp,
                 fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -510,8 +508,8 @@ private fun SessionItemProgress(progress: SessionProgress, textColor: Color) {
 private fun SessionProgressStatusText(text: String, color: Color) {
     Text(
         text = text,
+        style = MaterialTheme.typography.labelSmall,
         color = color,
-        fontSize = 11.sp,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
@@ -539,7 +537,7 @@ private fun DrawerActionButton(
     ) {
         Icon(
             imageVector = icon,
-            contentDescription = label,
+            contentDescription = null,
             tint = textColor,
             modifier = Modifier.size(20.dp),
         )

@@ -111,5 +111,4 @@ internal object InputMedia {
         val extension = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.lowercase()
         return if (extension != null && extension.matches(Regex("[a-z0-9]{1,8}"))) extension else fallback
     }
-
 }

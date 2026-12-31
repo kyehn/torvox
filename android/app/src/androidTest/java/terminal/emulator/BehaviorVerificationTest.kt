@@ -155,7 +155,9 @@ class BehaviorVerificationTest : ComposeTerminalLogcatTest() {
         scrollToNode("AppThemeSelector")
         composeTestRule.onNodeWithTag("AppThemeSelector").performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodes(hasText(appString(R.string.follow_system)) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodes(
+                hasText(appString(R.string.follow_system)) and hasAnyAncestor(isDialog()),
+            ).fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule
             .onNode(hasText(appString(R.string.night)) and hasAnyAncestor(isDialog()))

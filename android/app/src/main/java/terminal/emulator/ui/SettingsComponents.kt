@@ -72,7 +72,7 @@ internal fun SettingsPreferenceTheme(content: @Composable () -> Unit) {
             titleColor = MaterialTheme.colorScheme.onSurface,
             titleTextStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
             summaryColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            summaryTextStyle = MaterialTheme.typography.bodySmall,
+            summaryTextStyle = MaterialTheme.typography.bodyMedium,
             dividerHeight = 8.dp,
         ),
         content = content,
@@ -347,11 +347,7 @@ internal fun SettingsSingleChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = MaterialTheme.shapes.extraLarge,
-        containerColor = MaterialTheme.colorScheme.surface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
+        title = { Text(title) },
         text = {
             LazyColumn(
                 modifier = Modifier.testTag(testTag).heightIn(max = 360.dp),
