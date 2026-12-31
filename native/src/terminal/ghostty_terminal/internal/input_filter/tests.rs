@@ -1,4 +1,5 @@
 use super::*;
+use proptest::prelude::*;
 
 fn filter(data: &[u8]) -> (Vec<u8>, Vec<Vec<u8>>) {
     let filtered = filter_input(
@@ -1083,4 +1084,31 @@ fn escape_aborted_osc_is_passed_through_and_following_read_is_collected() {
     let (payload, reads) = filter_chunks(&[input]);
     assert_eq!(reads, ["c"]);
     assert_eq!(payload, b"\x1b]52;cAfter");
+}
+
+proptest! {
+    /// 可打印 ASCII 文本（必无 ESC）必须原样透传，且不产生读取/清屏/代答事件。
+    ///
+    /// 这是输入过滤器最根本的不变量：`filter_input` 的快速路径对不含 ESC 的输入
+    /// 直接借用返回，逐字节扫描路径也只作用于 ESC 引入的序列。本属性钉住该契约——
+    /// 此后任何改动（移除快速路径、让某类改写波及普通文本）都会先在这里判红，
+    /// 而普通输出被过滤器改写是终端最不可接受的静默损坏。
+    ///
+    /// 扫描路径的跨块行为由上方按块手写的用例钉住（split_across_chunks 等）；
+    /// 这里只负责「普通文本绝不误伤」这条最高优先级的恒等式。
+    #[test]
+    fn printable_text_passthrough_identity(bytes in proptest::collection::vec(0x20u8..=0x7eu8, 0..512)) {
+        let filtered = filter_input(
+            bytes.as_slice(),
+            MediaCapabilities {
+                shared_memory: false,
+                temp_dir: None,
+            },
+        );
+        prop_assert_eq!(filtered.payload.as_ref(), bytes.as_slice());
+        prop_assert!(filtered.clipboard_reads.is_empty());
+        prop_assert!(filtered.clears.is_empty());
+        prop_assert!(filtered.responses.is_empty());
+        prop_assert!(filtered.carry.is_empty());
+    }
 }
