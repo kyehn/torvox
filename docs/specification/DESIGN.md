@@ -122,7 +122,7 @@
 - **Shell 启动入口**：支持保存多个 Shell 启动入口，但只有一个能被激活。每个条目包括“名称”和“Shell 启动入口命令行”。
   - 默认列表为空。
   - “名称”不可重复。
-  - “Shell 启动入口命令行”可以为空，保存时不检查文本，不检查路径是否存在，不检查参数是否合法。
+  - “Shell 启动入口命令行”可以为空，保存时不检查文本，不检查路径是否存在，不检查参数是否合法，绝对禁止检查、扫描、分析启动入口文件。
   - “Shell 启动入口命令行”支持如 `/data/data/com.termux/files/usr/bin/sh`、`/system/bin/sh /data/data/com.termux/files/usr/bin/login.sh`、`/data/data/com.termux/files/usr/bin/bash -l` 等写法。
   - 启动入口必须使用绝对路径并指向可执行文件；无 Shebang 的脚本（如 `/data/data/com.termux/files/usr/bin/login.sh`）必须经 `/system/bin/sh` 显式指定解释器，具有 Shebang 的可执行文件可直接作为入口。
   - 启动目录为 `/data/data/com.termux/files/home`。
