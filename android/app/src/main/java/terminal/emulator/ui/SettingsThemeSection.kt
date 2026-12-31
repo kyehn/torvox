@@ -1,6 +1,7 @@
 package terminal.emulator.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -125,28 +125,26 @@ private fun ThemeSelector(
     themes: ImmutableList<TerminalTheme>,
     onThemeSelected: (String) -> Unit,
 ) {
-    val isSmallScreen = rememberIsSmallScreen()
-    val itemWidth = if (isSmallScreen) 80.dp else 88.dp
-    // 每个主题名称的可用区域必须等高：按最长名称在本项宽度下测出的高度铺到每一项，
+    // 每个主题名称的可用区域必须等高：按最长名称在实际文字宽度下测出的高度铺到每一项，
     // 名称换行不会让横向滚动中的列表高度变化，下方控件也不会被顶动。
-    // 名称区是选中态用 SemiBold，且占据项全宽（不再预留左右内边距），必须按最宽样式和
-    // 实际可用宽度测量，否则最长名称在选中或窄屏换行后会超出预留高度。
-    val nameStyle = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold)
+    val nameStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val textWidth = THEME_ITEM_WIDTH - THEME_ITEM_PADDING * 2
     val nameAreaHeight =
-        remember(themes, itemWidth, nameStyle, density) {
-            val actualTextWidth = itemWidth
-            val maxWidthPx = with(density) { actualTextWidth.roundToPx() }
+        remember(themes, nameStyle, density) {
+            val maxWidthPx = with(density) { textWidth.roundToPx() }
             with(density) {
                 themes
-                    .maxOf { theme ->
+                    .maxOfOrNull { theme ->
                         textMeasurer.measure(
                             text = theme.name,
                             style = nameStyle,
                             constraints = Constraints(maxWidth = maxWidthPx),
                         ).size.height
-                    }.toDp()
+                    }?.toDp()
+                    ?.coerceAtLeast(32.dp)
+                    ?: 32.dp
             }
         }
     Column(modifier = Modifier.testTag("ThemeSelector")) {
@@ -156,43 +154,49 @@ private fun ThemeSelector(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
             )
         }
         LazyRow(
             modifier = Modifier.testTag("ThemeList"),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding =
+            PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = if (label.isEmpty()) 4.dp else 0.dp,
+                bottom = 4.dp,
+            ),
         ) {
             items(themes, key = { it.name }) { theme ->
                 ThemePreview(
                     theme = theme,
-                    // `selectedTheme` 始终是主题名；此处只做字符串相等比较，
-                    // 绝不要回退成默认主题——否则选中任一未知主题时
-                    // 都会高亮默认那张卡片。
+                    // 严格按名称相等判断选中；不可回退到默认主题，否则未知主题会误亮默认卡片。
                     isSelected = theme.name == selectedTheme,
                     onClick = { onThemeSelected(theme.name) },
-                    itemWidth = itemWidth,
+                    itemWidth = THEME_ITEM_WIDTH,
                     nameAreaHeight = nameAreaHeight,
-                    isSmallScreen = isSmallScreen,
                 )
             }
         }
     }
 }
 
+internal val THEME_ITEM_WIDTH = 104.dp
+internal val THEME_PREVIEW_HEIGHT = 40.dp
+private val THEME_ITEM_PADDING = 6.dp
+
 @Composable
 internal fun ThemePreview(
     theme: TerminalTheme,
     isSelected: Boolean,
     onClick: () -> Unit,
-    itemWidth: Dp = 88.dp,
+    itemWidth: Dp = THEME_ITEM_WIDTH,
     nameAreaHeight: Dp = 32.dp,
-    isSmallScreen: Boolean = false,
 ) {
-    // 预览框是缩小的终端窗口：主题背景上放前景示例与 ANSI 色段，
-    // 一眼能看出实际对比度，而不是一排色点。
-    val previewHeight = if (isSmallScreen) 48.dp else 54.dp
+    // 预览框是缩小的终端窗口：主题背景上放提示行、块状光标与 ANSI 色段，
+    // 一眼能看出前景/背景对比度，不留空白行。
+    val previewShape = MaterialTheme.shapes.small
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier =
@@ -208,27 +212,44 @@ internal fun ThemePreview(
                 },
             )
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
-            .padding(6.dp)
+            .padding(THEME_ITEM_PADDING),
     ) {
         Column(
             modifier =
             Modifier
                 .fillMaxWidth()
-                .height(previewHeight)
-                .clip(MaterialTheme.shapes.small)
+                .height(THEME_PREVIEW_HEIGHT)
+                .clip(previewShape)
                 .background(Color(theme.background))
+                .border(
+                    width = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    shape = previewShape,
+                )
                 .testTag("theme_preview_frame_${theme.name}")
                 .padding(horizontal = 7.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = "$ ls",
-                color = Color(theme.foreground),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                theme.ansi.take(6).forEach { color ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$ ls",
+                    color = Color(theme.foreground),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                )
+                Box(
+                    modifier =
+                    Modifier
+                        .width(5.dp)
+                        .height(9.dp)
+                        .background(Color(theme.foreground)),
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                theme.ansi.take(8).forEach { color ->
                     Box(
                         modifier =
                         Modifier
@@ -239,23 +260,16 @@ internal fun ThemePreview(
                     )
                 }
             }
-            Box(
-                modifier =
-                Modifier
-                    .width(7.dp)
-                    .height(10.dp)
-                    .background(Color(theme.foreground)),
-            )
         }
         Spacer(modifier = Modifier.height(4.dp))
-        // 主题名位于预览框下方，长名称必须完整可读（DESIGN 终端主题节），不截断。
+        // 主题名位于预览框下方，长名称完整换行显示且各卡片占位等高。
         Box(
             modifier = Modifier.fillMaxWidth().height(nameAreaHeight),
             contentAlignment = Alignment.TopCenter,
         ) {
             Text(
                 text = theme.name,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                 color =
                 if (isSelected) {

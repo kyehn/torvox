@@ -32,7 +32,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -41,8 +40,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,21 +55,6 @@ import terminal.emulator.R
 import terminal.emulator.bridge.CjkState
 import terminal.emulator.bridge.FontInfo
 import java.util.Locale
-
-/** 设置界面进入紧凑模式的屏幕宽度阈值。 */
-val SMALL_SCREEN_WIDTH_DP = 400.dp
-
-/** 便捷方法：当前屏幕是否偏窄（紧凑布局）。 */
-@Composable
-@ReadOnlyComposable
-fun rememberIsSmallScreen(): Boolean {
-    val screenWidthDp =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize.width
-                .toDp()
-        }
-    return screenWidthDp < SMALL_SCREEN_WIDTH_DP
-}
 
 /** 统一的 ComposePreference 主题：扁平列表、克制的留白与标准 Material 排版。 */
 @Composable
