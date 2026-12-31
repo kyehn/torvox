@@ -1,0 +1,888 @@
+[2026-12-31 09:01:37.884 Uid(value=10327):7549:7549 V/GraphicsEnvironment]
+ANGLE Developer option for 'com.termux' set to: 'default'
+
+[2026-12-31 09:01:37.885 Uid(value=10327):7549:7549 V/GraphicsEnvironment]
+ANGLE GameManagerService for com.termux: false
+
+[2026-12-31 09:01:37.885 Uid(value=10327):7549:7549 V/GraphicsEnvironment]
+Neither updatable production driver nor prerelease driver is supported.
+
+[2026-12-31 09:01:37.886 Uid(value=10327):7549:7549 I/LoadedApk]
+No resource references to update in package androidzte
+
+[2026-12-31 09:01:37.887 Uid(value=10327):7549:7549 D/NetworkSecurityConfig]
+No Network Security Config specified, using platform default
+
+[2026-12-31 09:01:37.887 Uid(value=10327):7549:7549 D/NetworkSecurityConfig]
+No Network Security Config specified, using platform default
+
+[2026-12-31 09:01:37.893 Uid(value=10327):7549:7549 I/ZteBinderProxy]
+initLastBindTime: USE_CACHE = true
+
+[2026-12-31 09:01:37.952 Uid(value=10327):7549:7572 I/NativeBridge]
+Native library loaded: native on native-preload, path=/data/app/~~MkEdAweXuNoWVDD6HFfWQA==/com.termux-RFBm5YF1wIVdAW9MdmAYyw==/lib/arm64/libnative.so
+
+[2026-12-31 09:01:37.952 Uid(value=10327):7549:7572 I/native::android::ffi]
+power preference set to LowPower
+
+[2026-12-31 09:01:37.976 Uid(value=10327):7549:7549 W/FeatureOpt]
+ensureGetRight for getInt, key=zte_foldable,valueType=101,result=0
+
+[2026-12-31 09:01:38.009 Uid(value=10327):7549:7549 E/Typeface]
+updateDefaultTypeface(fontPath: /data/resource-cache/font/default_font_android_id)
+
+[2026-12-31 09:01:38.037 Uid(value=10327):7549:7549 D/WindowClient]
+Add to mViews: DecorView@42fa462[MainActivity], this = android.view.WindowManagerGlobal@22b09f3mViews.size()=1
+
+[2026-12-31 09:01:38.037 Uid(value=10327):7549:7549 D/WindowClient]
+Add to mViews packageName:com.termux
+
+[2026-12-31 09:01:38.118 Uid(value=10327):7549:7549 D/CompatibilityChangeReporter]
+Compat change id reported: 193247900; UID 10327; state: DISABLED
+
+[2026-12-31 09:01:38.140 Uid(value=10327):7549:7576 I/native::android]
+log level set to INFO
+
+[2026-12-31 09:01:38.310 Uid(value=10327):7549:7549 D/VRI[MainActivity]]
+performTraversals relayoutWindow: maybeSyncSeqId=-1 ,mSyncSeqId=0 ,relayoutResult=3
+
+[2026-12-31 09:01:38.325 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: set DeliverInputEventCallback
+
+[2026-12-31 09:01:38.357 Uid(value=10327):7549:7580 D/vulkan]
+searching for layers in '/data/app/~~MkEdAweXuNoWVDD6HFfWQA==/com.termux-RFBm5YF1wIVdAW9MdmAYyw==/lib/arm64'
+
+[2026-12-31 09:01:38.357 Uid(value=10327):7549:7580 D/vulkan]
+searching for layers in '/data/app/~~MkEdAweXuNoWVDD6HFfWQA==/com.termux-RFBm5YF1wIVdAW9MdmAYyw==/base.apk!/lib/arm64-v8a'
+
+[2026-12-31 09:01:38.397 Uid(value=10327):7549:7580 I/native::render::wgpu_backend]
+GPU adapter: Mali-G57 (backend=Vulkan, type=IntegratedGpu, power_preference=LowPower)
+
+[2026-12-31 09:01:38.422 Uid(value=10327):7549:7580 I/native::render::wgpu_backend]
+GPU device created, queue ok
+
+[2026-12-31 09:01:38.429 Uid(value=10327):7549:7580 I/native::android::ffi]
+render state initialized (renderer + font pipeline)
+
+[2026-12-31 09:01:38.457 Uid(value=10327):7549:7580 I/native::android::ffi::font]
+loadFontFile: /data/user/0/com.termux/files/home/.termux/font.ttf -> family Maple Mono Normal NF CN
+
+[2026-12-31 09:01:38.478 Uid(value=10327):7549:7580 I/native::android::ffi::font]
+setFontSizeInPlace: 150 -> cell 9.0x20.0
+
+[2026-12-31 09:01:38.485 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn: shell='/data/user/0/com.termux/files/usr/bin/login', rows=26, cols=39, cwd=None
+
+[2026-12-31 09:01:38.485 Uid(value=10327):7549:7580 I/native::terminal::pty]
+SPAWN_DIRECT_ET_EXEC: shell=/data/user/0/com.termux/files/usr/bin/login (non-PIE, skip linker)
+
+[2026-12-31 09:01:38.495 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn: PtyPair::spawn OK
+
+[2026-12-31 09:01:38.495 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn: set_nonblocking OK
+
+[2026-12-31 09:01:38.495 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn: cloning master fd for reader
+
+[2026-12-31 09:01:38.495 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn_with_pty: creating Arc/Channel
+
+[2026-12-31 09:01:38.496 Uid(value=10327):7549:7580 I/native::terminal::session::spawn]
+Session::spawn: spawning reader thread
+
+[2026-12-31 09:01:38.496 Uid(value=10327):7549:7580 I/native::android::ffi::session]
+FFI: initSession -> id=1
+
+[2026-12-31 09:01:38.496 Uid(value=10327):7549:7613 I/native::terminal::session::spawn]
+wait thread: waiting for child pid=7610
+
+[2026-12-31 09:01:38.497 Uid(value=10327):7549:7580 I/native::android::ffi::font]
+setSystemLocale: zh-CN
+
+[2026-12-31 09:01:38.498 Uid(value=10327):7549:7583 I/native::android::ffi]
+render state prefetched
+
+[2026-12-31 09:01:38.499 Uid(value=10327):7549:7580 I/native::android::ffi::appearance]
+setTheme: session 1 theme=dracula_plus
+
+[2026-12-31 09:01:38.499 Uid(value=10327):7549:7580 I/native::android::ffi::appearance]
+setCursorStyle: session 1 style=Block
+
+[2026-12-31 09:01:38.499 Uid(value=10327):7549:7611 I/native::terminal::ghostty_terminal::internal::commands]
+SetCursorStyle: Block
+
+[2026-12-31 09:01:38.500 Uid(value=10327):7549:7580 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:38.503 Uid(value=10327):7549:7580 W/libc]
+Access denied finding property "persist.vendor.gpu.fbc"
+
+[2026-12-31 09:01:38.503 Uid(value=10327):7549:7580 I/mali_gralloc]
+SPRD: get persist.vendor.gpu.fbc 1
+
+[2026-12-31 09:01:38.503 Uid(value=10327):7549:7580 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:01:38.503 Uid(value=10327):7549:7580 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:01:38.504 Uid(value=10327):7549:7580 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:01:38.504 Uid(value=10327):7549:7580 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:01:38.505 Uid(value=10327):7549:7580 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:01:38.505 Uid(value=10327):7549:7580 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:01:38.505 Uid(value=10327):7549:7580 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:01:38.505 Uid(value=10327):7549:7580 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:01:38.508 Uid(value=10327):7549:7580 I/mali_gralloc]
+register: id=0x2910006803f, importpid=-1
+
+[2026-12-31 09:01:38.510 Uid(value=10327):7549:7580 I/mali_gralloc]
+register: id=0x29100068040, importpid=-1
+
+[2026-12-31 09:01:38.512 Uid(value=10327):7549:7580 I/mali_gralloc]
+register: id=0x29100068041, importpid=-1
+
+[2026-12-31 09:01:38.513 Uid(value=10327):7549:7580 I/native::render::context::renderer]
+ensure_frame_texture: creating accumulator 472x819 (Rgba8Unorm)
+
+[2026-12-31 09:01:38.513 Uid(value=10327):7549:7580 I/native::render::context::renderer]
+attach_surface: configured 472x819 format=Rgba8Unorm present=Mailbox latency=2
+
+[2026-12-31 09:01:38.514 Uid(value=10327):7549:7580 I/native::render::pass::frame]
+warmup: no retained frame to present (472x819), clearing to the background
+
+[2026-12-31 09:01:38.587 Uid(value=10327):7549:7580 I/native::render::pipeline]
+ensure_kgp_pipeline: created pipeline format=Rgba8Unorm elapsed=9.948ms
+
+[2026-12-31 09:01:38.588 Uid(value=10327):7549:7580 I/native::render::context::renderer]
+initialize_pipeline_and_bind_group: pipeline=true kgp=true atlas=2048x2048 surface=472x819 elapsed=67.948ms
+
+[2026-12-31 09:01:38.588 Uid(value=10327):7549:7580 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 1)
+
+[2026-12-31 09:01:38.600 Uid(value=10327):7549:7549 D/CompatibilityChangeReporter]
+Compat change id reported: 160794467; UID 10327; state: DISABLED
+
+[2026-12-31 09:01:38.614 Uid(value=10327):7549:7631 I/Runtime]
+first frame presented
+
+[2026-12-31 09:01:38.614 Uid(value=10327):7549:7631 I/Runtime]
+session 1 first output received
+
+[2026-12-31 09:01:38.639 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x29100068043, importpid=-1
+
+[2026-12-31 09:01:38.670 Uid(value=10327):7549:7573 W/Parcel]
+Expecting binder but got null!
+
+[2026-12-31 09:01:38.684 Uid(value=10327):7549:7549 W/libc]
+Access denied finding property "persist.unipnp.debug"
+
+[2026-12-31 09:01:38.684 Uid(value=10327):7549:7549 W/libc]
+Access denied finding property "persist.unipnp.debug"
+
+[2026-12-31 09:01:38.684 Uid(value=10327):7549:7549 W/ziparchive]
+Unable to open '/system_ext/framework/unipnp-framework.dm': No such file or directory
+
+[2026-12-31 09:01:38.685 Uid(value=10327):7549:7549 W/ziparchive]
+Unable to open '/system_ext/framework/unipnp-framework.dm': No such file or directory
+
+[2026-12-31 09:01:38.700 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x29100068044, importpid=-1
+
+[2026-12-31 09:01:38.772 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=false)
+
+[2026-12-31 09:01:38.772 Uid(value=10327):7549:7549 D/InputMethodManager]
+showSoftInput() view=terminal.emulator.ui.TerminalSurface{cfa07df VFED..... .F...... 0,0-472,819 aid=1073741825} flags=0 reason=SHOW_SOFT_INPUT_BY_INSETS_API
+
+[2026-12-31 09:01:38.845 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:39.483 Uid(value=10327):7549:7581 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.457672ms p95=0.45327ms max=15.974923ms scrollback=0 rows
+
+[2026-12-31 09:01:39.483 Uid(value=10327):7549:7631 I/Runtime]
+session 1 loop timing window (60 frames): avg=14.733726ms p95=17.841115ms max=34.239462ms pre_max=0.145577ms pre_p95=0.039192ms ≈67fps vsync=16.7ms
+
+[2026-12-31 09:01:39.619 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x2910006804c, importpid=-1
+
+[2026-12-31 09:01:40.424 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn: shell='/data/user/0/com.termux/files/usr/bin/login', rows=26, cols=39, cwd=None
+
+[2026-12-31 09:01:40.425 Uid(value=10327):7549:7582 I/native::terminal::pty]
+SPAWN_DIRECT_ET_EXEC: shell=/data/user/0/com.termux/files/usr/bin/login (non-PIE, skip linker)
+
+[2026-12-31 09:01:40.437 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn: PtyPair::spawn OK
+
+[2026-12-31 09:01:40.437 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn: set_nonblocking OK
+
+[2026-12-31 09:01:40.437 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn: cloning master fd for reader
+
+[2026-12-31 09:01:40.437 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn_with_pty: creating Arc/Channel
+
+[2026-12-31 09:01:40.438 Uid(value=10327):7549:7582 I/native::terminal::session::spawn]
+Session::spawn: spawning reader thread
+
+[2026-12-31 09:01:40.438 Uid(value=10327):7549:7582 I/native::android::ffi::session]
+FFI: initSession -> id=2
+
+[2026-12-31 09:01:40.438 Uid(value=10327):7549:7645 I/native::terminal::session::spawn]
+wait thread: waiting for child pid=7642
+
+[2026-12-31 09:01:40.439 Uid(value=10327):7549:7582 I/native::android::ffi::font]
+setSystemLocale: zh-CN
+
+[2026-12-31 09:01:40.439 Uid(value=10327):7549:7580 I/native::android::ffi]
+render state prefetched
+
+[2026-12-31 09:01:40.440 Uid(value=10327):7549:7582 I/native::android::ffi::appearance]
+setTheme: session 2 theme=dracula_plus
+
+[2026-12-31 09:01:40.440 Uid(value=10327):7549:7582 I/native::android::ffi::appearance]
+setCursorStyle: session 2 style=Block
+
+[2026-12-31 09:01:40.440 Uid(value=10327):7549:7643 I/native::terminal::ghostty_terminal::internal::commands]
+SetCursorStyle: Block
+
+[2026-12-31 09:01:40.441 Uid(value=10327):7549:7582 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:40.441 Uid(value=10327):7549:7582 I/native::render::context::renderer]
+attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)
+
+[2026-12-31 09:01:40.441 Uid(value=10327):7549:7582 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 2)
+
+[2026-12-31 09:01:40.481 Uid(value=10327):7549:7556 I/com.termux]
+Compiler allocated 4998KB to compile java.lang.Object terminal.emulator.ui.TerminalScreenKt$$ExternalSyntheticLambda8.invoke(java.lang.Object, java.lang.Object)
+
+[2026-12-31 09:01:40.541 Uid(value=10327):7549:7646 I/Runtime]
+session 2 first output received
+
+[2026-12-31 09:01:40.642 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:41.252 Uid(value=10327):7549:7646 I/Runtime]
+session 2 loop timing window (60 frames): avg=13.398632ms p95=17.736231ms max=34.257116ms pre_max=0.236423ms pre_p95=0.086807ms ≈74fps vsync=16.7ms avg=17.0ms p95=16.7ms max=33.4ms
+
+[2026-12-31 09:01:41.253 Uid(value=10327):7549:7576 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.176086ms p95=0.360076ms max=2.436693ms scrollback=0 rows
+
+[2026-12-31 09:01:42.255 Uid(value=10327):7549:7646 I/Runtime]
+session 2 loop timing window (60 frames): avg=16.683275ms p95=17.277076ms max=17.812308ms pre_max=0.305615ms pre_p95=0.167693ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.9ms
+
+[2026-12-31 09:01:42.255 Uid(value=10327):7549:7576 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.111404ms p95=0.298846ms max=0.330577ms scrollback=0 rows
+
+[2026-12-31 09:01:43.174 Uid(value=10327):7549:7663 D/ProfileInstaller]
+Skipping profile installation for com.termux
+
+[2026-12-31 09:01:43.185 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn: shell='/data/user/0/com.termux/files/usr/bin/login', rows=26, cols=39, cwd=None
+
+[2026-12-31 09:01:43.186 Uid(value=10327):7549:7576 I/native::terminal::pty]
+SPAWN_DIRECT_ET_EXEC: shell=/data/user/0/com.termux/files/usr/bin/login (non-PIE, skip linker)
+
+[2026-12-31 09:01:43.199 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn: PtyPair::spawn OK
+
+[2026-12-31 09:01:43.199 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn: set_nonblocking OK
+
+[2026-12-31 09:01:43.199 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn: cloning master fd for reader
+
+[2026-12-31 09:01:43.199 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn_with_pty: creating Arc/Channel
+
+[2026-12-31 09:01:43.199 Uid(value=10327):7549:7576 I/native::terminal::session::spawn]
+Session::spawn: spawning reader thread
+
+[2026-12-31 09:01:43.200 Uid(value=10327):7549:7576 I/native::android::ffi::session]
+FFI: initSession -> id=3
+
+[2026-12-31 09:01:43.200 Uid(value=10327):7549:7667 I/native::terminal::session::spawn]
+wait thread: waiting for child pid=7664
+
+[2026-12-31 09:01:43.200 Uid(value=10327):7549:7576 I/native::android::ffi::font]
+setSystemLocale: zh-CN
+
+[2026-12-31 09:01:43.207 Uid(value=10327):7549:7582 I/native::android::ffi]
+render state prefetched
+
+[2026-12-31 09:01:43.204 Uid(value=10327):7664:7664 W/DefaultDispatch]
+type=1400 audit(0.0:4177305): avc: granted { execute } for name="login" dev="dm-38" ino=8273551 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:01:43.204 Uid(value=10327):7664:7664 W/DefaultDispatch]
+type=1400 audit(0.0:4177306): avc: granted { execute_no_trans } for path="/data/user/0/com.termux/files/usr/bin/login" dev="dm-38" ino=8273551 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7576 I/native::android::ffi::appearance]
+setTheme: session 3 theme=dracula_plus
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7576 I/native::android::ffi::appearance]
+setCursorStyle: session 3 style=Block
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7665 I/native::terminal::ghostty_terminal::internal::commands]
+SetCursorStyle: Block
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7576 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7576 I/native::render::context::renderer]
+attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)
+
+[2026-12-31 09:01:43.213 Uid(value=10327):7549:7576 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 3)
+
+[2026-12-31 09:01:43.216 Uid(value=10327):7664:7664 W/login]
+type=1400 audit(0.0:4177307): avc: granted { execute } for path="/data/user/0/com.termux/files/usr/bin/login" dev="dm-38" ino=8273551 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:01:43.220 Uid(value=10327):7664:7664 W/login]
+type=1400 audit(0.0:4177308): avc: denied { getattr } for path="/proc/modules" dev="proc" ino=4026532130 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:proc_modules:s0 tclass=file permissive=0 app=com.termux
+
+[2026-12-31 09:01:43.220 Uid(value=10327):7664:7664 W/login]
+type=1400 audit(0.0:4177309): avc: denied { getattr } for path="/proc/bus/pci/devices" dev="proc" ino=4026532146 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:proc:s0 tclass=file permissive=0 app=com.termux
+
+[2026-12-31 09:01:43.307 Uid(value=10327):7549:7668 I/Runtime]
+session 3 first output received
+
+[2026-12-31 09:01:43.325 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:44.042 Uid(value=10327):7549:7668 I/Runtime]
+session 3 loop timing window (60 frames): avg=13.74933ms p95=17.379653ms max=31.420154ms pre_max=0.0785ms pre_p95=0.023384ms ≈72fps vsync=15.9ms avg=16.7ms p95=16.7ms max=17.0ms
+
+[2026-12-31 09:01:44.043 Uid(value=10327):7549:7580 I/Runtime]
+session 3 frame timing window (60 frames): avg=0.185596ms p95=0.34323ms max=3.602423ms scrollback=0 rows
+
+[2026-12-31 09:01:45.045 Uid(value=10327):7549:7668 I/Runtime]
+session 3 loop timing window (60 frames): avg=16.700667ms p95=17.358269ms max=17.607116ms pre_max=0.166462ms pre_p95=0.030692ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:01:45.046 Uid(value=10327):7549:7576 I/Runtime]
+session 3 frame timing window (60 frames): avg=0.103348ms p95=0.223154ms max=0.554192ms scrollback=0 rows
+
+[2026-12-31 09:01:45.348 Uid(value=10327):7549:7549 D/CompatibilityChangeReporter]
+Compat change id reported: 171228096; UID 10327; state: ENABLED
+
+[2026-12-31 09:01:46.048 Uid(value=10327):7549:7668 I/Runtime]
+session 3 loop timing window (60 frames): avg=16.689278ms p95=17.276192ms max=28.649346ms pre_max=0.156231ms pre_p95=0.023ms ≈59fps vsync=16.4ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:46.048 Uid(value=10327):7549:7578 I/Runtime]
+session 3 frame timing window (60 frames): avg=0.093988ms p95=0.235808ms max=0.312039ms scrollback=0 rows
+
+[2026-12-31 09:01:46.074 Uid(value=10327):7549:7578 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:46.074 Uid(value=10327):7549:7578 I/native::render::context::renderer]
+attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)
+
+[2026-12-31 09:01:46.074 Uid(value=10327):7549:7578 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 2)
+
+[2026-12-31 09:01:46.165 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:47.000 Uid(value=10327):7549:7580 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.22469ms p95=0.503193ms max=5.60573ms scrollback=0 rows
+
+[2026-12-31 09:01:47.000 Uid(value=10327):7549:7683 I/Runtime]
+session 2 loop timing window (60 frames): avg=15.403677ms p95=17.664423ms max=20.794346ms pre_max=0.204923ms pre_p95=0.140616ms ≈64fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:01:48.004 Uid(value=10327):7549:7683 I/Runtime]
+session 2 loop timing window (60 frames): avg=16.716253ms p95=17.627384ms max=18.962346ms pre_max=0.236ms pre_p95=0.213077ms ≈59fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:01:48.004 Uid(value=10327):7549:7576 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.102063ms p95=0.166308ms max=0.483923ms scrollback=0 rows
+
+[2026-12-31 09:01:48.562 Uid(value=10327):7549:7581 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:48.562 Uid(value=10327):7549:7581 I/native::render::context::renderer]
+attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)
+
+[2026-12-31 09:01:48.562 Uid(value=10327):7549:7581 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 1)
+
+[2026-12-31 09:01:48.655 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:49.488 Uid(value=10327):7549:7688 I/Runtime]
+session 1 loop timing window (60 frames): avg=15.39461ms p95=17.096461ms max=24.570808ms pre_max=0.190346ms pre_p95=0.150077ms ≈64fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:01:49.489 Uid(value=10327):7549:7578 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.202408ms p95=0.170923ms max=4.819461ms scrollback=0 rows
+
+[2026-12-31 09:01:50.491 Uid(value=10327):7549:7578 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.09223ms p95=0.163461ms max=0.261807ms scrollback=0 rows
+
+[2026-12-31 09:01:50.491 Uid(value=10327):7549:7688 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.695434ms p95=17.419154ms max=17.518577ms pre_max=0.126193ms pre_p95=0.025154ms ≈59fps vsync=16.6ms avg=16.7ms p95=16.8ms max=16.8ms
+
+[2026-12-31 09:01:51.494 Uid(value=10327):7549:7688 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.692865ms p95=17.474923ms max=17.837731ms pre_max=0.329346ms pre_p95=0.060231ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:01:51.494 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.112577ms p95=0.13673ms max=0.273077ms scrollback=0 rows
+
+[2026-12-31 09:01:52.287 Uid(value=10327):7549:7576 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf3f7d80 472x819
+
+[2026-12-31 09:01:52.287 Uid(value=10327):7549:7576 I/native::render::context::renderer]
+attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)
+
+[2026-12-31 09:01:52.287 Uid(value=10327):7549:7576 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 2)
+
+[2026-12-31 09:01:52.379 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:53.197 Uid(value=10327):7549:7693 I/Runtime]
+session 2 loop timing window (60 frames): avg=15.118373ms p95=17.228077ms max=22.786192ms pre_max=0.183731ms pre_p95=0.150769ms ≈66fps vsync=16.2ms avg=16.7ms p95=16.8ms max=17.0ms
+
+[2026-12-31 09:01:53.198 Uid(value=10327):7549:7576 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.165235ms p95=0.336231ms max=2.606193ms scrollback=0 rows
+
+[2026-12-31 09:01:54.200 Uid(value=10327):7549:7693 I/Runtime]
+session 2 loop timing window (60 frames): avg=16.707334ms p95=17.342808ms max=17.907769ms pre_max=0.174462ms pre_p95=0.027231ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:54.200 Uid(value=10327):7549:7580 I/Runtime]
+session 2 frame timing window (60 frames): avg=0.096194ms p95=0.160962ms max=0.299769ms scrollback=0 rows
+
+[2026-12-31 09:01:54.594 Uid(value=10327):7549:7580 I/native::android::ffi::render::window]
+FFI: detachWindow (session 2)
+
+[2026-12-31 09:01:54.595 Uid(value=10327):7549:7580 I/mali_gralloc]
+unregister: id=0x29100068040, base=0x0, importpid=7549
+
+[2026-12-31 09:01:54.596 Uid(value=10327):7549:7580 I/mali_gralloc]
+unregister: id=0x29100068041, base=0x0, importpid=7549
+
+[2026-12-31 09:01:54.596 Uid(value=10327):7549:7580 I/mali_gralloc]
+unregister: id=0x29100068042, base=0x0, importpid=7549
+
+[2026-12-31 09:01:54.597 Uid(value=10327):7549:7580 I/native::render::context::renderer]
+release_surface: surface dropped
+
+[2026-12-31 09:01:54.599 Uid(value=10327):7549:7644 I/native::terminal::session::spawn]
+reader thread: output channel closed
+
+[2026-12-31 09:01:54.600 Uid(value=10327):7549:7645 I/native::terminal::session::spawn]
+wait thread: child exited: Ok(Signaled(Pid(7642), SIGHUP, false))
+
+[2026-12-31 09:01:54.658 Uid(value=10327):7549:7580 I/native::android::ffi::session]
+FFI: destroySession id=2
+
+[2026-12-31 09:01:54.692 Uid(value=10327):7549:7721 I/Runtime]
+session 3 loop timing window (60 frames): avg=0.54043ms p95=0.459039ms max=23.269384ms pre_max=0.233346ms pre_p95=0.004ms ≈1850fps vsync=16.4ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:54.692 Uid(value=10327):7549:7578 I/Runtime]
+session 3 frame timing window (60 frames): avg=0.018711ms p95=0.033769ms max=0.107923ms scrollback=0 rows
+
+[2026-12-31 09:01:54.754 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:55.192 Uid(value=10327):7549:7721 I/Runtime]
+session 3 loop timing window (60 frames): avg=0.053362ms p95=0.076731ms max=0.228154ms pre_max=0.016384ms pre_p95=0.001154ms ≈18739fps vsync=16.4ms avg=17.0ms p95=16.7ms max=33.4ms
+
+[2026-12-31 09:01:55.193 Uid(value=10327):7549:7576 I/Runtime]
+session 3 frame timing window (60 frames): avg=0.014312ms p95=0.015ms max=0.149847ms scrollback=0 rows
+
+[2026-12-31 09:01:55.362 Uid(value=10327):7549:7666 I/native::terminal::session::spawn]
+reader thread: output channel closed
+
+[2026-12-31 09:01:55.363 Uid(value=10327):7549:7667 I/native::terminal::session::spawn]
+wait thread: child exited: Ok(Signaled(Pid(7664), SIGHUP, false))
+
+[2026-12-31 09:01:55.422 Uid(value=10327):7549:7576 I/native::android::ffi::session]
+FFI: destroySession id=3
+
+[2026-12-31 09:01:55.442 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.294117ms p95=0.237769ms max=12.451961ms pre_max=0.510923ms pre_p95=5.39E-4ms ≈3400fps vsync=16.4ms avg=17.0ms p95=16.7ms max=33.4ms
+
+[2026-12-31 09:01:55.442 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.011375ms p95=0.018961ms max=0.054884ms scrollback=0 rows
+
+[2026-12-31 09:01:55.475 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:01:55.942 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.037302ms p95=0.060308ms max=0.15ms pre_max=0.002231ms pre_p95=3.85E-4ms ≈26808fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:55.943 Uid(value=10327):7549:7582 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.009096ms p95=0.011808ms max=0.037538ms scrollback=0 rows
+
+[2026-12-31 09:01:56.442 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.091399ms p95=0.233115ms max=0.291461ms pre_max=0.046ms pre_p95=0.001308ms ≈10941fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:56.443 Uid(value=10327):7549:7584 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.023458ms p95=0.032462ms max=0.081308ms scrollback=0 rows
+
+[2026-12-31 09:01:56.942 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.088411ms p95=0.156654ms max=0.283846ms pre_max=8.46E-4ms pre_p95=8.46E-4ms ≈11310fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:56.943 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.022591ms p95=0.029962ms max=0.159077ms scrollback=0 rows
+
+[2026-12-31 09:01:57.442 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.093883ms p95=0.203423ms max=0.377731ms pre_max=0.001769ms pre_p95=0.001577ms ≈10651fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:57.443 Uid(value=10327):7549:7578 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.031408ms p95=0.040115ms max=0.282423ms scrollback=0 rows
+
+[2026-12-31 09:01:57.942 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.108933ms p95=0.183193ms max=0.6415ms pre_max=0.001923ms pre_p95=0.001269ms ≈9179fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:57.943 Uid(value=10327):7549:7582 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.023435ms p95=0.029384ms max=0.078807ms scrollback=0 rows
+
+[2026-12-31 09:01:58.442 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.096351ms p95=0.139384ms max=0.3985ms pre_max=9.62E-4ms pre_p95=8.84E-4ms ≈10378fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:58.443 Uid(value=10327):7549:7578 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.024315ms p95=0.025308ms max=0.179308ms scrollback=0 rows
+
+[2026-12-31 09:01:58.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.086612ms p95=0.262885ms max=0.646461ms pre_max=0.026269ms pre_p95=0.001846ms ≈11545fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.9ms
+
+[2026-12-31 09:01:58.943 Uid(value=10327):7549:7582 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.023749ms p95=0.050462ms max=0.119269ms scrollback=0 rows
+
+[2026-12-31 09:01:59.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.040775ms p95=0.074ms max=0.238384ms pre_max=4.23E-4ms pre_p95=3.46E-4ms ≈24524fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.9ms
+
+[2026-12-31 09:01:59.443 Uid(value=10327):7549:7584 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.00835ms p95=0.012308ms max=0.014924ms scrollback=0 rows
+
+[2026-12-31 09:01:59.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.093294ms p95=0.172654ms max=0.351962ms pre_max=0.005346ms pre_p95=8.85E-4ms ≈10718fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:01:59.943 Uid(value=10327):7549:7584 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.032631ms p95=0.091192ms max=0.263654ms scrollback=0 rows
+
+[2026-12-31 09:02:00.284 Uid(value=10327):7766:7766 W/yazi]
+type=1400 audit(0.0:4177349): avc: granted { execute } for name="yazi" dev="dm-38" ino=8588168 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:00.284 Uid(value=10327):7766:7766 W/yazi]
+type=1400 audit(0.0:4177350): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/5iizil777vdbswn8q8bvz63laa3mgijc-yazi-26.9.1/bin/yazi" dev="dm-38" ino=8588168 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:00.284 Uid(value=10327):7766:7766 W/yazi]
+type=1400 audit(0.0:4177351): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/ac5h8lk39s9f5i01hb2q977q236md5bh-glibc-2.44-94/lib/ld-linux-aarch64.so.1" dev="dm-38" ino=8561462 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:00.288 Uid(value=10327):7766:7766 W/yazi]
+type=1400 audit(0.0:4177352): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/05pvrk4h5g3wjqay3xng41jbfhnvzg5k-jemalloc-5.4.0/lib/libjemalloc.so.2" dev="dm-38" ino=8583016 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:00.292 Uid(value=10327):7766:7766 W/yazi]
+type=1400 audit(0.0:4177353): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/vn314iddv1kgckycbwjrm07fwmc2yspg-oniguruma-6.9.10-lib/lib/libonig.so.5.5.0" dev="dm-38" ino=8575349 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:00.414 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=true
+
+[2026-12-31 09:02:00.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.047924ms p95=0.12973ms max=0.270616ms pre_max=0.003961ms pre_p95=8.07E-4ms ≈20866fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:00.443 Uid(value=10327):7549:7584 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.021012ms p95=0.021577ms max=0.21027ms scrollback=0 rows
+
+[2026-12-31 09:02:00.463 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=false
+
+[2026-12-31 09:02:00.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.074532ms p95=0.124539ms max=0.268693ms pre_max=6.92E-4ms pre_p95=5.39E-4ms ≈13417fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:00.943 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.023344ms p95=0.023116ms max=0.222846ms scrollback=0 rows
+
+[2026-12-31 09:02:01.443 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.010441ms p95=0.012308ms max=0.164692ms scrollback=0 rows
+
+[2026-12-31 09:02:01.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.025818ms p95=0.039692ms max=0.052115ms pre_max=4.23E-4ms pre_p95=1.54E-4ms ≈38732fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:01.943 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.009785ms p95=0.014538ms max=0.067462ms scrollback=0 rows
+
+[2026-12-31 09:02:01.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.032514ms p95=0.037231ms max=0.234269ms pre_max=0.009ms pre_p95=1.93E-4ms ≈30755fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:02:02.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.030795ms p95=0.082961ms max=0.191307ms pre_max=4.62E-4ms pre_p95=1.93E-4ms ≈32472fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.8ms
+
+[2026-12-31 09:02:02.443 Uid(value=10327):7549:7578 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.007381ms p95=0.010923ms max=0.066807ms scrollback=0 rows
+
+[2026-12-31 09:02:02.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.023245ms p95=0.028653ms max=0.21427ms pre_max=1.93E-4ms pre_p95=1.54E-4ms ≈43020fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:02.943 Uid(value=10327):7549:7584 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.004623ms p95=0.005039ms max=0.009961ms scrollback=0 rows
+
+[2026-12-31 09:02:03.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.036854ms p95=0.046654ms max=0.088923ms pre_max=2.31E-4ms pre_p95=2.31E-4ms ≈27134fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:03.443 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.011938ms p95=0.017923ms max=0.019384ms scrollback=0 rows
+
+[2026-12-31 09:02:03.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.030419ms p95=0.054923ms max=0.227346ms pre_max=0.002192ms pre_p95=1.93E-4ms ≈32874fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:03.943 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.005223ms p95=0.008692ms max=0.012346ms scrollback=0 rows
+
+[2026-12-31 09:02:04.443 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.027265ms p95=0.040692ms max=0.062807ms pre_max=2.69E-4ms pre_p95=1.93E-4ms ≈36677fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:04.443 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.008213ms p95=0.009269ms max=0.021307ms scrollback=0 rows
+
+[2026-12-31 09:02:04.934 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: set DeliverInputEventCallback
+
+[2026-12-31 09:02:04.943 Uid(value=10327):7549:7730 I/Runtime]
+session 1 loop timing window (60 frames): avg=0.038242ms p95=0.080731ms max=0.251731ms pre_max=0.00923ms pre_p95=2.69E-4ms ≈26149fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:04.944 Uid(value=10327):7549:7582 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.009308ms p95=0.008461ms max=0.089846ms scrollback=0 rows
+
+[2026-12-31 09:02:04.970 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=true
+
+[2026-12-31 09:02:05.016 Uid(value=10327):7549:7549 I/mali_gralloc]
+unregister: id=0x2910006803f, base=0x0, importpid=7549
+
+[2026-12-31 09:02:05.022 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: remove DeliverInputEventCallback
+
+[2026-12-31 09:02:05.025 Uid(value=10327):7549:7573 I/mali_gralloc]
+unregister: id=0x29100068043, base=0x0, importpid=7549
+
+[2026-12-31 09:02:05.029 Uid(value=10327):7549:7585 I/mali_gralloc]
+unregister: id=0x29100068044, base=0x0, importpid=7549
+
+[2026-12-31 09:02:05.030 Uid(value=10327):7549:7585 I/mali_gralloc]
+unregister: id=0x2910006804c, base=0x0, importpid=7549
+
+[2026-12-31 09:02:05.051 Uid(value=10327):7549:7549 D/VRI[MainActivity]]
+performTraversals relayoutWindow: maybeSyncSeqId=-1 ,mSyncSeqId=0 ,relayoutResult=2
+
+[2026-12-31 09:02:05.416 Uid(value=10327):7766:7766 W/tokio-rt-worker]
+type=1400 audit(0.0:4177466): avc: denied { read } for name="partitions" dev="proc" ino=4026532144 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:proc:s0 tclass=file permissive=0 app=com.termux
+
+[2026-12-31 09:02:10.420 Uid(value=10327):7766:7766 W/tokio-rt-worker]
+type=1400 audit(0.0:4177530): avc: denied { read } for name="partitions" dev="proc" ino=4026532144 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:proc:s0 tclass=file permissive=0 app=com.termux
+
+[2026-12-31 09:02:15.420 Uid(value=10327):7766:7766 W/tokio-rt-worker]
+type=1400 audit(0.0:4177531): avc: denied { read } for name="partitions" dev="proc" ino=4026532144 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:proc:s0 tclass=file permissive=0 app=com.termux
+
+[2026-12-31 09:02:15.457 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: set DeliverInputEventCallback
+
+[2026-12-31 09:02:15.496 Uid(value=10327):7549:7549 D/VRI[MainActivity]]
+performTraversals relayoutWindow: maybeSyncSeqId=-1 ,mSyncSeqId=0 ,relayoutResult=3
+
+[2026-12-31 09:02:15.503 Uid(value=10327):7549:7549 I/native::android::ffi::render::window]
+FFI: attachWindow ptr=0x6fcf448be0 472x819
+
+[2026-12-31 09:02:15.504 Uid(value=10327):7549:7549 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:02:15.504 Uid(value=10327):7549:7549 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:02:15.504 Uid(value=10327):7549:7549 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:02:15.504 Uid(value=10327):7549:7549 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:02:15.504 Uid(value=10327):7549:7549 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:02:15.505 Uid(value=10327):7549:7549 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:02:15.505 Uid(value=10327):7549:7549 E/mali_gralloc]
+Requested R8 format is not supported with this allocator. R8 format is only supported with the AIDL allocator
+
+[2026-12-31 09:02:15.505 Uid(value=10327):7549:7549 E/mali_gralloc]
+ERROR: Unrecognized and/or unsupported format 0x38 and usage 0xb00
+
+[2026-12-31 09:02:15.507 Uid(value=10327):7549:7549 I/mali_gralloc]
+register: id=0x29100068069, importpid=-1
+
+[2026-12-31 09:02:15.507 Uid(value=10327):7549:7549 I/mali_gralloc]
+register: id=0x2910006806a, importpid=-1
+
+[2026-12-31 09:02:15.508 Uid(value=10327):7549:7549 I/mali_gralloc]
+register: id=0x2910006806b, importpid=-1
+
+[2026-12-31 09:02:15.509 Uid(value=10327):7549:7549 I/mali_gralloc]
+register: id=0x2910006806c, importpid=-1
+
+[2026-12-31 09:02:15.509 Uid(value=10327):7549:7549 I/native::render::context::renderer]
+ensure_frame_texture: creating accumulator 472x819 (Rgba8Unorm)
+
+[2026-12-31 09:02:15.509 Uid(value=10327):7549:7549 I/native::render::context::renderer]
+attach_surface: configured 472x819 format=Rgba8Unorm present=Mailbox latency=2
+
+[2026-12-31 09:02:15.509 Uid(value=10327):7549:7549 I/native::render::pass::frame]
+warmup: no retained frame to present (472x819), clearing to the background
+
+[2026-12-31 09:02:15.512 Uid(value=10327):7549:7549 I/native::android::ffi::render::window]
+FFI: attachWindow surface attached (session 1)
+
+[2026-12-31 09:02:15.514 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=false
+
+[2026-12-31 09:02:15.516 Uid(value=10327):7962:7962 W/tokio-rt-worker]
+type=1400 audit(0.0:4177532): avc: granted { execute } for name="file" dev="dm-38" ino=8588211 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/tokio-rt-worker]
+type=1400 audit(0.0:4177533): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/w0d918is8dxlff9w8wzwa20vd1y2583a-file-5.48/bin/file" dev="dm-38" ino=8588211 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/tokio-rt-worker]
+type=1400 audit(0.0:4177534): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/ac5h8lk39s9f5i01hb2q977q236md5bh-glibc-2.44-94/lib/ld-linux-aarch64.so.1" dev="dm-38" ino=8561462 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/file]
+type=1400 audit(0.0:4177535): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/w0d918is8dxlff9w8wzwa20vd1y2583a-file-5.48/lib/libmagic.so.1.0.0" dev="dm-38" ino=8588216 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/file]
+type=1400 audit(0.0:4177536): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/ac5h8lk39s9f5i01hb2q977q236md5bh-glibc-2.44-94/lib/libm.so.6" dev="dm-38" ino=8561475 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/file]
+type=1400 audit(0.0:4177537): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/91ml0bpfiz3240sq6vdqxjg6zx1bhvx6-zlib-1.4/lib/libz.so.1.4" dev="dm-38" ino=8559378 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.520 Uid(value=10327):7962:7962 W/file]
+type=1400 audit(0.0:4177538): avc: granted { execute } for path="/data/data/com.termux/files/usr/nix/store/ac5h8lk39s9f5i01hb2q977q236md5bh-glibc-2.44-94/lib/libc.so.6" dev="dm-38" ino=8561468 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:15.531 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x2910006806d, importpid=-1
+
+[2026-12-31 09:02:15.544 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x2910006806e, importpid=-1
+
+[2026-12-31 09:02:15.558 Uid(value=10327):7549:7573 I/mali_gralloc]
+register: id=0x2910006806f, importpid=-1
+
+[2026-12-31 09:02:15.617 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: set DeliverInputEventCallback
+
+[2026-12-31 09:02:15.633 Uid(value=10327):7549:7549 D/InsetsController]
+show(ime(), fromIme=true)
+
+[2026-12-31 09:02:15.650 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=true
+
+[2026-12-31 09:02:15.699 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=false
+
+[2026-12-31 09:02:15.700 Uid(value=10327):7968:7968 W/tokio-rt-worker]
+type=1400 audit(0.0:4177539): avc: granted { execute } for name="file" dev="dm-38" ino=8588211 scontext=u:r:untrusted_app_27:s0:c71,c257,c512,c768 tcontext=u:object_r:app_data_file:s0:c71,c257,c512,c768 tclass=file app=com.termux
+
+[2026-12-31 09:02:16.283 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=12.751694ms p95=17.036423ms max=17.547923ms pre_max=0.018923ms pre_p95=0.003039ms ≈78fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:16.283 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.348085ms p95=2.274731ms max=5.101962ms scrollback=0 rows
+
+[2026-12-31 09:02:17.066 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=13.047694ms p95=17.273346ms max=17.394538ms pre_max=0.058846ms pre_p95=0.007269ms ≈76fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:17.066 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.260801ms p95=3.02027ms max=3.620153ms scrollback=0 rows
+
+[2026-12-31 09:02:18.021 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=15.902858ms p95=17.542ms max=18.023654ms pre_max=0.007616ms pre_p95=0.007461ms ≈62fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:18.021 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.101146ms p95=0.236154ms max=1.290923ms scrollback=0 rows
+
+[2026-12-31 09:02:19.024 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.698362ms p95=17.385461ms max=17.870692ms pre_max=0.0425ms pre_p95=0.007962ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:19.024 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.091879ms p95=0.254923ms max=0.283308ms scrollback=0 rows
+
+[2026-12-31 09:02:20.025 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.098943ms p95=0.264308ms max=0.455192ms scrollback=0 rows
+
+[2026-12-31 09:02:20.025 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.674668ms p95=17.288808ms max=17.754231ms pre_max=0.078192ms pre_p95=0.007808ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:21.027 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.679641ms p95=17.344654ms max=17.385269ms pre_max=0.057346ms pre_p95=0.007423ms ≈59fps vsync=16.3ms avg=16.7ms p95=16.7ms max=17.0ms
+
+[2026-12-31 09:02:21.027 Uid(value=10327):7549:7576 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.085076ms p95=0.182154ms max=0.509154ms scrollback=0 rows
+
+[2026-12-31 09:02:22.030 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=16.711202ms p95=17.323731ms max=17.519115ms pre_max=0.008231ms pre_p95=0.007462ms ≈59fps vsync=16.7ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:22.031 Uid(value=10327):7549:7580 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.081998ms p95=0.207924ms max=0.470616ms scrollback=0 rows
+
+[2026-12-31 09:02:24.052 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (23 frames): avg=87.860705ms p95=500.558115ms max=500.835269ms pre_max=0.056308ms pre_p95=0.008846ms ≈11fps vsync=16.6ms avg=16.7ms p95=16.8ms max=17.0ms
+
+[2026-12-31 09:02:24.053 Uid(value=10327):7549:7581 I/Runtime]
+session 1 frame timing window (23 frames): avg=0.478924ms p95=2.488038ms max=6.657461ms scrollback=0 rows
+
+[2026-12-31 09:02:24.903 Uid(value=10327):7549:7960 I/Runtime]
+session 1 loop timing window (60 frames): avg=14.173703ms p95=17.449384ms max=17.894462ms pre_max=0.075461ms pre_p95=0.008ms ≈70fps vsync=16.6ms avg=16.7ms p95=16.7ms max=16.7ms
+
+[2026-12-31 09:02:24.904 Uid(value=10327):7549:7581 I/Runtime]
+session 1 frame timing window (60 frames): avg=0.186085ms p95=0.147769ms max=5.548885ms scrollback=0 rows
+
+[2026-12-31 09:02:25.174 Uid(value=10327):7549:7612 I/native::terminal::session::spawn]
+reader thread: PTY EOF (slave closed, EIO)
+
+[2026-12-31 09:02:25.175 Uid(value=10327):7549:7613 I/native::terminal::session::spawn]
+wait thread: child exited: Ok(Exited(Pid(7610), 0))
+
+[2026-12-31 09:02:25.207 Uid(value=10327):7549:7960 I/Runtime]
+session 1 closed (shell exit code 0)
+
+[2026-12-31 09:02:25.219 Uid(value=10327):7549:7960 I/native::android::ffi::session]
+FFI: destroySession id=1
+
+[2026-12-31 09:02:25.258 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: set DeliverInputEventCallback
+
+[2026-12-31 09:02:25.275 Uid(value=10327):7549:7549 I/native::android::ffi::render::control]
+setRenderPaused: paused=true
+
+[2026-12-31 09:02:25.295 Uid(value=10327):7549:7549 W/RemoteInputConnectionImpl]
+requestCursorAnchorInfo on inactive InputConnection
+
+[2026-12-31 09:02:25.458 Uid(value=10327):7549:7573 I/mali_gralloc]
+unregister: id=0x2910006806d, base=0x0, importpid=7549
+
+[2026-12-31 09:02:25.459 Uid(value=10327):7549:7573 I/mali_gralloc]
+unregister: id=0x2910006806f, base=0x0, importpid=7549
+
+[2026-12-31 09:02:25.463 Uid(value=10327):7549:7549 D/VRI[MainActivity]]
+performTraversals relayoutWindow: maybeSyncSeqId=-1 ,mSyncSeqId=0 ,relayoutResult=2
+
+[2026-12-31 09:02:25.464 Uid(value=10327):7549:7549 I/mali_gralloc]
+unregister: id=0x2910006806e, base=0x0, importpid=7549
+
+[2026-12-31 09:02:25.468 Uid(value=10327):7549:7549 D/ViewRootImpl]
+DEBUG_DELIVER: remove DeliverInputEventCallback
+
