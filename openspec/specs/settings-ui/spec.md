@@ -34,12 +34,21 @@
 - **WHEN** 审查设置界面
 - **THEN** 不存在分类总览行、侧边导航栏、选中分类态、自动滚动跳转或分类详情页
 
-### Requirement: 共享设置构件复用 ComposePreference 并遵循 Material 3 语义
+### Requirement: 设置界面使用 ComposePreference 呈现设置行
 
 设置界面 MUST 使用 `me.zhanghai.compose.preference`（ComposePreference）呈现设置行，并通过
 `ProvidePreferenceTheme` / `preferenceTheme` 统一分区标题、行内边距、间距与排版；不得另行
-重复实现该库已提供的开关行与偏好行外观。设置控件 MUST 复用共享构件并满足整行可点击与
-无障碍角色：
+重复实现该库已提供的开关行与偏好行外观。
+
+#### Scenario: 设置行通过 ComposePreference 库呈现
+
+- **WHEN** 审查设置界面的设置行实现
+- **THEN** 使用 ComposePreference 库，通过 ProvidePreferenceTheme / preferenceTheme 统一样式，
+      不另行重复实现开关行与偏好行外观
+
+### Requirement: 设置控件复用共享构件并满足无障碍角色
+
+设置控件 MUST 复用共享构件并满足整行可点击与无障碍角色：
 
 - 开关行 MUST 使用 `SwitchPreference` 实现，整行 `toggleable` 且角色为 `Role.Switch`，开关控件自身不重复响应点击。
 - 导航/选择行 MUST 使用共享导航行，整行可点击或可选，标题为主内容，状态摘要为支持内容，不显示独立的重复操作按钮。
@@ -60,20 +69,33 @@
 ### Requirement: 设置分区采用无卡片扁平分组
 
 设置界面 MUST 采用无卡片扁平分组：同一分区的设置行 MUST 直接排列在页面表面，
-不得包入大圆角卡片、嵌套卡片或额外表面容器，也不得用分隔线堆叠；分区之间只通过
+不得包入大圆角卡片、嵌套卡片或额外表面容器，也不得用分隔线堆叠。分区之间只通过
 留白与分区标题区分，分区标题直接位于页面背景上，子分组 MUST 用紧凑小标题标识。
-数值读数 MUST 以主色文本直接显示，不得包入胶囊或徽章容器；警告与错误 MUST 使用
-主题错误色，不得硬编码颜色。分区标题 MUST 使用强调色 `primary` 与 `titleSmall` 字重分级。
-单选对话框中的当前选项 MUST 以 RadioButton 选中态与半粗体文字区分，不附加整行强调色背景。
-滑块的禁用态 MUST 使用主题禁用色与 `onSurfaceVariant` 轨道。
-设置列表 MUST 保持紧凑：行垂直内边距 10dp、分组间距 8dp、分区标题仅保留小标题留白，
-可交互设置行 MUST 至少具备 48dp 触控高度。
 
 #### Scenario: 同一分区不出现卡片容器
 
 - **WHEN** 审查设置界面
 - **THEN** 同一分区的设置行直接位于页面表面，分区标题直接位于页面背景上，
       不存在卡片背景、未使用的表面容器或分隔线分组，子分组以小标题区分
+
+### Requirement: 设置数值与警告颜色规范
+
+数值读数 MUST 以主色文本直接显示，不得包入胶囊或徽章容器；警告与错误 MUST 使用
+主题错误色，不得硬编码颜色。分区标题 MUST 使用强调色 `primary` 与 `titleSmall` 字重分级。
+单选对话框中的当前选项 MUST 以 RadioButton 选中态与半粗体文字区分，不附加整行强调色背景。
+滑块的禁用态 MUST 使用主题禁用色与 `onSurfaceVariant` 轨道。
+
+#### Scenario: 数值与警告颜色不硬编码
+
+- **WHEN** 审查设置界面的数值、警告与错误呈现
+- **THEN** 数值用主色文本直接显示，不入胶囊或徽章；警告与错误用主题错误色，不硬编码颜色；
+      分区标题用强调色 `primary` 与 `titleSmall`；单选对话框当前选项以 RadioButton 与半粗体区分；
+      滑块禁用态用主题禁用色与 `onSurfaceVariant` 轨道
+
+### Requirement: 设置列表紧凑度与触控高度
+
+设置列表 MUST 保持紧凑：行垂直内边距 10dp、分组间距 8dp、分区标题仅保留小标题留白。
+可交互设置行 MUST 至少具备 48dp 触控高度。
 
 #### Scenario: 设置列表紧凑且不牺牲触控目标
 
