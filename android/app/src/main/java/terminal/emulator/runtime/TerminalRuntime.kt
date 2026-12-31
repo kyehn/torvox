@@ -664,15 +664,6 @@ constructor(
 
     @Volatile var cellHeight: Float = 0f
 
-    /**
-     * ModifierBar 覆盖层高度（物理像素）。该预留量的唯一所有者：网格计算
-     * （recomputeGridFromFontMetrics 与 TerminalSurface.applyGridResize）与输入法跟随滚动
-     * 都减去同一值，故行数与滚动永远不会对工具栏遮盖哪些行产生分歧。
-     *
-     * 行数随 `extra-keys` 变、单键高度随 `terminal-toolbar-height` 变，两者都取自
-     * `termux.properties`。写死两行会让键栏在自定义布局下盖住终端底部几行——键栏
-     * 盖在 Surface 之上，被盖的行既看不见也点不到。
-     */
     @Volatile private var textSearchOpen: Boolean = false
 
     /** 文本搜索开关：底部栏占高随之切换（见 [bottomBarHeightPx]），网格立即重算。 */
@@ -682,6 +673,15 @@ constructor(
         recomputeGridFromFontMetrics()
     }
 
+    /**
+     * ModifierBar 覆盖层高度（物理像素）。该预留量的唯一所有者：网格计算
+     * （recomputeGridFromFontMetrics 与 TerminalSurface.applyGridResize）与输入法跟随滚动
+     * 都减去同一值，故行数与滚动永远不会对工具栏遮盖哪些行产生分歧。
+     *
+     * 行数随 `extra-keys` 变、单键高度随 `terminal-toolbar-height` 变，两者都取自
+     * `termux.properties`。写死两行会让键栏在自定义布局下盖住终端底部几行——键栏
+     * 盖在 Surface 之上，被盖的行既看不见也点不到。
+     */
     internal val modifierBarHeightPx: Int
         get() {
             val properties = termuxProperties.configuration.value.properties
