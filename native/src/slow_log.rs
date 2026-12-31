@@ -37,6 +37,9 @@ pub(crate) const SLOW_LOG_INTERVAL_MS: u64 = 500;
 /// 记信息——逐帧都可能出现的诊断若一律记警告，真正的异常反而被淹没。
 pub(crate) const SLOW_FRAME_WARN_THRESHOLD_MS: u64 = 60;
 
+/// 慢帧诊断的采样门槛（毫秒）：达到才记诊断，低于此值的帧不产生日志。
+pub(crate) const SLOW_FRAME_SAMPLE_THRESHOLD_MS: u64 = 30;
+
 /// 慢帧诊断该记什么级别。
 ///
 /// 纯函数：级别判定与日志输出分离，用例无需安装 logger 即可断言分档。

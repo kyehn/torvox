@@ -440,7 +440,7 @@ pub(super) fn render_inner(session_id: u64) -> jint {
     //（实测软件 Vulkan 上一轮采集里此类条目占应用侧 W 级绝大多数）。
     // 规范要求两次输出间隔不小于 500ms，且行内带上窗口内的慢帧数；本类诊断独占
     // 一个闸门。
-    if total >= std::time::Duration::from_millis(30)
+    if total >= std::time::Duration::from_millis(crate::slow_log::SLOW_FRAME_SAMPLE_THRESHOLD_MS)
         && let Some(slow_frames) = SLOW_RENDER_INNER_THROTTLE.record()
     {
         let milliseconds = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
