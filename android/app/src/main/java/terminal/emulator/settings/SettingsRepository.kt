@@ -441,8 +441,10 @@ constructor(
             try {
                 Json.decodeFromString<List<ShellEntry>>(raw)
             } catch (exception: SerializationException) {
+                LogUtil.warn(TAG, "Shell 入口数据损坏，按无条目处理: ${exception.javaClass.simpleName}")
                 emptyList()
             } catch (exception: IllegalArgumentException) {
+                LogUtil.warn(TAG, "Shell 入口数据非法，按无条目处理: ${exception.javaClass.simpleName}")
                 emptyList()
             }
         return decoded.filter { it.name.isNotBlank() }
