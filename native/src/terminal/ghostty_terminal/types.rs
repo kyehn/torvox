@@ -397,6 +397,8 @@ pub(crate) const NOTIFICATION_QUEUE_CAPACITY: usize = 16;
 pub(crate) const QUERY_CHANNEL_CAPACITY: usize = 256;
 /// 上游 OSC 回调事件通道容量（剪贴板写入，低频；满则丢弃，VT 线程永不阻塞）。
 pub(crate) const EVENT_CHANNEL_CAPACITY: usize = 16;
+/// OSC 52 读取请求通道容量：与宿主侧待答队列上限同档，洪泛削减仍能见到超额请求。
+pub(crate) const CLIPBOARD_READ_CHANNEL_CAPACITY: usize = 256;
 pub(crate) const QUERY_TIMEOUT_MS: u64 = 500;
 /// VT 线程空闲时等待下一条命令的时长。
 ///

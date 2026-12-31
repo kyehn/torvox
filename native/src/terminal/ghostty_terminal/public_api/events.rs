@@ -13,6 +13,15 @@ impl GhosttyTerminal {
         self.clipboard_rx.try_recv().ok()
     }
 
+    /// 取走全部待上报的 OSC 52 读取请求（选择器名，按序）。
+    pub fn drain_clipboard_read_events(&self) -> Vec<String> {
+        let mut selections = Vec::new();
+        while let Ok(selection) = self.clipboard_read_rx.try_recv() {
+            selections.push(selection);
+        }
+        selections
+    }
+
     /// 取走一个待上报的桌面通知 `(标题, 正文)`；无事件时为 None。
     ///
     /// OSC 9 不带标题，故标题常为空串；OSC 777 的 `notify` 形式带标题。

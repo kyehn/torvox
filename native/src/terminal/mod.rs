@@ -3,8 +3,8 @@
 //! 键编码器每个终端 worker 只分配一次并复用，模式每次按键经 `set_options_from_terminal`
 //! 重新同步。
 //! * OSC 52（剪贴板写入）直达 Ghostty，以上游为单一来源：session 经上游回调收割
-//!   事件存入剪贴板槽；仅上游明确忽略的 OSC 52 读取请求（`?`）由
-//!   [`output_processor`] 的最小扫描器拦截。
+//!   事件存入剪贴板槽；仅上游明确忽略的 OSC 52 读取请求（`?`）由 VT 输入预处理的
+//!   单次扫描拦截（见 `ghostty_terminal::internal::input_filter`）。
 //! * PTY 卫生配置（setsid + 控制终端、IUTF8、清除 IXON/IXOFF、`ws_xpixel`/`ws_ypixel`、
 //!   关闭游离 fd）位于 [`pty`]。
 
@@ -12,7 +12,6 @@ pub mod ghostty_terminal;
 /// 测试用 PTY 替身：可控的写入闸门、EINTR 打断与部分写入（仅测试构建）。
 #[cfg(test)]
 pub mod mock_pty;
-pub mod output_processor;
 pub mod pty;
 pub mod session;
 

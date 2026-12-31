@@ -1,7 +1,7 @@
 //! 输出收割：PTY 输出处理、VT 副作用与剪贴板应答。
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use super::{Session, SessionError};
 
@@ -124,18 +124,10 @@ impl Session {
         }
         let mut count = 0u32;
         while let Ok(data) = self.output_rx.try_recv() {
-            let snap = self.output_processor.process(&data);
-
-            if !snap.clipboard_reads.is_empty() {
-                let mut guard = self.clipboard_read.lock();
-                guard.extend(snap.clipboard_reads);
-                if let Some(dropped) =
-                    drop_excess_clipboard_reads(&mut guard, &CLIPBOARD_READ_DROP_LOG)
-                {
-                    log::warn!("osc52: dropped {dropped} pending clipboard reads (queue full)");
-                }
+            if !data.is_empty() {
+                self.new_output.store(true, Ordering::Release);
             }
-            if let Err(pending) = self.terminal.try_pty_write(&snap.filtered) {
+            if let Err(pending) = self.terminal.try_pty_write(&data) {
                 // 通道满不是「可以丢一块」的异常：VT 线程只是暂时忙于长命令。
                 // 把块留到下一帧并停止取新数据，压力经有界 output 通道传回 PTY，
                 // 子进程随之被内核阻塞。丢字节会让屏幕与真实输出永久分叉。
@@ -293,7 +285,7 @@ impl Session {
     /// 会话注册表持有的 `new_output` 共享标志：渲染线程直接读它，
     /// 不抢会话锁（PTY 洪流下锁可能被 VT 解析按住数十毫秒）。
     pub fn new_output_flag(&self) -> Arc<AtomicBool> {
-        self.output_processor.new_output_flag()
+        Arc::clone(&self.new_output)
     }
 
     /// 备用屏激活的无锁镜像：与 `new_output` 同批上报给宿主，
@@ -346,6 +338,17 @@ impl Session {
             if queue.len() > MAX_CLIPBOARD_TEXT_QUEUE {
                 queue.pop_front();
                 dropped += 1;
+            }
+        }
+        // OSC 52 读取请求：VT 输入预处理拦截后经通道推送，转入有界队列。
+        let reads = self.terminal.drain_clipboard_read_events();
+        if !reads.is_empty() {
+            let mut guard = self.clipboard_read.lock();
+            guard.extend(reads);
+            if let Some(dropped_reads) =
+                drop_excess_clipboard_reads(&mut guard, &CLIPBOARD_READ_DROP_LOG)
+            {
+                log::warn!("osc52: dropped {dropped_reads} pending clipboard reads (queue full)");
             }
         }
         // 逐条记没有任何诊断价值（每条都只是同一个「队列满」），却能让病态程序

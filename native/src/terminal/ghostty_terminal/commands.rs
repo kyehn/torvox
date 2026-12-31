@@ -405,6 +405,8 @@ pub(crate) struct RunConfig {
     /// 上游 OSC 52 回调事件通道（VT 线程推送，调用方轮询）：剪贴板写入。
     /// 有界丢弃——VT 线程永不阻塞；Kotlin 经 session 锁存槽读取。
     pub(crate) clipboard_tx: flume::Sender<(String, String)>,
+    /// OSC 52 读取请求（选择器名）：VT 线程预处理阶段拦截后推送，会话侧收割。
+    pub(crate) clipboard_read_tx: flume::Sender<String>,
     /// 上游 OSC 9/777 通知队列（VT 线程推送，调用方轮询）：桌面通知。
     /// 有界丢弃（满时丢最旧）——VT 线程永不阻塞；收割方逐帧转成带会话归属的通知事件。
     pub(crate) notification_queue: Arc<NotificationQueue>,

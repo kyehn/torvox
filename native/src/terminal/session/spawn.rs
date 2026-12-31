@@ -13,7 +13,6 @@ use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
 
 use crate::terminal::ghostty_terminal::GhosttyTerminal;
-use crate::terminal::output_processor::OutputProcessor;
 use crate::terminal::pty::{Pty, PtyPair};
 use crate::terminal::shell_env::ShellEnv;
 
@@ -291,7 +290,7 @@ impl Session {
         Ok(Self {
             pty: PtyMaster::new(pty, Arc::clone(&exited)),
             terminal,
-            output_processor: OutputProcessor::new(),
+            new_output: Arc::new(AtomicBool::new(false)),
             output_tx,
             output_rx,
             exited,

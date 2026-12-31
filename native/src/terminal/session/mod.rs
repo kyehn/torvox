@@ -13,7 +13,6 @@ use flume::Receiver;
 use thiserror::Error;
 
 use crate::terminal::ghostty_terminal::GhosttyTerminal;
-use crate::terminal::output_processor::OutputProcessor;
 #[cfg(test)]
 use crate::terminal::pty::Pty;
 use crate::terminal::pty::PtyError;
@@ -163,7 +162,8 @@ pub(super) fn validated_scrollback_lines(lines: u32) -> u32 {
 pub struct Session {
     pty: PtyMaster,
     terminal: GhosttyTerminal,
-    output_processor: OutputProcessor,
+    /// 渲染线程共享的新输出标志：PTY 收到非空块即置位，渲染线程读清。
+    new_output: Arc<AtomicBool>,
     output_tx: flume::Sender<Vec<u8>>,
     output_rx: Receiver<Vec<u8>>,
     // ── 事件状态（Kotlin 经 push_event 轮询） ────────────────────────
@@ -377,7 +377,6 @@ impl Session {
     /// OSC 52 读取扫描器一并归位：它是 VT 之外的第二份解析状态，不跟着 RIS 重置
     /// 就会把重置后的头一段输出当成未闭合的读取请求吞掉（见 [`OutputProcessor::reset`]）。
     pub fn reset_terminal(&mut self) {
-        self.output_processor.reset();
         // 清空本会话的续写队列：RIS 之前排队的应答带着旧网格的行列号，重置后再补发
         // 等于让终端状态与刚重建的网格对不上。VT 侧 `reset` 是异步投递的，引擎缓冲
         // 里尚未收割的应答仍可能随后到达——那属于「重置后仍排队」而非本队列残留。

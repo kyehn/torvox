@@ -74,6 +74,8 @@ pub struct GhosttyTerminal {
     /// 上游 OSC 52 回调事件接收端（VT 线程经 `on_clipboard_write` 推送）。
     /// session 在 flush 后收割到锁存槽；BDD 直接轮询断言。
     pub(crate) clipboard_rx: flume::Receiver<(String, String)>,
+    /// OSC 52 读取请求（选择器名）接收端：VT 线程在输入预处理阶段拦截并推送。
+    pub(crate) clipboard_read_rx: flume::Receiver<String>,
     /// 上游 OSC 9/777 通知队列（VT 线程经 `on_desktop_notification` 推送）。
     /// 收割方逐帧取走，转成带会话归属的通知事件。
     pub(crate) notification_queue: Arc<NotificationQueue>,

@@ -160,15 +160,15 @@ fn a_doubled_escape_split_across_blocks_still_reports_the_clear() {
         temp_dir: None,
     };
     let first = filter_input(b"\x1b\x1b", capabilities);
-    assert_eq!(first.payload.as_ref(), b"\x1b");
-    assert_eq!(first.carry.as_ref(), b"\x1b");
+    assert_eq!(first.payload.as_ref(), b"", "连续 ESC 全部扣留待下一块判定");
+    assert_eq!(first.carry.as_ref(), b"\x1b\x1b");
 
     let joined = [first.carry.as_ref(), b"[3J"].concat();
     let second = filter_input(&joined, capabilities);
     assert_eq!(
         second.clears,
         [Clear {
-            offset: 0,
+            offset: 1,
             kind: ClearKind::Scrollback,
         }],
         "跨块拼回的 ED3 必须被标出"
@@ -926,4 +926,161 @@ fn answers_are_identical_to_upstream() {
     // 载荷不是合法 base64：上游整条丢弃且不回应答。
     let sequence = format!("\x1b_Ga=q,i=5,t=f;{BAD_BASE64}\x1b\\");
     assert_matches_upstream(sequence.as_bytes());
+}
+
+fn filter_chunks(chunks: &[&[u8]]) -> (Vec<u8>, Vec<String>) {
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let mut carry: Vec<u8> = Vec::new();
+    let mut payload = Vec::new();
+    let mut reads = Vec::new();
+    for chunk in chunks {
+        let joined = [carry.as_slice(), *chunk].concat();
+        let filtered = filter_input(&joined, capabilities);
+        payload.extend_from_slice(&filtered.payload);
+        reads.extend(filtered.clipboard_reads);
+        carry = filtered.carry.into_owned();
+    }
+    (payload, reads)
+}
+
+#[test]
+fn osc52_read_request_is_stripped_and_reported() {
+    let (payload, reads) = filter_chunks(&[b"\x1b]52;c;?\x07"]);
+    assert_eq!(reads, ["c"]);
+    assert!(payload.is_empty(), "读取请求不得到达 VT 解析器");
+}
+
+#[test]
+fn osc52_read_request_st_terminator() {
+    let (payload, reads) = filter_chunks(&[b"\x1b]52;p;?\x1b\\"]);
+    assert_eq!(reads, ["p"]);
+    assert!(payload.is_empty());
+}
+
+#[test]
+fn osc52_multiple_read_requests_in_one_block_all_kept() {
+    let (payload, reads) = filter_chunks(&[b"\x1b]52;c;?\x07text\x1b]52;p;?\x07"]);
+    assert_eq!(reads, ["c", "p"]);
+    assert_eq!(payload, b"text");
+}
+
+#[test]
+fn osc52_read_request_split_across_chunks() {
+    let (payload, reads) = filter_chunks(&[b"\x1b]52;c;", b"?\x07"]);
+    assert_eq!(reads, ["c"]);
+    assert!(payload.is_empty());
+}
+
+#[test]
+fn doubled_escape_prefix_still_yields_a_read_request() {
+    let (payload, reads) = filter_chunks(&[b"\x1b\x1b]52;c;?\x07"]);
+    assert_eq!(reads, ["c"]);
+    assert!(payload.is_empty(), "重复 ESC 不得残留在透传载荷中");
+}
+
+#[test]
+fn read_request_after_an_escape_aborted_kitty_apc_is_collected() {
+    let input = b"\x1b_Gi=1\x1b]52;c;?\x07payload\x1b\\".as_slice();
+    let (payload, reads) = filter_chunks(&[input]);
+    assert_eq!(reads, ["c"], "中止 APC 后到达的读取请求必须收割");
+    assert_eq!(payload, b"\x1b_Gi=1payload\x1b\\");
+}
+
+/// 裸 ESC 按上游语义中止字符串并进入新序列，因此中止后紧随的 `ESC ] 52` 是
+/// 真正的地面态读取请求。读取请求被吞掉，其余字节原样透传。
+#[test]
+fn read_request_after_an_escape_aborted_string_is_collected() {
+    for (input, expected_payload) in [
+        (
+            b"\x1bP1;2;3\x1b]52;c;?\x07payload\x1b\\".as_slice(),
+            b"\x1bP1;2;3payload\x1b\\".as_slice(),
+        ),
+        (
+            b"\x1b_sos\x1b]52;c;?\x07\x1b\\".as_slice(),
+            b"\x1b_sos\x1b\\".as_slice(),
+        ),
+        (
+            b"\x1b]0;title \x1b]52;c;?\x07 after".as_slice(),
+            b"\x1b]0;title  after".as_slice(),
+        ),
+    ] {
+        let (payload, reads) = filter_chunks(&[input]);
+        assert_eq!(reads, ["c"], "中止后到达的读取请求必须收割: {input:?}");
+        assert_eq!(payload, expected_payload, "其余字节必须原样透传: {input:?}");
+    }
+}
+
+#[test]
+fn real_read_request_after_a_control_string_is_still_collected() {
+    let (payload, reads) = filter_chunks(&[b"\x1bPpayload\x1b\\\x1b]52;c;?\x07"]);
+    assert_eq!(reads, ["c"]);
+    assert_eq!(payload, b"\x1bPpayload\x1b\\");
+}
+
+#[test]
+fn osc52_selection_rejects_control_bytes() {
+    for injected in [b'\r', b'\n', 0x0c, 0xff] {
+        let mut input = Vec::from(&b"\x1b]52;c"[..]);
+        input.push(injected);
+        input.extend_from_slice(b";?\x07");
+        let (payload, reads) = filter_chunks(&[&input]);
+        assert!(
+            reads.is_empty(),
+            "控制字节 {injected:#04x} 不得被当作选择器"
+        );
+        assert_eq!(payload, input, "非读取请求必须整段原样透传");
+    }
+}
+
+#[test]
+fn osc52_oversized_selection_passes_through_unanswered() {
+    let mut input = Vec::from(&b"\x1b]52;"[..]);
+    input.extend(std::iter::repeat_n(b'x', MAX_SELECTION_BYTES + 8));
+    input.extend_from_slice(b";?\x07");
+    let (payload, reads) = filter_chunks(&[&input]);
+    assert!(reads.is_empty());
+    assert_eq!(payload, input, "超限序列必须整段透传");
+}
+
+#[test]
+fn osc52_write_and_other_oscs_pass_through() {
+    for input in [
+        b"\x1b]52;c;SGVsbG8=\x07".as_slice(),
+        b"\x1b]7;file:///home/user\x07".as_slice(),
+        b"\x1b]8;;https://example.com\x07".as_slice(),
+    ] {
+        let (payload, reads) = filter_chunks(&[input]);
+        assert!(reads.is_empty());
+        assert_eq!(payload, input);
+    }
+}
+
+#[test]
+fn osc52_question_with_payload_or_short_form_is_not_a_read() {
+    for input in [
+        b"\x1b]52;c;?abc\x07".as_slice(),
+        b"\x1b]52;?\x07".as_slice(),
+    ] {
+        let (payload, reads) = filter_chunks(&[input]);
+        assert!(reads.is_empty());
+        assert_eq!(payload, input);
+    }
+}
+
+#[test]
+fn mixed_text_and_read_request() {
+    let (payload, reads) = filter_chunks(&[b"before\x1b]52;c;?\x07after"]);
+    assert_eq!(payload, b"beforeafter");
+    assert_eq!(reads, ["c"]);
+}
+
+#[test]
+fn escape_aborted_osc_is_passed_through_and_following_read_is_collected() {
+    let input = b"\x1b]52;c\x1b]52;c;?\x07After";
+    let (payload, reads) = filter_chunks(&[input]);
+    assert_eq!(reads, ["c"]);
+    assert_eq!(payload, b"\x1b]52;cAfter");
 }

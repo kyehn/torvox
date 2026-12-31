@@ -66,17 +66,27 @@ pub(crate) struct FilteredInput<'a> {
     pub(crate) responses: Vec<Vec<u8>>,
     /// 本块里的清屏序列及其在 `payload` 中的位置。
     pub(crate) clears: Vec<Clear>,
-    /// 块尾未完成的 Kitty APC 前缀：读线程 MUST 在下一块前拼回，再交给本层判定。
+    /// 块尾未完成的 Kitty APC / CSI / OSC 52 读取候选前缀：读线程 MUST 在下一块前拼回，再交给本层判定。
     ///
     /// 拼回去是判定能力的**前提**而不是优化：探测被 PTY 读边界拆开时，直接透传
     /// 会让上游拿到一条本层没见过的探测——文件打不开的那条由上游记
     /// `W/kitty_gfx failed to open image file` 与 `erroneous kitty graphics response`。
     pub(crate) carry: Cow<'a, [u8]>,
+    /// 本块内命中的 OSC 52 读取请求的选择器名（按序）。
+    pub(crate) clipboard_reads: Vec<String>,
 }
 
 /// 块尾扣留的上限：能力探测只有几十字节，超过这个长度仍未结束的 APC 必是
 /// direct 介质的大图（本层从不代答 direct），扣留只会把大图推迟到下一块才显示。
 const KITTY_CARRY_LIMIT: usize = 4096;
+
+/// OSC 52 读取请求选择器名的上限：合法选择器只有几个字节，超限直接透传并告警。
+const MAX_SELECTION_BYTES: usize = 64;
+
+/// 超长选择器告警的限频间隔（毫秒）。与渲染侧的洪泛告警同档。
+const OVERSIZED_SELECTION_WARN_INTERVAL_MS: u64 = 5_000;
+static OVERSIZED_SELECTION_WARN_THROTTLE: crate::slow_log::CountedLogThrottle =
+    crate::slow_log::CountedLogThrottle::with_interval(OVERSIZED_SELECTION_WARN_INTERVAL_MS);
 
 /// 块尾扣留的 CSI 前缀上限：合法 CSI 的参数远短于此，超长的参数流直接透传，
 /// 不为它把整块输出推迟到下一块。
@@ -115,13 +125,15 @@ pub(crate) fn filter_input<'a>(
             responses: Vec::new(),
             clears: Vec::new(),
             carry: Cow::Borrowed(&[][..]),
+            clipboard_reads: Vec::new(),
         };
     }
     let mut payload: Vec<u8> = Vec::with_capacity(data.len());
     let mut responses: Vec<Vec<u8>> = Vec::new();
     let mut clears: Vec<Clear> = Vec::new();
-    // 块尾扣留的字节：本块内没机会再判定的 APC 前缀。
-    let mut carry: &'a [u8] = &[];
+    let mut clipboard_reads: Vec<String> = Vec::new();
+    // 块尾扣留的字节：本块内没机会再判定的 APC / CSI / OSC 52 读取前缀。
+    let mut carry: Cow<'a, [u8]> = Cow::Borrowed(&[][..]);
     let mut index = 0usize;
     while index < data.len() {
         let byte = data[index];
@@ -132,8 +144,10 @@ pub(crate) fn filter_input<'a>(
         }
         match data.get(index + 1).copied() {
             None => {
-                // 块尾的裸 ESC 可能正是 APC 的开头，留到下一块再判定。
-                carry = &data[index..];
+                // 块尾的裸 ESC 可能正是 APC 或读取请求的开头，留到下一块再判定。
+                // 连发的 ESC 也一并扣留，否则 `ESC ESC ] 52 ; …` 的读取请求会
+                // 漏掉前导 ESC，命中后留在 VT 流里变成悬挂转义。
+                carry = carry_trailing_escapes(&mut payload, data, index);
                 index = data.len();
             }
             Some(b'[') => {
@@ -156,22 +170,48 @@ pub(crate) fn filter_input<'a>(
                 } else if is_incomplete_csi_prefix(&data[index..]) {
                     // 清屏序列可能正被读边界切开：扣留前缀，下一块拼回后再判定。
                     // 直接透传会让后半块里的 `J` 不再被认作清屏（漏标）。
-                    carry = &data[index..];
+                    carry = Cow::Borrowed(&data[index..]);
                     index = data.len();
                 } else {
                     payload.extend_from_slice(&data[index..]);
                     index = data.len();
                 }
             }
-            Some(b']') => {
-                if let Some(end) = find_string_end(data, index + 2, true) {
-                    payload.extend_from_slice(&data[index..end]);
+            Some(b']') => match find_osc_end(data, index + 2) {
+                OscEnd::Terminated(content_end, end) => {
+                    match osc52_read_selection(&data[index + 2..content_end]) {
+                        Some(selection) => {
+                            clipboard_reads.push(String::from_utf8_lossy(selection).into_owned());
+                            // 连带丢弃本序列前导的重启 ESC（`ESC ESC ]` 等），
+                            // 否则上游收到孤立 ESC 会把后一个普通字节当终结符吃掉。
+                            while payload.last() == Some(&0x1b) {
+                                payload.pop();
+                            }
+                        }
+                        None => payload.extend_from_slice(&data[index..end]),
+                    }
                     index = end;
-                } else {
-                    payload.extend_from_slice(&data[index..]);
+                }
+                // 中止的 OSC 交给上游解析器按原样处理，不当作读取请求。
+                OscEnd::Aborted(abort) => {
+                    payload.extend_from_slice(&data[index..abort]);
+                    index = abort;
+                }
+                OscEnd::Unterminated => {
+                    if is_osc52_read_prefix(&data[index + 2..]) {
+                        let mut delayed = Vec::new();
+                        while payload.last() == Some(&0x1b) {
+                            delayed.push(payload.pop().unwrap());
+                        }
+                        delayed.reverse();
+                        delayed.extend_from_slice(&data[index..]);
+                        carry = Cow::Owned(delayed);
+                    } else {
+                        payload.extend_from_slice(&data[index..]);
+                    }
                     index = data.len();
                 }
-            }
+            },
             Some(b'_') if data.get(index + 2).copied() == Some(b'G') => {
                 match find_kitty_apc(data, index) {
                     KittyApc::Complete(content, end) => {
@@ -193,7 +233,7 @@ pub(crate) fn filter_input<'a>(
                     }
                     KittyApc::Unterminated => {
                         if data.len() - index <= KITTY_CARRY_LIMIT {
-                            carry = &data[index..];
+                            carry = Cow::Borrowed(&data[index..]);
                         } else {
                             payload.extend_from_slice(&data[index..]);
                         }
@@ -208,7 +248,7 @@ pub(crate) fn filter_input<'a>(
                 }
                 // 只剩引入符（`ESC _` 等）时下一块可能正是 `_G` 的后半，一并扣留。
                 None if data.len() - index <= 2 => {
-                    carry = &data[index..];
+                    carry = Cow::Borrowed(&data[index..]);
                     index = data.len();
                 }
                 None => {
@@ -233,8 +273,24 @@ pub(crate) fn filter_input<'a>(
         payload: Cow::Owned(payload),
         responses,
         clears,
-        carry: Cow::Borrowed(carry),
+        carry,
+        clipboard_reads,
     }
+}
+
+/// 块尾的 ESC 连发：把已入载荷的连续 ESC 退回并连同最后一个 ESC 一起扣留。
+fn carry_trailing_escapes<'a>(
+    payload: &mut Vec<u8>,
+    data: &'a [u8],
+    index: usize,
+) -> Cow<'a, [u8]> {
+    let mut delayed = Vec::new();
+    while payload.last() == Some(&0x1b) {
+        delayed.push(payload.pop().unwrap());
+    }
+    delayed.reverse();
+    delayed.extend_from_slice(&data[index..]);
+    Cow::Owned(delayed)
 }
 
 /// CSI 序列的种类。
@@ -376,6 +432,90 @@ fn find_string_end(data: &[u8], start: usize, allow_bel: bool) -> Option<usize> 
         }
     }
     None
+}
+
+/// OSC 字符串的结束判定结果。
+enum OscEnd {
+    /// 完整结束：内容结束位置（不含终止符）与整段结束位置。
+    Terminated(usize, usize),
+    /// 被裸 ESC / CAN / SUB 中止：中止字节的位置，该字节起留给下一轮扫描。
+    Aborted(usize),
+    /// 本块内没有结束。
+    Unterminated,
+}
+
+/// 找到 OSC 字符串的结束：BEL 或 ST 算完整终止，裸 ESC / CAN / SUB 算中止。
+fn find_osc_end(data: &[u8], start: usize) -> OscEnd {
+    let mut index = start;
+    while index < data.len() {
+        match data[index] {
+            0x07 => return OscEnd::Terminated(index, index + 1),
+            0x1b if data.get(index + 1).copied() == Some(0x5c) => {
+                return OscEnd::Terminated(index, index + 2);
+            }
+            0x1b | 0x18 | 0x1a => return OscEnd::Aborted(index),
+            _ => index += 1,
+        }
+    }
+    OscEnd::Unterminated
+}
+
+/// 选择器名字节：xterm 的 OSC 52 选择器是单词字符（`c` / `p` / `s`），协议未定义其他取值。
+fn is_selection_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'?'
+}
+
+/// OSC 内容若是完整的 52 读取请求，返回选择器名；否则 `None`。
+fn osc52_read_selection(content: &[u8]) -> Option<&[u8]> {
+    let rest = content.strip_prefix(b"52;")?;
+    let semicolon = rest.iter().position(|&byte| byte == b';')?;
+    let selection = &rest[..semicolon];
+    if selection.len() > MAX_SELECTION_BYTES
+        || !selection.iter().all(|&byte| is_selection_byte(byte))
+    {
+        if selection.len() > MAX_SELECTION_BYTES {
+            warn_oversized_selection();
+        }
+        return None;
+    }
+    if &rest[semicolon + 1..] == b"?" {
+        Some(selection)
+    } else {
+        None
+    }
+}
+
+/// 未结束的 OSC 内容是否仍可能是 52 读取请求的前缀。
+fn is_osc52_read_prefix(content: &[u8]) -> bool {
+    if content.len() > MAX_SELECTION_BYTES + 8 {
+        return false;
+    }
+    if !content.starts_with(b"52;") {
+        return b"52;".starts_with(content);
+    }
+    let rest = &content[3..];
+    let Some(semicolon) = rest.iter().position(|&byte| byte == b';') else {
+        return rest.len() <= MAX_SELECTION_BYTES
+            && rest.iter().all(|&byte| is_selection_byte(byte));
+    };
+    let selection = &rest[..semicolon];
+    if selection.len() > MAX_SELECTION_BYTES
+        || !selection.iter().all(|&byte| is_selection_byte(byte))
+    {
+        return false;
+    }
+    let tail = &rest[semicolon + 1..];
+    tail.is_empty() || tail == b"?" || tail == b"?\x1b"
+}
+
+/// 超长选择器名的告警限频：同一条诊断每 5s 最多记一次。
+fn warn_oversized_selection() {
+    if let Some(count) = OVERSIZED_SELECTION_WARN_THROTTLE.record() {
+        log::warn!(
+            "osc52: selection name exceeds {MAX_SELECTION_BYTES} bytes, \
+             read request passed through unanswered ({count} in window)"
+        );
+    }
 }
 
 /// Kitty 图形协议的 APC 段：`ESC _ G <控制数据>;<载荷> ESC \`。

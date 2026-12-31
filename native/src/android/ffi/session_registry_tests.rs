@@ -26,10 +26,14 @@ const EMPTY_ANSWER: &[u8] = b"\x1b]52;c;\x07";
 /// 两个洪泛用例共用这段驱动骨架：各写一份时任何一处漏掉「还原活跃 id」
 /// 或「摘除登记」都会让后续用例读到别人的会话——这类串味只会偶发，
 /// 而在本模块外它读到的正是生产注册表。
-fn pump_once_as_background(session_id: u64) {
+fn pump_background_until(session_id: u64, done: impl Fn() -> bool) {
     let previous_active = ACTIVE_SESSION_ID.load(std::sync::atomic::Ordering::Acquire);
     ACTIVE_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
-    pump_sessions();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !done() && std::time::Instant::now() < deadline {
+        pump_sessions();
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     ACTIVE_SESSION_ID.store(previous_active, std::sync::atomic::Ordering::Release);
     super::registry::remove_session(session_id);
 }
@@ -208,7 +212,7 @@ fn background_session_read_requests_are_answered() {
         flood.extend_from_slice(READ_REQUEST);
     }
     session.lock().inject_output_for_test(&flood);
-    pump_once_as_background(SESSION_ID);
+    pump_background_until(SESSION_ID, || !handle.written().is_empty());
 
     let answered = String::from_utf8_lossy(&handle.written()).into_owned();
     assert!(
@@ -240,7 +244,7 @@ fn flood_shed_answers_are_capped_per_frame() {
     for _ in 0..2 {
         session.lock().inject_output_for_test(&flood);
     }
-    pump_once_as_background(SESSION_ID);
+    pump_background_until(SESSION_ID, || !handle.written().is_empty());
 
     let written = handle.written();
     let answers = written
@@ -285,9 +289,28 @@ fn flood_shed_write_back_shares_one_frame_budget() {
     for _ in 0..2 {
         session.lock().inject_output_for_test(&flood);
     }
+    // 先让 VT 线程把读请求推到宿主队列（不消耗掉），再量一帧的削减回写耗时。
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        session.lock().process_output();
+        let reads = session.lock().take_clipboard_reads();
+        if !reads.is_empty() {
+            session.lock().requeue_clipboard_reads(reads);
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "VT 线程须在期限内交付读请求"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let previous_active = ACTIVE_SESSION_ID.load(Ordering::Acquire);
+    ACTIVE_SESSION_ID.store(0, Ordering::Release);
     let started = std::time::Instant::now();
-    pump_once_as_background(SESSION_ID);
+    pump_sessions();
     let elapsed = started.elapsed();
+    ACTIVE_SESSION_ID.store(previous_active, Ordering::Release);
+    super::registry::remove_session(SESSION_ID);
     assert!(
         elapsed < std::time::Duration::from_millis(300),
         "一帧的削减回写占用了 {elapsed:?}，超过单帧预算（按条计预算时为 16 × 50ms）"

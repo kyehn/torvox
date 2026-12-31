@@ -15,8 +15,9 @@ use super::super::frame_mailbox::FrameMailbox;
 use super::super::internal::{BatchStats, CacheStats};
 use super::super::notification_queue::NotificationQueue;
 use super::super::types::{
-    COMMAND_CHANNEL_CAPACITY, DEFAULT_CELL_HEIGHT, DEFAULT_CELL_WIDTH, EVENT_CHANNEL_CAPACITY,
-    FLUSH_TIMEOUT_SECS, QUERY_CHANNEL_CAPACITY, TerminalError, VT_READY_TIMEOUT_MS,
+    CLIPBOARD_READ_CHANNEL_CAPACITY, COMMAND_CHANNEL_CAPACITY, DEFAULT_CELL_HEIGHT,
+    DEFAULT_CELL_WIDTH, EVENT_CHANNEL_CAPACITY, FLUSH_TIMEOUT_SECS, QUERY_CHANNEL_CAPACITY,
+    TerminalError, VT_READY_TIMEOUT_MS,
 };
 
 impl GhosttyTerminal {
@@ -85,6 +86,8 @@ impl GhosttyTerminal {
         let cell_data_mailbox = FrameMailbox::new();
         let cell_data_mailbox_for_run = Arc::clone(&cell_data_mailbox);
         let (clipboard_tx, clipboard_rx) = bounded::<(String, String)>(EVENT_CHANNEL_CAPACITY);
+        let (clipboard_read_tx, clipboard_read_rx) =
+            bounded::<String>(CLIPBOARD_READ_CHANNEL_CAPACITY);
         let notification_queue = Arc::new(NotificationQueue::new());
         let notification_queue_for_run = Arc::clone(&notification_queue);
         let pty_write_responses = Arc::new(Mutex::new(VecDeque::<Vec<u8>>::new()));
@@ -146,6 +149,7 @@ impl GhosttyTerminal {
                         frame_wake,
                         vt_ready: vt_ready_tx,
                         clipboard_tx,
+                        clipboard_read_tx,
                         notification_queue: notification_queue_for_run,
                         #[cfg(test)]
                         cache_stats: cache_stats_for_run.clone(),
@@ -190,6 +194,7 @@ impl GhosttyTerminal {
             query_tx,
             cell_data_mailbox,
             clipboard_rx,
+            clipboard_read_rx,
             notification_queue,
             handle: Some(handle),
             pty_write_responses,

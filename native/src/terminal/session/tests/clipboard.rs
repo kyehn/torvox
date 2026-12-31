@@ -339,9 +339,18 @@ fn terminal_reset_clears_the_osc52_scan_state() {
 
     // 扫描器已归位，重置后到达的完整读取请求才认得出是一条新请求。
     session.inject_output_for_test(b"\x1b]52;c;?\x07");
-    session.process_output();
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let mut reads = Vec::new();
+    while std::time::Instant::now() < deadline {
+        session.process_output();
+        reads = session.take_clipboard_reads();
+        if !reads.is_empty() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
     assert_eq!(
-        session.take_clipboard_reads(),
+        reads,
         vec!["c".to_string()],
         "RIS 重置后 OSC 52 读取请求必须被正常收割"
     );
