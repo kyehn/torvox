@@ -1667,6 +1667,7 @@ constructor(
             // 进程会原样返回 `/proc/<pid>/cwd`，把无效路径当成真实 cwd 上报。
             File("/proc/$pid/cwd").toPath().toRealPath().toString()
         } catch (error: IOException) {
+            LogUtil.debug("TerminalViewModel", "读取进程 cwd 失败 pid=$pid: ${error.javaClass.simpleName}")
             ""
         }
     }
@@ -1677,6 +1678,7 @@ constructor(
         return try {
             parseProcCmdline(File("/proc/$pid/cmdline").readBytes())
         } catch (error: IOException) {
+            LogUtil.debug("TerminalViewModel", "读取进程 cmdline 失败 pid=$pid: ${error.javaClass.simpleName}")
             emptyList()
         }
     }
