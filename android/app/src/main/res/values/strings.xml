@@ -98,7 +98,7 @@
     </plurals>
 
     <!-- CJK Warning -->
-    <string name="cjk_fallback_missing_warning">No CJK fallback font detected. East Asian characters can only be covered by a full font scan, so glyphs may be missing or slow.</string>
+    <string name="cjk_fallback_missing_warning">No CJK fallback detected. Missing glyphs may load slowly after a full font scan.</string>
 
     <string name="bootstrap_already_in_progress">Bootstrap installation is already running</string>
     <string name="bootstrap_complete">Bootstrap installation finished!</string>
@@ -123,10 +123,10 @@
     <string name="font_info_cell">Cell: %1$s x %2$s px</string>
     <string name="font_info_cjk_fallback">CJK fallback: %1$s</string>
     <string name="font_info_cjk_none">CJK fallback: none</string>
-    <string name="font_info_cjk_skipped">CJK fallback skipped (the main font already covers the representative characters of this language)</string>
-    <string name="font_info_cjk_skipped_non_cjk_locale">CJK fallback skipped (the system language is not CJK, no language fallback family installed)</string>
-    <string name="font_info_cjk_skipped_locale_unknown">CJK fallback skipped (the system language is unknown)</string>
-    <string name="font_info_cjk_not_reported">CJK fallback: not reported yet</string>
+    <string name="font_info_cjk_skipped">CJK fallback: skipped (main font covers this language)</string>
+    <string name="font_info_cjk_skipped_non_cjk_locale">CJK fallback: skipped (system language is not CJK)</string>
+    <string name="font_info_cjk_skipped_locale_unknown">CJK fallback: skipped (system language unknown)</string>
+    <string name="font_info_cjk_not_reported">CJK fallback: pending</string>
     <string name="font_info_size_sp">Font size: %1$s SP (about %2$s px)</string>
     <string name="font_info_other_families">Other fonts: %1$s</string>
     <string name="open_session_drawer">Open session drawer</string>

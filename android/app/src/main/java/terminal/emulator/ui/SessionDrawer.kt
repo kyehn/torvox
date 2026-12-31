@@ -395,7 +395,8 @@ private fun SessionItem(
                 },
             )
             .heightIn(min = minHeight)
-            .selectable(selected = isActive, role = Role.Button, onClick = onClick),
+            .selectable(selected = isActive, role = Role.Button, onClick = onClick)
+            .padding(start = 12.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(

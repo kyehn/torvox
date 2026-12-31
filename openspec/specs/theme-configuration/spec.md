@@ -162,13 +162,12 @@ MUST NOT 静默替换为默认主题。
 
 主题预览列表中当前选中的主题 MUST 在整项（包括预览框与主题名）背后附加
 `primaryContainer` 强调色背景，主题名使用 `onPrimaryContainer` 并加粗；
-预览框 MUST 不显示边框，也不得显示单选按钮或额外选中标记。未选中主题 MUST 无强调背景、
-预览框无边框、无单选按钮，名称使用 `onSurfaceVariant`。每项 MUST 带 `Role.RadioButton`
-选中语义。
+不得显示单选按钮或额外选中标记。未选中主题 MUST 无强调背景，
+名称使用 `onSurfaceVariant`。每项 MUST 带 `Role.RadioButton` 选中语义。
 选中与未选中的整项尺寸与预览框尺寸 MUST 保持一致，主题名称 MUST 位于预览框下方并在同一起始高度对齐，
-长名称 MUST 允许多行完整显示；预览框 MUST 为缩小的终端窗口（正常项宽 88dp、框高 54dp；窄屏项宽 80dp、框高 48dp），
-框内以主题背景呈现前景示例、ANSI 色段与光标块，可直接判断对比度。窄屏下预览项宽 MUST 收缩但仍保留
-可读的预览与名称区域。
+长名称 MUST 允许多行完整显示；预览框 MUST 为缩小的终端窗口（项宽 116dp、框高 40dp，1dp `outlineVariant` 描边），
+框内以主题背景呈现前景示例、ANSI 色段与光标块，可直接判断对比度。名称区高度按最长主题名实测铺满，
+MUST NOT 因横向滚动导致列表高度变化。
 选中判定 MUST 严格按主题名相等，MUST NOT 对未知主题名回退高亮默认主题。
 
 #### Scenario: 选中项带强调背景且无单选按钮

@@ -259,9 +259,9 @@ MUST 来自同一时刻，MUST NOT 由两次独立读取拼成。
 ### Requirement: 抽屉列表与按钮使用平面样式
 
 会话列表行间 MUST 无卡片、无分隔线：未选中条目不显示容器背景，仅当前活动会话 MUST 使用
-`surfaceContainerHighest` 平面小圆角（`MaterialTheme.shapes.small`）容器底色、`onSurface`
-粗体文字与 `onSurfaceVariant` 指示点，不得使用 `primary` 竖线或其他强调色选中标记。
-「新建会话」分体按钮 MUST 不使用容器背景包裹、无阴影，文字与图标使用中性色 `onSurface`，
+`primaryContainer` 圆角（`MaterialTheme.shapes.medium`）容器底色、`onPrimaryContainer`
+粗体文字与 `primary` 指示点；条目容器与内容之间保留内边距，指示点不得紧靠容器边缘。
+「新建会话」分体按钮 MUST 不使用容器背景包裹、无阴影，文字与图标使用中性色，
 不得使用 `primary` 强调。动作按钮 MUST 直接排列在抽屉表面，图标与文字使用中性色，点击后
 MUST 先关闭抽屉再执行动作。
 

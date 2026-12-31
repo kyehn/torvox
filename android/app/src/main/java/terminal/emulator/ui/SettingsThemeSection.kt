@@ -182,7 +182,7 @@ private fun ThemeSelector(
     }
 }
 
-internal val THEME_ITEM_WIDTH = 104.dp
+internal val THEME_ITEM_WIDTH = 116.dp
 internal val THEME_PREVIEW_HEIGHT = 40.dp
 private val THEME_ITEM_PADDING = 6.dp
 
