@@ -619,7 +619,8 @@ impl Renderer {
         // （实测软件 Vulkan 上 500ms 窗口内可出数百条），规范要求两次输出间隔
         // 不小于 500ms。本类诊断独占一个闸门，不与单元构建诊断共用计数器。
         let total = present_done.duration_since(frame_start);
-        if total >= std::time::Duration::from_millis(crate::slow_log::SLOW_FRAME_SAMPLE_THRESHOLD_MS)
+        if total
+            >= std::time::Duration::from_millis(crate::slow_log::SLOW_FRAME_SAMPLE_THRESHOLD_MS)
             && let Some(slow_frames) = SLOW_RENDER_PHASE_THROTTLE.record()
         {
             let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
@@ -749,7 +750,8 @@ impl Renderer {
         let gpu_done = std::time::Instant::now();
         self.cell_cache = Some(cache);
         let total = gpu_done.duration_since(build_start);
-        if total >= std::time::Duration::from_millis(crate::slow_log::SLOW_FRAME_SAMPLE_THRESHOLD_MS)
+        if total
+            >= std::time::Duration::from_millis(crate::slow_log::SLOW_FRAME_SAMPLE_THRESHOLD_MS)
             && let Some(slow_frames) = SLOW_CELL_BUILD_THROTTLE.record()
         {
             let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.0;
