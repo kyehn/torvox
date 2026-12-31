@@ -47,10 +47,10 @@ import terminal.emulator.installer.BootstrapPreset
 import terminal.emulator.installer.NixOnDroidBootstrap
 import terminal.emulator.installer.TermuxBootstrap
 import terminal.emulator.installer.bootstrapPresetFor
-import terminal.emulator.runtime.sha256Hex
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
+import terminal.emulator.runtime.sha256Hex
 import terminal.emulator.settings.BackKeyBehaviour
 import terminal.emulator.settings.SessionShortcut
 import terminal.emulator.settings.TermuxProperties
@@ -58,8 +58,6 @@ import terminal.emulator.settings.VolumeKeysBehaviour
 import terminal.emulator.ui.SettingsRenderPauseEffect
 import terminal.emulator.ui.SettingsScreen
 import terminal.emulator.ui.TerminalScreen
-import terminal.emulator.ui.theme.AppShapes
-import terminal.emulator.ui.theme.AppTypography
 import terminal.emulator.ui.theme.resolveMaterialColorScheme
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.urlOrigin
@@ -619,7 +617,7 @@ private fun TerminalNavHost(openSettingsRequests: Int = 0, viewModel: TerminalVi
     val colorScheme = resolveMaterialColorScheme(appThemeMode, isDarkTheme)
 
     Box(Modifier.semantics { testTagsAsResourceId = true }) {
-        MaterialTheme(colorScheme = colorScheme, shapes = AppShapes, typography = AppTypography) {
+        MaterialTheme(colorScheme = colorScheme) {
             TerminalScreen(
                 onSettings = { showSettings = true },
                 isOverlayVisible = showSettings,

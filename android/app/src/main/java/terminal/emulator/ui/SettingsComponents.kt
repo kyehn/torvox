@@ -110,6 +110,7 @@ internal fun SettingsSectionHeader(title: String, modifier: Modifier = Modifier,
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
                     color =
                     if (subheading) {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -368,7 +369,7 @@ internal fun SettingsSingleChoiceDialog(
         containerColor = MaterialTheme.colorScheme.surface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        title = { Text(title, style = MaterialTheme.typography.titleLarge) },
+        title = { Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold) },
         text = {
             LazyColumn(
                 modifier = Modifier.testTag(testTag).heightIn(max = 360.dp),
