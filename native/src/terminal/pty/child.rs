@@ -141,7 +141,12 @@ pub(super) fn is_pie(path: &str) -> bool {
     if header[0] != 0x7f || header[1] != b'E' || header[2] != b'L' || header[3] != b'F' {
         return false;
     }
-    let e_type = u16::from_le_bytes([header[16], header[17]]);
+    // EI_DATA（header[5]）：1 小端、2 大端；不看它会把大端 ET_DYN 读成 768。
+    let e_type = match header[5] {
+        1 => u16::from_le_bytes([header[16], header[17]]),
+        2 => u16::from_be_bytes([header[16], header[17]]),
+        _ => return false,
+    };
     e_type == ET_DYN
 }
 
