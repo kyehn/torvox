@@ -47,6 +47,7 @@ import terminal.emulator.installer.BootstrapPreset
 import terminal.emulator.installer.NixOnDroidBootstrap
 import terminal.emulator.installer.TermuxBootstrap
 import terminal.emulator.installer.bootstrapPresetFor
+import terminal.emulator.runtime.sha256Hex
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
@@ -62,7 +63,6 @@ import terminal.emulator.ui.theme.AppTypography
 import terminal.emulator.ui.theme.resolveMaterialColorScheme
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.urlOrigin
-import java.security.MessageDigest
 import javax.inject.Inject
 
 /** 冷启动后，设置覆盖层的暂停逻辑等待 bridge 出现的时间预算（毫秒）。 */
@@ -75,10 +75,6 @@ private const val BRIDGE_READY_POLL_INTERVAL_MS = 50L
 private const val SPLASH_MAX_WAIT_MS = 5_000L
 
 /** SHA-256 摘要（十六进制小写），用于核对 shell 启动令牌。 */
-private fun sha256Hex(value: String): String = MessageDigest.getInstance("SHA-256")
-    .digest(value.toByteArray(Charsets.UTF_8))
-    .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xFF) }
-
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     companion object {

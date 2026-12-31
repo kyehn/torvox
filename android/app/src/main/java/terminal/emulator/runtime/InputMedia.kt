@@ -8,7 +8,6 @@ import android.webkit.MimeTypeMap
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -57,7 +56,7 @@ internal object InputMedia {
 
         "content" -> {
             val extension = extensionFor(mimeTypeOf(context, uri), "bin")
-            val name = "dropped-${digest(uri.toString()).take(16)}.$extension"
+            val name = "dropped-${sha256Hex(uri.toString()).take(16)}.$extension"
             cacheContent(context, uri, DROPPED_DIR, name).absolutePath
         }
 
@@ -113,7 +112,4 @@ internal object InputMedia {
         return if (extension != null && extension.matches(Regex("[a-z0-9]{1,8}"))) extension else fallback
     }
 
-    private fun digest(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 }
