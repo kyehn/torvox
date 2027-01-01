@@ -114,7 +114,7 @@ pub(super) fn build_env(env: &ShellEnv) -> Vec<(String, String)> {
 ///
 /// 子进程环境按白名单重建（DESIGN「只允许设置下面出现的环境变量」）：覆盖
 /// HOME/PATH/PREFIX 等内建值会让终端与子进程对环境的认知分裂；`LD_*` 能劫持
-/// linker，`KITTY_*` 会伪造协议身份（窗口 id、监听地址）。必须在 fork 之前拒绝。
+/// linker；`KITTY_*` 会伪造协议身份（窗口 id、监听地址）。必须在 fork 之前拒绝。
 /// 附加环境变量保留键：无论当前宿主/前缀是否实际产出这些内建变量，都必须拒绝。
 ///
 /// 固定清单而非只对比当前 `build_env`：failsafe（无 prefix）时不产出的

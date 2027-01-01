@@ -87,14 +87,14 @@ MUST NOT 提供启动目录设置框；`workingDirectory` MUST 默认为家目�
 - **WHEN** Shell 设置为非空文本
 - **THEN** 原样作为启动入口（含参数），不做检查与特殊处理
 
-### Requirement: Shebang 脚本按内核语义解析解释器参数
+### Requirement: 启动入口由内核按 ELF/Shebang 语义直接解析执行
 
-启动入口指向脚本时 MUST 读取首行 `#!`：解释器是首个空白分隔的路径，解释器之后的整行（去掉首尾空格/制表符）MUST 作为**单个**参数传给解释器，MUST NOT 按空白切成多段。解释器位于 prefix 下且为 PIE 时 MUST 经系统 linker 启动。
+启动入口 MUST 以内核语义直接 exec：ELF 加载与 Shebang 解释器由内核解析，应用 MUST NOT 读取、扫描或解析启动入口文件。无 Shebang 的脚本 MUST 在配置中经解释器显式指定（如 `/system/bin/sh path/to/script`）。启动失败时记录确切 errno（经回报管道），MUST NOT 回退到其他入口。
 
-#### Scenario: 多词 shebang 参数保持单参数
+#### Scenario: 启动失败输出错误且不回退
 
-- **WHEN** 启动入口脚本首行为 `#!/usr/bin/env -S python3 -u`
-- **THEN** `env` 收到单个参数 `-S python3 -u`
+- **WHEN** 启动入口 exec 失败（如路径不存在）
+- **THEN** 会话保留并输出确切 errno，MUST NOT 改用其他 shell
 
 ### Requirement: 非正常退出保留现场
 

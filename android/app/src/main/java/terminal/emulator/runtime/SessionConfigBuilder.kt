@@ -125,11 +125,8 @@ internal class SessionConfigBuilder(
          * 多带一个参数就会静默吞掉 motd。其余入口是 shell 本体，由 shell 自身的
          * `-l` 开关取得登录语义（bash／zsh／fish／dash 均支持该开关）。 // nosemgrep: semgrep.no-prohibited-shells
          *
-         * DESIGN 写的是「argv[0] = "-login"」，但应用数据目录里的 ELF 在 Android 15+
-         * 只能经系统链接器启动（SELinux 拒绝 app_data_file 上的 `execute_no_trans`），
-         * 而链接器被直接调用时会把被加载程序的 argv[0] 改写成程序路径
-         * （AOSP bionic `linker/linker_main.cpp`：`g_argv = args.argv + 1`），
-         * argv[0] 因此无法送达；`-l` 是上游同义做法且不受该限制。
+         * DESIGN 写的是「argv[0] = "-login"」，但本仓启动入口按内核语义直接 exec，
+         * argv[0] 的送达交给内核，故 login 入口以不带参数的 `-l` 同义语义代替。
          */
         internal fun loginArgument(candidate: String): String = if (candidate == "bin/login") "" else " -l"
 

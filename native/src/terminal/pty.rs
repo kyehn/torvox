@@ -17,10 +17,7 @@ use crate::terminal::shell_env::ShellEnv;
 mod child;
 mod env;
 
-use child::{
-    child_exit_with_reason, close_stray_fds, configure_raw_mode_child, is_pie,
-    read_shebang_interpreter,
-};
+use child::{child_exit_with_reason, close_stray_fds, configure_raw_mode_child};
 use env::build_env;
 
 /// 对外声明的 Termux 版本：子进程据此判断自身是 Termux 环境。
@@ -81,34 +78,9 @@ fn cstring_without_null(bytes: &[u8], what: &str) -> Result<std::ffi::CString, P
 ///
 /// shell 路径与解释器路径共用这一判据：分开写时前缀分隔符容易漏掉 `/`，
 /// 那会让 `<prefix>_evil/bin/sh` 被当成 prefix 下的可执行文件。
-fn under_prefix(path: &str, prefix: &str) -> bool {
-    !prefix.is_empty()
-        && path
-            .strip_prefix(prefix)
-            .is_some_and(|rest| rest.starts_with('/'))
-}
-
-/// 子进程用的 linker 路径：64 位架构用 linker64，32 位用 linker。
-///
-/// shell 与脚本解释器两条路径都要过 linker（Android 15+ 的 SELinux 拒绝 app-data
-/// 里的 ELF 直接 exec）。路径写两处时，新增架构支持会漏改一处。
-fn linker_path() -> &'static str {
-    if cfg!(any(target_arch = "aarch64", target_arch = "x86_64")) {
-        "/system/bin/linker64"
-    } else {
-        "/system/bin/linker"
-    }
-}
-
-/// linker 路径的 CString 形式：含 NUL 即报错（静态字面量实际不会）。
-fn linker_cstring() -> Result<std::ffi::CString, PtyError> {
-    std::ffi::CString::new(linker_path()).map_err(|_| PtyError::Fork(nix::errno::Errno::EINVAL))
-}
-
 /// 把 shell 参数与结尾的 NULL 追加到 argv。
 ///
-/// 三条 exec 路径（linker + shell、解释器 + shell、直接 shell）都以「shell 参数 +
-/// NULL 结尾」收尾。argv 必须以 NULL 结尾，漏掉一处就是 execve 读到越界内存。
+/// argv 必须以 NULL 结尾，漏掉一处就是 execve 读到越界内存。
 fn push_shell_arguments(
     arguments: &mut Vec<*const libc::c_char>,
     shell_argument_cstrs: &[std::ffi::CString],
@@ -431,82 +403,13 @@ impl PtyPair {
             cstring_without_null(chdir_target.as_bytes(), "working directory")?;
 
         // fork 之前预分配参数与环境数组；fork 之后子进程不得调用任何分配函数。
-        // Android 15+ 的 SELinux 对 untrusted_app 拒绝 app_data_file 上的
-        // `execute_no_trans`，故直接 execve $PREFIX 下的二进制会 EACCES。解法是 exec
-        // 系统 linker 并把 ELF 路径作为其参数（`/system/bin/linker64 $PREFIX/bin/bash`）
-        // ——linker 运行于 system_linker_exec 域，能正常加载 app-data 中的 ELF。
-        // 子进程不设置 `LD_PRELOAD`，仅走 linker 间接。
-        let prefix = env.prefix.as_deref().unwrap_or("");
-        // 含 NUL 的 shell 路径已由 `cstring_without_null` 在 fork 前拒绝，此处不可能再遇。
-        let shell_under_prefix = under_prefix(&shell_executable, prefix);
-        let use_linker = shell_under_prefix && is_pie(&shell_executable);
-        if use_linker {
-            log::info!("SPAWN_LINKER: shell={shell} prefix={prefix}");
-        } else if shell_under_prefix {
-            log::info!("SPAWN_DIRECT_ET_EXEC: shell={shell} (non-PIE, skip linker)");
-        } else {
-            log::info!("SPAWN_DIRECT: shell={shell} prefix={prefix:?}");
-        }
-        let linker_cstr = if use_linker {
-            Some(linker_cstring()?)
-        } else {
-            None
-        };
-        let script_dispatch: Option<(std::ffi::CString, Option<std::ffi::CString>)> =
-            if linker_cstr.is_none() {
-                read_shebang_interpreter(&shell_executable)
-            } else {
-                None
-            };
-        if let Some((interpreter, _)) = &script_dispatch {
-            log::info!(
-                "SPAWN_SCRIPT: shell={shell} interpreter={}",
-                interpreter.to_string_lossy()
-            );
-        }
+        // 启动入口由内核按 ELF/Shebang 语义直接解析执行，本仓不读取、扫描或解析
+        // 启动入口文件（见 docs/specification/DESIGN.md Shell 节）。
+        log::info!("SPAWN: shell={shell}");
         let shell_ptr = shell_cstr.as_ptr();
-        let script_linker_cstr: Option<std::ffi::CString> = match &script_dispatch {
-            Some((interpreter, _)) => {
-                let interpreter_text = interpreter.to_string_lossy();
-                let interpreter_under_prefix = under_prefix(&interpreter_text, prefix);
-                if interpreter_under_prefix && is_pie(&interpreter_text) {
-                    log::info!("SPAWN_SCRIPT_LINKER: shell={shell} interpreter={interpreter_text}");
-                    Some(linker_cstring()?)
-                } else {
-                    None
-                }
-            }
-            None => None,
-        };
-        let exec_path_ptr = if let Some(linker_cstr) = linker_cstr.as_ref() {
-            linker_cstr.as_ptr()
-        } else if let Some((interpreter, _)) = script_dispatch.as_ref() {
-            script_linker_cstr
-                .as_ref()
-                .map_or(interpreter.as_ptr(), |candidate| candidate.as_ptr())
-        } else {
-            shell_ptr
-        };
+        let exec_path_ptr = shell_ptr;
         let working_directory_ptr = working_directory_cstr.as_ptr();
-        let args_ptrs: Vec<*const libc::c_char> = if let Some(linker_cstr) = &linker_cstr {
-            let mut arguments = Vec::with_capacity(4 + shell_argument_cstrs.len());
-            arguments.push(linker_cstr.as_ptr());
-            arguments.push(shell_ptr);
-            push_shell_arguments(&mut arguments, &shell_argument_cstrs);
-            arguments
-        } else if let Some((interpreter, interpreter_argument)) = &script_dispatch {
-            let mut arguments = Vec::with_capacity(6 + shell_argument_cstrs.len());
-            if let Some(script_linker) = &script_linker_cstr {
-                arguments.push(script_linker.as_ptr());
-            }
-            arguments.push(interpreter.as_ptr());
-            if let Some(argument) = interpreter_argument {
-                arguments.push(argument.as_ptr());
-            }
-            arguments.push(shell_ptr);
-            push_shell_arguments(&mut arguments, &shell_argument_cstrs);
-            arguments
-        } else {
+        let args_ptrs: Vec<*const libc::c_char> = {
             let mut arguments = Vec::with_capacity(3 + shell_argument_cstrs.len());
             arguments.push(shell_ptr);
             push_shell_arguments(&mut arguments, &shell_argument_cstrs);
@@ -642,7 +545,7 @@ impl PtyPair {
                 // `nix::unistd::execve` 内部经 `collect()` 分配，在多线程进程 fork 后
                 // 不安全——故直接调用 libc。
                 // SAFETY: 使用预分配数组的 `execve`（见上）。
-                // `use_linker` 时 `exec_path_ptr` 是 linker，否则是 shell。
+                // `exec_path_ptr` 恒为 shell 本身。
                 unsafe {
                     libc::execve(exec_path_ptr, args_ptrs.as_ptr(), env_ptrs.as_ptr());
                 }

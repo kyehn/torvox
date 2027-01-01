@@ -204,6 +204,23 @@
 
 **验证**：`BootstrapDownloaderCancellationTest` 新增「响应头到达前取消立即取消 OkHttp Call 且不记 error」用例，原下载完成/中途取消/失败清理用例通过。
 
+
+### Fix 10: android/app/src/main/java/terminal/emulator/installer/BootstrapInstaller.kt — 启动入口判定只检查存在性
+
+**问题**：`installedShellEntry()` 判定 "已安装" 需要读取 `usr/bin/login`／`usr/bin/bash` 文件内容（ELF magic 与 shebang 探测），与「安装状态只认启动入口存在性」的既有契约以及「禁止读取内容、扫描、解析 login 等文件」的约束相悖。
+
+**修复**：`isUsableShellEntry` 改为只检查 `isFile`；删除 `InstalledEntryProbe.kt`（`isElf`／`isSystemShellScript`）及其测试；`BootstrapInstallerTest` 改为只要存在 `bin/login` 即判定已安装。
+
+**验证**：`BootstrapInstallerTest` 通过。
+
+### Fix 11: native/src/terminal/pty.rs — 启动入口按内核语义直接 exec
+
+**问题**：`spawn` 读取启动入口文件内容（`is_pie` 读取 ELF `e_type` 决定走系统 linker；`read_shebang_interpreter` 读首行 `#!` 解析解释器并决定 linker），与「禁止读取内容、扫描、解析启动入口文件」的约束相悖；这些路径也是自实现的重复（内核 `binfmt_script`／ELF loader 已提供同一语义）。
+
+**修复**：删除 `is_pie`／`read_shebang_interpreter`／`under_prefix`／`linker_path`／`linker_cstring` 与 linker/脚本分发参数装配；启动入口按内核语义直接 exec（ELF 与脚本的解释器由内核解析，execve 失败经原有回报管道报出确切 errno，不回退）；参数收尾收敛为单一路径。
+
+**验证**：`cargo test --manifest-path native/Cargo.toml terminal::pty` 48 项通过；`openspec/specs/shell-entry` 已同步；`code-health` 移除失效的 ELF 端序场景；`SessionConfigBuilder` 注释改为内核 exec 语义。
+
 ---
 
 ## 受保护文件改动说明

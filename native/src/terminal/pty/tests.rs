@@ -3,8 +3,7 @@ use super::*;
 
 /// argv 必须以 NULL 结尾：追加 shell 参数的那一步若漏掉结尾，execve 会读到越界内存。
 ///
-/// 判别力：三条 exec 路径（linker + shell、解释器 + shell、直接 shell）共用这一段
-/// 收尾逻辑，收尾若丢一个指针，症状是子进程拿到乱码参数或直接崩在 execve。
+/// 判别力：收尾若丢一个指针，症状是子进程拿到乱码参数或直接崩在 execve。
 #[test]
 fn shell_arguments_are_appended_with_a_null_terminator() {
     let shell_arguments = vec![
@@ -38,59 +37,6 @@ fn text_with_nul_is_rejected_before_fork() {
     assert!(
         matches!(error, PtyError::Fork(Errno::EINVAL)),
         "expected Fork(EINVAL), got {error:?}"
-    );
-}
-
-/// linker 路径随架构而变：64 位架构用 linker64。
-///
-/// 判别力：写死单一路径会让 32 位设备 exec 失败（linker64 不存在），
-/// 而「两条路径各写一份」时新增架构支持会漏改一处。
-#[test]
-fn linker_path_follows_the_architecture() {
-    let linker = linker_path();
-    assert!(
-        linker.starts_with("/system/bin/linker"),
-        "linker 路径须在 /system/bin 下：{linker}"
-    );
-    let expected = if cfg!(any(target_arch = "aarch64", target_arch = "x86_64")) {
-        "/system/bin/linker64"
-    } else {
-        "/system/bin/linker"
-    };
-    assert_eq!(linker, expected);
-}
-
-/// prefix 判据必须以 `prefix/` 为界：只看前缀开头会让 `<prefix>_evil/bin/sh`
-/// 被当成 prefix 下的可执行文件，空 prefix 也不能把任意路径算成 prefix 下。
-///
-/// 判别力：shell 路径与解释器路径共用这一判据，判据放宽一次就等于放行
-/// prefix 目录树之外的可执行文件。
-#[test]
-fn under_prefix_requires_the_directory_separator() {
-    assert!(
-        under_prefix(
-            "/data/data/com.termux/files/usr/bin/bash",
-            "/data/data/com.termux/files/usr"
-        ),
-        "prefix 下的路径必须判为真"
-    );
-    assert!(
-        !under_prefix(
-            "/data/data/com.termux/files/usr_evil/bin/bash",
-            "/data/data/com.termux/files/usr"
-        ),
-        "同前缀的兄弟目录不得判为 prefix 下"
-    );
-    assert!(
-        !under_prefix("/usr/bin/bash", ""),
-        "空 prefix 不得把任意路径判为 prefix 下"
-    );
-    assert!(
-        !under_prefix(
-            "/data/data/com.termux/files/usr",
-            "/data/data/com.termux/files/usr"
-        ),
-        "prefix 本身不是 prefix 下的路径"
     );
 }
 
@@ -375,82 +321,6 @@ fn spawn_shell_and_write(env: &ShellEnv, command: &[u8]) -> PtyPair {
         .1
         .expect("write failed");
     pty
-}
-
-/// 写入一份临时文件并解析其 shebang；文件名与内容由调用点决定。
-fn read_shebang_script(
-    name: &str,
-    content: impl AsRef<[u8]>,
-) -> Option<(std::ffi::CString, Option<std::ffi::CString>)> {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join(name);
-    std::fs::write(&path, content).unwrap();
-    read_shebang_interpreter(path.to_str().unwrap())
-}
-
-#[test]
-fn shebang_plain_interpreter_parses() {
-    let (interpreter, argument) =
-        read_shebang_script("terminal-shebang-plain.sh", "#!/system/bin/sh\nset -eu\n").unwrap();
-    assert_eq!(interpreter.to_str().unwrap(), "/system/bin/sh");
-    assert!(argument.is_none());
-}
-
-#[test]
-fn shebang_single_argument_parses() {
-    let (interpreter, argument) =
-        read_shebang_script("terminal-shebang-arg.sh", "#!/system/bin/sh -eu\n").unwrap();
-    assert_eq!(interpreter.to_str().unwrap(), "/system/bin/sh");
-    assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
-}
-
-#[test]
-fn shebang_multi_token_argument_stays_single_argument() {
-    // 内核把解释器之后的整行作为单个参数：`env -S` 依赖这一点拆出 `python3 -u`。
-    let (interpreter, argument) =
-        read_shebang_script("terminal-shebang-env.sh", "#!/usr/bin/env -S python3 -u\n").unwrap();
-    assert_eq!(interpreter.to_str().unwrap(), "/usr/bin/env");
-    assert_eq!(argument.unwrap().to_str().unwrap(), "-S python3 -u");
-}
-
-#[test]
-fn shebang_nul_terminates_line() {
-    // 内核按 C 字符串复制参数，NUL 之后的内容被忽略。
-    let (interpreter, argument) =
-        read_shebang_script("terminal-shebang-nul.sh", b"#!/bin/sh -eu\0ignored\n").unwrap();
-    assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
-    assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
-}
-
-#[test]
-fn shebang_trims_surrounding_blanks() {
-    let (interpreter, argument) =
-        read_shebang_script("terminal-shebang-blanks.sh", "#!  /bin/sh   -eu  \n").unwrap();
-    assert_eq!(interpreter.to_str().unwrap(), "/bin/sh");
-    assert_eq!(argument.unwrap().to_str().unwrap(), "-eu");
-}
-
-#[test]
-fn shebang_truncated_interpreter_returns_none() {
-    assert!(
-        read_shebang_script(
-            "terminal-shebang-truncated.sh",
-            format!("#!{}", "a".repeat(300))
-        )
-        .is_none()
-    );
-}
-
-#[test]
-fn shebang_missing_returns_none() {
-    assert!(
-        read_shebang_script("terminal-shebang-plain-bin", [0x7fu8, b'E', b'L', b'F', 2],).is_none()
-    );
-}
-
-#[test]
-fn shebang_bare_marker_returns_none() {
-    assert!(read_shebang_script("terminal-shebang-bare.sh", "#!").is_none());
 }
 
 #[test]
