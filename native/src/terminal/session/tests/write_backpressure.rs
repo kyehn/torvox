@@ -476,6 +476,47 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
     }
 }
 
+/// 回归护栏：持续输出洪水必须逐块完整、按序转发，不丢不重。
+///
+/// 「cat 大文件」的单元化投影：读取线程连续投递大量输出块，渲染帧分批收割。
+/// 命令通道容量大于注入总块数，故不触发背压分支（那条由
+/// `full_command_channel_backpressures_output_instead_of_dropping` 单独覆盖），
+/// 本测试专钉「多帧续传」的完整性：每帧至多收割 `MAX_CHUNKS_PER_FRAME` 块，
+/// 剩余块在后续帧按 FIFO 补齐，所有权移交路径（`resend_pty_write` 直接收 `Vec`）
+/// 不得造成重复成形或丢块。
+#[test]
+fn sustained_output_flood_forwards_every_chunk_in_order() {
+    let (mut session, _handle) = crate::terminal::mock_pty::mock_session();
+    const CHUNK_COUNT: usize = 50;
+    let (command_tx, command_rx) = flume::bounded(CHUNK_COUNT);
+    session.terminal.cmd_tx = command_tx;
+    let payloads: Vec<Vec<u8>> = (0..CHUNK_COUNT)
+        .map(|index| format!("chunk-{index}\n").into_bytes())
+        .collect();
+    for payload in &payloads {
+        session.inject_output_for_test(payload);
+    }
+
+    // 模拟渲染帧：每帧收割至多 10 块，循环直至全部转发。
+    let mut forwarded: Vec<Vec<u8>> = Vec::new();
+    for _ in 0..CHUNK_COUNT {
+        session.process_output();
+        while let Ok(command) = command_rx.try_recv() {
+            match command {
+                crate::terminal::ghostty_terminal::Command::Write(bytes) => forwarded.push(bytes),
+                _ => panic!("命令通道内应只有 Write"),
+            }
+        }
+        if forwarded.len() == CHUNK_COUNT {
+            break;
+        }
+    }
+    assert_eq!(
+        forwarded, payloads,
+        "持续洪水必须逐块完整、按序转发，不得丢失或重复"
+    );
+}
+
 /// PTY 投递忙标记：卡在背压里时非零，投递完成即清零。
 ///
 /// 背压（通道满 → `send` 阻塞）是「输出已读出却交不出去」的唯一可观测信号：

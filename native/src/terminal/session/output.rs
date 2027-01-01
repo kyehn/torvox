@@ -127,7 +127,10 @@ impl Session {
             if !data.is_empty() {
                 self.new_output.store(true, Ordering::Release);
             }
-            if let Err(pending) = self.terminal.try_pty_write(&data) {
+            // 直接把 `data` 的所有权移交给命令通道：`try_pty_write(&data)` 会在内部
+            // 再 `to_vec()` 一次，等于每块多付一次 8KiB 拷贝与分配。`resend_pty_write`
+            // 正是 `try_pty_write` 的实现，收 `Vec<u8>` 原值，通道满时原样交还。
+            if let Err(pending) = self.terminal.resend_pty_write(data) {
                 // 通道满不是「可以丢一块」的异常：VT 线程只是暂时忙于长命令。
                 // 把块留到下一帧并停止取新数据，压力经有界 output 通道传回 PTY，
                 // 子进程随之被内核阻塞。丢字节会让屏幕与真实输出永久分叉。
