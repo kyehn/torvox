@@ -389,14 +389,9 @@ impl FontPipeline {
         // 全库扫描整条跳过（`find_glyph_anywhere`），于是刚装入的字体提供的
         // 字形永远出不来——用户装完字体看到的仍是豆腐块。负缓存与
         // `cjk_glyph_cache` 同批失效的其余三条路径（换字体 / 换 locale / 换字号）
-        // 都经 `clear_identity_caches`，装入字体文件这条不经，故在此单独清。
-        self.caches.unresolvable_glyphs.clear();
-        // 样式面判定同样取自库内容：装入的文件可能给当前族补上真粗/斜面，而
-        // 「此族无匹配面」的结论按 (face, bold, italic) 缓存且不会自然淘汰。
-        self.caches.style_face_cache.clear();
-        // 查表备忘记的是「这个码位由哪个面解析」：库里多了新面后同一个码位可能
-        // 落到新面上，备忘里的字形不得再用。
-        self.caches.glyph_memo.clear(self.atlas_generation);
+        // 都经 `clear_identity_caches`，装入字体文件同样走它并推进回退代际。
+        self.clear_identity_caches();
+        self.fallback_generation = self.fallback_generation.wrapping_add(1);
         Some(family)
     }
 

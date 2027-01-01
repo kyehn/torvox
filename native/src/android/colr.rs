@@ -1,11 +1,16 @@
 //! COLR v1 的平台补充光栅：Swash 不支持该格式时，向 Android Skia 请求单字形 RGBA。
 #![cfg(target_os = "android")]
 
-use jni::objects::{JByteArray, JValue};
+use jni::objects::{Global, JByteArray, JClass, JStaticMethodID, Reference};
+use jni::signature::ReturnType;
 use jni::{JavaVM, jni_sig, jni_str};
 use std::sync::OnceLock;
 
 static JAVA_VM: OnceLock<JavaVM> = OnceLock::new();
+
+/// 类全局引用 + 方法 ID 缓存：每字形按名查找（FindClass+GetStaticMethodID）
+/// 在图集重建时千级放大。Global 保活类，防类卸载使 method ID 失效。
+static COLR_METHOD: OnceLock<Option<(Global<JClass<'static>>, JStaticMethodID)>> = OnceLock::new();
 
 /// 缓存 `JNI_OnLoad` 收到的 VM；后续补充光栅可在渲染线程附着。
 pub(crate) fn initialize_java_vm(vm: *mut std::ffi::c_void) {
@@ -26,18 +31,43 @@ pub(crate) fn rasterize_colr_glyph(
         JAVA_VM.get()?.attach_current_thread(|env| {
             let outcome = (|| -> jni::errors::Result<Option<swash::scale::image::Image>> {
                 let path = env.new_string(font_path)?;
+                let cached = COLR_METHOD.get_or_init(|| {
+                    let class = env
+                        .find_class(jni_str!("terminal/emulator/bridge/NativeBridge"))
+                        .ok()?;
+                    let method_id = env
+                        .get_static_method_id(
+                            &class,
+                            jni_str!("rasterizeColrGlyph"),
+                            jni_sig!("(Ljava/lang/String;IIF)[B"),
+                        )
+                        .ok()?;
+                    let global = env.new_global_ref(class).ok()?;
+                    Some((global, method_id))
+                });
+                let Some((class, method_id)) = cached else {
+                    log::error!("COLR v1: NativeBridge.rasterizeColrGlyph lookup failed");
+                    return Ok(None);
+                };
                 let arguments = [
-                    JValue::Object(&path),
-                    JValue::Int(face_index as jni::sys::jint),
-                    JValue::Int(code_point as jni::sys::jint),
-                    JValue::Float(raster_size),
+                    jni::sys::jvalue { l: path.as_raw() },
+                    jni::sys::jvalue {
+                        i: face_index as jni::sys::jint,
+                    },
+                    jni::sys::jvalue {
+                        i: code_point as jni::sys::jint,
+                    },
+                    jni::sys::jvalue { f: raster_size },
                 ];
-                let result = env.call_static_method(
-                    jni_str!("terminal/emulator/bridge/NativeBridge"),
-                    jni_str!("rasterizeColrGlyph"),
-                    jni_sig!("(Ljava/lang/String;IIF)[B"),
-                    &arguments,
-                )?;
+                // SAFETY: 类与方法 ID 首次查找时已按同一签名验证，参数类型与签名一致。
+                let result = unsafe {
+                    env.call_static_method_unchecked(
+                        class,
+                        *method_id,
+                        ReturnType::Array,
+                        &arguments,
+                    )?
+                };
                 let object = result.l()?;
                 // Java 侧返回 null 是预期回退（字体不可加载/字形为空），静默跳过。
                 if object.is_null() {

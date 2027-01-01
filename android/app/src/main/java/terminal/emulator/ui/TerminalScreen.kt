@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.WindowInsets.Type
 import android.view.inputmethod.InputMethodManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -390,7 +389,7 @@ fun TerminalScreen(
         }
     }
 
-    BackHandler(enabled = drawerState.isOpen) {
+    PredictiveBackAction(enabled = drawerState.isOpen) {
         scope.launch { drawerState.close() }
     }
 
@@ -420,9 +419,16 @@ fun TerminalScreen(
             // 进度在这里收集而非顶层：它可每帧更新，放进 TerminalState 会让整屏重组；
             // 抽屉内容的重组范围只覆盖会话列表。
             val sessionProgress by viewModel.runtime.sessionProgress.collectAsStateWithLifecycle()
+            val sessionProgramStatuses by viewModel.runtime.sessionProgramStatuses.collectAsStateWithLifecycle()
             DrawerSheet(statusBarTop = statusBarTop) {
                 SessionDrawer(
-                    sessions = state.sessions.map { it.copy(progress = sessionProgress[it.sessionId]) },
+                    sessions =
+                    state.sessions.map {
+                        it.copy(
+                            progress = sessionProgress[it.sessionId],
+                            programStatus = sessionProgramStatuses[it.sessionId],
+                        )
+                    },
                     activeSessionId = state.activeSessionId,
                     onSwitchSession = { viewModel.switchSession(it) },
                     onCloseSession = { viewModel.closeSession(it) },
@@ -479,10 +485,10 @@ fun TerminalScreen(
             // Activity，在选区激活时退出应用（模拟器已验证）。
             // 故在选区激活时拦截返回键并先结束它——ghostty-android 的
             // onDestroyActionMode 会清除选区；Termux 的首次返回关闭工具栏。
-            // 抽屉自身的 BackHandler 优先（它注册得更早，而 LIFO 使我们的先跑，
+            // 抽屉自身的预测性返回处理优先（它注册得更早，而 LIFO 使我们的先跑，
             // 故把我们的门控在「抽屉已关闭」上：
             // 抽屉打开时的返回键关闭抽屉，绝不能清除选区）。
-            BackHandler(enabled = selectionActive && !drawerState.isOpen) {
+            PredictiveBackAction(enabled = selectionActive && !drawerState.isOpen) {
                 viewModel.clearSelection()
                 surfaceRef.value?.hideSelectionMenu("backHandler")
             }
@@ -735,9 +741,9 @@ fun TerminalScreen(
                 )
             }
 
-            // 搜索栏是独立顶层输入态：优先于选区吞掉返回键（注册在选区 BackHandler 之后），
+            // 搜索栏是独立顶层输入态：优先于选区吞掉返回键（注册在选区返回处理之后），
             // 抽屉打开时仍让抽屉先关。系统软键盘可见时返回键先由 IME 消费，收起后落到这里。
-            BackHandler(enabled = showTextSearch && !drawerState.isOpen) {
+            PredictiveBackAction(enabled = showTextSearch && !drawerState.isOpen) {
                 closeTextSearch()
             }
 

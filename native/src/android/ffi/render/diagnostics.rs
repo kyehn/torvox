@@ -1,7 +1,7 @@
 use super::super::registry::with_entry;
 use super::super::{
     EnvUnowned, JClass, Ordering, SLOW_RENDER_SAMPLE_THROTTLE, ThrowRuntimeExAndFailure, jint,
-    jlong, render_state_mut,
+    jlong, render_state_if_present,
 };
 use super::frame::render_inner;
 
@@ -138,7 +138,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_renderW
             )
         })
         .unwrap_or((0, 0));
-        let render_state = render_state_mut();
+        let render_state = render_state_if_present();
         let last_frame = render_state
             .as_ref()
             .and_then(|render_state| render_state.last_frame.as_ref())

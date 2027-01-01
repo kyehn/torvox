@@ -650,9 +650,12 @@ impl PtyPair {
     /// 像素字段同样来自缓存，故不会与并发的 [`Self::set_pixel_size`] 互相覆盖。
     pub fn resize(&self, rows: u16, cols: u16) -> Result<(), PtyError> {
         let mut winsize = self.winsize.lock();
-        winsize.ws_row = rows;
-        winsize.ws_col = cols;
-        self.write_winsize(&winsize)
+        let mut next = *winsize;
+        next.ws_row = rows;
+        next.ws_col = cols;
+        self.write_winsize(&next)?;
+        *winsize = next;
+        Ok(())
     }
 
     /// 更新缓存的像素尺寸并经 `TIOCSWINSZ`（`ws_xpixel`/`ws_ypixel`）推送给内核，
@@ -663,9 +666,12 @@ impl PtyPair {
     /// （内核副本是我们写下去的下游，不是几何的来源）。
     pub fn set_pixel_size(&self, width: u16, height: u16) -> Result<(), PtyError> {
         let mut winsize = self.winsize.lock();
-        winsize.ws_xpixel = width;
-        winsize.ws_ypixel = height;
-        self.write_winsize(&winsize)
+        let mut next = *winsize;
+        next.ws_xpixel = width;
+        next.ws_ypixel = height;
+        self.write_winsize(&next)?;
+        *winsize = next;
+        Ok(())
     }
 
     /// 经 TIOCGWINSZ 查询当前终端窗口尺寸，用于在任何 resize 之前验证 24x80 spawn 种子。
@@ -790,7 +796,28 @@ impl Drop for PtyPair {
         }
         // 直杀子进程：错误路径上 shell 尚未 fork 任何子进程，且组杀会因
         // setsid 前的同组窗口连带杀死本进程（见 `Session::drop` 的自杀 guard）。
-        let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+        // 优先 pidfd 定向：WNOHANG 查询与发信号之间子进程仍可能被
+        // wait 线程回收且 PID 复用，pidfd 不会误伤新进程。
+        let killed = match self.pidfd.as_ref() {
+            Some(pidfd) => {
+                // SAFETY: pidfd 有效，空 siginfo 与 0 flags 是
+                // pidfd_send_signal(2) 契约。
+                let result = unsafe {
+                    libc::syscall(
+                        libc::SYS_pidfd_send_signal,
+                        pidfd.as_raw_fd(),
+                        libc::SIGKILL,
+                        std::ptr::null::<libc::siginfo_t>(),
+                        0u32,
+                    )
+                };
+                result == 0
+            }
+            None => false,
+        };
+        if !killed {
+            let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+        }
         if let Err(error) = nix::sys::wait::waitpid(pid, None)
             && error != nix::errno::Errno::ECHILD
         {

@@ -105,3 +105,59 @@ fn unrelated_osc_produces_no_progress_and_reset_clears() {
         })
     );
 }
+
+/// OSC 7501：记录维护、prompt 失效与 RIS 清除经宿主快照可见。
+#[test]
+fn osc7501_snapshot_prompt_expiry_and_ris_clear() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(
+        b"\x1b]7501;state=working;id=build;app=make;progress=42;title=Building\x07\
+          \x1b]7501;state=blocked;id=build/test;kind=question;msg=Continue?\x07\
+          \x1b]7501;state=done;id=lint\x07",
+    );
+    terminal_under_test.flush();
+    let snapshot = terminal_under_test
+        .take_program_status_snapshot()
+        .expect("7501 快照");
+    assert_eq!(snapshot.len(), 3);
+    assert_eq!(snapshot[0].state, "working");
+    assert_eq!(snapshot[0].progress, Some(42));
+    assert_eq!(snapshot[1].kind, Some("question"));
+    assert_eq!(
+        snapshot[1].app.as_deref(),
+        Some("make"),
+        "子记录继承祖先 app"
+    );
+    assert!(terminal_under_test.take_program_status_snapshot().is_none());
+
+    // 新 primary prompt 使 working/blocked 失效，done 保留。
+    terminal_under_test.vt_write(b"\x1b]133;A\x07$ ");
+    terminal_under_test.flush();
+    let snapshot = terminal_under_test
+        .take_program_status_snapshot()
+        .expect("prompt 后快照");
+    assert_eq!(snapshot.len(), 1);
+    assert_eq!(snapshot[0].state, "done");
+
+    // RIS 清全部，产生空快照。
+    terminal_under_test.vt_write(b"\x1bc");
+    terminal_under_test.flush();
+    let snapshot = terminal_under_test
+        .take_program_status_snapshot()
+        .expect("RIS 空快照");
+    assert!(snapshot.is_empty());
+}
+
+/// OSC 7501 支持查询经 PTY 回复。
+#[test]
+fn osc7501_support_query_replies() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write(b"\x1b]7501;?\x07");
+    terminal_under_test.flush();
+    let responses = terminal_under_test.drain_pty_write_responses();
+    let joined: Vec<u8> = responses.concat();
+    assert!(
+        joined.windows(4).any(|window| window == b"7501"),
+        "支持查询须有 PTY 回复: {joined:?}"
+    );
+}

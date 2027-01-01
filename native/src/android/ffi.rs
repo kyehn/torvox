@@ -138,7 +138,9 @@ where
     } else {
         let message =
             jni::strings::JNIString::from(format!("{method}: {field} out of range: {value}"));
-        let _ = env.throw_new(jni_str!("java/lang/IllegalArgumentException"), &message);
+        if !env.exception_check() {
+            let _ = env.throw_new(jni_str!("java/lang/IllegalArgumentException"), &message);
+        }
         None
     }
 }
@@ -151,7 +153,9 @@ where
 /// 等真实故障会被一并说成「会话已销毁」而无声消失——日志里只剩一句错误的归因。
 fn throw_session_missing(env: &mut Env<'_>, method: &str) {
     let message = jni::strings::JNIString::from(format!("{method}: session not found"));
-    let _ = env.throw_new(jni_str!("java/lang/IllegalStateException"), &message);
+    if !env.exception_check() {
+        let _ = env.throw_new(jni_str!("java/lang/IllegalStateException"), &message);
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -492,6 +496,139 @@ impl RenderState {
     }
 }
 
+/// 渲染状态创建前到达的配置：与渲染状态分离保存，创建时回放。
+///
+/// 主题、字号、光栅缩放、locale、逐像素滚动偏移与 surface 失效注入都只是
+/// 「一个待用值」：为存它而提前创建渲染器与字体管线，等于让一次设置下发
+/// 付出 GPU 初始化的代价（失败时还会 panic），而宿主在会话启动期下发设置
+/// 时渲染状态本就可能尚不存在。故配置先落此处，[`render_state_mut`]
+/// 首次创建渲染状态时按固定顺序回放（locale → 光栅缩放 → 字号 → 主题 →
+/// 滚动偏移 → 注入开关）；同项多次下发只保留最新值。渲染状态一旦存在，
+/// 配置直接应用，本表保持为空。
+///
+/// 锁序：`RENDER_STATE` → 本表。创建路径持渲染状态锁回放，配置入口持
+/// 渲染状态锁判定「尚不存在」并在此登记，二者同序，不会环形等待；判定与
+/// 登记之间若放开渲染状态锁，创建路径可能在登记前完成回放，配置就此丢失。
+#[derive(Default)]
+struct PendingRenderConfig {
+    palette: Option<crate::terminal::theme::Palette>,
+    font_size: Option<f32>,
+    raster_scale: Option<f32>,
+    system_locale: Option<String>,
+    viewport_scroll_px: Option<f32>,
+    surface_loss_injected: Option<bool>,
+    font_family: Option<String>,
+    font_file_path: Option<String>,
+}
+
+static PENDING_RENDER_CONFIG: Mutex<PendingRenderConfig> = Mutex::new(PendingRenderConfig {
+    palette: None,
+    font_size: None,
+    raster_scale: None,
+    system_locale: None,
+    viewport_scroll_px: None,
+    surface_loss_injected: None,
+    font_family: None,
+    font_file_path: None,
+});
+
+impl PendingRenderConfig {
+    /// 取走全部待回放配置（回放后本表为空）。
+    fn take(&mut self) -> Self {
+        std::mem::take(self)
+    }
+
+    /// 字号校验要用的光栅缩放：待回放值优先，否则管线默认值 1.0。
+    fn raster_scale_or_default(&self) -> f32 {
+        self.raster_scale.unwrap_or(1.0)
+    }
+
+    /// 把待回放配置应用到刚创建的渲染状态。
+    ///
+    /// 顺序即依赖顺序：locale 决定回退族，光栅缩放决定字号的光栅尺寸，
+    /// 故两者先于字号；主题与滚动偏移互不依赖。字号与 locale 与现值相同
+    /// 时跳过——管线创建时已按进程级 locale 与默认字号光栅化 ASCII，
+    /// 无谓重做只会多一次图集重建。
+    fn apply_to(self, render_state: &mut RenderState) {
+        if let Some(system_locale) = self.system_locale
+            && render_state.font_pipeline.system_locale() != system_locale
+        {
+            render_state.font_pipeline.set_system_locale(&system_locale);
+        }
+        if let Some(raster_scale) = self.raster_scale {
+            render_state.font_pipeline.set_raster_scale(raster_scale);
+        }
+        if let Some(font_size) = self.font_size
+            && (render_state.font_pipeline.font_size - font_size).abs() >= f32::EPSILON
+        {
+            render_state.font_pipeline.set_font_size_in_place(font_size);
+        }
+        if let Some(palette) = self.palette {
+            render_state
+                .renderer
+                .set_background_color(palette.background);
+            render_state.palette = palette;
+            render_state.full_repaint = true;
+        }
+        if let Some(viewport_scroll_px) = self.viewport_scroll_px {
+            render_state
+                .renderer
+                .set_viewport_scroll_px(viewport_scroll_px);
+        }
+        // 字体文件先装入再选族：族可能只存在于该文件内。
+        if let Some(font_file_path) = self.font_file_path {
+            match render_state
+                .font_pipeline
+                .load_font_file(std::path::Path::new(&font_file_path))
+            {
+                Some(family) => {
+                    crate::render::font::font_db::add_extra_font_path(std::path::PathBuf::from(
+                        &font_file_path,
+                    ));
+                    if self.font_family.is_none() {
+                        render_state.font_pipeline.set_font_family(&family, &[]);
+                    }
+                }
+                None => log::warn!("pending loadFontFile: no family name in {font_file_path}"),
+            }
+        }
+        if let Some(font_family) = self.font_family {
+            let resident = render_state.font_pipeline.family_resident(&font_family);
+            let files = if resident {
+                Vec::new()
+            } else {
+                crate::render::font::font_db::family_files(&font_family).unwrap_or_default()
+            };
+            if !render_state
+                .font_pipeline
+                .set_font_family(&font_family, &files)
+            {
+                log::warn!("pending setFontFamily: {font_family} 未找到");
+            }
+        }
+        if let Some(surface_loss_injected) = self.surface_loss_injected {
+            render_state
+                .renderer
+                .set_surface_loss_injected_for_test(surface_loss_injected);
+        }
+    }
+}
+
+/// 配置入口的统一落点：渲染状态已存在则当场应用，尚不存在则登记待回放。
+///
+/// 判定与登记在同一次渲染状态锁内完成（锁序见 [`PendingRenderConfig`]）：
+/// 登记后创建路径必然在回放时看到它，应用后也不会再有同一份配置被回放。
+fn apply_or_defer_render_config(
+    apply: impl FnOnce(&mut RenderState),
+    defer: impl FnOnce(&mut PendingRenderConfig),
+) {
+    let mut state = render_state_if_present();
+    match state.as_mut() {
+        Some(render_state) => apply(render_state),
+        None => defer(&mut PENDING_RENDER_CONFIG.lock()),
+    }
+}
+
 /// 按会话键控的一段渲染态数据。
 ///
 /// 渲染态是进程级唯一的，而产生它的查询是**每会话**的：切会话时宿主重建搜索状态而
@@ -611,13 +748,14 @@ pub extern "system" fn Java_terminal_emulator_bridge_NativeBridge_prefetchRender
 fn render_state_mut() -> parking_lot::MutexGuard<'static, Option<RenderState>> {
     let mut guard = RENDER_STATE.lock();
     if guard.is_none() {
-        let renderer = crate::render::context::Renderer::new_with_no_surface();
+        let mut renderer = crate::render::context::Renderer::new_with_no_surface();
+        renderer.set_render_paused(render_paused_flag());
         let font_pipeline = crate::render::font::FontPipeline::new(
             ATLAS_SIZE as i32,
             ATLAS_SIZE as i32,
             DEFAULT_FONT_CELL_SIZE,
         );
-        *guard = Some(RenderState {
+        let mut render_state = RenderState {
             renderer,
             font_pipeline,
             search_highlights: SessionScoped::new(),
@@ -630,24 +768,25 @@ fn render_state_mut() -> parking_lot::MutexGuard<'static, Option<RenderState>> {
             full_repaint: false,
             scroll_frame_pending: false,
             scroll_pending_since: None,
-        });
+        };
+        // 创建前到达的配置在此回放（持渲染状态锁，锁序见 PendingRenderConfig）：
+        // 配置入口要么在此之前登记、被本次回放取走，要么在此之后直接应用。
+        PENDING_RENDER_CONFIG
+            .lock()
+            .take()
+            .apply_to(&mut render_state);
+        *guard = Some(render_state);
         log::info!("render state initialized (renderer + font pipeline)");
     }
     guard
 }
 
-/// 在渲染状态锁内取值，取完即释放锁。
+/// 只在渲染状态已存在时读取：不创建渲染器，也不触发 GPU 初始化。
 ///
+/// 纯查询一律走这里（或 [`render_state_if_present`]）：查询不得为了回答
+/// 一个问题付出 GPU 初始化的代价，更不得在 GPU 不可用时把查询变成 panic。
 /// 锁的持有期只覆盖「读渲染状态」这一段：调用方拿到值后再去调 JNI，而 JNI
 /// 可能回调宿主，回调回头取同一把锁即死锁——故取值与交还 JNI 必须分成两段。
-fn with_render_state<T>(read: impl FnOnce(&RenderState) -> T) -> Option<T> {
-    let state = render_state_mut();
-    let value = read(state.as_ref()?);
-    drop(state);
-    Some(value)
-}
-
-/// 只在渲染状态已存在时读取：不创建渲染器，也不触发 GPU 初始化。
 ///
 /// 供不拥有渲染生命周期的查询（字体信息、渲染控制等）使用，避免在 GPU
 /// 尚未/无法初始化时因一次普通查询 panic，也不因查询而提前付出初始化代价。
@@ -664,10 +803,6 @@ fn render_state_if_present() -> parking_lot::MutexGuard<'static, Option<RenderSt
 }
 
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
-
-/// pollEvent 扫描中每个后台会话每帧排空的最大 VT 块数。既防止后台会话的读取线程阻塞在
-/// 已满的输出通道上（会填满 PTY 内核缓冲并冻结子进程），又不饿死活跃会话的帧预算。
-const PTY_POLL_CHUNKS_PER_FRAME: u32 = 2;
 
 static ACTIVE_SESSION_ID: AtomicU64 = AtomicU64::new(0);
 
@@ -867,3 +1002,28 @@ mod session_registry_tests;
 mod session_scoped_tests;
 #[cfg(test)]
 mod theme_apply_tests;
+
+#[cfg(test)]
+mod pending_render_config_tests {
+    use super::PendingRenderConfig;
+
+    /// 同项多次下发只保留最新值，取走后本表为空：回放不得把旧值
+    /// （如启动期先下发的默认字号）盖到新值上，也不得重复回放。
+    #[test]
+    fn pending_config_keeps_latest_value_and_drains_on_take() {
+        let mut pending = PendingRenderConfig::default();
+        pending.font_size = Some(14.0);
+        pending.font_size = Some(18.0);
+        pending.raster_scale = Some(2.0);
+        pending.viewport_scroll_px = Some(3.5);
+        assert_eq!(pending.raster_scale_or_default(), 2.0);
+
+        let taken = pending.take();
+        assert_eq!(taken.font_size, Some(18.0));
+        assert_eq!(taken.raster_scale, Some(2.0));
+        assert_eq!(taken.viewport_scroll_px, Some(3.5));
+        assert!(pending.font_size.is_none());
+        assert!(pending.raster_scale.is_none());
+        assert_eq!(pending.raster_scale_or_default(), 1.0);
+    }
+}

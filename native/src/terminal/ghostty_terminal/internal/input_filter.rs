@@ -110,16 +110,112 @@ pub(crate) struct Clear {
     pub(crate) kind: ClearKind,
 }
 
-/// 过滤一帧 VT 输入字节。
-///
-/// 逐字节扫描：`ESC [` 的 CSI 序列在中间字节为 `*` 且终字节为 `x`（DECSACE）时丢弃；
-/// `ESC _ G` 的 Kitty APC 若是本层代答的能力探测则丢弃并回代错误应答；其余
-/// 字符串序列（OSC / DCS / APC / PM / SOS）整段透传，内部不做任何扫描。
+/// 跨块字符串状态：长字符串透传后过滤器仍须知道下一块在字符串内，
+/// 否则字符串内部的伪清屏/伪 OSC 52 读取会被当作真序列。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FilterState {
+    string: Option<StringKind>,
+}
+
+/// 字符串序列种类（终止符口径与上游解析表一致）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StringKind {
+    /// OSC：BEL 或 ST 结束，高字节（含 C1）是数据。
+    Osc,
+    /// DCS 头部（终字节之前）：C1 引入符中止并开启新序列。
+    DcsHeader,
+    /// DCS 载荷：高字节（含 0x9C）是数据，只有 ST/CAN/SUB/ESC 中止。
+    DcsPassthrough,
+    /// APC/PM/SOS：0x9C 是 ST，C1 引入符中止，0x98/0x9E/0x9F 自转移。
+    ApcSosPm,
+}
+
+/// 字符串扫描结果。
+enum StringScan {
+    /// 完整结束：整段结束位置（含终止符）。
+    Complete(usize),
+    /// 被中止：中止字节位置与是否为 C1 引入符（其后按新序列扫描）。
+    Aborted(usize, bool),
+    /// 本块内未结束：结束时的字符串种类（DCS 头部可能已转入载荷）。
+    Unterminated(StringKind),
+}
+
+/// 按上游解析表扫描字符串内容（`start` 为内容起点）。
+fn scan_string(data: &[u8], start: usize, kind: StringKind) -> StringScan {
+    let mut kind = kind;
+    let mut index = start;
+    while index < data.len() {
+        let byte = data[index];
+        match kind {
+            StringKind::Osc => match byte {
+                0x07 => return StringScan::Complete(index + 1),
+                0x1b if data.get(index + 1).copied() == Some(0x5c) => {
+                    return StringScan::Complete(index + 2);
+                }
+                0x1b | 0x18 | 0x1a => return StringScan::Aborted(index, false),
+                _ => index += 1,
+            },
+            StringKind::DcsPassthrough => match byte {
+                0x1b if data.get(index + 1).copied() == Some(0x5c) => {
+                    return StringScan::Complete(index + 2);
+                }
+                0x1b | 0x18 | 0x1a => return StringScan::Aborted(index, false),
+                _ => index += 1,
+            },
+            StringKind::DcsHeader => match byte {
+                0x1b | 0x18 | 0x1a => return StringScan::Aborted(index, false),
+                0x80..=0x9f => return StringScan::Aborted(index, true),
+                0x40..=0x7e => {
+                    kind = StringKind::DcsPassthrough;
+                    index += 1;
+                }
+                _ => index += 1,
+            },
+            StringKind::ApcSosPm => match byte {
+                0x9c => return StringScan::Complete(index + 1),
+                0x1b if data.get(index + 1).copied() == Some(0x5c) => {
+                    return StringScan::Complete(index + 2);
+                }
+                0x1b | 0x18 | 0x1a => return StringScan::Aborted(index, false),
+                // SOS/PM/APC 引入符在字符串内自转移：字节被上游丢弃，
+                // 字符串继续。
+                0x98 | 0x9e | 0x9f => index += 1,
+                0x80..=0x9f => return StringScan::Aborted(index, true),
+                _ => index += 1,
+            },
+        }
+    }
+    StringScan::Unterminated(kind)
+}
+
+/// C1 引入符：只在非 ground 状态（字符串/CSI/escape 中止处）才是序列
+/// 开头；ground 处的裸 C1 字节上游按 UTF-8 替换字符处理，不是引入符。
+fn is_c1_introducer(byte: u8) -> bool {
+    matches!(byte, 0x90 | 0x98 | 0x9b | 0x9d | 0x9e | 0x9f)
+}
+
+/// 过滤一帧 VT 输入字节（无跨块状态版，仅测试用）。
+#[cfg(test)]
 pub(crate) fn filter_input<'a>(
     data: &'a [u8],
     capabilities: MediaCapabilities<'_>,
 ) -> FilteredInput<'a> {
-    if !data.contains(&0x1b) {
+    filter_input_stateful(data, capabilities, &mut FilterState::default())
+}
+
+/// 过滤一帧 VT 输入字节，跨块保持字符串状态。
+///
+/// 逐字节扫描：CSI 的 DECSACE 丢弃、ED2/ED3 标记清屏、OSC 52 读取
+/// 拦截、Kitty APC 能力探测代答；其余字符串序列整段透传且内部不扫描。
+/// 字符串被读边界切开时（ST 切分、长字符串跨块），靠 [`FilterState`]
+/// 与 carry 拼回判定：已透传的长字符串下一块先按字符串续扫，块尾裸
+/// ESC 由 carry 扣留拼回（`ESC` + `\` 即 ST 切分）。
+pub(crate) fn filter_input_stateful<'a>(
+    data: &'a [u8],
+    capabilities: MediaCapabilities<'_>,
+    state: &mut FilterState,
+) -> FilteredInput<'a> {
+    if state.string.is_none() && !data.contains(&0x1b) {
         return FilteredInput {
             payload: Cow::Borrowed(data),
             responses: Vec::new(),
@@ -132,11 +228,51 @@ pub(crate) fn filter_input<'a>(
     let mut responses: Vec<Vec<u8>> = Vec::new();
     let mut clears: Vec<Clear> = Vec::new();
     let mut clipboard_reads: Vec<String> = Vec::new();
-    // 块尾扣留的字节：本块内没机会再判定的 APC / CSI / OSC 52 读取前缀。
     let mut carry: Cow<'a, [u8]> = Cow::Borrowed(&[][..]);
     let mut index = 0usize;
+    // 下一字节是 C1 引入符（刚从非 ground 状态中止过来）。
+    let mut c1_active = false;
+
+    // 跨块续扫：上一块透传了未结束的字符串，本块先按字符串内容扫描，
+    // 终止/中止之后才恢复 ground 扫描。
+    if let Some(kind) = state.string.take() {
+        match scan_string(data, 0, kind) {
+            StringScan::Complete(end) => {
+                payload.extend_from_slice(&data[..end]);
+                index = end;
+            }
+            StringScan::Aborted(abort, is_c1) => {
+                payload.extend_from_slice(&data[..abort]);
+                index = abort;
+                c1_active = is_c1;
+            }
+            StringScan::Unterminated(kind) => {
+                payload.extend_from_slice(data);
+                state.string = Some(kind);
+                index = data.len();
+            }
+        }
+    }
+
     while index < data.len() {
         let byte = data[index];
+        if c1_active && is_c1_introducer(byte) {
+            c1_active = false;
+            index = handle_c1_sequence(
+                data,
+                index,
+                capabilities,
+                state,
+                &mut payload,
+                &mut responses,
+                &mut clears,
+                &mut clipboard_reads,
+                &mut carry,
+                &mut c1_active,
+            );
+            continue;
+        }
+        c1_active = false;
         if byte != 0x1b {
             payload.push(byte);
             index += 1;
@@ -144,124 +280,70 @@ pub(crate) fn filter_input<'a>(
         }
         match data.get(index + 1).copied() {
             None => {
-                // 块尾的裸 ESC 可能正是 APC 或读取请求的开头，留到下一块再判定。
-                // 连发的 ESC 也一并扣留，否则 `ESC ESC ] 52 ; …` 的读取请求会
-                // 漏掉前导 ESC，命中后留在 VT 流里变成悬挂转义。
                 carry = carry_trailing_escapes(&mut payload, data, index);
                 index = data.len();
             }
             Some(b'[') => {
-                if let Some((end, kind)) = parse_csi(data, index) {
-                    match kind {
-                        CsiKind::EraseDisplay => clears.push(Clear {
-                            offset: payload.len(),
-                            kind: ClearKind::Display,
-                        }),
-                        CsiKind::EraseScrollback => clears.push(Clear {
-                            offset: payload.len(),
-                            kind: ClearKind::Scrollback,
-                        }),
-                        CsiKind::Pass | CsiKind::Decsace => {}
-                    }
-                    if kind != CsiKind::Decsace {
-                        payload.extend_from_slice(&data[index..end]);
-                    }
-                    index = end;
-                } else if is_incomplete_csi_prefix(&data[index..]) {
-                    // 清屏序列可能正被读边界切开：扣留前缀，下一块拼回后再判定。
-                    // 直接透传会让后半块里的 `J` 不再被认作清屏（漏标）。
-                    carry = Cow::Borrowed(&data[index..]);
-                    index = data.len();
-                } else {
-                    payload.extend_from_slice(&data[index..]);
-                    index = data.len();
-                }
+                index = handle_csi(
+                    data,
+                    index,
+                    2,
+                    &mut payload,
+                    &mut clears,
+                    &mut carry,
+                    &mut c1_active,
+                );
             }
-            Some(b']') => match find_osc_end(data, index + 2) {
-                OscEnd::Terminated(content_end, end) => {
-                    match osc52_read_selection(&data[index + 2..content_end]) {
-                        Some(selection) => {
-                            clipboard_reads.push(String::from_utf8_lossy(selection).into_owned());
-                            // 连带丢弃本序列前导的重启 ESC（`ESC ESC ]` 等），
-                            // 否则上游收到孤立 ESC 会把后一个普通字节当终结符吃掉。
-                            while payload.last() == Some(&0x1b) {
-                                payload.pop();
-                            }
-                        }
-                        None => payload.extend_from_slice(&data[index..end]),
-                    }
-                    index = end;
-                }
-                // 中止的 OSC 交给上游解析器按原样处理，不当作读取请求。
-                OscEnd::Aborted(abort) => {
-                    payload.extend_from_slice(&data[index..abort]);
-                    index = abort;
-                }
-                OscEnd::Unterminated => {
-                    if is_osc52_read_prefix(&data[index + 2..]) {
-                        let mut delayed = Vec::new();
-                        while payload.last() == Some(&0x1b) {
-                            delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
-                        }
-                        delayed.reverse();
-                        delayed.extend_from_slice(&data[index..]);
-                        carry = Cow::Owned(delayed);
-                    } else {
-                        payload.extend_from_slice(&data[index..]);
-                    }
-                    index = data.len();
-                }
-            },
+            Some(b']') => {
+                index = handle_osc(
+                    data,
+                    index,
+                    2,
+                    state,
+                    &mut payload,
+                    &mut clipboard_reads,
+                    &mut carry,
+                );
+            }
             Some(b'_') if data.get(index + 2).copied() == Some(b'G') => {
-                match find_kitty_apc(data, index) {
-                    KittyApc::Complete(content, end) => {
-                        match kitty_probe(&data[content.0..content.1], capabilities) {
-                            KittyProbe::Pass => payload.extend_from_slice(&data[index..end]),
-                            KittyProbe::Answer(response) => {
-                                if let Some(response) = response {
-                                    responses.push(response);
-                                }
-                            }
-                        }
-                        index = end;
-                    }
-                    // 中止的 APC 上游整条丢弃且不执行命令：本层不代答，只透传已见
-                    // 部分，并从中止字节继续扫描（其后可能是清屏序列）。
-                    KittyApc::Aborted(abort) => {
-                        payload.extend_from_slice(&data[index..abort]);
-                        index = abort;
-                    }
-                    KittyApc::Unterminated => {
-                        if data.len() - index <= KITTY_CARRY_LIMIT {
-                            carry = Cow::Borrowed(&data[index..]);
-                        } else {
-                            payload.extend_from_slice(&data[index..]);
-                        }
-                        index = data.len();
-                    }
-                }
+                index = handle_kitty_apc(
+                    data,
+                    index,
+                    3,
+                    capabilities,
+                    state,
+                    &mut payload,
+                    &mut responses,
+                    &mut carry,
+                    &mut c1_active,
+                );
             }
-            Some(b'_' | b'P' | b'^' | b'X') => match find_string_end(data, index + 2, false) {
-                Some(end) => {
-                    payload.extend_from_slice(&data[index..end]);
-                    index = end;
-                }
-                // 只剩引入符（`ESC _` 等）时下一块可能正是 `_G` 的后半，一并扣留。
-                None if data.len() - index <= 2 => {
-                    carry = Cow::Borrowed(&data[index..]);
-                    index = data.len();
-                }
-                None => {
-                    payload.extend_from_slice(&data[index..]);
-                    index = data.len();
-                }
-            },
+            Some(introducer @ (b'_' | b'P' | b'^' | b'X')) => {
+                let kind = if introducer == b'P' {
+                    StringKind::DcsHeader
+                } else {
+                    StringKind::ApcSosPm
+                };
+                index = handle_string(
+                    data,
+                    index,
+                    2,
+                    kind,
+                    state,
+                    &mut payload,
+                    &mut carry,
+                    &mut c1_active,
+                );
+            }
             Some(0x1b) => {
-                // ESC ESC：第一个 ESC 单独成立（取消），第二个可能是新序列的开头。
-                // 当作两字节转义一起吞掉会把其后的 `ESC [ 3 J` 拆散，清屏漏标；
-                // 若第二个 ESC 正是块尾，下一轮按裸 ESC 扣留，跨块也能拼回。
                 payload.push(0x1b);
                 index += 1;
+            }
+            Some(next) if is_c1_introducer(next) => {
+                // escape 态的 C1 引入符开启新序列（上游 anywhere 转移）。
+                payload.push(0x1b);
+                index += 1;
+                c1_active = true;
             }
             Some(_) => {
                 payload.extend_from_slice(&data[index..index + 2]);
@@ -275,6 +357,225 @@ pub(crate) fn filter_input<'a>(
         clears,
         carry,
         clipboard_reads,
+    }
+}
+
+/// 处理 C1 引入的序列，返回下一扫描位置。
+#[allow(clippy::too_many_arguments)]
+fn handle_c1_sequence<'a>(
+    data: &'a [u8],
+    index: usize,
+    capabilities: MediaCapabilities<'_>,
+    state: &mut FilterState,
+    payload: &mut Vec<u8>,
+    responses: &mut Vec<Vec<u8>>,
+    clears: &mut Vec<Clear>,
+    clipboard_reads: &mut Vec<String>,
+    carry: &mut Cow<'a, [u8]>,
+    c1_active: &mut bool,
+) -> usize {
+    match data[index] {
+        0x9b => handle_csi(data, index, 1, payload, clears, carry, c1_active),
+        0x9d => handle_osc(data, index, 1, state, payload, clipboard_reads, carry),
+        0x9f if data.get(index + 1).copied() == Some(b'G') => handle_kitty_apc(
+            data,
+            index,
+            2,
+            capabilities,
+            state,
+            payload,
+            responses,
+            carry,
+            c1_active,
+        ),
+        0x90 => handle_string(
+            data,
+            index,
+            1,
+            StringKind::DcsHeader,
+            state,
+            payload,
+            carry,
+            c1_active,
+        ),
+        _ => handle_string(
+            data,
+            index,
+            1,
+            StringKind::ApcSosPm,
+            state,
+            payload,
+            carry,
+            c1_active,
+        ),
+    }
+}
+
+/// 处理 CSI（`prefix_len` 为引入符长度：ESC [ 为 2，C1 为 1）。
+fn handle_csi<'a>(
+    data: &'a [u8],
+    index: usize,
+    prefix_len: usize,
+    payload: &mut Vec<u8>,
+    clears: &mut Vec<Clear>,
+    carry: &mut Cow<'a, [u8]>,
+    c1_active: &mut bool,
+) -> usize {
+    match parse_csi(data, index, prefix_len) {
+        CsiParse::Complete(end, kind) => {
+            match kind {
+                CsiKind::EraseDisplay => clears.push(Clear {
+                    offset: payload.len(),
+                    kind: ClearKind::Display,
+                }),
+                CsiKind::EraseScrollback => clears.push(Clear {
+                    offset: payload.len(),
+                    kind: ClearKind::Scrollback,
+                }),
+                CsiKind::Pass | CsiKind::Decsace => {}
+            }
+            if kind != CsiKind::Decsace {
+                payload.extend_from_slice(&data[index..end]);
+            }
+            end
+        }
+        CsiParse::Incomplete => {
+            if data.len() - index <= CSI_CARRY_LIMIT {
+                *carry = Cow::Borrowed(&data[index..]);
+                data.len()
+            } else {
+                payload.extend_from_slice(&data[index..]);
+                data.len()
+            }
+        }
+        CsiParse::Aborted(abort) => {
+            payload.extend_from_slice(&data[index..abort]);
+            *c1_active = is_c1_introducer(data[abort]);
+            abort
+        }
+    }
+}
+
+/// 处理 OSC（`prefix_len` 为引入符长度）。
+fn handle_osc<'a>(
+    data: &'a [u8],
+    index: usize,
+    prefix_len: usize,
+    state: &mut FilterState,
+    payload: &mut Vec<u8>,
+    clipboard_reads: &mut Vec<String>,
+    carry: &mut Cow<'a, [u8]>,
+) -> usize {
+    let content_start = index + prefix_len;
+    match find_osc_end(data, content_start) {
+        OscEnd::Terminated(content_end, end) => {
+            match osc52_read_selection(&data[content_start..content_end]) {
+                Some(selection) => {
+                    clipboard_reads.push(String::from_utf8_lossy(selection).into_owned());
+                    while payload.last() == Some(&0x1b) {
+                        payload.pop();
+                    }
+                }
+                None => payload.extend_from_slice(&data[index..end]),
+            }
+            end
+        }
+        OscEnd::Aborted(abort) => {
+            payload.extend_from_slice(&data[index..abort]);
+            abort
+        }
+        OscEnd::Unterminated => {
+            if is_osc52_read_prefix(&data[content_start..]) {
+                let mut delayed = Vec::new();
+                while payload.last() == Some(&0x1b) {
+                    delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
+                }
+                delayed.reverse();
+                delayed.extend_from_slice(&data[index..]);
+                *carry = Cow::Owned(delayed);
+            } else {
+                payload.extend_from_slice(&data[index..]);
+                state.string = Some(StringKind::Osc);
+            }
+            data.len()
+        }
+    }
+}
+
+/// 处理 Kitty APC（`prefix_len` 为引入符加 `G` 的长度）。
+#[allow(clippy::too_many_arguments)]
+fn handle_kitty_apc<'a>(
+    data: &'a [u8],
+    index: usize,
+    prefix_len: usize,
+    capabilities: MediaCapabilities<'_>,
+    state: &mut FilterState,
+    payload: &mut Vec<u8>,
+    responses: &mut Vec<Vec<u8>>,
+    carry: &mut Cow<'a, [u8]>,
+    c1_active: &mut bool,
+) -> usize {
+    match find_kitty_apc(data, index, prefix_len) {
+        KittyApc::Complete(content, end) => {
+            match kitty_probe(&data[content.0..content.1], capabilities) {
+                KittyProbe::Pass => payload.extend_from_slice(&data[index..end]),
+                KittyProbe::Answer(response) => {
+                    if let Some(response) = response {
+                        responses.push(response);
+                    }
+                }
+            }
+            end
+        }
+        KittyApc::Aborted(abort) => {
+            payload.extend_from_slice(&data[index..abort]);
+            *c1_active = is_c1_introducer(data[abort]);
+            abort
+        }
+        KittyApc::Unterminated => {
+            if data.len() - index <= KITTY_CARRY_LIMIT {
+                *carry = Cow::Borrowed(&data[index..]);
+            } else {
+                payload.extend_from_slice(&data[index..]);
+                state.string = Some(StringKind::ApcSosPm);
+            }
+            data.len()
+        }
+    }
+}
+
+/// 处理通用字符串序列（DCS/APC/PM/SOS）。
+#[allow(clippy::too_many_arguments)]
+fn handle_string<'a>(
+    data: &'a [u8],
+    index: usize,
+    prefix_len: usize,
+    kind: StringKind,
+    state: &mut FilterState,
+    payload: &mut Vec<u8>,
+    carry: &mut Cow<'a, [u8]>,
+    c1_active: &mut bool,
+) -> usize {
+    match scan_string(data, index + prefix_len, kind) {
+        StringScan::Complete(end) => {
+            payload.extend_from_slice(&data[index..end]);
+            end
+        }
+        StringScan::Aborted(abort, is_c1) => {
+            payload.extend_from_slice(&data[index..abort]);
+            *c1_active = is_c1;
+            abort
+        }
+        StringScan::Unterminated(kind) => {
+            if data.len() - index <= prefix_len {
+                // 只剩引入符：下一块可能正是后半，一并扣留。
+                *carry = Cow::Borrowed(&data[index..]);
+            } else {
+                payload.extend_from_slice(&data[index..]);
+                state.string = Some(kind);
+            }
+            data.len()
+        }
     }
 }
 
@@ -315,8 +616,18 @@ enum CsiKind {
 ///
 /// 字节划分与上游一致：数字与分号是参数，子参数（`:`）同属参数分隔，
 /// 私有前缀（`?`）与 `0x20..=0x2F` 是中间字节。
-fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
-    let mut index = start + 2;
+/// CSI 解析结果。
+enum CsiParse {
+    /// 完整序列：结束位置与种类。
+    Complete(usize, CsiKind),
+    /// 本块内未结束（参数/中间字节到块尾）。
+    Incomplete,
+    /// 被 ESC/CAN/SUB/C1 中止：中止字节位置，留给下一轮扫描。
+    Aborted(usize),
+}
+
+fn parse_csi(data: &[u8], start: usize, prefix_len: usize) -> CsiParse {
+    let mut index = start + prefix_len;
     // 参数：分号隔开的若干个数字，值只关心「只有一个参数」的情形。
     let mut separators = 0usize;
     let mut has_param_bytes = false;
@@ -375,17 +686,21 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
         }
         index += 1;
     }
-    let final_byte = data.get(index).copied()?;
+    let Some(final_byte) = data.get(index).copied() else {
+        return CsiParse::Incomplete;
+    };
     if !matches!(final_byte, 0x40..=0x7e) {
-        return None;
+        // ESC/CAN/SUB/C1 中止 CSI 并开启新序列；其余字节（C0 执行等）
+        // 上游留在 CSI 内，本层从该字节起恢复扫描，不吞掉整块。
+        return CsiParse::Aborted(index);
     }
     if ignored_by_upstream {
-        return Some((index + 1, CsiKind::Pass));
+        return CsiParse::Complete(index + 1, CsiKind::Pass);
     }
     // DECSACE：`CSI <参数> * x`，中间字节只有 `*`（kitty 的 `CSI 2*x` 与
     // `CSI *x` 都落在这里）。
     if final_byte == b'x' && intermediate_count == 1 && only_star {
-        return Some((index + 1, CsiKind::Decsace));
+        return CsiParse::Complete(index + 1, CsiKind::Decsace);
     }
     // 清屏：终字节 `J`，参数是擦除模式，中间字节只能是私有前缀 `?`
     // （`CSI ? 2 J` 是受保护的清屏，上游同样清活动区与图像放置）。
@@ -394,44 +709,13 @@ fn parse_csi(data: &[u8], start: usize) -> Option<(usize, CsiKind)> {
         let param_count = usize::from(has_param_bytes);
         if param_count == 1 {
             match param_value {
-                2 | 22 => return Some((index + 1, CsiKind::EraseDisplay)),
-                3 => return Some((index + 1, CsiKind::EraseScrollback)),
+                2 | 22 => return CsiParse::Complete(index + 1, CsiKind::EraseDisplay),
+                3 => return CsiParse::Complete(index + 1, CsiKind::EraseScrollback),
                 _ => {}
             }
         }
     }
-    Some((index + 1, CsiKind::Pass))
-}
-
-/// 是否是块尾不完整的 CSI 前缀：`ESC [` 之后全是参数/中间字节。
-///
-/// 含终字节的序列由 [`parse_csi`] 返回 `Some`，不会走到这里；出现 C0 控制字节等
-/// 非法字节时也不是「不完整」，照常透传。
-fn is_incomplete_csi_prefix(tail: &[u8]) -> bool {
-    tail.len() >= 2
-        && tail.starts_with(&[0x1b, b'['])
-        && tail.len() <= CSI_CARRY_LIMIT
-        && tail[2..].iter().all(|byte| matches!(byte, 0x20..=0x3f))
-}
-
-/// 找到字符串序列（OSC / DCS / APC / PM / SOS）的结束位置。
-///
-/// `allow_bel` 为真时 BEL 也算结束（OSC 允许 BEL 终止，其余字符串序列只有 ST）。
-///
-/// 与上游解析器一致：ESC 一律终止字符串（转到 escape 态），`ESC \` 是 ST、整体消费，
-/// 裸 ESC 只返回其位置、留给下一轮按新序列扫描；CAN（0x18）与 SUB（0x1A）同样中止。
-/// 不认这些终止符会让扫描把终止之后的清屏标记吞进「字符串」里而漏判。
-fn find_string_end(data: &[u8], start: usize, allow_bel: bool) -> Option<usize> {
-    let mut index = start;
-    while index < data.len() {
-        match data[index] {
-            0x07 if allow_bel => return Some(index + 1),
-            0x1b if data.get(index + 1).copied() == Some(0x5c) => return Some(index + 2),
-            0x1b | 0x18 | 0x1a => return Some(index),
-            _ => index += 1,
-        }
-    }
-    None
+    CsiParse::Complete(index + 1, CsiKind::Pass)
 }
 
 /// OSC 字符串的结束判定结果。
@@ -529,16 +813,20 @@ enum KittyApc {
     Unterminated,
 }
 
-fn find_kitty_apc(data: &[u8], start: usize) -> KittyApc {
-    let content_start = start + 3;
+fn find_kitty_apc(data: &[u8], start: usize, prefix_len: usize) -> KittyApc {
+    let content_start = start + prefix_len;
     let mut index = content_start;
     while index < data.len() {
         match data[index] {
+            // C1 ST 同样完整结束 APC。
+            0x9c => return KittyApc::Complete((content_start, index), index + 1),
             0x1b if data.get(index + 1).copied() == Some(0x5c) => {
                 return KittyApc::Complete((content_start, index), index + 2);
             }
-            // 与上游解析器一致：裸 ESC、CAN、SUB 都中止字符串。
-            0x1b | 0x18 | 0x1a => return KittyApc::Aborted(index),
+            // 与上游解析器一致：裸 ESC、CAN、SUB 与 C1 引入符都中止
+            // 字符串；SOS/PM/APC 引入符自转移，字符串继续。
+            0x98 | 0x9e | 0x9f => index += 1,
+            0x1b | 0x18 | 0x1a | 0x80..=0x9f => return KittyApc::Aborted(index),
             _ => index += 1,
         }
     }
@@ -590,6 +878,11 @@ fn kitty_probe(content: &[u8], capabilities: MediaCapabilities<'_>) -> KittyProb
     // 没有图像 id 与编号，上游压根不编码它——客户端收不到任何字节。
     if control.action == Some(b'q') && control.image_id == 0 {
         return KittyProbe::Answer(None);
+    }
+    // 特性查询（a=q,e=<action>）：回显本实现对该动作实际支持的非默认键。
+    // 不支持：索引色格式 f=8/16、N、放置像素偏移 X/Y；共享内存介质按平台能力。
+    if control.action == Some(b'q') && control.feature_action.is_some() {
+        return KittyProbe::Answer(control.feature_response(capabilities.shared_memory));
     }
     match control.medium {
         Medium::Direct => KittyProbe::Pass,
@@ -756,6 +1049,10 @@ struct ControlData {
     data_size: u32,
     /// `O`：文件内的起始偏移（字节）。
     offset: u32,
+    /// `e`：特性查询的目标动作（kitty 0.50）。
+    feature_action: Option<u8>,
+    /// 全部单字节键值对（特性查询回显用）。
+    pairs: Vec<(u8, u32)>,
 }
 
 /// 控制数据的解析状态（上游 `command.Parser` 的 `State`）。
@@ -801,6 +1098,8 @@ fn parse_control_data(content: &[u8]) -> Option<(ControlData, &[u8])> {
         quiet: 0,
         data_size: 0,
         offset: 0,
+        feature_action: None,
+        pairs: Vec::new(),
     };
     let mut state = ParseState::Key;
     let mut key = [0u8; CONTROL_BUFFER_LIMIT];
@@ -888,6 +1187,7 @@ fn parse_control_data(content: &[u8]) -> Option<(ControlData, &[u8])> {
 /// 取值失败即整条命令无效（上游在 `finishValue` 里把解析错误抛给调用方）。
 fn finish_value(control: &mut ControlData, key: u8, value: &[u8]) -> Option<()> {
     let number = parse_value(value)?;
+    control.pairs.push((key, number));
     match key {
         b'a' => control.action = Some(u8::try_from(number).ok()?),
         b't' => {
@@ -905,6 +1205,7 @@ fn finish_value(control: &mut ControlData, key: u8, value: &[u8]) -> Option<()> 
         b'q' => control.quiet = number,
         b'S' => control.data_size = number,
         b'O' => control.offset = number,
+        b'e' => control.feature_action = Some(u8::try_from(number).ok()?),
         _ => {}
     }
     Some(())
@@ -934,6 +1235,47 @@ fn parse_value(value: &[u8]) -> Option<u32> {
 }
 
 impl ControlData {
+    /// 特性查询应答：`i=<id>,e=<action>,<支持键>;OK`；未知动作不回 e。
+    fn feature_response(&self, shared_memory: bool) -> Option<Vec<u8>> {
+        if self.quiet >= 1 || self.image_id == 0 {
+            return None;
+        }
+        let action = self.feature_action?;
+        let known = matches!(
+            action,
+            b'a' | b'c' | b'd' | b'f' | b'p' | b'q' | b't' | b'T'
+        );
+        let mut response = Vec::with_capacity(64);
+        response.extend_from_slice(b"\x1b_Gi=");
+        response.extend_from_slice(self.image_id.to_string().as_bytes());
+        if known {
+            response.extend_from_slice(b",e=");
+            response.push(action);
+            for (key, value) in &self.pairs {
+                let supported = match key {
+                    b'a' | b'e' | b'i' | b'q' => false,
+                    b'f' => !matches!(value, 8 | 16),
+                    b'N' | b'X' | b'Y' => false,
+                    b't' => *value != u32::from(b's') || shared_memory,
+                    _ => true,
+                };
+                if supported && *value != 0 {
+                    response.push(b',');
+                    response.push(*key);
+                    response.push(b'=');
+                    // 单字节非数字值按字符回显（t=d 等），其余十进制。
+                    if matches!(key, b't' | b'd' | b'o') && *value < 128 {
+                        response.push(*value as u8);
+                    } else {
+                        response.extend_from_slice(value.to_string().as_bytes());
+                    }
+                }
+            }
+        }
+        response.extend_from_slice(b";OK\x1b\\");
+        Some(response)
+    }
+
     /// 按上游的应答格式生成错误应答；静默规则与上游一致。
     fn error_response(&self, message: &str) -> Option<Vec<u8>> {
         // 静默等级 ≥2 时连失败应答也不回。上游把除 0、1 之外的值一律当

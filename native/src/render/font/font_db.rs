@@ -27,6 +27,18 @@ pub(crate) const FONT_DIRS: &[&str] = &[
     "/data/fonts/",
 ];
 
+/// 可共享 mmap 的只读系统字体目录（不含可写的 `/data/fonts/`，其文件可被
+/// 更新/截断，共享映射后访问会 SIGBUS）。
+#[cfg(any(target_os = "android", test))]
+pub(crate) const SHARE_FONT_DIRS: &[&str] = &[
+    "/system/fonts/",
+    "/system/product/fonts/",
+    "/system_ext/fonts/",
+    "/vendor/fonts/",
+    "/product/fonts/",
+    "/odm/fonts/",
+];
+
 /// 系统 `fonts.xml` 的缓存文档：不可用时崩溃退出（DESIGN 字体节）。
 #[cfg(target_os = "android")]
 fn system_fonts_xml_document_or_fatal() -> &'static FontsXmlDocument {
@@ -116,7 +128,7 @@ pub(crate) fn load_font_database() -> fontdb::Database {
             font_database.faces().count()
         );
         // 建库后立即共享：下一个字符的解析与光栅化就不必再映射整个 CJK 字体文件。
-        share_face_data_under(&mut font_database, FONT_DIRS);
+        share_face_data_under(&mut font_database, SHARE_FONT_DIRS);
         font_database
     });
     font_database.clone()
@@ -210,7 +222,7 @@ fn widen_to_declared_set(font_database: &mut fontdb::Database, declared_files: &
 pub(crate) fn load_family_files(font_database: &mut fontdb::Database, files: &[String]) -> bool {
     let loaded = load_files(font_database, &resolve_font_files(files));
     if loaded > 0 {
-        share_face_data_under(font_database, FONT_DIRS);
+        share_face_data_under(font_database, SHARE_FONT_DIRS);
     }
     loaded > 0
 }
@@ -307,8 +319,7 @@ static FAMILY_INDEX: parking_lot::RwLock<Option<std::sync::Arc<Vec<FamilyEntry>>
 /// （要读完全部声明字体文件的 name 表），期间路径可能被替换；构建方据此判定这份
 /// 索引是否仍新鲜，避免「失效前开始、失效后完成」的构建把旧索引写回缓存（陈旧覆盖）。
 #[cfg(target_os = "android")]
-static FAMILY_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+static FAMILY_INDEX_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// 额外字体路径变化后丢弃族索引，下次枚举按新路径重建。
 #[cfg(target_os = "android")]
@@ -646,7 +657,7 @@ pub(crate) fn load_region_fallback_faces(
     if !loaded.is_empty() {
         // locale 到达晚于建库，补装的区域回退面（真机是 32MB 的 CJK TTC）同样要共享，
         // 否则「建库时共享」只省了符号层与主字体，最贵的那一面仍是逐字符映射。
-        share_face_data_under(font_database, FONT_DIRS);
+        share_face_data_under(font_database, SHARE_FONT_DIRS);
         log::debug!(
             "FONT_LOAD: locale='{system_locale}' 补装 {} 个区域回退族面",
             loaded.len()

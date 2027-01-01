@@ -3,7 +3,6 @@ package terminal.emulator.ui
 import android.content.Context
 import android.net.Uri
 import android.view.inputmethod.InputMethodManager
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,7 +70,7 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
         }
     }
 
-    BackHandler(enabled = true, onBack = onBack)
+    PredictiveBackAction(enabled = true, action = onBack)
     val view = LocalView.current
     // 设置页覆盖终端时收起输入法，否则从终端打开设置会有一半页面被键盘挡住。
     LaunchedEffect(view) {

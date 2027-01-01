@@ -1,8 +1,10 @@
 package terminal.emulator.runtime
 
+import terminal.emulator.ProgramStatusRecord
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.bridge.PollEvent
 import terminal.emulator.bridge.pollEventJson
+import terminal.emulator.normalizeProgramStatusRecords
 
 /**
  * 每轮排空待投递桌面通知的上限：与事件队列每帧上限（[Bridge.MAX_EVENTS_PER_POLL]）同口径。
@@ -24,12 +26,18 @@ internal const val MAX_NOTIFICATIONS_PER_DRAIN = Bridge.MAX_EVENTS_PER_POLL
  *
  * [sessionLabel] 按会话 id 给出序号标签（如「会话 3」）；会话已关闭时给出空串。
  * [maxNotifications] 只供单测缩小规模；生产只用默认值。
+ *
+ * OSC 7501 程序状态快照若经通知队列到达，同样在此排空并交给 [onProgramStatus]：
+ * 后台期间事件队列无人消费（渲染线程已停），通知队列是唯一仍在排空的通道，
+ * 状态转入通知不得滞留到回前台。事件队列一侧的同份快照由存储按状态去重，
+ * 两路都到也不会重复通知。
  */
 internal fun drainDesktopNotifications(
     pollEvent: () -> String?,
     sessionLabel: (Long) -> String,
     deliver: (SessionNotification) -> Unit,
     maxNotifications: Int = MAX_NOTIFICATIONS_PER_DRAIN,
+    onProgramStatus: (Long, List<ProgramStatusRecord>) -> Unit = { _, _ -> },
 ): Int {
     var delivered = 0
     // 计数按「取用次数」而非「投递条数」：解码失败的条目同样消耗取用次数，故一轮的
@@ -41,13 +49,26 @@ internal fun drainDesktopNotifications(
         val event =
             try {
                 pollEventJson.decodeFromString<PollEvent>(json)
-            } catch (exception: Exception) {
+            } catch (exception: IllegalArgumentException) {
+                // 解码失败（SerializationException 是其子类）；其余异常是程序错误，
+                // 交给轮询泵的外层保护记录，不得伪装成坏数据。
                 LogUtil.warn(
                     TAG,
                     "desktop notification dropped (${exception.javaClass.simpleName}, ${json.length} chars)",
                 )
                 continue
             }
+        if (event is PollEvent.ProgramStatus) {
+            try {
+                onProgramStatus(event.sessionId, normalizeProgramStatusRecords(event.records))
+            } catch (exception: IllegalArgumentException) {
+                LogUtil.warn(
+                    TAG,
+                    "program status dropped (${exception.javaClass.simpleName}, ${json.length} chars)",
+                )
+            }
+            continue
+        }
         if (event !is PollEvent.DesktopNotification) continue
         deliver(
             SessionNotification(

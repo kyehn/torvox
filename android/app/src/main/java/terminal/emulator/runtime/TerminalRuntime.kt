@@ -24,7 +24,11 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import terminal.emulator.BuildConfig
+import terminal.emulator.ProgramState
+import terminal.emulator.ProgramStatusRecord
+import terminal.emulator.ProgramStatusStore
 import terminal.emulator.R
+import terminal.emulator.SessionProgramStatus
 import terminal.emulator.SessionProgress
 import terminal.emulator.TransientMessageChannel
 import terminal.emulator.bridge.Bridge
@@ -368,6 +372,18 @@ constructor(
     private val sessionProgressState = MutableStateFlow<Map<Long, SessionProgress>>(emptyMap())
     val sessionProgress: StateFlow<Map<Long, SessionProgress>> = sessionProgressState.asStateFlow()
 
+    /**
+     * 各会话 OSC 7501 程序状态（全量快照存储，含 done 消除与转入通知判据）。
+     *
+     * 与 [sessionProgress] 同理独立成流：只影响会话列表条目，不进 [state] 以免
+     * 整屏重组。
+     */
+    private val programStatusStore = ProgramStatusStore()
+    val sessionProgramStatuses: StateFlow<Map<Long, SessionProgramStatus>> = programStatusStore.statuses
+
+    /** 上一次发布的活动会话 id：活动会话换人时消除新活动会话的 done（见 [updateState]）。 */
+    private var lastPublishedActiveSessionId: Long = 0L
+
     private val desktopNotificationPump =
         DesktopNotificationPump(
             scope = scope,
@@ -376,6 +392,7 @@ constructor(
             sessionLabel = ::desktopNotificationSessionLabel,
             deliver = desktopNotificationPlayer::dispatch,
             foreground = { appForeground },
+            onProgramStatus = ::applyProgramStatusSnapshot,
         )
 
     /**
@@ -1198,6 +1215,9 @@ constructor(
             if (poll.progressEvents.isNotEmpty()) {
                 sessionProgressState.mergeProgressEvents(poll.progressEvents, runtimeState.value.sessionIds)
             }
+            for (event in poll.programStatusEvents) {
+                applyProgramStatusSnapshot(event.sessionId, event.records)
+            }
             if (poll.bell) {
                 // 帧内多次响铃已折叠成一个布尔，执行器再按 `bell-character` 限频。
                 bellPlayer.ring(termuxProperties.configuration.value.properties.bellCharacter)
@@ -1219,6 +1239,49 @@ constructor(
         val sessionNumber = runtimeState.value.sessionIds.indexOf(sessionId) + 1
         if (sessionNumber <= 0) return ""
         return context.getString(R.string.session_number, sessionNumber)
+    }
+
+    /**
+     * 应用一份 OSC 7501 全量快照，并为新转入 blocked / done / error 的记录发通知。
+     *
+     * 事件队列（前台渲染循环）与通知队列（后台轮询泵）都可能送达同一份快照；
+     * 存储按记录状态去重，同一状态不重复通知。通知复用 OSC 9 的投递器：
+     * 前台应用内提示、后台系统通知且点击切换到该会话，文本含会话序号。
+     */
+    private fun applyProgramStatusSnapshot(sessionId: Long, records: List<ProgramStatusRecord>) {
+        val transitions =
+            programStatusStore.applySnapshot(sessionId, records, runtimeState.value.sessionIds)
+        for (record in transitions) {
+            desktopNotificationPlayer.dispatch(
+                programStatusNotification(sessionId, record),
+                foreground = appForeground,
+            )
+        }
+    }
+
+    /** 状态转入通知的文本：标题取记录 title / app，正文取 message / kind，缺失时用状态文案。 */
+    private fun programStatusNotification(sessionId: Long, record: ProgramStatusRecord): SessionNotification {
+        val stateLabel =
+            context.getString(
+                when (record.state) {
+                    ProgramState.Blocked -> R.string.program_status_blocked
+                    ProgramState.Done -> R.string.program_status_done
+                    ProgramState.Error -> R.string.program_status_error
+                    // working / idle 不通知（存储已过滤），此处只为穷尽。
+                    ProgramState.Working -> R.string.program_status_working
+                    ProgramState.Idle -> R.string.program_status_idle
+                },
+            )
+        return SessionNotification(
+            sessionId = sessionId,
+            sessionLabel = desktopNotificationSessionLabel(sessionId),
+            title = record.title ?: record.applicationName ?: stateLabel,
+            body = record.message ?: record.kind ?: if (record.title != null || record.applicationName != null) {
+                stateLabel
+            } else {
+                ""
+            },
+        )
     }
 
     private companion object {
@@ -3438,6 +3501,14 @@ constructor(
         val sessionIds = runtimeState.value.sessionIds
         sessionProgressState.update { progress ->
             if (progress.keys.all { it in sessionIds }) progress else progress.filterKeys { it in sessionIds }
+        }
+        programStatusStore.retainSessions(sessionIds)
+        // 切换到某会话后消除其 done：活动会话换人（含关闭后接替、通知点击切换）
+        // 都经此处发布，故在此统一消除，不散落在各切换入口。
+        val activeSessionId = runtimeState.value.activeSessionId
+        if (activeSessionId != lastPublishedActiveSessionId) {
+            lastPublishedActiveSessionId = activeSessionId
+            if (activeSessionId != 0L) programStatusStore.clearDone(activeSessionId)
         }
     }
 

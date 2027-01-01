@@ -36,9 +36,20 @@ private val REQUEST_FIELDS =
 
 /** 解析一帧请求负载；结构或类型不合法抛 [KittyRemoteException]。 */
 internal fun parseKittyRequest(body: ByteArray): KittyRequest {
+    val text =
+        try {
+            // 严格 UTF-8：替换字符解码会静默改写坏字节后仍解析成功。
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(body))
+                .toString()
+        } catch (error: java.nio.charset.CharacterCodingException) {
+            throw KittyRemoteException("请求不是合法 UTF-8: ${error.message}")
+        }
     val element =
         try {
-            Json.parseToJsonElement(body.decodeToString())
+            Json.parseToJsonElement(text)
         } catch (error: SerializationException) {
             throw KittyRemoteException("请求不是合法 JSON: ${error.message}")
         }
@@ -74,7 +85,11 @@ internal fun parseKittyRequest(body: ByteArray): KittyRequest {
             kittyWindowId = request.long("kitty_window_id"),
             version = version,
             asyncId = asyncId,
-            streams = request.containsKey("stream") || request.containsKey("stream_id"),
+            streams =
+                (request.boolean("stream") ?: false) ||
+                    request.string("stream_id")?.also {
+                        if (it.isEmpty()) throw KittyRemoteException("stream_id 必须是非空字符串")
+                    } != null,
         )
     } catch (error: KittyRemoteException) {
         if (asyncId != null && error.asyncId == null) {
@@ -189,8 +204,15 @@ private fun JsonObject.envMap(key: String): Map<String, String>? {
 internal class KittyCommandDispatcher(
     /** 当前会话宿主：进程级监听端跨 ViewModel 存活，新实例接管时只更换引用。 */
     @Volatile var host: KittyRemoteHost,
+    private val hostSnapshot: Boolean = false,
 ) {
-    suspend fun dispatch(request: KittyRequest): JsonObject = try {
+    suspend fun dispatch(request: KittyRequest): JsonObject {
+        // 一请求一宿主：入口快照，避免重建瞬间会话列表与动作落到不同宿主。
+        if (!hostSnapshot) return KittyCommandDispatcher(host, hostSnapshot = true).dispatch(request)
+        return dispatchOnSnapshot(request)
+    }
+
+    private suspend fun dispatchOnSnapshot(request: KittyRequest): JsonObject = try {
         when (request.cmd) {
             "ls" -> ls(request)
 

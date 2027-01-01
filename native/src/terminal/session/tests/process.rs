@@ -67,7 +67,11 @@ fn unknown_exit_code_is_reported_rather_than_suppressed() {
     // 否则退出事件永不到达、会话表泄漏——比报出错误的码更糟。
     let (session, _handle) = crate::terminal::mock_pty::mock_session();
     *session.exit_code.lock() = ExitCodeSlot::Unknown;
-    session.exited.store(true, Ordering::Release);
+    // 仅 EOF 不上报；回收后才上报 Unknown。
+    session.output_eof.store(true, Ordering::Release);
+    assert_eq!(session.take_reported_exit(), None);
+    assert!(!session.is_exited(), "PTY EOF 不等于进程退出");
+    session.child_reaped.store(true, Ordering::Release);
     assert_eq!(session.take_reported_exit(), Some(ReportedExit::Unknown));
 }
 
@@ -107,8 +111,8 @@ fn request_exit_marks_the_session_exited() {
     session.request_exit();
     assert!(session.is_exited(), "request_exit 后必须置位退出标志");
     assert!(
-        session.exited_flag().load(Ordering::Acquire),
-        "对外暴露的标志与 is_exited 必须同源"
+        session.termination_requested.load(Ordering::Acquire),
+        "request_exit 必须置终止标志"
     );
 }
 
@@ -173,13 +177,13 @@ fn request_exit_kills_child_while_session_still_alive() {
 
 #[test]
 fn request_exit_still_signals_when_the_exit_flag_is_already_set() {
-    // PTY EOF 会先置位 `exited`，但子进程可能仍在运行（关掉 tty 不等于退出）。
-    // 旧实现让 request_exit 看 `exited` 而直接返回，会话关闭后 shell 留在后台。
+    // PTY EOF 只置 output_eof，但子进程可能仍在运行（关掉 tty 不等于退出）。
+    // request_exit 不得因 EOF 而直接返回，会话关闭后 shell 留在后台。
     // 这里直接模拟读线程的 EOF 置位，绕开 shell 是否真的关掉全部 tty fd 的不确定性。
     let mut session = spawn_test_session();
     let pid = session.pty.child_pid();
     assert!(pid.as_raw() > 0, "spawned session must have a child pid");
-    session.exited.store(true, Ordering::Release);
+    session.output_eof.store(true, Ordering::Release);
 
     session.request_exit();
 

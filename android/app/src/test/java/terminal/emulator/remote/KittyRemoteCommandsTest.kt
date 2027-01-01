@@ -281,6 +281,8 @@ class KittyRemoteCommandsTest {
         val invalid =
             listOf(
                 """{"cmd":"ls","cancel_async":true}""",
+                """{"cmd":"ls","stream":"yes"}""",
+                """{"cmd":"ls","stream_id":""}""",
                 """{"cmd":"ls","payload":[]}""",
                 """{"cmd":"ls","version":"0.26"}""",
                 """{"cmd":"ls","version":[]}""",
@@ -294,6 +296,12 @@ class KittyRemoteCommandsTest {
         for (body in invalid) {
             assertThrows(KittyRemoteException::class.java) { parseKittyRequest(body.toByteArray()) }
         }
+        // 非法 UTF-8 不得被替换字符静默改写后解析成功。
+        assertThrows(KittyRemoteException::class.java) {
+            parseKittyRequest(byteArrayOf(0x7B, 0x22, 0x63, 0x6D, 0x64, 0x22, 0x3A, 0x22, 0xFF.toByte(), 0x22, 0x7D))
+        }
+        // stream:false 不是流式请求。
+        assertFalse(parseKittyRequest("""{"cmd":"ls","stream":false}""".toByteArray()).streams)
         assertTrue(
             parseKittyRequest(
                 """{"cmd":"ls","payload":null,"kitty_window_id":null,"version":null}""".toByteArray(),

@@ -91,7 +91,10 @@ impl FontPipeline {
         // 选择符换字体，故含 VS16 的簇必须显式挂上 emoji 族。
         let emoji_ranges = emoji_presentation_ranges(text);
         #[cfg(target_os = "android")]
-        if !emoji_ranges.is_empty() && super::font_db::load_emoji_faces(self.font_system.db_mut()) {
+        if !emoji_ranges.is_empty() && !self.emoji_faces_checked && {
+            self.emoji_faces_checked = true;
+            super::font_db::load_emoji_faces(self.font_system.db_mut())
+        } {
             // 新字面让回退代际推进：旧整形缓存随之失配（键含代际）。
             self.fallback_generation = self.fallback_generation.wrapping_add(1);
             self.clear_identity_caches();

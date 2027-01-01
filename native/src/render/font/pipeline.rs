@@ -130,6 +130,8 @@ pub struct FontPipeline {
     /// 整形缓存键携带此代际，回退字体变化时旧整形结果自动失配，
     /// 不依赖显式清缓存（清缓存只处理字号/字体/尺寸维度）。
     pub(crate) fallback_generation: u64,
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    pub(crate) emoji_faces_checked: bool,
     pub(crate) dirty_rect: Option<(u32, u32, u32, u32)>,
     system_locale: String,
     pub(crate) shaping_buffer: Option<cosmic_text::Buffer>,
@@ -275,6 +277,7 @@ impl FontPipeline {
             descent_px: 0.0,
             atlas_generation: 0,
             fallback_generation: 0,
+            emoji_faces_checked: false,
             dirty_rect: None,
             system_locale: String::new(),
             shaping_buffer: None,
@@ -340,6 +343,9 @@ impl FontPipeline {
         // 负缓存与 cjk_glyph_cache 同批失效：二者都依赖「当前库有哪些面」，换字体、
         // 换 locale（会补装区域回退面）、换字号都必须让「找不到」这一结论重来。
         self.caches.unresolvable_glyphs.clear();
+        // 确定性光栅失败同样依赖「当前库有哪些面」：装入新面后同一字形
+        // 可能出图，旧失败结论必须同批作废。
+        self.caches.failed_glyphs.clear();
         // 样式面判定必须一并失效：它的值形如 `Some(face_id)` / `None`（这个族有没有
         // 粗/斜面），而 `set_system_locale` 在同一路径上经
         // `load_region_fallback_faces` **补装整个 TTC**（含全套字重与样式）。
@@ -418,6 +424,7 @@ impl FontPipeline {
         self.caches.glyph_cache.clear();
         // 负缓存的成立条件是「当前光栅尺寸下全库扫描描得出图」，故与光栅尺寸同批失效。
         self.caches.unresolvable_glyphs.clear();
+        self.caches.failed_glyphs.clear();
         self.reset_atlas();
         log::debug!("RASTER_SCALE: scale={scale:.3}");
     }

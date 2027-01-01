@@ -136,6 +136,33 @@ fn cached_incremental_rebuild_matches_full_build() {
     );
 }
 
+/// 发射暂存缓冲跨帧复用：增量重建后容量保留，下一帧不再分配。
+#[test]
+fn incremental_rebuild_reuses_scratch_buffers() {
+    let SeededCacheBuild {
+        cells,
+        cursor,
+        mut font_pipeline,
+        mut cache,
+    } = seeded_cache_build();
+    let mut dirty = vec![false; 24];
+    dirty[2] = true;
+    assert_eq!(
+        run_cached_build(&cells, cursor, &dirty, &mut font_pipeline, &mut cache),
+        Some(true)
+    );
+    let scratch_capacity = cache.scratch_instances.capacity();
+    let row_counts_capacity = cache.row_counts.capacity();
+    assert!(scratch_capacity > 0, "脏带发射必须用过暂存缓冲");
+    assert!(row_counts_capacity > 0, "脏带发射必须用过行计数缓冲");
+    assert_eq!(
+        run_cached_build(&cells, cursor, &dirty, &mut font_pipeline, &mut cache),
+        Some(true)
+    );
+    assert_eq!(cache.scratch_instances.capacity(), scratch_capacity);
+    assert_eq!(cache.row_counts.capacity(), row_counts_capacity);
+}
+
 /// 图集陈旧（重建或字形驱逐会搬迁 UV）：按更旧图集代际
 /// 构建的缓存绝不可提供干净行——该帧必须等于完整
 /// 重建，否则陈旧 UV 会渲染出错或空白，

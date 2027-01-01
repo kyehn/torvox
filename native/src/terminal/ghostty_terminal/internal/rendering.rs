@@ -779,6 +779,26 @@ impl super::GhosttyTerminal {
             if let Ok(point) = terminal.grid_ref(point) {
                 if let Ok(cell) = point.cell() {
                     data.codepoint = u32::from(cell.codepoint().unwrap_or('\0'));
+                    data.width = match cell.wide() {
+                        Ok(libghostty_vt::screen::CellWide::Wide) => 2,
+                        _ => 1,
+                    };
+                }
+                let mut grapheme_buffer = ['\0'; 32];
+                match point.graphemes(&mut grapheme_buffer) {
+                    Ok(len) => {
+                        data.graphemes = grapheme_buffer[..len]
+                            .iter()
+                            .map(|&codepoint| codepoint as u32)
+                            .collect();
+                    }
+                    Err(libghostty_vt::error::Error::OutOfSpace { required }) => {
+                        let mut grown = vec!['\0'; required];
+                        if let Ok(len) = point.graphemes(&mut grown) {
+                            data.graphemes = grown[..len].iter().map(|&c| c as u32).collect();
+                        }
+                    }
+                    Err(_) => {}
                 }
                 if let Ok(style) = point.style() {
                     Self::apply_style_to_snapshot(

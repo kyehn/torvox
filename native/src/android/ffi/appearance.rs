@@ -10,7 +10,8 @@ use super::registry::session_handle;
 use super::session::read_jni_string;
 use super::{
     Env, EnvUnowned, JClass, JNIString, JString, Mutex, Session, ThrowRuntimeExAndFailure,
-    jbyteArray, jint, jintArray, jlong, jni_str, render_state_mut, theme, throw_session_missing,
+    apply_or_defer_render_config, jbyteArray, jint, jintArray, jlong, jni_str, theme,
+    throw_session_missing,
 };
 
 // ── 主题 ──────────────────────────────────────────────────────────
@@ -55,10 +56,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setThem
             return Ok(());
         };
         let Some(entry) = theme::by_name(&name) else {
-            let _ = env.throw_new(
-                jni_str!("java/lang/IllegalArgumentException"),
-                JNIString::from(format!("setTheme: unknown theme {name}")),
-            );
+            if !env.exception_check() {
+                let _ = env.throw_new(
+                    jni_str!("java/lang/IllegalArgumentException"),
+                    JNIString::from(format!("setTheme: unknown theme {name}")),
+                );
+            }
             return Ok(());
         };
         // SAFETY: `overrides` 是 JNI 方法参数，JVM 运行时保证其在本次调用期间有效。
@@ -89,16 +92,20 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setThem
         // 单元格着色器的 Fix F 判定会把每个单元格的背景与 `uniforms.default_background`
         // 比对，后者取自 `Renderer::background`。不同步时终端主题与渲染器默认值不一致，
         // `is_default_background` 恒为 false，背景色判定失效。
-        let mut state = render_state_mut();
-        if let Some(render_state) = state.as_mut() {
-            render_state.palette = palette;
-            render_state.renderer.set_background_color(background);
-            // 主题色存于实例缓存，闲时无新 CellData 则颜色过期；VT 线程已推送换主题
-            // 后的单元数据，故标记脏并整幅重绘。
-            render_state.invalidate_glyph_instances();
-            render_state.full_repaint = true;
-        }
-        drop(state);
+        // 渲染状态尚不存在时只登记待回放调色板：为存一份颜色提前创建
+        // 渲染器与字体管线，等于让设置下发付出 GPU 初始化的代价。
+        let deferred_palette = palette.clone();
+        apply_or_defer_render_config(
+            |render_state| {
+                render_state.palette = palette;
+                render_state.renderer.set_background_color(background);
+                // 主题色存于实例缓存，闲时无新 CellData 则颜色过期；VT 线程已推送换主题
+                // 后的单元数据，故标记脏并整幅重绘。
+                render_state.invalidate_glyph_instances();
+                render_state.full_repaint = true;
+            },
+            |pending| pending.palette = Some(deferred_palette),
+        );
         log::info!("setTheme: session {id} theme={name}");
     });
 }
@@ -138,7 +145,9 @@ unsafe fn read_int_array(env: &mut Env<'_>, data: jintArray, label: &str) -> Opt
             let message = jni::strings::JNIString::from(format!(
                 "{label}: failed to read the override array length: {error}"
             ));
-            let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+            if !env.exception_check() {
+                let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+            }
             return None;
         }
     };
@@ -147,7 +156,9 @@ unsafe fn read_int_array(env: &mut Env<'_>, data: jintArray, label: &str) -> Opt
         let message = jni::strings::JNIString::from(format!(
             "{label}: failed to read the override array: {error}"
         ));
-        let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+        if !env.exception_check() {
+            let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+        }
         return None;
     }
     Some(values)
@@ -195,8 +206,10 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setCurs
 /// 抛 `IllegalArgumentException`。错误路径可能已在 JNI 上挂起异常，重复抛会
 /// 覆盖首个原因；故仅在无挂起异常时使用。
 fn throw_illegal_argument(env: &mut Env<'_>, message: &str) {
-    let _ = env.throw_new(
-        jni_str!("java/lang/IllegalArgumentException"),
-        JNIString::from(message.to_string()),
-    );
+    if !env.exception_check() {
+        let _ = env.throw_new(
+            jni_str!("java/lang/IllegalArgumentException"),
+            JNIString::from(message.to_string()),
+        );
+    }
 }

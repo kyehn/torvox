@@ -31,7 +31,14 @@ struct EffectHandlers {
     notification_queue: Arc<NotificationQueue>,
     bell_flag: Arc<std::sync::atomic::AtomicBool>,
     progress_report: Arc<super::super::progress::ProgressReportState>,
+    program_status: Arc<super::super::program_status::ProgramStatusState>,
+    reset_generation: Arc<std::sync::atomic::AtomicU64>,
     cell_size_px: Arc<(std::sync::atomic::AtomicU32, std::sync::atomic::AtomicU32)>,
+    color_scheme_dark: Arc<std::sync::atomic::AtomicBool>,
+    render_hold: Arc<std::sync::atomic::AtomicBool>,
+    sync_clipboard_read:
+        Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>>,
+    clipboard_read_tx: flume::Sender<String>,
     truncation_log: crate::slow_log::CountedLogThrottle,
     drop_log: crate::slow_log::CountedLogThrottle,
     unsupported_mime_log: crate::slow_log::CountedLogThrottle,
@@ -50,6 +57,10 @@ impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
 /// 不封顶时，一整块洪泛输出（程序循环发 DSR）产生的应答会全部堆在内存里，直到
 /// 下一帧才由宿主写回；下游写回队列本就有界且丢最旧，源头同口径只是让丢弃更早
 /// 发生，省掉中间那几十 MB。
+/// VT 应答缓冲字节预算：条数上限挡不住大应答（OSC 52 应答可达约
+/// 1.4MiB），256 条即数百 MiB。字节与条数取先到者，丢最旧。
+pub(super) const MAX_VT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 pub(super) fn push_vt_response(
     buffer: &parking_lot::Mutex<std::collections::VecDeque<Vec<u8>>>,
     data: Vec<u8>,
@@ -57,13 +68,23 @@ pub(super) fn push_vt_response(
     static DROP_LOG: crate::slow_log::CountedLogThrottle =
         crate::slow_log::CountedLogThrottle::new();
     let mut guard = buffer.lock();
-    if guard.len() >= crate::terminal::pty::MAX_PENDING_VT_RESPONSES {
-        guard.pop_front();
-        if let Some(dropped) = DROP_LOG.record_events(1) {
-            log::warn!(
-                "ghostty_terminal: VT response buffer full, dropped {dropped} responses in window"
-            );
-        }
+    let mut total_bytes: usize = guard.iter().map(Vec::len).sum();
+    let mut dropped = 0u32;
+    while guard.len() >= crate::terminal::pty::MAX_PENDING_VT_RESPONSES
+        || total_bytes + data.len() > MAX_VT_RESPONSE_BYTES
+    {
+        let Some(evicted) = guard.pop_front() else {
+            break;
+        };
+        total_bytes -= evicted.len();
+        dropped += 1;
+    }
+    if dropped > 0
+        && let Some(dropped_in_window) = DROP_LOG.record_events(dropped)
+    {
+        log::warn!(
+            "ghostty_terminal: VT response buffer full, dropped {dropped_in_window} responses in window"
+        );
     }
     guard.push_back(data);
 }
@@ -143,11 +164,22 @@ impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
         let mut other_text: Option<&[u8]> = None;
         for content in write.contents() {
             any_contents = true;
-            if content.mime == b"text/plain" {
+            // 按主类型判定：`text/plain;charset=utf-8` 同样是纯文本，
+            // 只认裸 `text/plain` 会让排在前面的 text/html 抢先。
+            let main_type = content
+                .mime
+                .split(|byte| *byte == b';')
+                .next()
+                .unwrap_or(content.mime);
+            let main_type = main_type.trim_ascii();
+            if main_type.eq_ignore_ascii_case(b"text/plain") {
                 plain = Some(content.data);
                 break;
             }
-            if other_text.is_none() && content.mime.starts_with(b"text/") {
+            if other_text.is_none()
+                && main_type.len() > 5
+                && main_type[..5].eq_ignore_ascii_case(b"text/")
+            {
                 other_text = Some(content.data);
             }
         }
@@ -192,6 +224,92 @@ impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
     }
 }
 
+impl libghostty_vt::effect::OnColorScheme for EffectHandlers {
+    /// CSI ?996：按当前主题（合并后背景亮度）应答深/浅。
+    fn on_color_scheme(
+        &mut self,
+        _terminal: &Terminal<'_>,
+    ) -> Option<libghostty_vt::report::ColorScheme> {
+        Some(if self.color_scheme_dark.load(Ordering::Acquire) {
+            libghostty_vt::report::ColorScheme::Dark
+        } else {
+            libghostty_vt::report::ColorScheme::Light
+        })
+    }
+}
+
+impl libghostty_vt::effect::OnRenderHold for EffectHandlers {
+    /// mode 2026 保持镜像：发布路径据此不发中间帧，超时释放仍由发布侧判定。
+    fn on_render_hold(&mut self, _terminal: &Terminal<'_>, held: bool) {
+        self.render_hold.store(held, Ordering::Release);
+    }
+}
+
+impl libghostty_vt::effect::OnClipboardRead for EffectHandlers {
+    /// OSC 5522 读：同步回调契约。登记单槽并经既有读请求通道请宿主答复，
+    /// 有界等待 2s；超时/忙/宿主失败分别回 Busy/Busy/IoError，不阻塞无界。
+    /// 只服务 text/plain（Android 纯文本剪贴板）；targets 列表只报 text/plain。
+    fn on_clipboard_read<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        read: libghostty_vt::effect::ClipboardRead<'t>,
+    ) -> libghostty_vt::effect::Replied {
+        use libghostty_vt::effect::{ClipboardMime, ClipboardReadError, ClipboardReplyContent};
+        let wants_text = read.mimes().any(|mime| {
+            mime.split(|byte| *byte == b';')
+                .next()
+                .unwrap_or(mime)
+                .trim_ascii()
+                .eq_ignore_ascii_case(b"text/plain")
+        });
+        if read.list() && read.mimes().len() == 0 {
+            let available = [ClipboardMime::new(b"text/plain")];
+            return read
+                .reply(Ok(&[]))
+                .with_available_mimes(&available)
+                .finish();
+        }
+        if !wants_text {
+            return read.reply(Err(ClipboardReadError::Unsupported)).finish();
+        }
+        let (sender, receiver) = std::sync::mpsc::sync_channel::<Option<String>>(1);
+        {
+            let mut slot = self.sync_clipboard_read.lock();
+            if slot.is_some() {
+                return read.reply(Err(ClipboardReadError::Busy)).finish();
+            }
+            *slot = Some(sender);
+        }
+        let selection = match read.location() {
+            libghostty_vt::effect::ClipboardLocation::Primary => "p",
+            libghostty_vt::effect::ClipboardLocation::Selection => "s",
+            _ => "c",
+        };
+        if self
+            .clipboard_read_tx
+            .try_send(selection.to_string())
+            .is_err()
+        {
+            self.sync_clipboard_read.lock().take();
+            return read.reply(Err(ClipboardReadError::Busy)).finish();
+        }
+        let answer = receiver.recv_timeout(std::time::Duration::from_secs(2));
+        self.sync_clipboard_read.lock().take();
+        match answer {
+            Ok(Some(text)) => {
+                let (payload, _truncated) = truncate_clipboard_payload(text.as_bytes());
+                let contents = [ClipboardReplyContent::new(b"text/plain", payload)];
+                let available = [ClipboardMime::new(b"text/plain")];
+                read.reply(Ok(&contents))
+                    .with_available_mimes(&available)
+                    .finish()
+            }
+            Ok(None) => read.reply(Err(ClipboardReadError::IoError)).finish(),
+            Err(_) => read.reply(Err(ClipboardReadError::Busy)).finish(),
+        }
+    }
+}
+
 impl libghostty_vt::effect::OnDesktopNotification for EffectHandlers {
     /// OSC 9 / OSC 777 负载是程序给出的原始字节（上游文档写明不保证 UTF-8），
     /// 按替换字符口径解码：保留可读内容，又不让一条通知带崩进程。
@@ -204,6 +322,85 @@ impl libghostty_vt::effect::OnDesktopNotification for EffectHandlers {
         let title = String::from_utf8_lossy(notification.title()).into_owned();
         let body = String::from_utf8_lossy(notification.body()).into_owned();
         self.notification_queue.push((title, body));
+    }
+}
+
+impl libghostty_vt::effect::OnProgramStatus for EffectHandlers {
+    /// OSC 7501 程序状态：复制回调期字符串进记录集，快照由宿主收割。
+    /// 未知状态/种类（新版上游）只记限频日志并丢弃，绝不 panic。
+    fn on_program_status<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        report: libghostty_vt::effect::ProgramStatus<'t>,
+    ) {
+        use libghostty_vt::effect::{ProgramStatusKind, ProgramStatusState};
+        static UNKNOWN_STATE_WARN: crate::slow_log::CountedLogThrottle =
+            crate::slow_log::CountedLogThrottle::new();
+        let state = match report.state() {
+            Ok(ProgramStatusState::Idle) => "idle",
+            Ok(ProgramStatusState::Working) => "working",
+            Ok(ProgramStatusState::Done) => "done",
+            Ok(ProgramStatusState::Blocked) => "blocked",
+            Ok(ProgramStatusState::Error) => "error",
+            Ok(ProgramStatusState::Clear) => "clear",
+            _ => {
+                if let Some(count) = UNKNOWN_STATE_WARN.record() {
+                    log::warn!(
+                        "ghostty_terminal: OSC 7501 unknown state dropped ({count} in window)"
+                    );
+                }
+                return;
+            }
+        };
+        let kind = match report.kind() {
+            Ok(ProgramStatusKind::Permission) => Some("permission"),
+            Ok(ProgramStatusKind::Question) => Some("question"),
+            Ok(ProgramStatusKind::Auth) => Some("auth"),
+            // None 与未知种类同口径：种类缺失不影响状态本身。
+            _ => None,
+        };
+        self.program_status
+            .record(super::super::program_status::ProgramStatusReport {
+                state,
+                kind,
+                progress: report.progress(),
+                id: String::from_utf8_lossy(report.id()).into_owned(),
+                app: String::from_utf8_lossy(report.app()).into_owned(),
+                title: String::from_utf8_lossy(report.title()).into_owned(),
+                message: String::from_utf8_lossy(report.message()).into_owned(),
+            });
+    }
+}
+
+impl libghostty_vt::effect::OnSemanticPrompt for EffectHandlers {
+    /// 新主提示符：上一条命令的 working/blocked 记录失效。
+    /// 无条件注册（不随 OSC 133 开关）：7501 失效依赖提示符信号，
+    /// 且本回调不改变任何显示行为。右/续行/次提示符不失效。
+    fn on_semantic_prompt<'t>(
+        &mut self,
+        _terminal: &'t Terminal<'_>,
+        report: libghostty_vt::effect::SemanticPrompt<'t>,
+    ) {
+        use libghostty_vt::effect::{PromptKind, SemanticPromptKind};
+        if matches!(report.kind(), Ok(SemanticPromptKind::PromptStart))
+            && matches!(report.prompt_kind(), Ok(PromptKind::Primary))
+        {
+            self.program_status.expire_transient();
+        }
+    }
+}
+
+impl libghostty_vt::effect::OnReset for EffectHandlers {
+    /// RIS 全重置：程序状态与进度已被上游先行回调清除，这里再清一遍
+    /// 兜底，并推进重置代数使 VT 线程失效搜索状态。
+    fn on_reset(&mut self, _terminal: &Terminal<'_>) {
+        self.program_status.clear_all();
+        self.progress_report.record(super::super::ProgressUpdate {
+            state: super::super::ProgressState::Remove,
+            progress: None,
+        });
+        self.reset_generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     }
 }
 
@@ -296,18 +493,23 @@ impl super::GhosttyTerminal {
             config.vt_busy_since_nanos.store(0, Ordering::Release);
             // 本轮已从通道取出的查询：查询就绪时它已离开通道，必须一并处理。
             let mut taken_query = None;
-            let mut pending = match Self::wait_for_event(&config, query_channel_open) {
-                Err(flume::select::SelectError::Timeout) => None,
-                Ok(VtEvent::Command(Ok(command))) => Some(command),
-                Ok(VtEvent::Command(Err(_))) => break,
-                Ok(VtEvent::Query(Ok(query))) => {
-                    taken_query = Some(query);
-                    None
-                }
-                Ok(VtEvent::Query(Err(_))) => {
-                    // 查询通道断开（会话销毁）：此后只等命令通道。
-                    query_channel_open = false;
-                    continue;
+            // 上轮预算外留下的查询已离开通道：不等待节拍，立即继续排空。
+            let mut pending = if !query_context.pending_queries.is_empty() {
+                None
+            } else {
+                match Self::wait_for_event(&config, query_channel_open) {
+                    Err(flume::select::SelectError::Timeout) => None,
+                    Ok(VtEvent::Command(Ok(command))) => Some(command),
+                    Ok(VtEvent::Command(Err(_))) => break,
+                    Ok(VtEvent::Query(Ok(query))) => {
+                        taken_query = Some(query);
+                        None
+                    }
+                    Ok(VtEvent::Query(Err(_))) => {
+                        // 查询通道断开（会话销毁）：此后只等命令通道。
+                        query_channel_open = false;
+                        continue;
+                    }
                 }
             };
             // 有工作在途：记下起点。VT 线程若卡在这段里不再返回，起点停在原地，
@@ -458,6 +660,7 @@ impl super::GhosttyTerminal {
             state,
             extractors,
             query_context,
+            &config.reset_generation,
         );
         if selection_installed {
             state.last_cell_data_push = None;
@@ -484,7 +687,11 @@ impl super::GhosttyTerminal {
         extractors: &mut RenderExtractors<'alloc>,
         state: &mut CommandState,
     ) {
-        if synchronized_output_hold(terminal, &mut state.synchronized_output_held_since) {
+        if synchronized_output_hold(
+            terminal,
+            &mut state.synchronized_output_held_since,
+            &config.render_hold,
+        ) {
             return;
         }
         Self::refresh_cell_data(
@@ -513,7 +720,13 @@ impl super::GhosttyTerminal {
             notification_queue: Arc::clone(&config.notification_queue),
             bell_flag: Arc::clone(&config.bell_flag),
             progress_report: Arc::clone(&config.progress_report),
+            program_status: Arc::clone(&config.program_status),
+            reset_generation: Arc::clone(&config.reset_generation),
             cell_size_px: Arc::clone(&config.cell_size_px),
+            color_scheme_dark: Arc::clone(&config.color_scheme_dark),
+            render_hold: Arc::clone(&config.render_hold),
+            sync_clipboard_read: Arc::clone(&config.sync_clipboard_read),
+            clipboard_read_tx: config.clipboard_read_tx.clone(),
             // 两类诊断各持一把带计数的闸门：它们是不同的事（负载被截断、写入被丢弃），
             // 共用一把会让先到的诊断吞掉后到的次数。两者都在可被程序洪泛的路径上，
             // 逐条告警会把 logcat 刷满，而窗口内发生了多少次正是排障要的形状。
@@ -530,7 +743,13 @@ impl super::GhosttyTerminal {
             .with_on_progress_report()?
             .with_on_clipboard_write()?
             .with_on_desktop_notification()?
-            .with_on_size()?;
+            .with_on_program_status()?
+            .with_on_semantic_prompt()?
+            .with_on_reset()?
+            .with_on_size()?
+            .with_on_color_scheme()?
+            .with_on_render_hold()?
+            .with_on_clipboard_read()?;
         Ok(())
     }
 
@@ -726,6 +945,7 @@ mod tests {
         let mut state = CommandState::new(&crate::terminal::theme::all()[0].palette);
         let mut extractors = RenderExtractors::new().expect("抽取器创建");
         let mut query_context = QueryContext::new().expect("查询上下文创建");
+        let reset_generation = std::sync::atomic::AtomicU64::new(0);
         GhosttyTerminal::drain_queries(
             &rx,
             None,
@@ -733,6 +953,7 @@ mod tests {
             &mut state,
             &mut extractors,
             &mut query_context,
+            &reset_generation,
         );
         assert_eq!(rx.len(), 5, "单批只应处理预算内的查询");
         GhosttyTerminal::drain_queries(
@@ -742,6 +963,7 @@ mod tests {
             &mut state,
             &mut extractors,
             &mut query_context,
+            &reset_generation,
         );
         assert!(rx.is_empty(), "下一批处理剩余查询");
     }
@@ -758,5 +980,21 @@ mod tests {
         assert_eq!(guard.len(), cap);
         assert_eq!(guard.front(), Some(&vec![3]));
         assert_eq!(guard.back(), Some(&vec![(cap + 2) as u8]));
+    }
+
+    /// 字节预算：大应答（OSC 52 量级）不得靠条数上限堆到数百 MiB。
+    #[test]
+    fn response_buffer_drops_oldest_at_byte_budget() {
+        let buffer = Mutex::new(VecDeque::new());
+        for _ in 0..8 {
+            push_vt_response(&buffer, vec![0u8; 1024 * 1024]);
+        }
+        let guard = buffer.lock();
+        let total: usize = guard.iter().map(Vec::len).sum();
+        assert!(
+            total <= super::MAX_VT_RESPONSE_BYTES,
+            "应答缓冲字节数 {total} 超预算"
+        );
+        assert_eq!(guard.len(), 4, "8 条 1MiB 应答在 4MiB 预算下只留 4 条");
     }
 }

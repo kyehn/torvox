@@ -364,3 +364,52 @@ Intent 能把进程耗到 OOM。已有会话 MUST NOT 因此受影响。检查�
 
 - **WHEN** 会话数已达上限，界面或远程控制请求再建一个会话
 - **THEN** 新建返回失败（远程控制响应 `ok=false`），已有会话保持运行
+
+### Requirement: OSC 7501 程序状态指示与信息弹窗
+
+会话条目 MUST 呈现该会话 OSC 7501 程序状态：有状态时显示比当前会话指示点稍大的
+指示点（当前会话以它取代当前会话指示点，非当前会话无状态时不显示），颜色按聚合
+状态区分——`working` 强调色、`blocked` 警告色、`done` 成功色、`error` 错误色。
+同一会话多条记录时 MUST 按 `blocked`、`error`、`working`、`done` 顺序取最紧急
+一条表示会话状态，`idle` MUST 视为无状态。原生每次上报的是该会话全量快照，
+宿主 MUST 以新快照替换旧状态；`working` / `blocked` 在进程退出或新 Shell 提示符
+时失效、`error` 保留到被替换或清除，均由后续快照表达。`done` MUST 在切换到该
+会话后消除，且后续全量快照带回同一条 `done` 记录时 MUST NOT 再次显示；该记录
+消失或转入其他状态后再次 `done` 视为新的一次。
+
+记录带 `title` / `message` / `kind` 或同一会话有多条记录时，指示点 MUST 替换为
+可点击的信息图标（颜色仍按状态），点击 MUST 显示信息弹窗列出该会话全部记录的
+状态与信息，且 MUST NOT 切换会话；弹窗打开期间状态变化 MUST 实时刷新。
+
+进度行 MUST 优先呈现 OSC 9;4；无 OSC 9;4 时使用 OSC 7501 的 `progress`
+百分比；两者都无时不显示。`progress` 越界的快照 MUST 记日志并丢弃，MUST NOT
+钳制猜测。
+
+实现：契约事件 `program_status {session_id, records:[{id,state,kind,progress,app,title,message}]}`
+经事件队列与通知队列双路到达同一存储（`ProgramStatusStore`），同状态去重；
+抽屉由 `SessionDrawer` 渲染指示点 / 信息图标 / 弹窗。
+
+#### Scenario: 多记录聚合取最紧急状态
+
+- **WHEN** 会话同时有 `working` 与 `blocked` 两条记录
+- **THEN** 指示点以警告色表示 `blocked`，且因多条记录显示为信息图标
+
+#### Scenario: idle 不显示指示点
+
+- **WHEN** 会话只上报 `idle` 记录
+- **THEN** 条目不显示程序状态指示点，非当前会话也不显示任何指示点
+
+#### Scenario: done 切换后消除且不被快照带回
+
+- **WHEN** 会话上报 `done` 后用户切换到该会话，随后全量快照仍带同一条 `done`
+- **THEN** 指示点消失且不再出现，直到该记录消失或换状态后再次 `done`
+
+#### Scenario: 信息图标点击不切换会话
+
+- **WHEN** 用户点击带 `title` 记录会话的信息图标
+- **THEN** 弹窗列出全部记录，活动会话保持不变
+
+#### Scenario: 进度优先级
+
+- **WHEN** 会话同时有 OSC 9;4 进度与 OSC 7501 `progress`
+- **THEN** 进度行呈现 OSC 9;4；OSC 9;4 被 `remove` 后改呈现 7501 百分比

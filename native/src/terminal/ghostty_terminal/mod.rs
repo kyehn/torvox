@@ -16,6 +16,7 @@ mod commands;
 mod frame_mailbox;
 mod internal;
 mod notification_queue;
+mod program_status;
 mod progress;
 mod public_api;
 mod types;
@@ -76,6 +77,9 @@ pub struct GhosttyTerminal {
     pub(crate) clipboard_rx: flume::Receiver<(String, String)>,
     /// OSC 52 读取请求（选择器名）接收端：VT 线程在输入预处理阶段拦截并推送。
     pub(crate) clipboard_read_rx: flume::Receiver<String>,
+    /// OSC 5522 同步读槽位（与 VT 回调共享）：宿主答复优先交付等待中的回调。
+    pub(crate) sync_clipboard_read:
+        Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>>,
     /// 上游 OSC 9/777 通知队列（VT 线程经 `on_desktop_notification` 推送）。
     /// 收割方逐帧取走，转成带会话归属的通知事件。
     pub(crate) notification_queue: Arc<NotificationQueue>,
@@ -91,6 +95,10 @@ pub struct GhosttyTerminal {
     pub(crate) mouse_tracking_active: Arc<AtomicBool>,
     /// OSC 9;4 进度上报的最近值锁存，宿主每帧取走。
     pub(crate) progress_report: Arc<progress::ProgressReportState>,
+    /// OSC 7501 程序状态记录集：VT 回调写入，宿主取全量快照。
+    pub(crate) program_status: Arc<program_status::ProgramStatusState>,
+    /// RIS / 会话重置代数：VT 线程据此失效搜索状态（搜索对象只在 VT 线程）。
+    pub(crate) reset_generation: Arc<AtomicU64>,
     /// 终端响铃（BEL）的无锁镜像：上游 `on_bell` 回调置位，收割方每帧取走复位。
     /// 与 [`Self::mouse_tracking_active`] 同款的无锁镜像——VT 写入路径上的回调
     /// 不得阻塞，原子量恰好满足。

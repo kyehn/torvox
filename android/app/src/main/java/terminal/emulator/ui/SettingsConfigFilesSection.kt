@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import terminal.emulator.ConfigFileEditor
 import terminal.emulator.R
 import terminal.emulator.TerminalConfigFile
+import java.io.IOException
 
 /** 配置文件入口：经外部编辑器编辑 `termux.properties` 与 `colors.properties`。 */
 @Composable
@@ -28,7 +29,10 @@ internal fun ConfigFilesSection() {
             context.startActivity(ConfigFileEditor.editIntent(context, config))
         } catch (error: ActivityNotFoundException) {
             Toast.makeText(context, unavailable, Toast.LENGTH_LONG).show()
-        } catch (error: Exception) {
+        } catch (error: IOException) {
+            // editIntent 的文件探测 / 创建失败（符号链接、越界、建文件失败）。
+            Toast.makeText(context, failureTemplate.format(error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
+        } catch (error: SecurityException) {
             Toast.makeText(context, failureTemplate.format(error.message ?: "unknown error"), Toast.LENGTH_LONG).show()
         }
     }

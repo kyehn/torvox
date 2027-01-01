@@ -100,10 +100,20 @@ impl GhosttyTerminal {
         let bell_flag_for_run = Arc::clone(&bell_flag);
         let progress_report = Arc::new(super::super::progress::ProgressReportState::default());
         let progress_report_for_run = Arc::clone(&progress_report);
+        let program_status = Arc::new(super::super::program_status::ProgramStatusState::default());
+        let program_status_for_run = Arc::clone(&program_status);
+        let reset_generation = Arc::new(AtomicU64::new(0));
+        let reset_generation_for_run = Arc::clone(&reset_generation);
         let resize_failed = Arc::new(AtomicBool::new(false));
         let resize_failed_for_run = Arc::clone(&resize_failed);
         let vt_busy_since_nanos = Arc::new(AtomicU64::new(0));
         let vt_busy_since_nanos_for_run = Arc::clone(&vt_busy_since_nanos);
+        let color_scheme_dark = Arc::new(AtomicBool::new(theme.palette.is_dark()));
+        let render_hold = Arc::new(AtomicBool::new(false));
+        let sync_clipboard_read: Arc<
+            parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>,
+        > = Arc::new(parking_lot::Mutex::new(None));
+        let sync_clipboard_read_for_run = Arc::clone(&sync_clipboard_read);
         let cell_size_px_for_run = Arc::new((
             AtomicU32::new(DEFAULT_CELL_WIDTH),
             AtomicU32::new(DEFAULT_CELL_HEIGHT),
@@ -142,9 +152,14 @@ impl GhosttyTerminal {
                         mouse_tracking_active: mouse_tracking_active_for_run,
                         bell_flag: bell_flag_for_run,
                         progress_report: progress_report_for_run,
+                        program_status: program_status_for_run,
+                        reset_generation: reset_generation_for_run,
                         resize_failed: resize_failed_for_run,
                         vt_busy_since_nanos: vt_busy_since_nanos_for_run,
                         cell_size_px: cell_size_px_for_run,
+                        color_scheme_dark,
+                        render_hold,
+                        sync_clipboard_read: sync_clipboard_read_for_run,
                         cell_data_mailbox: Arc::clone(&cell_data_mailbox_for_run),
                         frame_wake,
                         vt_ready: vt_ready_tx,
@@ -180,6 +195,7 @@ impl GhosttyTerminal {
             cell_data_mailbox,
             clipboard_rx,
             clipboard_read_rx,
+            sync_clipboard_read,
             notification_queue,
             handle: Some(handle),
             pty_write_responses,
@@ -187,6 +203,8 @@ impl GhosttyTerminal {
             mouse_tracking_active,
             bell_flag,
             progress_report,
+            program_status,
+            reset_generation,
             resize_failed,
             vt_busy_since_nanos,
             latest_scroll_request_id: AtomicU64::new(0),

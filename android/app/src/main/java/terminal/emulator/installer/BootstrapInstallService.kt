@@ -3,6 +3,7 @@ package terminal.emulator.installer
 import android.app.Service
 import android.content.Intent
 import android.os.IBinder
+import android.os.Looper
 import kotlinx.coroutines.runBlocking
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.runCatchingCancellable
@@ -57,6 +58,7 @@ class BootstrapInstallService : Service() {
     }
 
     private fun install(zipPath: String): String {
+        check(Looper.myLooper() == null) { "bootstrap install must not run on main looper" }
         val directories = bootstrapDirectories(this)
         // 安装前把 zip 移到安全位置——它可能位于 home 目录之下。
         // 不得预删 prefix/home/staging：原子换入路径负责旧目录随机备份、失败回滚与 staging

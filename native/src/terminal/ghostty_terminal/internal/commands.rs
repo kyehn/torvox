@@ -64,7 +64,7 @@ impl super::GhosttyTerminal {
                 CommandOutcome::Continue
             }
             Command::Reset => {
-                Self::apply_reset(terminal, extractors, state, batch);
+                Self::apply_reset(config, terminal, extractors, state, batch);
                 CommandOutcome::Continue
             }
             Command::SetSelection { start, end } => {
@@ -109,9 +109,10 @@ impl super::GhosttyTerminal {
             clears,
             carry,
             clipboard_reads,
-        } = input_filter::filter_input(
+        } = input_filter::filter_input_stateful(
             &chunk,
             input_filter::MediaCapabilities::platform(config.kitty_temp_dir.as_deref()),
+            &mut state.filter_state,
         );
         state.vt_carry = carry.into_owned();
         for response in responses {
@@ -137,6 +138,7 @@ impl super::GhosttyTerminal {
         extractors.clear_scroll_shift();
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);
         state.cell_data_dirty = true;
+        state.content_generation = state.content_generation.wrapping_add(1);
         batch.content_changed = true;
     }
 
@@ -165,6 +167,9 @@ impl super::GhosttyTerminal {
         // 所以 OSC 方案会静默保留内置的 xterm 调色板。
         // 这些 setter 写入的默认色正是上游单元颜色查询的解析基准。
         Self::apply_theme(terminal, palette);
+        config
+            .color_scheme_dark
+            .store(palette.is_dark(), Ordering::Release);
         // 明暗按**合并后**的背景亮度判定：深色主题被 `colors.properties` 覆盖成浅色
         // 背景时，仍须向 PTY 上报日间模式。
         Self::report_color_scheme_on_change(
@@ -274,6 +279,13 @@ impl super::GhosttyTerminal {
         // 全都按默认值算（大字号/高 DPI 下图像与鼠标映射明显错位）。
         let cell_width = config.cell_size_px.0.load(Ordering::Acquire);
         let cell_height = config.cell_size_px.1.load(Ordering::Acquire);
+        // 先抬回滚字节预算再 resize：变宽时旧预算会先于新行宽裁掉回滚。
+        // 变窄时预算同步收紧与 resize 后设置等价；resize 失败时 resize_failed
+        // 已置位，下次 resize 会重新设置预算收尾。
+        let scrollback_bytes = super::run::scrollback_max_bytes(config.scrollback_lines, cols);
+        if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
+            log::error!("ghostty_terminal: resize scrollback budget failed: {error}");
+        }
         if let Err(error) = terminal.resize(cols, rows, cell_width, cell_height) {
             // 网格没改成，但 `Session::resize` 已按「命令已入队」把缓存
             // 尺寸发布成新值、并把 `grid_dirty` 清了——同尺寸的下次 resize
@@ -284,10 +296,6 @@ impl super::GhosttyTerminal {
             );
         } else {
             config.resize_failed.store(false, Ordering::Release);
-            let scrollback_bytes = super::run::scrollback_max_bytes(config.scrollback_lines, cols);
-            if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
-                log::error!("ghostty_terminal: resize scrollback budget failed: {error}");
-            }
         }
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);
         // 行数变化时行区间整体错位，缓存不可复用。
@@ -295,6 +303,7 @@ impl super::GhosttyTerminal {
         // 使失效时机与既有 `mark_grid_dirty` 保持同处。
         extractors.invalidate_row_cache();
         state.cell_data_dirty = true;
+        state.content_generation = state.content_generation.wrapping_add(1);
         batch.content_changed = true;
         CommandOutcome::Continue
     }
@@ -313,6 +322,13 @@ impl super::GhosttyTerminal {
         };
         if cell_width == 0 || cell_height == 0 {
             return CommandOutcome::EndBatch;
+        }
+        // 先抬回滚字节预算再 resize：变宽时旧预算会先于新行宽裁掉回滚。
+        // 变窄时预算同步收紧与 resize 后设置等价；resize 失败时 resize_failed
+        // 已置位，下次 resize 会重新设置预算收尾。
+        let scrollback_bytes = super::run::scrollback_max_bytes(config.scrollback_lines, cols);
+        if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
+            log::error!("ghostty_terminal: resize scrollback budget failed: {error}");
         }
         if let Err(error) = terminal.resize(cols, rows, cell_width, cell_height) {
             log::error!("ghostty_terminal: cell resize failed: {error}");
@@ -374,6 +390,7 @@ impl super::GhosttyTerminal {
 
     /// RIS 全重置：恢复初始状态并清空回滚；全部帧缓存失效。
     fn apply_reset<'term>(
+        config: &RunConfig,
         terminal: &mut Terminal<'_>,
         extractors: &mut RenderExtractors<'term>,
         state: &mut CommandState,
@@ -385,6 +402,16 @@ impl super::GhosttyTerminal {
         // 块尾扣留的前缀属于重置前的字节流：留着会拼到重置后的输出上，
         // 把一条不完整的旧序列变成真的转义序列（或吞掉新输出的字节）。
         state.vt_carry.clear();
+        state.filter_state = input_filter::FilterState::default();
+        // Terminal::reset 不触发 OnReset：程序状态、进度与搜索失效
+        // 必须在这里显式做，与 RIS 路径同口径。
+        config.program_status.clear_all();
+        config.progress_report.record(super::super::ProgressUpdate {
+            state: super::super::ProgressState::Remove,
+            progress: None,
+        });
+        config.reset_generation.fetch_add(1, Ordering::AcqRel);
+        state.content_generation = state.content_generation.wrapping_add(1);
         state.cached_snapshot = None;
         state.last_cell_data_push = None;
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);

@@ -41,6 +41,10 @@ pub(crate) const OUTLINE_CACHE_CAPACITY: usize = 10_000;
 /// 或 `cat` 出来，数量有界，故容量取小值即可（它只在命中时省下一次全库扫描）。
 pub(crate) const UNRESOLVABLE_CACHE_CAPACITY: usize = 512;
 
+/// 「此字形确定光栅不出图」负缓存容量：与上一项同为罕见失败集合，
+/// 只在命中时省下一次重复光栅化（含 COLR 平台往返）。
+pub(crate) const FAILED_GLYPH_CACHE_CAPACITY: usize = 512;
+
 /// CJK 表意文字的起始码位（U+2E80），用于判定是否尝试 CJK 回退字体查询。
 pub(crate) const CJK_IDEOGRAPHIC_START: u32 = 0x2E80;
 

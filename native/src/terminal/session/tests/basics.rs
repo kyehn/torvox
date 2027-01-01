@@ -88,7 +88,7 @@ fn session_mode_get_default_false() {
 fn session_write_after_exit_returns_error() {
     let (mut session, _handle) = crate::terminal::mock_pty::mock_session();
     // 置会话的退出标志，使 `write()` 在调用 PTY 前先检查它。
-    session.exited_flag().store(true, Ordering::Release);
+    session.termination_requested.store(true, Ordering::Release);
     let result = session.write(b"test");
     assert!(
         result.is_err(),

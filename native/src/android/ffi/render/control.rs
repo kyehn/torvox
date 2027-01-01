@@ -7,8 +7,8 @@
 //! 过滤或降级。
 
 use super::super::{
-    EnvUnowned, JClass, ThrowRuntimeExAndFailure, jboolean, jlong, render_state_if_present,
-    render_state_mut, set_render_paused_flag,
+    EnvUnowned, JClass, ThrowRuntimeExAndFailure, apply_or_defer_render_config, jboolean, jlong,
+    render_state_if_present, set_render_paused_flag,
 };
 
 /// 开启/关闭持续的 surface 级取纹理失败（见 `Renderer::set_surface_loss_injected_for_test`）。
@@ -25,16 +25,17 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSurf
     injected: jboolean,
 ) -> jboolean {
     jni_export_guard!(&mut unowned_env, false, |_env| {
-        let mut state = render_state_mut();
-        match state.as_mut() {
-            Some(render_state) => {
+        // 渲染状态尚不存在时登记待回放并照常返回 true：注入开关是待用值，
+        // 为它提前创建渲染器会让测试注入改变初始化时序；回放后开关照样生效。
+        apply_or_defer_render_config(
+            |render_state| {
                 render_state
                     .renderer
                     .set_surface_loss_injected_for_test(injected);
-                true
-            }
-            None => false,
-        }
+            },
+            |pending| pending.surface_loss_injected = Some(injected),
+        );
+        true
     })
 }
 

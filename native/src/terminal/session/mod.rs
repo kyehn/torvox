@@ -166,19 +166,21 @@ pub struct Session {
     new_output: Arc<AtomicBool>,
     output_tx: flume::Sender<Vec<u8>>,
     output_rx: Receiver<Vec<u8>>,
-    // ── 事件状态（Kotlin 经 push_event 轮询） ────────────────────────
-    exited: Arc<AtomicBool>,
-    /// 子进程已被 `waitpid` 回收：只有等待线程置位。
-    ///
-    /// 与 `exited` 分开：`exited` 还包含 PTY EOF/EIO（子进程关掉 tty 后可能继续运行），
-    /// 关闭会话时的信号与 PID 复用判定只能看「是否真的回收」。
+    // ── 退出三标志（互不混同） ──────────────────────────────────────
+    /// PTY 输出已 EOF/EIO：读取线程置位。子进程关掉 tty 后可能继续
+    /// 运行，故它**不**表示进程退出，不得据此上报 Exit 或丢应答。
+    output_eof: Arc<AtomicBool>,
+    /// 子进程已被 `waitpid` 回收：只有等待线程置位。进程真退出的
+    /// 唯一判据；信号与 PID 复用判定、Exit 上报、7501 失效都看它。
     child_reaped: Arc<AtomicBool>,
     /// 回收锁：等待线程在 `waitpid` 与置位 `child_reaped` 期间持锁，信号方在
     /// 复查 `child_reaped` 与发信号期间持锁，避免检查后子进程被回收、PID 复用误伤。
     reap_lock: Arc<Mutex<()>>,
-    /// `request_exit` 是否已发过终止信号：重复拆卸短路，避免同一目标收到两轮
-    /// HUP/CONT/KILL 与两次宽限等待。
-    termination_requested: bool,
+    /// `request_exit` 是否已请求终止：重复拆卸短路，避免同一目标收到
+    /// 两轮 HUP/CONT/KILL 与两次宽限等待；读取线程与写入路径据此停下。
+    termination_requested: Arc<AtomicBool>,
+    /// 进程退出时 7501 transient 失效是否已做过（只做一次）。
+    program_status_exit_expired: bool,
     /// 后台（非活跃）会话的 Exit 事件推入事件队列后置位，使 pollEvent 的逐帧扫描
     /// 只上报一次。
     exit_reported: Arc<AtomicBool>,
@@ -387,8 +389,10 @@ impl Session {
         // 未送达的 PTY 输出属于重置前的状态：RIS 之后再补投会把旧字节解析进新网格。
         // 有意丢弃——重置的语义就是抛弃旧终端状态。
         self.pending_pty_output = None;
-        // 进度条是清除类状态：会话重置时显式上报 Remove，不依赖上游 RIS 副作用。
+        // 进度条与程序状态是清除类状态：会话重置时显式清除并上报，
+        // 不依赖上游 RIS 副作用。
         self.terminal.clear_progress();
+        self.terminal.clear_program_status();
         self.terminal.reset();
         // VT 视口已归零：同步清零本会话的滚动记账，否则下一次滚动会按 stale 值算出
         // 错误 delta 误滚视图。

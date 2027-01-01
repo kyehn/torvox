@@ -62,7 +62,7 @@ pub(super) fn read_error_action(errno: Option<Errno>) -> ReaderErrorAction {
 }
 /// 读取线程在 `poll` 中停驻多久后重新检查退出标志。改用 poll 后输出延迟依旧很低，
 /// 而 PTY 空闲时不再空转 CPU。
-const READ_POLL_TIMEOUT_MS: u16 = 100;
+const READ_POLL_TIMEOUT_MS: u16 = 500;
 
 impl Session {
     /// 以默认主题创建会话。`cwd` 可选，覆盖子进程初始工作目录；
@@ -126,18 +126,21 @@ impl Session {
             }
         };
 
-        let exited = Arc::clone(&session.exited);
+        let output_eof = Arc::clone(&session.output_eof);
+        let termination_requested = Arc::clone(&session.termination_requested);
         let output_tx = session.output_tx.clone();
+        let exit_wake = output_wake.clone();
         let output_wake = output_wake;
         let pty_send_since_nanos = Arc::clone(&session.pty_send_since_nanos);
 
         log::info!("Session::spawn: spawning reader thread");
-        let exited_read = Arc::clone(&exited);
+        let output_eof_read = Arc::clone(&output_eof);
+        let termination_read = Arc::clone(&termination_requested);
         let reader_handle = std::thread::spawn(move || {
             let mut read_buf = [0u8; READ_BUF_SIZE];
             loop {
-                if exited_read.load(Ordering::Acquire) {
-                    log::info!("reader thread: exiting due to exited flag");
+                if termination_read.load(Ordering::Acquire) {
+                    log::info!("reader thread: exiting due to termination request");
                     break;
                 }
                 // 借用只活在这一小段里：`read_file` 随后还要以 `&mut` 读取。
@@ -152,14 +155,20 @@ impl Session {
                     Ok(_) => {}
                     Err(errno) => {
                         log::info!("reader thread: poll error: {errno}");
-                        exited_read.store(true, Ordering::Release);
+                        output_eof_read.store(true, Ordering::Release);
+                        if let Some(wake) = output_wake.as_ref() {
+                            wake();
+                        }
                         break;
                     }
                 }
                 match read_file.read(&mut read_buf) {
                     Ok(0) => {
                         log::info!("reader thread: EOF from PTY");
-                        exited_read.store(true, Ordering::Release);
+                        output_eof_read.store(true, Ordering::Release);
+                        if let Some(wake) = output_wake.as_ref() {
+                            wake();
+                        }
                         break;
                     }
                     Ok(bytes_read) => {
@@ -188,7 +197,10 @@ impl Session {
                                 } else {
                                     log::info!("reader thread: read error: {read_error}");
                                 }
-                                exited_read.store(true, Ordering::Release);
+                                output_eof_read.store(true, Ordering::Release);
+                                if let Some(wake) = output_wake.as_ref() {
+                                    wake();
+                                }
                                 break;
                             }
                         }
@@ -199,25 +211,46 @@ impl Session {
         });
 
         let exit_code = Arc::clone(&session.exit_code);
-        let exited_wait = exited;
         let child_reaped_wait = Arc::clone(&session.child_reaped);
         let reap_lock_wait = Arc::clone(&session.reap_lock);
         let wait_handle = std::thread::spawn(move || {
             log::info!("wait thread: waiting for child pid={child_pid}");
             // 先 WNOWAIT 等退出但不回收：拿到回收锁后才 `waitpid`，使信号方持锁
             // 复查 `child_reaped` 与发信号之间子进程不会已被回收、PID 被复用。
+            let mut waitid_warned = false;
             loop {
                 match nix::sys::wait::waitid(
                     nix::sys::wait::Id::Pid(child_pid),
                     nix::sys::wait::WaitPidFlag::WEXITED | nix::sys::wait::WaitPidFlag::WNOWAIT,
                 ) {
                     Err(nix::errno::Errno::EINTR) => continue,
-                    Err(error) => {
+                    Err(nix::errno::Errno::ECHILD) => {
+                        // 子进程已被别处回收：退出码无从取得，按未知上报，
+                        // 不得再持回收锁阻塞 waitpid。
                         log::warn!(
-                            "wait thread: waitid({}) failed: {error}",
+                            "wait thread: waitid({}) ECHILD, exit code unknown",
                             child_pid.as_raw()
                         );
-                        break;
+                        *exit_code.lock() = ExitCodeSlot::Unknown;
+                        child_reaped_wait.store(true, Ordering::Release);
+                        if let Some(wake) = exit_wake.as_ref() {
+                            wake();
+                        }
+                        return;
+                    }
+                    Err(error) => {
+                        // 其余失败不等于子进程已退出：持回收锁阻塞
+                        // waitpid 会把信号路径一并冻住。退避后重试
+                        // waitid，直到确认退出才进回收段。
+                        if !waitid_warned {
+                            waitid_warned = true;
+                            log::warn!(
+                                "wait thread: waitid({}) failed: {error}; retrying",
+                                child_pid.as_raw()
+                            );
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        continue;
                     }
                     Ok(_) => break,
                 }
@@ -263,10 +296,12 @@ impl Session {
                     *exit_code.lock() = ExitCodeSlot::Unknown;
                 }
             }
-            // 先标回收、再标 exited：request_exit 的杀进程判定只看前者，
-            // 退出上报看后者 + 退出码槽（此刻已写入）。
+            // 只标回收：PTY EOF 由读取线程单独置位，进程退出与输出
+            // EOF 是两件事。退出上报看回收标志 + 退出码槽（已写入）。
             child_reaped_wait.store(true, Ordering::Release);
-            exited_wait.store(true, Ordering::Release);
+            if let Some(wake) = exit_wake.as_ref() {
+                wake();
+            }
         });
 
         session.reader_handle = Some(reader_handle);
@@ -291,8 +326,9 @@ impl Session {
         // 越界值放行等于把回滚区放开到吃光进程内存。
         let scrollback_lines = validated_scrollback_lines(scrollback_lines);
         log::info!("Session::spawn_with_pty: creating Arc/Channel");
-        let exited = Arc::new(AtomicBool::new(false));
+        let output_eof = Arc::new(AtomicBool::new(false));
         let child_reaped = Arc::new(AtomicBool::new(false));
+        let termination_requested = Arc::new(AtomicBool::new(false));
         let reap_lock = Arc::new(Mutex::new(()));
         let exit_reported = Arc::new(AtomicBool::new(false));
         let clipboard_text = Arc::new(Mutex::new(VecDeque::new()));
@@ -313,15 +349,20 @@ impl Session {
         .map_err(SessionError::Terminal)?;
 
         Ok(Self {
-            pty: PtyMaster::new(pty, Arc::clone(&exited)),
+            pty: PtyMaster::new(
+                pty,
+                Arc::clone(&termination_requested),
+                Arc::clone(&child_reaped),
+            ),
             terminal,
             new_output: Arc::new(AtomicBool::new(false)),
             output_tx,
             output_rx,
-            exited,
+            output_eof,
             child_reaped,
             reap_lock,
-            termination_requested: false,
+            termination_requested,
+            program_status_exit_expired: false,
             exit_reported,
             clipboard_text,
             clipboard_read,

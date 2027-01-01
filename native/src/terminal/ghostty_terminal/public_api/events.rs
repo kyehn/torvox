@@ -42,6 +42,22 @@ impl GhosttyTerminal {
         });
     }
 
+    /// 取走待上报的 OSC 7501 程序状态全量快照；无变化时为 `None`，
+    /// 空表表示状态已清除（须上报以撤下宿主指示点）。
+    pub fn take_program_status_snapshot(&self) -> Option<Vec<crate::event::ProgramStatusRecord>> {
+        self.program_status.take_snapshot()
+    }
+
+    /// 进程退出时失效 `working`/`blocked` 记录（`done`/`error` 保留）。
+    pub(crate) fn expire_program_status_transient(&self) {
+        self.program_status.expire_transient();
+    }
+
+    /// 会话重置时清除全部程序状态并排入空快照。
+    pub(crate) fn clear_program_status(&self) {
+        self.program_status.clear_all();
+    }
+
     /// 取走响铃标志：自上次取走后终端收到过 BEL 返回 `true`，同时复位。
     /// 收割方每帧调用一次，取走即消费——重复取不会重放。
     pub(crate) fn take_bell(&self) -> bool {

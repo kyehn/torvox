@@ -358,6 +358,47 @@ pub enum Query {
     },
 }
 
+impl Query {
+    /// 应答接收端是否已放弃（查询超时）：执行前跳过，避免迟到副作用覆盖新状态。
+    pub(crate) fn reply_disconnected(&self) -> bool {
+        match self {
+            Query::Rows(.., tx) => tx.is_disconnected(),
+            Query::Cols(.., tx) => tx.is_disconnected(),
+            Query::CursorX(.., tx) => tx.is_disconnected(),
+            Query::CursorY(.., tx) => tx.is_disconnected(),
+            Query::CursorVisible(.., tx) => tx.is_disconnected(),
+            Query::Title(.., tx) => tx.is_disconnected(),
+            Query::ModeGet(.., tx) => tx.is_disconnected(),
+            Query::ScrollbackLength(.., tx) => tx.is_disconnected(),
+            Query::RenderCursor(.., tx) => tx.is_disconnected(),
+            Query::GetColors(.., tx) => tx.is_disconnected(),
+            Query::GetConfiguredColors(.., tx) => tx.is_disconnected(),
+            Query::ReadVisibleText(.., tx) => tx.is_disconnected(),
+            Query::ReadLastCommandOutput(.., tx) => tx.is_disconnected(),
+            Query::ReadAllText(.., tx) => tx.is_disconnected(),
+            Query::SemanticPromptRows { tx, .. } => tx.is_disconnected(),
+            Query::SemanticSelectionBounds { tx, .. } => tx.is_disconnected(),
+            Query::ReadLineText { tx, .. } => tx.is_disconnected(),
+            Query::ReadAlternateText { tx, .. } => tx.is_disconnected(),
+            Query::SelectionText { tx, .. } => tx.is_disconnected(),
+            Query::SelectWordAt { tx, .. } => tx.is_disconnected(),
+            Query::SelectAll { tx, .. } => tx.is_disconnected(),
+            Query::HyperlinkAt { tx, .. } => tx.is_disconnected(),
+            Query::WideCharTailCols { tx, .. } => tx.is_disconnected(),
+            Query::SearchSetNeedle { tx, .. } => tx.is_disconnected(),
+            Query::SearchSelect { tx, .. } => tx.is_disconnected(),
+            Query::SearchViewportHighlights { tx, .. } => tx.is_disconnected(),
+            Query::DumpGrid { tx, .. } => tx.is_disconnected(),
+            Query::TakeKittyGraphicsImage { tx, .. } => tx.is_disconnected(),
+            Query::TakeKittyPlacements { tx, .. } => tx.is_disconnected(),
+            Query::EncodeMouseEvent { tx, .. } => tx.is_disconnected(),
+            Query::EncodeMouseWheel { tx, .. } => tx.is_disconnected(),
+            Query::EncodeKeyEvent { tx, .. } => tx.is_disconnected(),
+            Query::EncodePaste { tx, .. } => tx.is_disconnected(),
+        }
+    }
+}
+
 /// `paste::encode` 的 bracketed 包裹模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteMode {
@@ -395,6 +436,10 @@ pub(crate) struct RunConfig {
     pub(crate) bell_flag: Arc<AtomicBool>,
     /// OSC 9;4 进度上报的最近值锁存，宿主每帧取走。
     pub(crate) progress_report: Arc<super::progress::ProgressReportState>,
+    /// OSC 7501 程序状态记录集（回调写入、宿主取快照）。
+    pub(crate) program_status: Arc<super::program_status::ProgramStatusState>,
+    /// RIS / 会话重置代数（搜索失效信号）。
+    pub(crate) reset_generation: Arc<AtomicU64>,
     /// VT 线程置位表示 `Terminal::resize` 失败（网格未真正改尺寸）。
     pub(crate) resize_failed: Arc<AtomicBool>,
     /// VT 线程忙标记：存「自忙起时刻」的单调纳秒读数，0 = 空闲等待。
@@ -413,6 +458,13 @@ pub(crate) struct RunConfig {
     /// 当前单元格像素几何（XTWINOPS 14/16t 应答用）：`SetCellPixelSize` 写真实
     /// 字形度量，Resize 保持不重置；回调经此共享，无锁读取。
     pub(crate) cell_size_px: Arc<(AtomicU32, AtomicU32)>,
+    /// 当前主题是否深色（合并后背景亮度）：CSI ?996 应答与 2031 报告同源。
+    pub(crate) color_scheme_dark: Arc<AtomicBool>,
+    /// 同步输出保持（mode 2026）镜像：OnRenderHold 回调写入，发布路径读取。
+    pub(crate) render_hold: Arc<AtomicBool>,
+    /// OSC 5522 同步读槽位：回调登记等待，宿主答复经此交付（单槽，忙则 Busy）。
+    pub(crate) sync_clipboard_read:
+        Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>>,
     /// 单元帧邮箱：VT 线程在网格变化时构建并写入 `Vec<CellData>`，
     /// 即线程拆分架构的数据路径（会话线程 → Vec<CellData> → 渲染线程）。
     pub(crate) cell_data_mailbox: Arc<FrameMailbox>,

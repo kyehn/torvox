@@ -338,6 +338,11 @@ pub struct CachedInstances {
     /// 强制全量重建（陈旧 UV 会渲染出错或
     /// 空白，直到各行碰巧重新变脏）。
     atlas_generation: u64,
+    /// 跨帧复用的发射暂存缓冲：脏带重建的暂存实例、溢出实例与逐行计数。
+    /// 此前每帧新建三个 Vec，稳态下每帧重复分配同一量级内存。
+    scratch_instances: Vec<CellInstance>,
+    overflow_instances: Vec<CellInstance>,
+    row_counts: Vec<usize>,
 }
 
 impl CachedInstances {
@@ -351,6 +356,9 @@ impl CachedInstances {
             cols,
             built: false,
             atlas_generation: 0,
+            scratch_instances: Vec::new(),
+            overflow_instances: Vec::new(),
+            row_counts: Vec::new(),
         }
     }
 
@@ -639,9 +647,11 @@ fn rebuild_dirty_rows(
     let generation_before_emit = font_pipeline.atlas_generation();
     let ascent_pixels = font_pipeline.ascent_pixels();
     let raster_scale = font_pipeline.get_raster_scale();
-    let mut scratch: Vec<CellInstance> = Vec::new();
-    let mut overflow: Vec<CellInstance> = Vec::new();
-    let mut row_counts: Vec<usize> = Vec::new();
+    // 取出跨帧复用缓冲（与 cache.instances 的拼接互不借用冲突）；
+    // 全部返回路径都必须归还，包括代际变化的提前返回。
+    let mut scratch = std::mem::take(&mut cache.scratch_instances);
+    let mut overflow = std::mem::take(&mut cache.overflow_instances);
+    let mut row_counts = std::mem::take(&mut cache.row_counts);
     for (start_row, end_row_exclusive) in compute_dirty_bands(&dirty_rows[..rows]) {
         scratch.clear();
         row_counts.clear();
@@ -664,6 +674,9 @@ fn rebuild_dirty_rows(
             row_counts.push(scratch.len() - before);
         }
         if font_pipeline.atlas_generation() != generation_before_emit {
+            cache.scratch_instances = scratch;
+            cache.overflow_instances = overflow;
+            cache.row_counts = row_counts;
             return false;
         }
         let old_start = if start_row == 0 {
@@ -686,6 +699,9 @@ fn rebuild_dirty_rows(
             *later_row_end = (*later_row_end as isize + shift) as usize;
         }
     }
+    cache.scratch_instances = scratch;
+    cache.overflow_instances = overflow;
+    cache.row_counts = row_counts;
     cache.atlas_generation = font_pipeline.atlas_generation();
     cache.built = true;
     true
@@ -721,7 +737,7 @@ fn rebuild_all_rows(
     cache.instances.clear();
     cache.instances.reserve(cell_data.len());
     let mut built_stable = false;
-    let mut overflow: Vec<CellInstance> = Vec::new();
+    let mut overflow = std::mem::take(&mut cache.overflow_instances);
     for _ in 0..MAX_STABLE_ATTEMPTS {
         cache.instances.clear();
         cache.row_ends.clear();
@@ -748,6 +764,7 @@ fn rebuild_all_rows(
             break;
         }
     }
+    cache.overflow_instances = overflow;
     cache.rows = rows;
     cache.cols = cols;
     cache.atlas_generation = font_pipeline.atlas_generation();

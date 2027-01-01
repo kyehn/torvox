@@ -14,6 +14,7 @@ import android.util.AttributeSet
 import android.view.DragEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.PointerIcon
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -601,8 +602,18 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         // 清掉该标志：`onDraw` 照常执行，打洞回到 `SurfaceView.draw` 里，顺序仍是
         // 先打洞、后画遮罩。去掉这一行，遮罩一次都不会被调用——切后台返回即闪。
         setWillNotDraw(false)
+        // 无障碍静态标题：只报「终端」与会话名，不暴露终端文本（不朗读内容）。
+        contentDescription = "终端"
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         // 输入法遮挡高度的唯一来源：平台 insets 派发（见 installImeInsetListener）。
         ime.installImeInsetListener()
+    }
+
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        info.className = "android.view.View"
+        info.contentDescription = contentDescription ?: "终端"
+        info.isFocusable = true
     }
 
     internal var keyboardRequested = false

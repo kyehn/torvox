@@ -135,6 +135,14 @@
     <string name="session_progress_percent">Task %1$d%% complete</string>
     <string name="session_progress_error">Task error</string>
     <string name="session_progress_paused">Task paused</string>
+    <string name="program_status_working">Working</string>
+    <string name="program_status_blocked">Blocked</string>
+    <string name="program_status_done">Done</string>
+    <string name="program_status_error">Error</string>
+    <string name="program_status_idle">Idle</string>
+    <string name="program_status_info_title">Program status</string>
+    <string name="cd_program_status_info">Program status details</string>
+    <string name="program_status_close">Close</string>
     <string name="soft_keyboard_disabled">Soft keyboard disabled; tap the terminal to show it</string>
     <string name="soft_keyboard_enabled">Soft keyboard enabled; tap the terminal to type</string>
     <string name="toggle_keyboard">Keyboard</string>

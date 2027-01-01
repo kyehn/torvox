@@ -288,7 +288,11 @@ fn child_pid_stays_readable_while_a_write_holds_the_master_lock() {
     let (mut pty, _handle) = MockPty::new(24, 80);
     let gate = WriteGate::new();
     pty.gate_writes(Arc::clone(&gate));
-    let master = PtyMaster::new(Box::new(pty), Arc::new(AtomicBool::new(false)));
+    let master = PtyMaster::new(
+        Box::new(pty),
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
 
     let writer = {
         let master = master.clone();
@@ -570,7 +574,7 @@ fn an_exited_session_drops_pending_vt_responses() {
     session
         .pty_write_back_queue
         .push_back(b"\x1b[1;1R".to_vec());
-    session.exited_flag().store(true, Ordering::Release);
+    session.termination_requested.store(true, Ordering::Release);
 
     session.drain_pty_write_back();
 

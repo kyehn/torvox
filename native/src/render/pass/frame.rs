@@ -87,7 +87,7 @@ impl Renderer {
     /// 见 `attach_surface` 的 `resume_last_frame`）时优先呈现它——用户看到的还是
     /// 离开时的画面，而不是 300ms 的纯底色；累加器缺席或已失效（冷启动、尺寸/
     /// 格式变化）才退回背景色清屏。
-    pub fn warmup(&self) {
+    pub fn warmup(&mut self) {
         let Some(surface) = self.surface.as_ref() else {
             return;
         };
@@ -179,6 +179,7 @@ impl Renderer {
             .is_none()
         {
             log::warn!("warmup: queue submission failed; presenting without the clear pass");
+            self.mark_surface_invalidated();
         }
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
         self.queue.present(output);
@@ -308,9 +309,17 @@ impl Renderer {
             self.viewport_scroll_px,
             self.last_drawn_viewport_scroll_px,
         );
-        // 有文字之下的图像时不做部分帧：脏带路径先提交全部清除段、再逐带画单元，
-        // 负层图像必须夹在两者之间才正确；全量帧的顺序由下面单点保证。
-        let partial = under_text == 0
+        // 负层图像与脏带不相交时可走部分帧：图像像素留在累加器、脏带不触碰；
+        // 相交时仍全量，保证负层夹在底色与文字之间的层序。
+        let under_text_untouched = under_text == 0
+            || dirty_bands.iter().all(|band| {
+                !Self::kgp_touched_by_band(
+                    &kgp_instances[..under_text as usize],
+                    band,
+                    plan.cell_height_px,
+                )
+            });
+        let partial = under_text_untouched
             && Self::should_render_partial_frame(
                 accumulator_view.is_some(),
                 self.frame_invalidated,
@@ -423,6 +432,7 @@ impl Renderer {
         // 深负层图像（z < INT32_MIN/2）：画在单元底色之下（部分帧在负层存在时已被
         // 上面的判定排除）。
         if deep_under_text > 0
+            && !partial
             && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
                 (&self.kgp_pipeline, &self.kgp_bind_group)
         {
@@ -440,7 +450,7 @@ impl Renderer {
         // 光标/选区/高亮底色 → 墨迹，让层序符合 Kitty z-index 与高亮可见性。
         {
             if let Some(bind_group) = &self.cell_bind_group {
-                if under_text > 0 {
+                if under_text > 0 && !partial {
                     if let Some(background_pipeline) = &self.cell_background_pipeline
                         && let Some(instance_buffer) = self.instance_buffer.as_ref()
                     {
@@ -481,6 +491,7 @@ impl Renderer {
 
         // 普通负层图像：夹在单元底色与文字之间。
         if under_text > deep_under_text
+            && !partial
             && let (Some(kgp_pipeline), Some(kgp_bind_group)) =
                 (&self.kgp_pipeline, &self.kgp_bind_group)
         {
@@ -497,6 +508,7 @@ impl Renderer {
         // 光标/选区/搜索高亮底色：在普通负层图像之上、文字墨迹之下重铺，
         // 使普通负层图像不盖住这些交互高亮。
         if under_text > 0
+            && !partial
             && let Some(elevated_pipeline) = &self.cell_elevated_background_pipeline
             && let Some(bind_group) = &self.cell_bind_group
             && let Some(instance_buffer) = self.instance_buffer.as_ref()
@@ -510,6 +522,7 @@ impl Renderer {
 
         // 墨迹通道：把被图像盖住的文字（含装饰线）补回图像之上。
         if under_text > 0
+            && !partial
             && let Some(ink_pipeline) = &self.cell_ink_pipeline
             && let Some(bind_group) = &self.cell_bind_group
             && let Some(instance_buffer) = self.instance_buffer.as_ref()
@@ -544,6 +557,13 @@ impl Renderer {
                         plan.cell_height_px,
                         config_height,
                     );
+                    // 投影把几何按 viewport_scroll_px 平移（正值下移），scissor 是
+                    // 屏幕空间，必须同量平移，否则稳定非零偏移时裁剪框错位：
+                    // 图像一截被擦不重画、另一截重复 alpha 混合。
+                    let shift = self.viewport_scroll_px.round() as i64;
+                    let top = (i64::from(top) + shift).clamp(0, i64::from(config_height)) as u32;
+                    let bottom =
+                        (i64::from(bottom) + shift).clamp(0, i64::from(config_height)) as u32;
                     if bottom <= top {
                         continue;
                     }

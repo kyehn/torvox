@@ -185,7 +185,7 @@ internal class SelectionHandles(private val surface: TerminalSurface) {
         liveness.markShown()
         try {
             popup.showAtLocation(surface, 0, windowLocation[0], windowLocation[1])
-        } catch (exception: Exception) {
+        } catch (exception: WindowManager.BadTokenException) {
             // WindowManager.BadTokenException：Activity 在 isAttachedToWindow
             // 检查与 showAtLocation 之间被 detach。
             LogUtil.warn(TerminalSurface.TAG, "showSelectionHandles: overlay show failed", exception)

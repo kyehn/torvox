@@ -5,9 +5,11 @@ use super::renderer::create_rgba_texture;
 impl Renderer {
     /// 按给定尺寸创建字形图集纹理，并建立配套采样器。
     pub fn create_atlas_texture(&mut self, width: u32, height: u32) {
-        // 注意：图集尺寸必须钳制到 adapter 的 `max_texture_dimension_2d` 上限
-        // （部分 GPU 只报 2048）。当前调用方固定传 ATLAS_SIZE=2048x2048，
-        // 须保证不超过 adapter 上限；若日后调大，须在此处钳制。
+        // 图集尺寸钳到 adapter 上限（部分 GPU 只报 2048 以下）：超限创建纹理
+        // 会触发 wgpu 校验 panic，钳制后字形按更小图集驱逐，功能不中断。
+        let max_dimension = self.device.limits().max_texture_dimension_2d.max(256);
+        let width = width.min(max_dimension);
+        let height = height.min(max_dimension);
         let texture = create_rgba_texture(
             &self.device,
             "Atlas Texture",

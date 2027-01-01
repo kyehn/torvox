@@ -2,9 +2,10 @@
 use std::num::NonZeroUsize;
 
 use super::{
-    ASCII_UPPER_BOUND, FACE_GLYPH_ID_CACHE_CAPACITY, GLYPH_CACHE_CAPACITY, GLYPH_MEMO_CAPACITY,
-    GlyphDraw, GlyphInfo, GlyphKey, OUTLINE_CACHE_CAPACITY, SHAPE_CACHE_CAPACITY,
-    STYLE_FACE_CACHE_CAPACITY, UNRESOLVABLE_CACHE_CAPACITY,
+    ASCII_UPPER_BOUND, FACE_GLYPH_ID_CACHE_CAPACITY, FAILED_GLYPH_CACHE_CAPACITY,
+    GLYPH_CACHE_CAPACITY, GLYPH_MEMO_CAPACITY, GlyphDraw, GlyphInfo, GlyphKey,
+    OUTLINE_CACHE_CAPACITY, SHAPE_CACHE_CAPACITY, STYLE_FACE_CACHE_CAPACITY,
+    UNRESOLVABLE_CACHE_CAPACITY,
 };
 use foldhash::fast::RandomState;
 use lru::LruCache;
@@ -117,6 +118,16 @@ pub struct GlyphCache {
     /// 与 [`Self::cjk_glyph_cache`] 同批失效（`clear_identity_caches`，即换字体/
     /// 换 locale/换字号三处），故新增字体后不会留下永久误判。
     pub unresolvable_glyphs: LruCache<char, ()>,
+    /// 「此字形确定光栅不出图」的负缓存：键为字形键加码位，值恒为 `()`。
+    ///
+    /// 光栅化失败分两类：由（面、字形号、光栅尺寸、合成模式、码位）完全
+    /// 决定者（零尺寸、超图集、彩色数据截断、COLR 平台无输出）每帧重试
+    /// 只会得到同一结果，却要重付 swash 光栅化乃至 COLR 的 JNI 往返；
+    /// 与图集状态有关者（分配失败）则可能下一帧就成功，MUST NOT 记入。
+    /// 码位必须进键：COLR 平台光栅按码位请求，同一字形号配不同码位
+    /// 结论可能相反。失效与 `unresolvable_glyphs` 同批（换字体/换 locale/
+    /// 换字号/换缩放/装入字体文件），库里多了新面时旧结论不成立。
+    pub failed_glyphs: LruCache<(GlyphKey, char), ()>,
     /// 实际供出过字形的面，按首次命中顺序去重。`FontPipeline::font_info` 据此上报
     /// 「其他被使用字体」——符号族经全库扫描参与渲染，却不在 `cjk_fallback_ids` 里，
     /// 只按回退层上报会让实际渲染所用的面全部隐形。
@@ -220,6 +231,8 @@ impl GlyphCache {
             NonZeroUsize::new(OUTLINE_CACHE_CAPACITY).expect("OUTLINE_CACHE_CAPACITY > 0");
         let unresolvable_cap = NonZeroUsize::new(UNRESOLVABLE_CACHE_CAPACITY)
             .expect("UNRESOLVABLE_CACHE_CAPACITY > 0");
+        let failed_glyph_cap = NonZeroUsize::new(FAILED_GLYPH_CACHE_CAPACITY)
+            .expect("FAILED_GLYPH_CACHE_CAPACITY > 0");
         Self {
             glyph_cache: LruCache::new(cache_cap),
             shape_cache: LruCache::new(shape_cache_cap),
@@ -229,6 +242,7 @@ impl GlyphCache {
             face_glyph_id_cache: LruCache::new(face_glyph_id_cap),
             outline_cache: LruCache::new(outline_cache_cap),
             unresolvable_glyphs: LruCache::new(unresolvable_cap),
+            failed_glyphs: LruCache::new(failed_glyph_cap),
             used_faces: Vec::new(),
             glyph_memo: GlyphMemo::default(),
         }

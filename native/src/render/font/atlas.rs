@@ -5,7 +5,27 @@ use swash::zeno::Transform;
 
 use super::{FontPipeline, GlyphInfo, GlyphKey, GlyphSynthesis};
 
-pub(super) const GLYPH_CACHE_EVICTION_DIVISOR: usize = 4;
+/// 字形在图集里占的面积（含一像素间隙）：驱逐按面积记账的单位。
+fn glyph_allocation_area(width: i32, height: i32) -> usize {
+    let width = usize::try_from(width.max(0)).unwrap_or(0).saturating_add(1);
+    let height = usize::try_from(height.max(0))
+        .unwrap_or(0)
+        .saturating_add(1);
+    width.saturating_mul(height)
+}
+
+/// 下一次重试分配的已释放面积门槛：所需面积的 1 倍、2 倍、4 倍……
+///
+/// 释放面积达到所需面积只说明总量够，货架式分配器还要一块连续区域：
+/// 碎片化时第一次重试可能仍失败，此时继续驱逐到两倍所需面积再试，
+/// 而不是逐个驱逐逐个重试（分配尝试要扫货架，逐个重试是平方级）。
+/// 门槛同时不得低于「已释放 + 所需」，保证每轮重试之间至少再释放
+/// 一份所需面积，驱逐总量有界于对数轮次。
+fn eviction_retry_threshold(needed_area: usize, freed_area: usize, previous: usize) -> usize {
+    previous
+        .saturating_mul(2)
+        .max(freed_area.saturating_add(needed_area))
+}
 
 /// 「字形放不进图集」告警的限频闸门。
 ///
@@ -70,6 +90,13 @@ impl FontPipeline {
             synthesis: synthesis.bits(),
         };
 
+        // 确定性失败负缓存：同一（面、字形号、光栅尺寸、合成模式、码位）
+        // 此前已确定光栅不出图时直接返回，不再重付光栅化与 COLR 往返。
+        // 只记确定性失败（见 GlyphCache::failed_glyphs），分配失败不记。
+        if self.caches.failed_glyphs.get(&(key, character)).is_some() {
+            return None;
+        }
+
         let font_database = self.font_system.db();
         let font_size = self.font_size;
         let raster_size = font_size * self.raster_scale;
@@ -127,8 +154,13 @@ impl FontPipeline {
                 .table(swash::tag_from_bytes(b"COLR"))
                 .is_some_and(|table| table.starts_with(&[0, 1]));
             Some((render.render(&mut scaler, glyph_id), colr_v1))
-        })??;
-        let (image, colr_v1) = image;
+        });
+        // 读不到面数据（或面索引无效）由面本身决定：记负缓存，
+        // 否则该字形每帧都要重入 with_face_data 解压字体。
+        let Some(Some((image, colr_v1))) = image else {
+            self.caches.failed_glyphs.put((key, character), ());
+            return None;
+        };
         let image = if colr_v1
             && image
                 .as_ref()
@@ -147,7 +179,14 @@ impl FontPipeline {
             } else {
                 #[cfg(target_os = "android")]
                 {
-                    Some(self.rasterize_colr_v1(font_id, character, raster_size)?)
+                    // 平台光栅无输出由（字体文件、码位、尺寸）决定：
+                    // 记负缓存，否则每帧都要重付一次 JNI 往返。
+                    let Some(colr_image) = self.rasterize_colr_v1(font_id, character, raster_size)
+                    else {
+                        self.caches.failed_glyphs.put((key, character), ());
+                        return None;
+                    };
+                    Some(colr_image)
                 }
                 #[cfg(not(target_os = "android"))]
                 {
@@ -157,12 +196,16 @@ impl FontPipeline {
         } else {
             image
         };
-        let image = image?;
+        let Some(image) = image else {
+            self.caches.failed_glyphs.put((key, character), ());
+            return None;
+        };
 
         let width = image.placement.width as i32;
         let height = image.placement.height as i32;
 
         if width == 0 || height == 0 {
+            self.caches.failed_glyphs.put((key, character), ());
             return None;
         }
 
@@ -178,6 +221,7 @@ impl FontPipeline {
                     self.atlas_height
                 );
             }
+            self.caches.failed_glyphs.put((key, character), ());
             return None;
         }
 
@@ -186,24 +230,43 @@ impl FontPipeline {
         {
             allocation
         } else {
-            let evict_count = (self.caches.glyph_cache.len() / GLYPH_CACHE_EVICTION_DIVISOR).max(1);
+            // 按面积驱逐：从 LRU 端逐个释放，直到释放面积达到所需面积
+            // 才重试分配，碎片化导致重试失败时按倍增门槛继续释放
+            // （见 eviction_retry_threshold）。按条目数比例驱逐与所需
+            // 面积无关：小字形白驱逐一整批，大字形驱逐满额仍不够、
+            // 只能整图重建重光栅全部缓存。驱逐 LRU 条目只在它们被
+            // 再次用到时才付重光栅代价，比整图重建便宜。
+            let needed_area = glyph_allocation_area(width, height);
+            let mut freed_area = 0usize;
+            let mut next_retry_area = needed_area;
             let mut evicted_any = false;
-            for _ in 0..evict_count {
-                if let Some((_, evicted)) = self.caches.glyph_cache.pop_lru()
-                    && let Some(allocated_id) = evicted.allocation_id
-                {
+            let mut retry_allocation = None;
+            while let Some((_, entry)) = self.caches.glyph_cache.pop_lru() {
+                if let Some(allocated_id) = entry.allocation_id {
                     self.atlas.deallocate(allocated_id);
                     evicted_any = true;
+                    freed_area =
+                        freed_area.saturating_add(glyph_allocation_area(entry.width, entry.height));
+                }
+                if freed_area >= next_retry_area {
+                    retry_allocation = self.atlas.allocate(etagere::size2(width + 1, height + 1));
+                    if retry_allocation.is_some() {
+                        break;
+                    }
+                    next_retry_area =
+                        eviction_retry_threshold(needed_area, freed_area, next_retry_area);
                 }
             }
-            // 被驱逐的区域会分给后续分配，已缓存的单元实例仍引用旧 UV，
-            // 故须重建实例缓存（见 atlas_generation）。
+            // 缓存已驱逐殆尽或释放面积未达门槛：最后再试一次分配。
+            // 仍失败说明图集里还有字形缓存之外的占用或碎片化到无连续
+            // 区域，此时才整图重建（分配失败与图集状态有关，不记负缓存）。
+            if retry_allocation.is_none() && evicted_any {
+                retry_allocation = self.atlas.allocate(etagere::size2(width + 1, height + 1));
+            }
             if evicted_any {
                 self.atlas_generation = self.atlas_generation.wrapping_add(1);
             }
-            if let Some(retry_allocation) =
-                self.atlas.allocate(etagere::size2(width + 1, height + 1))
-            {
+            if let Some(retry_allocation) = retry_allocation {
                 retry_allocation
             } else {
                 log::warn!(
@@ -239,6 +302,7 @@ impl FontPipeline {
                     image.data.len()
                 );
             }
+            self.caches.failed_glyphs.put((key, character), ());
             return None;
         }
 
@@ -481,5 +545,29 @@ impl FontPipeline {
     /// 图集尺寸（宽, 高）。
     pub fn atlas_dimensions(&self) -> (u32, u32) {
         (self.atlas_width, self.atlas_height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{eviction_retry_threshold, glyph_allocation_area};
+
+    /// 面积含一像素间隙：驱逐记账必须与实际分配尺寸（width+1 × height+1）一致，
+    /// 否则释放面积系统性少算，门槛永远差一截。
+    #[test]
+    fn allocation_area_includes_the_one_pixel_gap() {
+        assert_eq!(glyph_allocation_area(10, 20), 11 * 21);
+        assert_eq!(glyph_allocation_area(0, 0), 1);
+    }
+
+    /// 重试门槛倍增且每轮至少再释放一份所需面积：碎片化时不逐个重试，
+    /// 驱逐总量也不无界膨胀。
+    #[test]
+    fn retry_threshold_doubles_and_advances_by_needed_area() {
+        // 所需 100：门槛依次 100 → 200 → 400。
+        assert_eq!(eviction_retry_threshold(100, 100, 100), 200);
+        assert_eq!(eviction_retry_threshold(100, 200, 200), 400);
+        // 一次释放远超门槛时，下一门槛至少是已释放加所需，不得原地重试。
+        assert_eq!(eviction_retry_threshold(100, 350, 100), 450);
     }
 }

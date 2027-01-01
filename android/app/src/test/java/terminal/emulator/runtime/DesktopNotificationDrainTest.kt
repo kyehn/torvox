@@ -3,6 +3,7 @@ package terminal.emulator.runtime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import terminal.emulator.ProgramState
 
 /**
  * 桌面通知排空：每轮有上限、队列为空即返回、解码失败只丢该条。
@@ -135,5 +136,29 @@ class DesktopNotificationDrainTest {
             SessionNotification(sessionId = 7, sessionLabel = "会话 7", title = "", body = "构建完成"),
             delivered,
         )
+    }
+
+    /** OSC 7501 快照经通知队列到达时交给状态回调，不当作桌面通知投递。 */
+    @Test
+    fun `program status snapshot is handed to the status callback`() {
+        val queue =
+            mutableListOf(
+                """{"event":"program_status","session_id":3,"records":[{"id":"a","state":"done","title":"构建"}]}""",
+            )
+        var snapshotSessionId: Long? = null
+        var snapshotStates: List<ProgramState>? = null
+        val delivered =
+            drainDesktopNotifications(
+                pollEvent = { queue.removeFirstOrNull() },
+                sessionLabel = ::label,
+                deliver = { throw AssertionError("程序状态不得当作桌面通知投递") },
+                onProgramStatus = { sessionId, records ->
+                    snapshotSessionId = sessionId
+                    snapshotStates = records.map { it.state }
+                },
+            )
+        assertEquals(0, delivered)
+        assertEquals(3L, snapshotSessionId)
+        assertEquals(listOf(ProgramState.Done), snapshotStates)
     }
 }

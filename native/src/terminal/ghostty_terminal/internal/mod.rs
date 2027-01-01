@@ -169,6 +169,10 @@ struct CommandState {
     /// 探测被 PTY 读边界拆开时，只有拼回整条才能判定介质；直接透传会让上游
     /// 处理未过滤的探测并记 `W/kitty_gfx`。上限与扣留规则由输入过滤器裁决。
     vt_carry: Vec<u8>,
+    /// 输入过滤器的跨块字符串状态（长字符串透传后下一块仍在字符串内）。
+    filter_state: input_filter::FilterState,
+    /// 内容代数：写入/缩放/重置时递增，搜索选中命中据此判陈旧。
+    content_generation: u64,
     /// 最后一次真正发给程序的明暗（`CSI ? 997`）取值。
     ///
     /// 只在值变化时上报：每次换主题都发一遍是伪造的「变化」通知，监听 2031 的
@@ -189,6 +193,8 @@ impl CommandState {
             cell_data_dirty: true,
             synchronized_output_held_since: None,
             vt_carry: Vec::new(),
+            filter_state: input_filter::FilterState::default(),
+            content_generation: 0,
             last_reported_dark: Some(palette.is_dark()),
         }
     }
@@ -234,6 +240,12 @@ pub(crate) struct QueryContext<'term> {
     /// 行区间记在此处，视口高亮查询据此给当前命中画强调色。换 needle 时上游丢弃
     /// 全部结果，此处同步清空。
     selected_search: Vec<SearchMatch>,
+    /// 选中命中记录时的内容代数：代数变化后高亮须先验证选中仍是命中。
+    selected_generation: u64,
+    /// 已取走但因分级/预算未处理的查询（下一轮排空先处理它们）。
+    pending_queries: std::collections::VecDeque<Query>,
+    /// 已见的重置代数：变化即失效搜索对象与选中命中。
+    seen_reset_generation: u64,
     /// Kitty 放置查询缓存：跨帧复用图像解码结果（同一图像被切成多个放置块时只解一次）。
     kitty_cache: KittyPlacementCache,
 }
@@ -246,6 +258,9 @@ impl QueryContext<'_> {
             search: None,
             match_buffer: MatchBuffer::new(),
             selected_search: Vec::new(),
+            selected_generation: 0,
+            pending_queries: std::collections::VecDeque::new(),
+            seen_reset_generation: 0,
             kitty_cache: KittyPlacementCache::default(),
         })
     }
@@ -680,7 +695,22 @@ fn cursor_in_viewport(snapshot: &Snapshot<'_, '_>) -> (u32, u32, bool, bool) {
 fn synchronized_output_hold(
     terminal: &mut Terminal<'_>,
     held_since: &mut Option<std::time::Instant>,
+    render_hold: &std::sync::atomic::AtomicBool,
 ) -> bool {
+    // OnRenderHold 回调镜像优先：模式在两帧间开关时轮询会漏，回调不会。
+    if render_hold.load(std::sync::atomic::Ordering::Acquire) {
+        let started = held_since.get_or_insert_with(std::time::Instant::now);
+        if started.elapsed() < SYNC_OUTPUT_HOLD_TIMEOUT {
+            return true;
+        }
+        log::warn!("ghostty_terminal: render hold over timeout; forcing frame");
+        render_hold.store(false, std::sync::atomic::Ordering::Release);
+        if let Err(error) = terminal.set_mode(Mode::SYNC_OUTPUT, false) {
+            log::error!("ghostty_terminal: sync output mode release failed: {error}");
+        }
+        *held_since = None;
+        return false;
+    }
     let active = match terminal.mode(Mode::SYNC_OUTPUT) {
         Ok(active) => active,
         Err(error) => {

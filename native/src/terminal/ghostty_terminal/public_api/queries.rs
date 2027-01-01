@@ -104,6 +104,17 @@ impl GhosttyTerminal {
         Self::query_on_attempts(query_tx, build, fallback, method, Self::QUERY_ATTEMPTS)
     }
 
+    /// 重查询版：只发一次。重查询超时多半是扫描本身慢，重发等于再付
+    /// 一整趟扫描并把 VT 线程再占满一个期限；回退值语义不变。
+    pub(super) fn query_on_heavy<T>(
+        query_tx: &Sender<Query>,
+        build: impl Fn(Sender<T>) -> Query,
+        fallback: T,
+        method: &str,
+    ) -> T {
+        Self::query_on_attempts(query_tx, build, fallback, method, 1)
+    }
+
     fn query_on_attempts<T>(
         query_tx: &Sender<Query>,
         build: impl Fn(Sender<T>) -> Query,
@@ -194,7 +205,7 @@ impl GhosttyTerminal {
         query_tx: &Sender<Query>,
         scrollback_only: bool,
     ) -> Option<String> {
-        Self::query_on(
+        Self::query_on_heavy(
             query_tx,
             |tx| Query::ReadAlternateText {
                 scrollback_only,
@@ -212,7 +223,7 @@ impl GhosttyTerminal {
 
     /// [`Self::last_command_output`] 的通道外置版。
     pub(crate) fn last_command_output_on(query_tx: &Sender<Query>) -> Option<String> {
-        Self::query_on(
+        Self::query_on_heavy(
             query_tx,
             Query::ReadLastCommandOutput,
             None,
@@ -242,7 +253,7 @@ impl GhosttyTerminal {
 
     /// [`Self::semantic_prompt_rows`] 的通道外置版。
     pub(crate) fn semantic_prompt_rows_on(query_tx: &Sender<Query>) -> Vec<u32> {
-        Self::query_on(
+        Self::query_on_heavy(
             query_tx,
             |tx| Query::SemanticPromptRows { tx },
             Vec::new(),
@@ -310,7 +321,7 @@ impl GhosttyTerminal {
 
     /// [`Self::read_all_text`] 的通道外置版，理由同 [`Self::title_on`]。
     pub(crate) fn read_all_text_on(query_tx: &Sender<Query>) -> String {
-        Self::query_on(query_tx, Query::ReadAllText, String::new(), "read_all_text")
+        Self::query_on_heavy(query_tx, Query::ReadAllText, String::new(), "read_all_text")
     }
 
     /// 提取选区文本（用上游格式化器：软换行合并、去尾随空白）。
@@ -404,6 +415,13 @@ impl GhosttyTerminal {
 
     /// [`Self::search_set_needle`] 的通道外置版（见 [`Self::query_on`]）。
     pub(crate) fn search_set_needle_on(query_tx: &Sender<Query>, needle: &str) -> usize {
+        // 超长 needle 判无命中且不截断（见 search_set_needle_impl）：
+        // 入通道前先换成空串清除旧搜索，避免大字符串整份复制进队列。
+        let needle = if needle.chars().count() > Self::MAX_SEARCH_QUERY_CHARS {
+            ""
+        } else {
+            needle
+        };
         Self::query_on(
             query_tx,
             |tx| Query::SearchSetNeedle {
@@ -459,7 +477,8 @@ impl GhosttyTerminal {
 
     /// 导出整个网格（活动区 + 回滚区），供跨 FFI 序列化。
     pub fn dump_grid(&self) -> DumpedGrid {
-        self.query(
+        Self::query_on_heavy(
+            &self.query_tx,
             |tx| Query::DumpGrid { tx },
             DumpedGrid {
                 rows: 0,

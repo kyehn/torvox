@@ -137,15 +137,15 @@ unsafe fn attach_window_inner(
         // 已不存在的 surface，否则旧属主的 detachWindow 仍能 CAS 成功并清掉状态，
         // 而新窗口无人挂载——渲染对「无 surface」返回 0 与空闲帧不可区分，终端永久黑屏。
         {
-            let mut state = render_state_mut();
-            let renderer = &mut state
-                .as_mut()
-                .expect("render_state_mut always initializes")
-                .renderer;
-            // 旧 surface 不得再呈现：属主即将清零，已无人能再 detach 并释放它。
-            // 不排干在途取帧（可能永久卡死），同窗口重建防护由 retired_window 保留；
-            // 记账与属主清零在同一把锁内完成，并发的 attach/detach 无法插入。
-            renderer.discard_surface();
+            // 只丢弃已存在的 surface：渲染状态尚不存在时无 surface 可丢，
+            // 不得为清理动作提前创建渲染器与字体管线。
+            let mut state = RENDER_STATE.lock();
+            if let Some(render_state) = state.as_mut() {
+                // 旧 surface 不得再呈现：属主即将清零，已无人能再 detach 并释放它。
+                // 不排干在途取帧（可能永久卡死），同窗口重建防护由 retired_window 保留；
+                // 记账与属主清零在同一把锁内完成，并发的 attach/detach 无法插入。
+                render_state.renderer.discard_surface();
+            }
             ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
         return;
@@ -281,13 +281,13 @@ pub extern "system" fn Java_terminal_emulator_bridge_NativeBridge_readCoverFrame
         // 快照在锁内取，**回读在锁外做**：回读是一次 GPU 同步等待（实测数十毫秒），
         // 锁内等待会把所有会话的渲染线程一起卡住（2026-11-12 真机日志：
         // 另一会话的渲染采样多花 38.98ms，触发 SLOW_FRAME/SLOW_LOOP 告警）。
+        // 纯查询：渲染状态尚不存在时没有可遮罩内容，回 null 即可，
+        // 不得为一次回读提前创建渲染器与字体管线。
         let source = {
-            let state = render_state_mut();
+            let state = RENDER_STATE.lock();
             state
                 .as_ref()
-                .expect("render_state_mut always initializes")
-                .renderer
-                .cover_readback_source()
+                .and_then(|render_state| render_state.renderer.cover_readback_source())
         };
         match source.and_then(|source| source.read()) {
             None => std::ptr::null_mut(),

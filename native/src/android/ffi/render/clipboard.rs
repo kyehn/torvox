@@ -26,6 +26,15 @@ static CLIPBOARD_ANSWER_JOBS: std::sync::OnceLock<std::sync::mpsc::SyncSender<Cl
 /// 会持续增长，每条还持着完整的剪贴板文本。满时丢弃新应答并限频告警：宁可让那一条
 /// 远端等不到回答，也不让整个进程被队列吃光内存。
 const CLIPBOARD_ANSWER_QUEUE_CAPACITY: usize = 32;
+/// 应答队列字节上限：每条文本可达 1MiB，只限条数仍可堆 32MiB。
+const CLIPBOARD_ANSWER_QUEUE_BYTES: usize = 4 * 1024 * 1024;
+/// 应答队列当前字节数（入队加、写线程取走减）。
+static CLIPBOARD_ANSWER_QUEUED_BYTES: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+/// 会话锁忙时暂存的退回请求（有界）：下一轮 handle 先重试灌回。
+static DEFERRED_CLIPBOARD_READS: parking_lot::Mutex<Vec<(u64, String)>> =
+    parking_lot::Mutex::new(Vec::new());
+const MAX_DEFERRED_CLIPBOARD_READS: usize = 1024;
 
 /// 应答队列满而丢弃的限频闸门（与写回失败的闸门分开：两者语义不同）。
 static CLIPBOARD_ANSWER_DROP_LOG: crate::slow_log::CountedLogThrottle =
@@ -69,7 +78,8 @@ pub(super) fn handle_clipboard_reads(
     // `MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION` 条走这条路径）。
     let mut shed_counts: Vec<(u64, usize)> = Vec::new();
     // 帧级上限/预算挡下的请求必须退回会话队列：远端在等应答，丢弃即永久挂住。
-    let mut deferred: Vec<(u64, String)> = Vec::new();
+    // 上一轮锁忙暂存的退回请求先并入本轮 deferred 重试灌回。
+    let mut deferred: Vec<(u64, String)> = std::mem::take(&mut *DEFERRED_CLIPBOARD_READS.lock());
     // 首次登记读请求时启动应答写线程：答复从宿主 UI 线程来，写回 PTY 要等主端
     // 写入锁，既不能在那里做，也不能在渲染线程上做。
     if !pending_clipboard_reads.is_empty() {
@@ -120,9 +130,24 @@ pub(super) fn handle_clipboard_reads(
             // `Session::answer_clipboard_read`），故此处等锁最坏也只有一帧级期限；
             // 但注册表**写**锁会把这段等待放大成全局停顿，仍不可取。
             if let Some(session) = session_handle(session_id) {
-                let mut session = session.lock();
-                if let Err(error) = session.answer_clipboard_read(&selection, "", budget) {
-                    log_clipboard_write_back_failure(&error, &CLIPBOARD_WRITE_BACK_FAILURE_LOG);
+                // 会话锁等待消耗同一帧预算：渲染线程不得无界等会话锁
+                // （用户输入写入可长期持锁）。锁忙则退回队列下帧再答。
+                match session.try_lock_for(budget) {
+                    Some(mut session) => {
+                        let remaining =
+                            deadline.saturating_duration_since(std::time::Instant::now());
+                        if remaining.is_zero() {
+                            deferred.push((session_id, selection));
+                        } else if let Err(error) =
+                            session.answer_clipboard_read(&selection, "", remaining)
+                        {
+                            log_clipboard_write_back_failure(
+                                &error,
+                                &CLIPBOARD_WRITE_BACK_FAILURE_LOG,
+                            );
+                        }
+                    }
+                    None => deferred.push((session_id, selection)),
                 }
             }
             continue;
@@ -153,7 +178,27 @@ pub(super) fn handle_clipboard_reads(
     }
     for (session_id, selections) in deferred_by_session {
         if let Some(session) = session_handle(session_id) {
-            session.lock().requeue_clipboard_reads(selections);
+            match session.try_lock() {
+                Some(session) => session.requeue_clipboard_reads(selections),
+                None => {
+                    // 锁忙：有界暂存，下一轮重试；超限丢最旧并限频。
+                    let mut stash = DEFERRED_CLIPBOARD_READS.lock();
+                    stash.extend(
+                        selections
+                            .into_iter()
+                            .map(|selection| (session_id, selection)),
+                    );
+                    if stash.len() > MAX_DEFERRED_CLIPBOARD_READS {
+                        let overflow = stash.len() - MAX_DEFERRED_CLIPBOARD_READS;
+                        stash.drain(..overflow);
+                        if let Some(dropped) = CLIPBOARD_ANSWER_DROP_LOG
+                            .record_events(u32::try_from(overflow).unwrap_or(u32::MAX))
+                        {
+                            log::warn!("osc52: 退回暂存已满，已丢弃 {dropped} 条剪贴板读请求");
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -248,6 +293,14 @@ fn deliver_host_answer(session_id: u64, request_id: u64, answer: Option<String>)
     let Some(slot) = CLIPBOARD_REQUESTS.take(session_id, request_id) else {
         return false;
     };
+    // OSC 5522 同步读优先：回调在 VT 线程有界等待，答复直接交付，
+    // 不得再按 OSC 52 字节写回 PTY（协议形态不同）。
+    if let Some(session) = session_handle(session_id)
+        && let Some(session) = session.try_lock_for(std::time::Duration::from_millis(100))
+        && session.fulfill_sync_clipboard_read(answer.clone())
+    {
+        return true;
+    }
     let Some(sender) = answer_job_sender() else {
         log::error!("osc52: 应答写线程未启动，剪贴板应答无处可去");
         return false;
@@ -262,9 +315,20 @@ fn enqueue_answer_job(
     sender: &std::sync::mpsc::SyncSender<ClipboardAnswerJob>,
     job: ClipboardAnswerJob,
 ) -> bool {
+    let job_bytes = job.1.len() + job.2.as_ref().map_or(0, String::len);
+    if CLIPBOARD_ANSWER_QUEUED_BYTES.load(std::sync::atomic::Ordering::Acquire) + job_bytes
+        > CLIPBOARD_ANSWER_QUEUE_BYTES
+    {
+        if let Some(dropped) = CLIPBOARD_ANSWER_DROP_LOG.record() {
+            log::warn!("osc52: 应答队列字节预算已满，已丢弃 {dropped} 条剪贴板应答");
+        }
+        return false;
+    }
+    CLIPBOARD_ANSWER_QUEUED_BYTES.fetch_add(job_bytes, std::sync::atomic::Ordering::AcqRel);
     match sender.try_send(job) {
         Ok(()) => true,
         Err(std::sync::mpsc::TrySendError::Full(_)) => {
+            CLIPBOARD_ANSWER_QUEUED_BYTES.fetch_sub(job_bytes, std::sync::atomic::Ordering::AcqRel);
             if let Some(dropped) = CLIPBOARD_ANSWER_DROP_LOG.record() {
                 log::warn!(
                     "osc52: 应答队列已满（{}），已丢弃 {dropped} 条剪贴板应答",
@@ -274,6 +338,7 @@ fn enqueue_answer_job(
             false
         }
         Err(std::sync::mpsc::TrySendError::Disconnected(_)) => {
+            CLIPBOARD_ANSWER_QUEUED_BYTES.fetch_sub(job_bytes, std::sync::atomic::Ordering::AcqRel);
             // 写线程已退出（panic 带走或进程收尾）：应答无处可去，此后再来的答复同样
             // 送不出去。记一条 error——「远端永远等不到应答」这件事必须在日志里出声，
             // 不能静默丢弃后回报「已交付」。
@@ -340,6 +405,8 @@ fn answer_writer_loop(receiver: std::sync::mpsc::Receiver<ClipboardAnswerJob>) {
 
 /// 把一条已答复的剪贴板读请求写回对应会话的 PTY。
 fn write_back_clipboard_answer(job: ClipboardAnswerJob) {
+    let job_bytes = job.1.len() + job.2.as_ref().map_or(0, String::len);
+    CLIPBOARD_ANSWER_QUEUED_BYTES.fetch_sub(job_bytes, std::sync::atomic::Ordering::AcqRel);
     let (session_id, selection, answer) = job;
     // 空答复（宿主读取失败）不写回：空串等于告诉远端「用户剪贴板是空的」，
     // tmux/ssh 会粘出空白且像是用户清空了剪贴板。
@@ -350,7 +417,20 @@ fn write_back_clipboard_answer(job: ClipboardAnswerJob) {
         log::debug!("osc52: 会话已结束，丢弃剪贴板应答");
         return;
     };
-    let mut session = session.lock();
+    // 有界等会话锁：唯一应答线程不得被长期持锁的输入写入无限堵住
+    // （连带周期清扫停摆）。超时明确丢弃并记日志，不静默。
+    let mut locked = None;
+    for _ in 0..50 {
+        if let Some(guard) = session.try_lock_for(std::time::Duration::from_millis(10)) {
+            locked = Some(guard);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let Some(mut session) = locked else {
+        log::warn!("osc52: 会话锁忙超时，丢弃剪贴板应答");
+        return;
+    };
     if let Err(error) =
         session.answer_clipboard_read(&selection, &text, crate::terminal::pty::WRITE_BACK_TIMEOUT)
     {

@@ -45,23 +45,29 @@ impl GhosttyTerminal {
     /// OSC/APC/DCS 载荷内的字节由 libghostty 按终端模式解析。会话路径 MUST 用它
     /// 而非 [`Self::try_pty_write`]，重试时原样入队，不得再次改写。
     pub fn resend_pty_write(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>> {
-        match self.cmd_tx.try_send(Command::Write(buffer)) {
-            Ok(()) => Ok(()),
-            // flume 把未送达的消息原样带回：正是需要重试的那份载荷，无需重新成形。
-            Err(flume::TrySendError::Full(Command::Write(buffer))) => Err(buffer),
-            // flume 的 `Full` 变体仅携带被拒绝的消息：上面的分支已处理 `Command::Write`。
-            // 若未来 flume 增加新变体，此处按 VT 线程已退出处理（不静默吞掉，记错误）。
-            Err(flume::TrySendError::Full(_)) => {
-                log::error!("ghostty_terminal: pty_write: 命令通道已满，未知消息类型，按断开处理");
-                Ok(())
-            }
-            Err(flume::TrySendError::Disconnected(_)) => {
-                // VT 线程已退出：没有重试对象。此处只留一条错误，由会话层按
-                // 「终端已死」处理；静默返回会让调用方误以为数据已送达。
-                log::error!("ghostty_terminal: pty_write: VT command channel disconnected");
-                Ok(())
+        // Write 分片 64KiB：命令通道字节上界 = 容量 × 分片，不被单块大载荷撑爆。
+        const WRITE_CHUNK_BYTES: usize = 64 * 1024;
+        let mut rest = buffer.as_slice();
+        while !rest.is_empty() {
+            let (chunk, tail) = rest.split_at(rest.len().min(WRITE_CHUNK_BYTES));
+            match self.cmd_tx.try_send(Command::Write(chunk.to_vec())) {
+                Ok(()) => rest = tail,
+                Err(flume::TrySendError::Full(Command::Write(_))) => {
+                    return Err(rest.to_vec());
+                }
+                Err(flume::TrySendError::Full(_)) => {
+                    log::error!(
+                        "ghostty_terminal: pty_write: 命令通道已满，未知消息类型，按断开处理"
+                    );
+                    return Ok(());
+                }
+                Err(flume::TrySendError::Disconnected(_)) => {
+                    log::error!("ghostty_terminal: pty_write: VT command channel disconnected");
+                    return Ok(());
+                }
             }
         }
+        Ok(())
     }
 
     /// 入队一段 PTY 输出；通道满时把**原始载荷**原样交还给调用方。

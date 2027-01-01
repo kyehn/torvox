@@ -294,7 +294,7 @@ fn pack_atlas(frames: &[KittyPlacementFrame], max_side: u32) -> Option<PackedAtl
                     &mut atlas,
                     width,
                     entry.atlas_x,
-                    0,
+                    entry.atlas_y,
                     source_x,
                     source_y,
                     source_width,
@@ -642,6 +642,12 @@ mod tests {
             "第 7 个条目换到第三行行首"
         );
         assert_eq!(atlas.len(), (9 * 6 * 4) as usize);
+        // 第二行像素必须落在 atlas_y 处，而非全拷到第 0 行。
+        let second_row_offset = (2 * width) as usize * 4;
+        assert_eq!(
+            &atlas[second_row_offset..second_row_offset + 4],
+            &[128, 128, 128, 128]
+        );
     }
 
     #[test]

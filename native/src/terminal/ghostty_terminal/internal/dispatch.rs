@@ -12,6 +12,60 @@ use super::{
 /// 剩余查询由下一轮循环（查询通道仍就绪，`wait_for_event` 立即唤醒）继续处理。
 pub(super) const MAX_QUERIES_PER_DRAIN: usize = 32;
 
+/// 查询分级：交互查询（击键/鼠标编码、模式、标题、光标）不得排在
+/// 全量扫描类重查询之后等满超时。0 最高、2 最低；同级保持 FIFO，
+/// 使 SearchSetNeedle→SearchSelect、SelectWordAt→SelectionText 等
+/// 有序对不被打乱。
+pub(super) fn query_priority(query: &Query) -> u8 {
+    match query {
+        Query::EncodeKeyEvent { .. }
+        | Query::EncodeMouseEvent { .. }
+        | Query::EncodeMouseWheel { .. }
+        | Query::ModeGet(..)
+        | Query::Title(_)
+        | Query::Rows(_)
+        | Query::Cols(_)
+        | Query::CursorX(_)
+        | Query::CursorY(_)
+        | Query::CursorVisible(_)
+        | Query::ScrollbackLength(_)
+        | Query::RenderCursor(_)
+        | Query::WideCharTailCols { .. }
+        | Query::HyperlinkAt { .. }
+        | Query::ReadLineText { .. }
+        | Query::GetColors(_)
+        | Query::GetConfiguredColors(_) => 0,
+        Query::SearchSetNeedle { .. }
+        | Query::SearchSelect { .. }
+        | Query::SearchViewportHighlights { .. }
+        | Query::SelectWordAt { .. }
+        | Query::SelectAll { .. }
+        | Query::SelectionText { .. }
+        | Query::SemanticSelectionBounds { .. }
+        | Query::ReadVisibleText(_) => 1,
+        // 大粘贴编码本身是重活；小粘贴是交互路径。
+        Query::EncodePaste { data, .. } => {
+            if data.len() > 64 * 1024 {
+                2
+            } else {
+                1
+            }
+        }
+        Query::SemanticPromptRows { .. }
+        | Query::ReadAlternateText { .. }
+        | Query::ReadLastCommandOutput(_)
+        | Query::ReadAllText(_)
+        | Query::DumpGrid { .. }
+        | Query::TakeKittyGraphicsImage { .. }
+        | Query::TakeKittyPlacements { .. } => 2,
+    }
+}
+
+/// 是否重查询（全量扫描/大负载）：超时不重试，重发只会重复整趟扫描。
+pub(super) fn is_heavy_query(query: &Query) -> bool {
+    query_priority(query) == 2
+}
+
 impl super::GhosttyTerminal {
     /// 处理单条查询。上游 `select_*` 查询会在查询路径内安装选区；成功安装时返回
     /// true，由 run 循环按 `Command::SetSelection` 同款规则失效行缓存并重推帧。
@@ -243,7 +297,12 @@ impl super::GhosttyTerminal {
                 );
             }
             Query::SearchSelect { forward, tx } => {
-                let selection = Self::search_select_impl(query_context, terminal, forward);
+                let selection = Self::search_select_impl(
+                    query_context,
+                    terminal,
+                    forward,
+                    state.content_generation,
+                );
                 try_send(
                     &tx,
                     selection,
@@ -251,7 +310,11 @@ impl super::GhosttyTerminal {
                 );
             }
             Query::SearchViewportHighlights { tx } => {
-                let highlights = Self::search_viewport_highlights_impl(query_context, terminal);
+                let highlights = Self::search_viewport_highlights_impl(
+                    query_context,
+                    terminal,
+                    state.content_generation,
+                );
                 try_send(
                     &tx,
                     highlights,
@@ -447,17 +510,44 @@ impl super::GhosttyTerminal {
         state: &mut CommandState,
         extractors: &mut RenderExtractors<'term>,
         query_context: &mut QueryContext<'term>,
+        reset_generation: &std::sync::atomic::AtomicU64,
     ) -> bool {
+        // RIS / 会话重置后搜索对象与选中命中整体失效：上游搜索索引锚在
+        // 重置前的屏幕上，继续用会把旧命中画到新网格上。
+        let generation = reset_generation.load(std::sync::atomic::Ordering::Acquire);
+        if generation != query_context.seen_reset_generation {
+            query_context.seen_reset_generation = generation;
+            query_context.search = None;
+            query_context.selected_search.clear();
+        }
+        // 先收集本批（上轮分级/预算留下的 + 本轮取走的 + 通道内至多
+        // MAX_QUERIES_PER_DRAIN 条），按分级稳定排序后处理；预算外
+        // 未处理的留在 pending_queries，下一轮先处理，不丢弃。
+        let mut batch: Vec<Query> = query_context.pending_queries.drain(..).collect();
+        if let Some(query) = first {
+            batch.push(query);
+        }
+        while batch.len() < MAX_QUERIES_PER_DRAIN {
+            match query_receiver.try_recv() {
+                Ok(query) => batch.push(query),
+                Err(_) => break,
+            }
+        }
+        batch.sort_by_key(query_priority);
         let mut selection_installed = false;
-        let mut taken = first;
-        for _ in 0..MAX_QUERIES_PER_DRAIN {
-            let query = match taken.take() {
-                Some(query) => query,
-                None => match query_receiver.try_recv() {
-                    Ok(query) => query,
-                    Err(_) => break,
-                },
-            };
+        let drain_started = std::time::Instant::now();
+        let mut processed = 0usize;
+        for query in batch {
+            // 时间预算：重查询单条即可占满数毫秒，整批全排空会堵住输出
+            // 与帧发布。至少处理一条，超预算余下下一轮继续。
+            if processed > 0 && drain_started.elapsed() > std::time::Duration::from_millis(4) {
+                query_context.pending_queries.push_back(query);
+                continue;
+            }
+            if query.reply_disconnected() {
+                continue;
+            }
+            processed += 1;
             // 累积而非覆盖：同批中选区安装查询之后若跟着普通查询（如 SelectionText），
             // 普通查询返回 false 会抹掉安装信号，导致行缓存不失效、反白帧不重推。
             selection_installed |=
@@ -664,4 +754,20 @@ fn format_kitty_colors(
         out.push_str(&line(&format!("color{index}"), *color));
     }
     out
+}
+
+#[cfg(test)]
+mod query_priority_tests {
+    use super::{is_heavy_query, query_priority};
+    use crate::terminal::ghostty_terminal::commands::Query;
+
+    #[test]
+    fn heavy_queries_rank_last() {
+        let (tx, _rx) = flume::bounded(1);
+        assert_eq!(query_priority(&Query::Rows(tx.clone())), 0);
+        let (tx, _rx) = flume::bounded(1);
+        assert!(is_heavy_query(&Query::ReadAllText(tx)));
+        let (tx, _rx) = flume::bounded(1);
+        assert!(!is_heavy_query(&Query::SearchViewportHighlights { tx }));
+    }
 }

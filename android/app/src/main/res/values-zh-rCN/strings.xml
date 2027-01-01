@@ -153,6 +153,14 @@
     <string name="session_progress_percent">任务已完成 %1$d%%</string>
     <string name="session_progress_error">任务出错</string>
     <string name="session_progress_paused">任务已暂停</string>
+    <string name="program_status_working">工作中</string>
+    <string name="program_status_blocked">已阻塞</string>
+    <string name="program_status_done">已完成</string>
+    <string name="program_status_error">出错</string>
+    <string name="program_status_idle">空闲</string>
+    <string name="program_status_info_title">程序状态</string>
+    <string name="cd_program_status_info">程序状态详情</string>
+    <string name="program_status_close">关闭</string>
     <string name="shell_entries">Shell 启动入口</string>
     <string name="osc133_section">OSC 133</string>
     <string name="osc133_dependency_hint">开启 OSC 133 语义提示后可配置上一条/下一条提示按钮，回到底部可独立使用。</string>

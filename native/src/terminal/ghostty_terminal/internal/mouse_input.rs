@@ -30,8 +30,27 @@ impl super::GhosttyTerminal {
         cell_width: f32,
         cell_height: f32,
     ) {
+        // 编码器分配失败是瞬时降级而非永久：每次事件重试分配，成功即恢复；
+        // 仍失败则限频告警并丢弃本事件。
+        if encoders.mouse.is_none() {
+            match (mouse::Encoder::new(), mouse::Event::new()) {
+                (Ok(mut encoder), Ok(event)) => {
+                    encoder.set_track_last_cell(true);
+                    encoders.mouse = Some((encoder, event));
+                }
+                (Err(error), _) | (_, Err(error)) => {
+                    static MOUSE_ENCODER_WARN: crate::slow_log::CountedLogThrottle =
+                        crate::slow_log::CountedLogThrottle::new();
+                    if let Some(count) = MOUSE_ENCODER_WARN.record() {
+                        log::warn!(
+                            "ghostty_terminal: mouse encoder unavailable ({count} in window): {error}"
+                        );
+                    }
+                    return;
+                }
+            }
+        }
         let Some((encoder, event)) = encoders.mouse.as_mut() else {
-            log::warn!("ghostty_terminal: mouse encoder/event unavailable — dropping mouse event");
             return;
         };
         encoder.set_options_from_terminal(terminal);

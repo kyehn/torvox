@@ -178,7 +178,7 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                 "菜单显示：at=(${windowLocation[0] + anchor.first},${windowLocation[1] + anchor.second}) " +
                     "pasteOnly=$pasteOnly actions=${actions.size}",
             )
-        } catch (exception: Exception) {
+        } catch (exception: WindowManager.BadTokenException) {
             // Activity 在检查与显示之间被 detach——与选区手柄同一守卫；
             // 弹窗从未变为可见。
             LogUtil.warn(TerminalSurface.TAG, "showSelectionMenu: popup show failed", exception)

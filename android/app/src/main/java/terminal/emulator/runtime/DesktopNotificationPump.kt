@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import terminal.emulator.ProgramStatusRecord
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -27,6 +28,7 @@ internal class DesktopNotificationPump(
     private val sessionLabel: (Long) -> String,
     private val deliver: (SessionNotification, Boolean) -> Unit,
     private val foreground: () -> Boolean,
+    private val onProgramStatus: (Long, List<ProgramStatusRecord>) -> Unit = { _, _ -> },
 ) {
     private val started = AtomicBoolean(false)
 
@@ -47,6 +49,7 @@ internal class DesktopNotificationPump(
                             pollEvent = pollEvent,
                             sessionLabel = sessionLabel,
                             deliver = { notification -> deliver(notification, foreground()) },
+                            onProgramStatus = onProgramStatus,
                         )
                     } catch (cancelled: CancellationException) {
                         // 结构化取消不是轮询失败，必须继续上抛。

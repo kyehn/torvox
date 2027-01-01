@@ -390,7 +390,8 @@ pub struct CellSnapshot {
     pub width: u8,
 }
 
-pub(crate) const COMMAND_CHANNEL_CAPACITY: usize = 1024;
+/// 命令通道容量：Write 分片 64KiB，字节上界约 16MiB。
+pub(crate) const COMMAND_CHANNEL_CAPACITY: usize = 256;
 /// 上游 OSC 9/777 通知队列容量（桌面通知，低频；满则丢最旧，VT 线程永不阻塞）。
 ///
 /// 与剪贴板通道分开计量：两者都是上游回调的入口，但语义无关（通知可被程序
@@ -409,7 +410,7 @@ pub(crate) const QUERY_TIMEOUT_MS: u64 = 500;
 /// 本值只决定「无命令无查询时」多久做一次周期职责（排空残留查询、推送单元数据）。
 /// 但命令批处理期间不排空查询（批尾才应答），一次查询最坏要等一整批命令处理完，
 /// 故调用方的查询窗口仍须显著大于本值（见 `Session::FOCUS_MODE_QUERY_TIMEOUT_MS`）。
-pub(crate) const VT_IDLE_TICK_MS: u64 = 50;
+pub(crate) const VT_IDLE_TICK_MS: u64 = 250;
 /// 构造函数等待 VT 线程进入其闭包的时限。超过即判定线程调度异常。
 /// 与 [`QUERY_TIMEOUT_MS`] 同量级：正常调度是微秒级，超时只可能来自系统过载。
 pub(crate) const VT_READY_TIMEOUT_MS: u64 = 500;

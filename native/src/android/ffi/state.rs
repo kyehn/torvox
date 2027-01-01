@@ -1,7 +1,8 @@
 use super::registry::{session_handle, with_entry};
 use super::{
     EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, Ordering, SessionEntry, ThrowRuntimeExAndFailure,
-    jboolean, jfloat, jint, jlong, render_state_mut,
+    apply_or_defer_render_config, jboolean, jfloat, jint, jlong, render_state_if_present,
+    render_state_mut,
 };
 
 use crate::terminal::ghostty_terminal::ViewportTarget;
@@ -199,7 +200,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setScro
         // （滑动期间无 New 帧时 Idle 门控不含行偏移，滑动被吞到下一次输出才出来）。
         // 去重缺陷已修——滚动命令会失效去重基线并强制推帧——补丁却留下了多余的提交。
         if sent {
-            let mut state = render_state_mut();
+            // 滚动在途门控只对已存在的渲染状态有意义：尚不存在时没有帧可拦，
+            // 为置一个标志提前创建渲染器与字体管线纯属浪费。
+            let mut state = render_state_if_present();
             if let Some(render_state) = state.as_mut() {
                 render_state.begin_scroll_pending(request_id);
             }
@@ -226,11 +229,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setScro
         if !offset_px.is_finite() {
             return Ok(());
         }
-        let mut state = render_state_mut();
-        let Some(render_state) = state.as_mut() else {
-            return Ok(());
-        };
-        render_state.renderer.set_viewport_scroll_px(offset_px);
+        // 渲染状态尚不存在时登记待回放：偏移是待用值，为它提前创建
+        // 渲染器与字体管线不值；创建时回放使首帧即带正确余量。
+        apply_or_defer_render_config(
+            |render_state| render_state.renderer.set_viewport_scroll_px(offset_px),
+            |pending| pending.viewport_scroll_px = Some(offset_px),
+        );
         // 触摸滚动的每个 MOVE 都会走到这里（数十次/手势），日志级别取 trace：
         // 与同路径的 `setScrollOffset` 同级，debug 级只会把 logcat 刷满。
         log::trace!("setScrollYPx: {offset_px}");
@@ -385,8 +389,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSele
             SelectionWrite::Written => {}
         }
         // 置脏标志：选区变化必须重绘，即便终端空闲（VT 线程也会重推 CellData，
-        // 此处只是唤醒渲染门控而不必等待它）。
-        let mut state = render_state_mut();
+        // 此处只是唤醒渲染门控而不必等待它）。渲染状态尚不存在时无帧可唤醒，
+        // 首帧本就整幅绘制，不得为置脏提前创建渲染器。
+        let mut state = render_state_if_present();
         if let Some(render_state) = state.as_mut() {
             render_state.dirty.store(true, Ordering::Relaxed);
         }

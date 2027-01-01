@@ -1,5 +1,6 @@
 package terminal.emulator.runtime
 
+import android.os.Looper
 import android.os.Process
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
@@ -272,6 +273,7 @@ internal class RenderSupervisor(private val runtime: TerminalRuntime) {
             Thread(
                 {
                     try {
+                        check(Looper.myLooper() == null) { "render thread must not run on main looper" }
                         runBlocking {
                             // 显示优先级的渲染线程：输入法打开或 Surface 频繁变动时，
                             // 帧管线会与 UI 线程争抢 CPU。THREAD_PRIORITY_DISPLAY 让帧生产

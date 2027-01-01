@@ -35,17 +35,21 @@ pub(super) fn resize_inner(env: &mut Env<'_>, session_id: jlong, rows: jint, col
         return;
     };
     let Ok(rows) = u32::try_from(rows) else {
-        let _ = env.throw_new(
-            jni_str!("java/lang/IllegalArgumentException"),
-            jni_str!("resize: rows must be non-negative"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/IllegalArgumentException"),
+                jni_str!("resize: rows must be non-negative"),
+            );
+        }
         return;
     };
     let Ok(cols) = u32::try_from(cols) else {
-        let _ = env.throw_new(
-            jni_str!("java/lang/IllegalArgumentException"),
-            jni_str!("resize: cols must be non-negative"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/IllegalArgumentException"),
+                jni_str!("resize: cols must be non-negative"),
+            );
+        }
         return;
     };
     // 会话工作也在锁外做：会话锁每帧被渲染与事件收割取得，锁内抛异常会把
@@ -111,10 +115,12 @@ pub(super) fn set_pixel_size_inner(
         return;
     };
     let (Ok(width), Ok(height)) = (u16::try_from(width_px), u16::try_from(height_px)) else {
-        let _ = env.throw_new(
-            jni_str!("java/lang/IllegalArgumentException"),
-            jni_str!("setPixelSize: pixel dimensions must be in 0..=65535"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/IllegalArgumentException"),
+                jni_str!("setPixelSize: pixel dimensions must be in 0..=65535"),
+            );
+        }
         return;
     };
     let result = {
@@ -252,10 +258,12 @@ pub(super) fn feed_pty_inner(env: &mut Env<'_>, session_id: jlong, data: jbyteAr
             log::debug!("feedPty: 会话已退出，丢弃 {} 字节", input.len());
             return;
         }
-        let _ = env.throw_new(
-            jni_str!("java/lang/RuntimeException"),
-            JNIString::from(format!("feedPty: write failed: {write_error}")),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/RuntimeException"),
+                JNIString::from(format!("feedPty: write failed: {write_error}")),
+            );
+        }
     }
 }
 
@@ -292,7 +300,9 @@ unsafe fn read_byte_array(env: &mut Env<'_>, data: jbyteArray, label: &str) -> O
         Some(bytes)
     } else {
         let message = jni::strings::JNIString::from(format!("{label}: failed to read input bytes"));
-        let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+        if !env.exception_check() {
+            let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+        }
         None
     }
 }
@@ -665,9 +675,18 @@ pub(super) fn encode_paste_inner(
         _ => return empty_java_byte_array(env),
     };
     // SAFETY: `data` 是 JNI 方法参数，JVM 运行时保证其在本次调用期间有效。
-    let Some(input) = (unsafe { read_byte_array(env, data, "encodePaste") }) else {
+    let Some(mut input) = (unsafe { read_byte_array(env, data, "encodePaste") }) else {
         return std::ptr::null_mut();
     };
+    // 粘贴上限与剪贴板负载同口径 1MiB：超限截断并留痕，不无界拷贝进查询通道。
+    if input.len() > crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES {
+        log::warn!(
+            "encodePaste: {} 字节超上限，截到 {}",
+            input.len(),
+            crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES
+        );
+        input.truncate(crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES);
+    }
     // 通道外置：查询在两把锁之外执行（理由同 `encode_mouse_event_inner`）。
     let Some(query_tx) = session_query_channel(session_id as u64) else {
         return empty_java_byte_array(env);

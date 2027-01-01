@@ -1,4 +1,4 @@
-use super::registry::render_wake;
+use super::registry::{render_wake, session_handles};
 use super::render::{pump_sessions, string_to_jstring};
 use super::{
     Duration, EVENT_QUEUE, Env, EnvUnowned, Event, JClass, NOTIFICATION_QUEUE,
@@ -30,7 +30,13 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_waitFor
                 "waitForOutput 负参数 timeout={timeout_millis} generation={last_generation}"
             );
         }
-        let timeout = Duration::from_millis(u64::try_from(timeout_millis).unwrap_or(0));
+        // 上限封顶：调用方传极大值会把渲染线程无限期挂起且销毁路径无法打断。
+        const MAX_WAIT_MILLIS: u64 = 10_000;
+        let requested_millis = u64::try_from(timeout_millis).unwrap_or(0);
+        if requested_millis > MAX_WAIT_MILLIS {
+            log::warn!("waitForOutput timeout={requested_millis} 超上限，钳到 {MAX_WAIT_MILLIS}");
+        }
+        let timeout = Duration::from_millis(requested_millis.min(MAX_WAIT_MILLIS));
         let last_generation = u64::try_from(last_generation).unwrap_or(0);
         // 注册表读锁只用于取一份 Arc：等待期间绝不能持注册表锁（销毁会话要写锁）。
         let wake = render_wake(session_id as u64);
@@ -76,26 +82,55 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_pollEve
     })
 }
 
+/// 收割各会话的 OSC 7501 程序状态快照，双路投递事件队列与通知队列
+/// （Kotlin 同一 store 去重、只通知一次；后台经通知队列及时送达）。
+/// 会话锁忙则本轮跳过，快照留待下轮，不阻塞轮询线程。
+fn harvest_program_status() {
+    let mut snapshots = Vec::new();
+    for (session_id, session) in session_handles() {
+        let Some(mut session) = session.try_lock() else {
+            continue;
+        };
+        if let Some(records) = session.take_program_status_snapshot() {
+            snapshots.push(Event::ProgramStatus {
+                session_id,
+                records,
+            });
+        }
+    }
+    // 释放全部会话锁后再入队，保持锁顺序 registry → Session → EventQueue。
+    for event in snapshots {
+        EVENT_QUEUE.push(event.clone());
+        NOTIFICATION_QUEUE.push(event);
+    }
+}
+
+/// peek 后 pop：序列化或 jstring 分配失败时事件留在队首下轮重试，
+/// 不得先 pop 再失败丢事件（退出/清除类事件丢了无从补发）。
+fn deliver_peeked_event(env: &mut Env<'_>, queue: &EventQueue, entry: &str) -> jstring {
+    let Some((sequence, event)) = queue.peek() else {
+        return std::ptr::null_mut();
+    };
+    let json = match serde_json::to_string(&event) {
+        Ok(json) => json,
+        Err(error) => {
+            log::error!("{entry}: event serialization failed: {error}");
+            return std::ptr::null_mut();
+        }
+    };
+    let result = string_to_jstring(env, &json);
+    if !result.is_null() {
+        queue.pop_front_if_seq(sequence);
+    }
+    result
+}
+
 pub(super) fn poll_event_inner<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> jstring {
     // 步骤 1：推进全部会话（输出灌入终端、收割 VT 副作用、事件入队）。
     pump_sessions();
-
-    // 步骤 2：从队列排空一个事件。
-    let event = EVENT_QUEUE.pop();
-
-    match event {
-        Some(queued_event) => {
-            let json = match serde_json::to_string(&queued_event) {
-                Ok(json) => json,
-                Err(err) => {
-                    log::error!("pollEvent: event serialization failed: {err}");
-                    return std::ptr::null_mut();
-                }
-            };
-            string_to_jstring(env, &json)
-        }
-        None => std::ptr::null_mut(),
-    }
+    harvest_program_status();
+    // 步骤 2：peek 交付成功后才 pop。
+    deliver_peeked_event(env, &EVENT_QUEUE, "pollEvent")
 }
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -122,12 +157,14 @@ pub(super) fn poll_notification_event_inner<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
 ) -> jstring {
-    // 取用与推进的先后由 `take_notification_event` 决定：队列非空直接取，队列为空
-    // 才推进会话收割一轮。
-    match take_notification_event(&NOTIFICATION_QUEUE, pump_sessions) {
-        Some(event) => serialize_notification_event(env, event),
-        None => std::ptr::null_mut(),
+    // 先 try_lock 收割已产生的程序状态（不推进会话），队列仍空才推进
+    // 一轮再收割；交付走 peek 后 pop，失败不丢事件。
+    harvest_program_status();
+    if NOTIFICATION_QUEUE.peek().is_none() {
+        pump_sessions();
+        harvest_program_status();
     }
+    deliver_peeked_event(env, &NOTIFICATION_QUEUE, "pollNotificationEvent")
 }
 
 /// 取一条待上报的桌面通知。
@@ -145,15 +182,4 @@ pub(super) fn take_notification_event(queue: &EventQueue, pump: impl FnOnce()) -
     }
     pump();
     queue.pop()
-}
-
-/// 通知事件序列化为 JSON 字符串（两条取用路径共用）。
-fn serialize_notification_event(env: &mut Env<'_>, event: Event) -> jstring {
-    match serde_json::to_string(&event) {
-        Ok(json) => string_to_jstring(env, &json),
-        Err(err) => {
-            log::error!("pollNotificationEvent: event serialization failed: {err}");
-            std::ptr::null_mut()
-        }
-    }
 }

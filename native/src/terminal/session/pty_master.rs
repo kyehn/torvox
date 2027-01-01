@@ -27,7 +27,10 @@ pub struct PtyMaster {
     pty: Arc<dyn Pty>,
     /// 只串行化写入之间的字节序，与读侧无关。
     write_order: Arc<Mutex<()>>,
-    exited: Arc<AtomicBool>,
+    /// 已请求终止或子进程已回收：写入报 Closed。PTY EOF 不在此列——
+    /// 子进程关 tty 后仍可能读 stdin，应答不得提前丢弃。
+    termination_requested: Arc<AtomicBool>,
+    child_reaped: Arc<AtomicBool>,
     /// 子进程 pid，构造期取一次。
     ///
     /// `request_exit` 必须在**不取互斥量**的前提下读到它：那条路经 `destroySession`
@@ -40,12 +43,17 @@ pub struct PtyMaster {
 }
 
 impl PtyMaster {
-    pub(super) fn new(pty: Box<dyn Pty>, exited: Arc<AtomicBool>) -> Self {
+    pub(super) fn new(
+        pty: Box<dyn Pty>,
+        termination_requested: Arc<AtomicBool>,
+        child_reaped: Arc<AtomicBool>,
+    ) -> Self {
         let child_pid = pty.child_pid();
         Self {
             pty: Arc::from(pty),
             write_order: Arc::new(Mutex::new(())),
-            exited,
+            termination_requested,
+            child_reaped,
             child_pid,
         }
     }
@@ -127,7 +135,9 @@ impl PtyMaster {
     /// 写入子进程 stdin。会话已退出即拒绝（`SessionError::Closed`）——
     /// 退出后写入只会得到 EIO，读起来像「写失败」而非「会话已关」。
     pub fn write(&self, data: &[u8]) -> Result<(), SessionError> {
-        if self.exited.load(Ordering::Acquire) {
+        if self.termination_requested.load(Ordering::Acquire)
+            || self.child_reaped.load(Ordering::Acquire)
+        {
             return Err(SessionError::Closed);
         }
         self.write_with_timeout(data, crate::terminal::pty::WRITE_DRAIN_TIMEOUT)

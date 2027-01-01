@@ -9,8 +9,49 @@ use crate::slow_log::CountedLogThrottle;
 /// 缓冲区满时丢弃最旧事件的上限；避免事件突发超过 UI 消费速度时内存无界增长。
 const MAX_QUEUED_EVENTS: usize = 1024;
 
+/// 队列负载字节预算：条数上限挡不住大负载——单条剪贴板事件可达 1MiB，
+/// 1024 条即近 1GiB。字节预算与条数上限取先到者，淘汰规则与满队列相同。
+const MAX_QUEUED_EVENT_BYTES: usize = 8 * 1024 * 1024;
+
+/// 每条事件的固定记账开销（枚举与字符串头等），使小事件也占预算。
+const EVENT_OVERHEAD_BYTES: usize = 64;
+
 /// 溢出告警的最小间隔（毫秒，限频）。
 const OVERFLOW_WARN_INTERVAL_MS: u64 = 1_000;
+
+/// OSC 7501 程序状态的一条记录（全量快照中的一项）。
+///
+/// 字段与 Kotlin `ProgramStatusRecord` 契约固定一致：缺失字段序列化为
+/// JSON `null`，不省略。`state` 是稳定线上名
+/// （`working`/`blocked`/`done`/`error`；`idle` 视为无状态，不进快照）。
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ProgramStatusRecord {
+    /// 记录 id（空串为根记录，`/` 分隔父子）。
+    pub id: String,
+    /// 稳定状态名：`working`/`blocked`/`done`/`error`。
+    pub state: &'static str,
+    /// 阻塞种类稳定名：`permission`/`question`/`auth`；无种类为 `null`。
+    pub kind: Option<&'static str>,
+    /// 0..=100 进度；未报告为 `null`。
+    pub progress: Option<u8>,
+    /// 程序名；无 app 的记录已由 Rust 侧从最近祖先继承后填入。
+    pub app: Option<String>,
+    /// 标题；未报告为 `null`。
+    pub title: Option<String>,
+    /// 消息正文；未报告为 `null`。
+    pub message: Option<String>,
+}
+
+impl ProgramStatusRecord {
+    /// 本条记录的负载字节估算（队列字节预算记账用）。
+    fn payload_bytes(&self) -> usize {
+        self.id.len()
+            + self.app.as_deref().map_or(0, str::len)
+            + self.title.as_deref().map_or(0, str::len)
+            + self.message.as_deref().map_or(0, str::len)
+            + EVENT_OVERHEAD_BYTES
+    }
+}
 
 /// Rust 发往 Kotlin UI 层的事件。触发来源：`Clipboard` = OSC 52 写入，
 /// `ClipboardRead` = OSC 52 读取请求，`Bell` = 终端响铃（BEL，0x07），
@@ -74,6 +115,31 @@ pub enum Event {
         /// 被请求的剪贴板选择名（如 `c`、`p`、`s`）。
         selection: String,
     },
+    /// OSC 7501 程序状态全量快照：`records` 是该会话当前全部可见记录，
+    /// 空表表示状态已清除（宿主须据此撤下指示点）。同一快照经事件队列与
+    /// 通知队列双路投递，宿主按状态去重、只通知一次。
+    ProgramStatus {
+        /// 事件归属的会话 id。
+        session_id: u64,
+        /// 全量记录快照（不含 `idle`）。
+        records: Vec<ProgramStatusRecord>,
+    },
+}
+
+impl Event {
+    /// 本事件的负载字节估算（队列字节预算记账用）。
+    fn payload_bytes(&self) -> usize {
+        let payload = match self {
+            Event::Clipboard { text, .. } => text.len(),
+            Event::DesktopNotification { title, body, .. } => title.len() + body.len(),
+            Event::ClipboardRead { selection, .. } => selection.len(),
+            Event::ProgramStatus { records, .. } => {
+                records.iter().map(ProgramStatusRecord::payload_bytes).sum()
+            }
+            Event::Exit { .. } | Event::Bell { .. } | Event::Progress { .. } => 0,
+        };
+        payload + EVENT_OVERHEAD_BYTES
+    }
 }
 
 /// Rust 与 Kotlin 共享的线程安全事件队列，FIFO 消费。
@@ -81,12 +147,22 @@ pub enum Event {
 /// 锁顺序：若需同时持有 JNI `SESSION_REGISTRY` 与本队列，必须先锁 `SESSION_REGISTRY`
 /// 再锁队列，反序会死锁。
 pub struct EventQueue {
-    inner: Mutex<VecDeque<Event>>,
+    inner: Mutex<EventQueueInner>,
     /// 溢出告警的限频闸门（与渲染侧慢帧诊断、终端侧告警共用同一实现）。
     ///
     /// 带计数：窗口内丢弃了多少条事件 MUST 随那一行交出——限频吞掉的是条数，
     /// 不是次数。
     overflow_warn: CountedLogThrottle,
+}
+
+/// 队列内部状态：带序号的事件、负载字节总量与下一序号。
+///
+/// 序号供 peek 后 pop 精确确认队首未被并发消费者换掉（见
+/// [`EventQueue::peek`] 与 [`EventQueue::pop_front_if_seq`]）。
+struct EventQueueInner {
+    queue: VecDeque<(u64, Event)>,
+    payload_bytes: usize,
+    next_seq: u64,
 }
 
 impl Default for EventQueue {
@@ -100,7 +176,11 @@ impl EventQueue {
     #[must_use]
     pub const fn new() -> Self {
         Self {
-            inner: Mutex::new(VecDeque::new()),
+            inner: Mutex::new(EventQueueInner {
+                queue: VecDeque::new(),
+                payload_bytes: 0,
+                next_seq: 0,
+            }),
             overflow_warn: CountedLogThrottle::with_interval(OVERFLOW_WARN_INTERVAL_MS),
         }
     }
@@ -116,26 +196,29 @@ impl EventQueue {
     pub fn push(&self, event: Event) {
         // parking_lot Mutex 无中毒，故无需恢复分支。
         let mut guard = self.inner.lock();
-        if guard.len() >= MAX_QUEUED_EVENTS {
+        let event_bytes = event.payload_bytes();
+        // 条数与字节两道界取先到者：超界时逐条淘汰最旧的可淘汰事件，
+        // 直到新事件放得下或只剩受保护事件。
+        while guard.queue.len() >= MAX_QUEUED_EVENTS
+            || guard.payload_bytes + event_bytes > MAX_QUEUED_EVENT_BYTES
+        {
             // 队列只剩受保护事件时，Exit 仍须挤出一个位置：`exit_reported` 已锁存
             // 且不重发，丢掉 Exit 就是永久泄漏会话。被挤掉的是最旧的 ClipboardRead
             // ——它的远端本就在等一个可能永远不来的应答（槽位 2s 过期）。
-            let victim = guard.iter().position(is_evictable).or_else(|| {
-                matches!(event, Event::Exit { .. })
-                    .then(|| {
-                        guard
-                            .iter()
-                            .position(|queued| matches!(queued, Event::ClipboardRead { .. }))
-                    })
-                    .flatten()
-            });
-            if let Some(idx) = victim {
-                // 先记录**将被淘汰**的那个事件，移除之后它已不在队列里，取不到。
-                // 不能记队首：`Exit` 与 `ClipboardRead` 常位于队首，
-                // 照记队首会把「丢失剪贴板」报成从不淘汰的退出事件。
-                self.warn_overflow_once(&guard[idx]);
-                guard.remove(idx);
-            } else {
+            let victim = guard
+                .queue
+                .iter()
+                .position(|(_, queued)| is_evictable(queued))
+                .or_else(|| {
+                    matches!(event, Event::Exit { .. })
+                        .then(|| {
+                            guard.queue.iter().position(|(_, queued)| {
+                                matches!(queued, Event::ClipboardRead { .. })
+                            })
+                        })
+                        .flatten()
+                });
+            let Some(idx) = victim else {
                 // 队列只剩受保护事件：淘汰任一都会遗弃会话或让远端粘出空白，
                 // 故丢弃新事件。必须出声——`ClipboardRead` 由 PTY 输出驱动
                 // （远端可无界地循环 OSC 52 读请求），一次洪泛就能把队列占满，
@@ -149,9 +232,21 @@ impl EventQueue {
                     );
                 }
                 return;
-            }
+            };
+            // 先记录**将被淘汰**的那个事件，移除之后它已不在队列里，取不到。
+            // 不能记队首：`Exit` 与 `ClipboardRead` 常位于队首，
+            // 照记队首会把「丢失剪贴板」报成从不淘汰的退出事件。
+            self.warn_overflow_once(&guard.queue[idx].1);
+            let (_, evicted) = guard
+                .queue
+                .remove(idx)
+                .expect("victim 下标来自同一队列的 position");
+            guard.payload_bytes -= evicted.payload_bytes();
         }
-        guard.push_back(event);
+        let seq = guard.next_seq;
+        guard.next_seq = guard.next_seq.wrapping_add(1);
+        guard.payload_bytes += event_bytes;
+        guard.queue.push_back((seq, event));
     }
 
     /// 队列溢出告警每秒至多一次。带事件种类与会话 ID：溢出日志若不指明丢的是哪种
@@ -168,6 +263,7 @@ impl EventQueue {
             Event::Progress { session_id, .. } => ("progress", *session_id),
             Event::DesktopNotification { session_id, .. } => ("desktop_notification", *session_id),
             Event::Exit { session_id, .. } => ("exit", *session_id),
+            Event::ProgramStatus { session_id, .. } => ("program_status", *session_id),
         };
         if let Some(dropped_in_window) = self.overflow_warn.record_events(1) {
             log::warn!(
@@ -180,13 +276,55 @@ impl EventQueue {
 
     /// 弹出队首最旧事件（FIFO）。
     pub fn pop(&self) -> Option<Event> {
-        self.inner.lock().pop_front()
+        let mut guard = self.inner.lock();
+        let (_, event) = guard.queue.pop_front()?;
+        guard.payload_bytes -= event.payload_bytes();
+        Some(event)
+    }
+
+    /// 查看队首事件而不移除，返回（序号，事件克隆）。
+    ///
+    /// 供「序列化 + 转 jstring 成功后才 pop」的投递路径用：失败时事件仍在
+    /// 队首，下次轮询重试，而不是 pop 后丢失（Exit/ClipboardRead 丢失即
+    /// 会话泄漏/远端粘空）。成功后以 [`Self::pop_front_if_seq`] 按序号确认
+    /// 移除，并发消费者已取走队首时不会误删新队首。
+    pub fn peek(&self) -> Option<(u64, Event)> {
+        self.inner
+            .lock()
+            .queue
+            .front()
+            .map(|(seq, event)| (*seq, event.clone()))
+    }
+
+    /// 队首序号与 `seq` 一致时移除队首并返回真；队首已被取走或换成新事件
+    /// 时不移除任何事件、返回假。
+    pub fn pop_front_if_seq(&self, seq: u64) -> bool {
+        let mut guard = self.inner.lock();
+        if guard
+            .queue
+            .front()
+            .is_some_and(|(front_seq, _)| *front_seq == seq)
+        {
+            let (_, event) = guard.queue.pop_front().expect("队首已确认存在");
+            guard.payload_bytes -= event.payload_bytes();
+            true
+        } else {
+            false
+        }
     }
 }
 
 /// 队列满时允许被淘汰的事件（见 [`EventQueue::push`] 的不可淘汰理由）。
+///
+/// 非空的程序状态快照可淘汰：它是全量快照，后续快照会纠正宿主状态。
+/// 空快照（清除）不可淘汰：它被洪泛挤掉且此后无新状态时，宿主指示点
+/// 会永久残留。
 fn is_evictable(event: &Event) -> bool {
-    !matches!(event, Event::Exit { .. } | Event::ClipboardRead { .. })
+    match event {
+        Event::Exit { .. } | Event::ClipboardRead { .. } => false,
+        Event::ProgramStatus { records, .. } => !records.is_empty(),
+        _ => true,
+    }
 }
 
 #[cfg(test)]
@@ -580,6 +718,143 @@ mod progress_tests {
             session_id: 1,
             state: "set",
             progress: Some(1),
+        }));
+    }
+}
+
+#[cfg(test)]
+mod program_status_tests {
+    use super::*;
+
+    fn record(id: &str, state: &'static str) -> ProgramStatusRecord {
+        ProgramStatusRecord {
+            id: id.to_string(),
+            state,
+            kind: None,
+            progress: None,
+            app: None,
+            title: None,
+            message: None,
+        }
+    }
+
+    #[test]
+    fn program_status_serializes_with_fixed_contract() {
+        // Kotlin PollEvent.ProgramStatus 契约：标签 program_status，字段
+        // session_id/records，记录字段 id/state/kind/progress/app/title/message
+        // 全量出现、缺失为 null。
+        let json = serde_json::to_string(&Event::ProgramStatus {
+            session_id: 9,
+            records: vec![ProgramStatusRecord {
+                id: "build".to_string(),
+                state: "blocked",
+                kind: Some("permission"),
+                progress: Some(40),
+                app: Some("agent".to_string()),
+                title: Some("需要确认".to_string()),
+                message: None,
+            }],
+        })
+        .expect("program status serializes");
+        assert_eq!(
+            json,
+            r#"{"event":"program_status","session_id":9,"records":[{"id":"build","state":"blocked","kind":"permission","progress":40,"app":"agent","title":"需要确认","message":null}]}"#
+        );
+        let json = serde_json::to_string(&Event::ProgramStatus {
+            session_id: 9,
+            records: Vec::new(),
+        })
+        .expect("empty program status serializes");
+        assert_eq!(
+            json,
+            r#"{"event":"program_status","session_id":9,"records":[]}"#
+        );
+    }
+
+    #[test]
+    fn byte_budget_evicts_oldest_large_events() {
+        let queue = EventQueue::new();
+        // 每条 1MiB：字节预算 8MiB 下至多留 7 条（加记账开销），
+        // 条数远未到 1024 也必须淘汰最旧。
+        for session_sequence in 0..12u64 {
+            queue.push(Event::Clipboard {
+                session_id: session_sequence,
+                text: "x".repeat(1024 * 1024),
+            });
+        }
+        let mut retained = Vec::new();
+        while let Some(Event::Clipboard { session_id, .. }) = queue.pop() {
+            retained.push(session_id);
+        }
+        assert!(retained.len() <= 7, "字节预算须封顶保留条数：{retained:?}");
+        assert_eq!(retained.last(), Some(&11), "最新事件必须保留");
+        assert!(!retained.contains(&0), "最旧大事件必须被淘汰");
+    }
+
+    #[test]
+    fn byte_budget_keeps_protected_events() {
+        let queue = EventQueue::new();
+        queue.push(Event::Exit {
+            session_id: 42,
+            code: Some(3),
+        });
+        queue.push(Event::ProgramStatus {
+            session_id: 42,
+            records: Vec::new(),
+        });
+        for session_sequence in 0..12u64 {
+            queue.push(Event::Clipboard {
+                session_id: session_sequence,
+                text: "x".repeat(1024 * 1024),
+            });
+        }
+        let mut saw_exit = false;
+        let mut saw_clear = false;
+        while let Some(event) = queue.pop() {
+            saw_exit |= matches!(event, Event::Exit { session_id: 42, .. });
+            saw_clear |= matches!(
+                event,
+                Event::ProgramStatus { session_id: 42, ref records } if records.is_empty()
+            );
+        }
+        assert!(saw_exit, "字节预算淘汰不得挤掉 Exit");
+        assert!(saw_clear, "空快照（清除）不得被字节预算淘汰");
+    }
+
+    #[test]
+    fn peek_does_not_remove_and_pop_front_if_seq_is_exact() {
+        let queue = EventQueue::new();
+        queue.push(clip_for_peek(1));
+        queue.push(clip_for_peek(2));
+        let (seq, event) = queue.peek().expect("队首存在");
+        assert_eq!(event, clip_for_peek(1));
+        // peek 不移除：再次 peek 仍是同一条。
+        assert_eq!(queue.peek(), Some((seq, clip_for_peek(1))));
+        // 序号不符不误删。
+        assert!(!queue.pop_front_if_seq(seq + 100));
+        assert_eq!(queue.peek(), Some((seq, clip_for_peek(1))));
+        // 序号相符才移除队首，下一条成为新队首。
+        assert!(queue.pop_front_if_seq(seq));
+        assert_eq!(queue.pop(), Some(clip_for_peek(2)));
+        assert_eq!(queue.peek(), None);
+    }
+
+    fn clip_for_peek(session_id: u64) -> Event {
+        Event::Clipboard {
+            session_id,
+            text: String::new(),
+        }
+    }
+
+    #[test]
+    fn non_empty_program_status_is_evictable_but_clear_is_not() {
+        assert!(is_evictable(&Event::ProgramStatus {
+            session_id: 1,
+            records: vec![record("a", "working")],
+        }));
+        assert!(!is_evictable(&Event::ProgramStatus {
+            session_id: 1,
+            records: Vec::new(),
         }));
     }
 }

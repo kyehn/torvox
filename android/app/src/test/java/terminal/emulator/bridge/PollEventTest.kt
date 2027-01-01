@@ -4,6 +4,8 @@ import kotlinx.serialization.decodeFromString
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
+import terminal.emulator.ProgramState
+import terminal.emulator.ProgramStatusRecord
 
 /**
  * Verifies [pollEventJson] can decode the exact JSON shape Rust emits
@@ -71,6 +73,48 @@ class PollEventTest {
     }
 
     @Test
+    fun `program status event decodes full snapshot records`() {
+        val event: PollEvent =
+            pollEventJson.decodeFromString(
+                """{"event":"program_status","session_id":7,"records":[
+                    {"id":"a","state":"working","kind":"build","progress":40,"app":"make","title":"构建","message":"编译中"},
+                    {"id":"b","state":"idle"}]}""",
+            )
+        assertEquals(
+            PollEvent.ProgramStatus(
+                sessionId = 7L,
+                records =
+                listOf(
+                    ProgramStatusRecord(
+                        id = "a",
+                        state = ProgramState.Working,
+                        kind = "build",
+                        progress = 40,
+                        applicationName = "make",
+                        title = "构建",
+                        message = "编译中",
+                    ),
+                    ProgramStatusRecord(id = "b", state = ProgramState.Idle),
+                ),
+            ),
+            event,
+        )
+    }
+
+    @Test
+    fun `program status record missing state is rejected`() {
+        try {
+            val decoded =
+                pollEventJson.decodeFromString<PollEvent>(
+                    """{"event":"program_status","session_id":7,"records":[{"id":"a"}]}""",
+                )
+            throw AssertionError("missing state must throw, decoded $decoded")
+        } catch (_: kotlinx.serialization.SerializationException) {
+            // State is required: defaulting would invent a program status.
+        }
+    }
+
+    @Test
     fun `unknown fields are ignored`() {
         val event: PollEvent =
             pollEventJson.decodeFromString("""{"event":"clipboard","session_id":1,"text":"x","future_field":42}""")
@@ -95,6 +139,7 @@ class PollEventTest {
                 """{"event":"clipboard_read","session_id":1,"request_id":2,"selection":"x"}""",
                 """{"event":"desktop_notification","session_id":1,"title":"","body":"x"}""",
                 """{"event":"progress","session_id":1,"state":"set","progress":10}""",
+                """{"event":"program_status","session_id":1,"records":[]}""",
             )
         samples.forEach { sample ->
             // Decoding succeeding is the assertion: a missing/renamed

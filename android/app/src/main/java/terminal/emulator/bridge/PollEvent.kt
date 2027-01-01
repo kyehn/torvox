@@ -4,6 +4,7 @@ import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import terminal.emulator.ProgramStatusRecord
 
 /**
  * Rust 原生侧推送的事件，以 internal tagging 序列化，Kotlin 侧匹配 `event` 判别字段。
@@ -52,6 +53,18 @@ sealed class PollEvent {
         @SerialName("session_id") val sessionId: Long = 0,
         val title: String = "",
         val body: String = "",
+    ) : PollEvent()
+
+    /**
+     * OSC 7501 程序状态全量快照：[records] 是该会话当前全部记录，替换而非合并。
+     *
+     * 记录形状见 [ProgramStatusRecord]；空列表表示状态已清除。
+     */
+    @Serializable
+    @SerialName("program_status")
+    data class ProgramStatus(
+        @SerialName("session_id") val sessionId: Long = 0,
+        val records: List<ProgramStatusRecord> = emptyList(),
     ) : PollEvent()
 
     @Serializable

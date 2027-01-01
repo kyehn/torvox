@@ -33,7 +33,7 @@ fn answer_clipboard_read_empty_text() {
 #[test]
 fn answer_clipboard_read_after_exit_fails() {
     let (mut session, handle) = crate::terminal::mock_pty::mock_session();
-    session.exited_flag().store(true, Ordering::Release);
+    session.termination_requested.store(true, Ordering::Release);
     let result =
         session.answer_clipboard_read("c", "text", crate::terminal::pty::WRITE_BACK_TIMEOUT);
     assert!(result.is_err(), "exited session must reject writes");

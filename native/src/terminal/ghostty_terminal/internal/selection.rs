@@ -555,8 +555,16 @@ impl super::GhosttyTerminal {
         query_context: &mut QueryContext<'term>,
         terminal: &mut Terminal<'_>,
         forward: bool,
+        content_generation: u64,
     ) -> Option<SearchSelection> {
         let active = query_context.search.as_mut()?;
+        // 先跟随最新输出再导航：select_* 虽自带 catch-up，但 total 与
+        // 选中区间须与同一时刻的命中集一致，显式 run 后三者同源。
+        if let Err(error) = active.run(&*terminal) {
+            log::error!("ghostty_terminal: search run before select failed: {error}");
+            query_context.selected_search.clear();
+            return None;
+        }
         // 上游只在选中那一刻给出选中命中（`select_*` 的返回值），事后无处可读：
         // 序号与命中区间都在这里取出来，`Match` 随作用域结束即释放。
         let (index, selected_match) = {
@@ -604,6 +612,7 @@ impl super::GhosttyTerminal {
         Self::search_matches_from_selection(terminal, &selected_match, &mut rows);
         let matched = rows.first()?.clone();
         query_context.selected_search = rows;
+        query_context.selected_generation = content_generation;
         Some(SearchSelection {
             index,
             total,
@@ -621,6 +630,7 @@ impl super::GhosttyTerminal {
     pub(crate) fn search_viewport_highlights_impl<'term>(
         query_context: &mut QueryContext<'term>,
         terminal: &mut Terminal<'_>,
+        content_generation: u64,
     ) -> SearchViewportHighlights {
         let scrollback_lines = scrollback_len(terminal);
         let Some(active) = query_context.search.as_mut() else {
@@ -653,6 +663,30 @@ impl super::GhosttyTerminal {
             };
             for selection in viewport_matches {
                 Self::search_matches_from_selection(terminal, &selection, &mut matches);
+            }
+        }
+        // 内容代数变化（新输出/缩放/重置）后，缓存的选中区间可能已不是
+        // 命中（行被改写、回滚淘汰、重排）。选中段落在视口内却不在当前
+        // 视口命中集里即失效清除；视口外的段不参与绘制，保留待滚入时
+        // 再验证。验证通过则更新代数，避免每帧重复比对。
+        if content_generation != query_context.selected_generation
+            && !query_context.selected_search.is_empty()
+        {
+            let viewport_top = super::viewport_row(terminal);
+            let viewport_bottom = viewport_top + super::grid_rows(terminal);
+            let still_valid = query_context.selected_search.iter().all(|segment| {
+                !(viewport_top..viewport_bottom).contains(&segment.row) || matches.contains(segment)
+            });
+            // 视口外段尚未验证：不推进代数，滚入视口后仍要比对，
+            // 否则淘汰/改写后的残留段会被当成已验证永久保留。
+            let all_in_viewport = query_context
+                .selected_search
+                .iter()
+                .all(|segment| (viewport_top..viewport_bottom).contains(&segment.row));
+            if still_valid && all_in_viewport {
+                query_context.selected_generation = content_generation;
+            } else if !still_valid {
+                query_context.selected_search.clear();
             }
         }
         SearchViewportHighlights {

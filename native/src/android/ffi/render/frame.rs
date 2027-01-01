@@ -2,7 +2,8 @@ use super::super::query::session_query_channel;
 use super::super::registry::{frame_handles, session_handle, with_entry};
 use super::super::{
     EnvUnowned, GhosttyTerminal, JClass, Ordering, RenderState, SLOW_RENDER_INNER_THROTTLE,
-    ThrowRuntimeExAndFailure, jint, jlong, pack_rendered_cursor, render_state_mut,
+    ThrowRuntimeExAndFailure, jint, jlong, pack_rendered_cursor, render_paused_flag,
+    render_state_mut,
 };
 use super::kitty_cache::{KittyFrameInput, KittyPlacementKeys, KittySyncPlan};
 use crate::terminal::ghostty_terminal::KittyPlacementFrame;
@@ -162,7 +163,14 @@ fn present_cached_frame(render_state: &mut RenderState, cursor: crate::render::C
     match draw_cached_frame(render_state, cursor) {
         Ok(()) => {
             render_state.kitty.mark_presented();
-            render_state.search_highlights.drawn = render_state.search_highlights.current.clone();
+            // clone_from 复用 drawn 的既有容量：逐帧 clone 会为同一份高亮
+            // 反复分配；未变化时连拷贝都跳过（空闲重绘的常态）。
+            if render_state.search_highlights.drawn != render_state.search_highlights.current {
+                render_state
+                    .search_highlights
+                    .drawn
+                    .clone_from(&render_state.search_highlights.current);
+            }
             render_state.last_scroll_px = render_state.renderer.viewport_scroll_px;
             1
         }
@@ -243,38 +251,41 @@ pub(super) fn prepare_render(session_id: u64) -> bool {
     // 永远不推帧——屏幕一直停在旧会话内容上，直到碰巧有输入（实测切换后 25s 未变）。
     // 故此处按当前会话索要一次重推：内容去重在 VT 线程上被失效，下一帧即为
     // `FrameData::New`，阶段 3 对会话变化的 `_ => fill(true)` 分支整幅重画。
-    // 只读一次 RENDER_STATE 并立即释放，随后才按注册表 → 会话的锁序取句柄。
     // 重推仅在帧可被消费时索要（见 [`should_request_repaint`]）：无 surface 或
     // 渲染暂停时帧通道不消费，逐帧索要即自我唤醒风暴。
-    let (cached_frame_session, frame_consumable) = {
-        let state = render_state_mut();
-        let Some(render_state) = state.as_ref() else {
-            return false;
-        };
-        (
-            render_state
-                .last_frame
-                .as_ref()
-                .map(|(_, _, _, _, cached_session)| *cached_session),
-            render_state.renderer.surface.is_some() && !render_state.renderer.render_paused,
-        )
-    };
-    if should_request_repaint(cached_frame_session, session_id, frame_consumable) {
-        request_session_repaint(session_id);
-    }
-
-    // 检查 surface 就绪状态、上传图集脏区、惰性创建管线——全部在**一次**加锁内完成
-    // 而非原先的三次，使每帧的 RENDER_STATE 加锁往返从 3 次降到 2 次（第二次在阶段 3）。
+    //
+    // 稳态（无需索要）只取一次渲染状态锁并在锁内完成全部准备：此前先读一次、
+    // 放锁、再取一次做准备，每帧多一次与 UI 线程争抢的锁往返。只有真要索要
+    // 时才放锁——索要走注册表与会话锁，不得持渲染状态锁嵌套（全局锁序）。
     let mut state = render_state_mut();
     let Some(render_state) = state.as_mut() else {
         return false;
     };
+    let cached_frame_session = render_state
+        .last_frame
+        .as_ref()
+        .map(|(_, _, _, _, cached_session)| *cached_session);
+    let frame_consumable =
+        render_state.renderer.surface.is_some() && !render_state.renderer.render_paused;
+    if should_request_repaint(cached_frame_session, session_id, frame_consumable) {
+        drop(state);
+        request_session_repaint(session_id);
+        let mut state = render_state_mut();
+        return state
+            .as_mut()
+            .is_some_and(|render_state| prepare_render_locked(render_state, session_id));
+    }
+    prepare_render_locked(render_state, session_id)
+}
+
+/// 渲染前准备的锁内部分：surface 检查、搜索高亮会话键控、管线建立与图集上传。
+fn prepare_render_locked(render_state: &mut RenderState, session_id: u64) -> bool {
     // 任何渲染工作之前必须已挂载 surface。
     if render_state.renderer.surface.is_none() {
         return false;
     }
-    // 切会话时按会话键丢弃上一会话的搜索高亮（见 `SessionScoped`）：在阶段 1 这一次
-    // 加锁内完成，两条帧路径共用同一份结论。
+    // 切会话时按会话键丢弃上一会话的搜索高亮（见 `SessionScoped`）：两条帧路径
+    // 共用同一份结论。
     render_state.search_highlights.enter_session(session_id);
     // 惰性一次性创建管线（挂载路径已提前建好时此处无事可做）。
     if !ensure_cell_pipeline(render_state) {
@@ -323,24 +334,21 @@ pub(crate) fn scroll_bookkeeping_offset(
 ///（`render_frame` 直接丢弃），恢复后 VT 去重也不再重推——“IME 弹出
 /// 时输入不可见”的主因。帧留在通道里，恢复后第一帧即最新。
 ///
-/// `Err(退出码)` 表示本帧不渲染：暂停中或无 surface 记 0，渲染态缺失或会话不存在记 -1。
+/// `Err(退出码)` 表示本帧不渲染：暂停中记 0，会话不存在记 -1。调用前提是
+/// `prepare_render` 本帧已返回 true（surface 已确认存在）。
 pub(super) fn collect_frame_data(session_id: u64) -> Result<FrameData, jint> {
     // 无 ANativeWindow 时同样不得消费通道：receive 是破坏性取数，而 VT 的去重基线
     // 在**入队**时就推进（见 push_cell_data），故被本函数取走又丢弃的帧不会被补发——
     // 换 Surface 的空档期（releaseGpuSurface → attachSurface）产出的输出会一直缺失，
     // 直到终端内容再次变化才重绘。与 paused 同一条判据，故同处提前返回。
     //
-    // 只读一次 render_state 并立即释放：下方阶段 3 才取 RENDER_STATE，
-    // 此处不得跨 SESSION_REGISTRY/Session 两级锁持有它（见阶段 3 的锁序说明）。
-    {
-        let state = render_state_mut();
-        let Some(render_state) = state.as_ref() else {
-            log::error!("render: render state missing");
-            return Err(-1);
-        };
-        if render_state.renderer.render_paused || render_state.renderer.surface.is_none() {
-            return Err(0);
-        }
+    // 暂停判定读原子镜像，不再为它取渲染状态锁：镜像由 setRenderPaused
+    // 先于渲染器字段写入（见 control.rs），读到的只会更新不会更旧。
+    // surface 存在性已由 prepare_render 在本帧内确认（它返回 true 的前提）；
+    // 此后 surface 被拆走的竞态由阶段 3 的 surface 缺失分支兜底存帧，
+    // 不会丢帧。故此处不再重复取锁核对这两项。
+    if render_paused_flag() {
+        return Err(0);
     }
     // 注册表读锁只覆盖取得共享件：等待会话锁的期间不得持有注册表锁。
     collect_frame(session_id)

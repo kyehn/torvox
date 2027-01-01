@@ -77,10 +77,12 @@ pub(super) fn read_jni_string(
     match value.try_to_string(env) {
         Ok(text) => Some(text),
         Err(error) => {
-            let _ = env.throw_new(
-                jni_str!("java/lang/RuntimeException"),
-                JNIString::from(format!("{caller}: failed to read {name}: {error}")),
-            );
+            if !env.exception_check() {
+                let _ = env.throw_new(
+                    jni_str!("java/lang/RuntimeException"),
+                    JNIString::from(format!("{caller}: failed to read {name}: {error}")),
+                );
+            }
             None
         }
     }
@@ -100,17 +102,21 @@ pub(super) fn init_session_inner(
     extra_env: JString<'_>,
 ) -> jlong {
     let Ok(rows) = u32::try_from(rows) else {
-        let _ = env.throw_new(
-            jni_str!("java/lang/IllegalArgumentException"),
-            jni_str!("initSession: rows must be non-negative"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/IllegalArgumentException"),
+                jni_str!("initSession: rows must be non-negative"),
+            );
+        }
         return 0;
     };
     let Ok(cols) = u32::try_from(cols) else {
-        let _ = env.throw_new(
-            jni_str!("java/lang/IllegalArgumentException"),
-            jni_str!("initSession: cols must be non-negative"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/IllegalArgumentException"),
+                jni_str!("initSession: cols must be non-negative"),
+            );
+        }
         return 0;
     };
 
@@ -121,10 +127,12 @@ pub(super) fn init_session_inner(
     // 空串在此直接报错：`pty.rs` 已经以 `EmptyShell` 拒绝空 shell，此处改写会让那个
     // 错误永不可达，并把配置错误伪装成「能启动」（DESIGN 禁止未声明的回退）。
     if shell_path.is_empty() {
-        let _ = env.throw_new(
-            jni_str!("java/lang/RuntimeException"),
-            jni_str!("initSession: shell path is empty"),
-        );
+        if !env.exception_check() {
+            let _ = env.throw_new(
+                jni_str!("java/lang/RuntimeException"),
+                jni_str!("initSession: shell path is empty"),
+            );
+        }
         return 0;
     }
 
@@ -226,10 +234,12 @@ pub(super) fn init_session_inner(
             id as jlong
         }
         Err(error) => {
-            let _ = env.throw_new(
-                jni_str!("java/lang/RuntimeException"),
-                JNIString::from(format!("initSession failed: {error}")),
-            );
+            if !env.exception_check() {
+                let _ = env.throw_new(
+                    jni_str!("java/lang/RuntimeException"),
+                    JNIString::from(format!("initSession failed: {error}")),
+                );
+            }
             0
         }
     }

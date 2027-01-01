@@ -5,9 +5,11 @@ import android.view.KeyEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import terminal.emulator.ProgramStatusRecord
 import terminal.emulator.SessionProgress
 import terminal.emulator.decodeSessionProgress
 import terminal.emulator.input.KeyModifiers
+import terminal.emulator.normalizeProgramStatusRecords
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.settings.TermuxProperties
 import terminal.emulator.termuxDefaultFontFile
@@ -409,6 +411,8 @@ class Bridge(private val config: TerminalConfig) {
         val bell: Boolean = false,
         /** 本帧收到的 OSC 9;4 进度更新，按序；[ProgressEvent.progress] 为 null 表示清除。 */
         val progressEvents: List<ProgressEvent> = emptyList(),
+        /** 本帧收到的 OSC 7501 程序状态全量快照，按序；同会话后到者覆盖先到者。 */
+        val programStatusEvents: List<ProgramStatusEvent> = emptyList(),
         val clipboardReads: List<ClipboardRequest> = emptyList(),
         // 本帧见到的全部退出事件，按序。上方单槽字段只描述首个退出；
         // 同帧多余退出必须从该列表回收，否则会泄漏（原生 exit_reported 在推送时置位且不重发）。
@@ -430,6 +434,8 @@ class Bridge(private val config: TerminalConfig) {
             bell = bell || later.bell,
             // 进度按到达顺序累加，后到的值覆盖先到的值。
             progressEvents = progressEvents + later.progressEvents,
+            // 程序状态快照按到达顺序累加，应用时后到的全量快照覆盖先到的。
+            programStatusEvents = programStatusEvents + later.programStatusEvents,
             // 请求事件累加：每个都带不同的 request_id，必须且只能分发一次。
             clipboardReads = clipboardReads + later.clipboardReads,
             exits = exits + later.exits,
@@ -447,6 +453,9 @@ class Bridge(private val config: TerminalConfig) {
     /** 一条已解码的 OSC 9;4 进度更新；[progress] 为 null 时清除该会话进度。 */
     data class ProgressEvent(val sessionId: Long, val progress: SessionProgress?)
 
+    /** 一份 OSC 7501 程序状态全量快照；[records] 为空表示该会话状态已清除。 */
+    data class ProgramStatusEvent(val sessionId: Long, val records: List<ProgramStatusRecord>)
+
     fun pollAll(): PollResult {
         // 每帧最多排空 MAX_EVENTS_PER_POLL 个事件，使积压在几帧内消化而非每帧只取一个。
         // 合并结果：同类以靠后的事件为准（exit 为 sticky，死会话的后续事件已陈旧）。
@@ -459,7 +468,10 @@ class Bridge(private val config: TerminalConfig) {
             val parsed =
                 try {
                     parseEvent(json)
-                } catch (exception: Exception) {
+                } catch (exception: IllegalArgumentException) {
+                    // 解码失败（SerializationException 是 IllegalArgumentException 子类）
+                    // 与字段校验失败（OSC 9;4 / 7501 的 require）都落在这里；其余异常
+                    // 是程序错误，不得被当作坏事件吞掉。
                     // 只记异常类名与 JSON 长度，不记 `exception.message`（解析器会把出错的
                     // 片段带进 message，而事件 JSON 可能含剪贴板文本或 URL——见 PollEvent
                     // 的 `exceptionsWithDebugInfo = false` 脱敏约定）与 JSON 本身。
@@ -531,6 +543,19 @@ class Bridge(private val config: TerminalConfig) {
                         sessionId = event.sessionId,
                         requestId = event.requestId,
                         selection = event.selection,
+                    ),
+                ),
+            )
+        }
+
+        is PollEvent.ProgramStatus -> {
+            PollResult(
+                programStatusEvents =
+                listOf(
+                    ProgramStatusEvent(
+                        sessionId = event.sessionId,
+                        // 在此校验：progress 越界即整条事件被 pollAll 记日志丢弃。
+                        records = normalizeProgramStatusRecords(event.records),
                     ),
                 ),
             )

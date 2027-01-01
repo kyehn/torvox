@@ -209,7 +209,7 @@ pub(crate) fn build_search_highlights(
     matches
         .iter()
         .filter_map(|matched| {
-            let row = matched.row as i32 - viewport_top;
+            let row = (matched.row as i32).saturating_sub(viewport_top);
             if row < 0 || row >= grid_rows {
                 return None;
             }
@@ -225,10 +225,15 @@ pub(crate) fn build_search_highlights(
                 let other = palette.selection_background;
                 [other.r, other.g, other.b, SEARCH_HIGHLIGHT_OTHER_ALPHA]
             };
+            let start_col = matched.start_col as i32;
+            let end_col_exclusive = matched.end_col as i32;
+            if end_col_exclusive <= start_col || start_col < 0 {
+                return None;
+            }
             Some(SearchHighlight {
                 row,
-                start_col: matched.start_col as i32,
-                end_col_exclusive: matched.end_col as i32,
+                start_col,
+                end_col_exclusive,
                 color,
             })
         })
@@ -261,7 +266,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_applySe
         // `scrollback_lines - scroll_offset`（宿主旧口径），保证首帧也有高亮。
         let viewport_top = match rendered_viewport_row(session_id as u64) {
             Some(row) if row >= 0 => row,
-            _ => highlights.scrollback_lines as i32 - scroll_offset,
+            _ => (highlights.scrollback_lines as i32).saturating_sub(scroll_offset.max(0)),
         };
         let mut state = render_state_mut();
         let Some(render_state) = state.as_mut() else {
@@ -270,10 +275,16 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_applySe
         // 上游 `viewport_matches` 会按页多给一些视口外的命中（文档明确说明），
         // 折算后必须两侧都裁：只裁负行会让视口下方的命中进入高亮列表，
         // 一旦偏移换算有误差就画到无关行上。
-        let grid_rows = render_state
+        // 无帧时行数未知：不存高亮（i32::MAX 会让视口下方命中全放行，
+        // resize 变高后陈旧行复活）；首帧后 Kotlin 会重新 apply。
+        let Some(grid_rows) = render_state
             .last_frame
             .as_ref()
-            .map_or(i32::MAX, |(_, _, rows, _, _)| *rows as i32);
+            .map(|(_, _, rows, _, _)| *rows as i32)
+        else {
+            render_state.search_highlights.current.clear();
+            return Ok(());
+        };
         // 当前选中命中用主题前景色，其余用主题选区色：颜色真源是渲染态持有的
         // 当前主题（见 `setTheme`），Kotlin 不参与。
         let palette = &render_state.palette;

@@ -310,6 +310,17 @@ fn direct_medium_probe_is_passed_to_upstream() {
 }
 
 #[test]
+fn feature_query_echoes_supported_keys_only() {
+    let (payload, responses) = filter(b"\x1b_Ga=q,i=31,e=T,U=1,C=1,f=8,X=2\x1b\\");
+    assert!(payload.is_empty());
+    assert_eq!(
+        responses,
+        [b"\x1b_Gi=31,e=T,U=1,C=1;OK\x1b\\".to_vec()],
+        "索引色与放置偏移不支持，不得回显"
+    );
+}
+
+#[test]
 fn shared_memory_probe_is_answered_by_this_layer() {
     let (payload, responses) = filter(b"\x1b_Ga=q,i=3,t=s;AAAA\x1b\\");
     assert!(payload.is_empty(), "本层代答的探测命令不得到达上游");
@@ -1111,4 +1122,78 @@ proptest! {
         prop_assert!(filtered.responses.is_empty());
         prop_assert!(filtered.carry.is_empty());
     }
+}
+
+fn filter_stateful_chunks(chunks: &[&[u8]]) -> (Vec<u8>, Vec<String>, Vec<Clear>) {
+    let mut state = FilterState::default();
+    let mut payload = Vec::new();
+    let mut reads = Vec::new();
+    let mut clears = Vec::new();
+    let mut carry: Vec<u8> = Vec::new();
+    for chunk in chunks {
+        let joined = [carry.as_slice(), chunk].concat();
+        let filtered = filter_input_stateful(
+            &joined,
+            MediaCapabilities {
+                shared_memory: false,
+                temp_dir: None,
+            },
+            &mut state,
+        );
+        payload.extend_from_slice(&filtered.payload);
+        reads.extend(filtered.clipboard_reads);
+        clears.extend(filtered.clears);
+        carry = filtered.carry.into_owned();
+    }
+    (payload, reads, clears)
+}
+
+#[test]
+fn long_string_split_st_keeps_inner_sequences_inert() {
+    // 长 APC 跨块：内部伪清屏/伪 OSC52 不判定，ST 切分后真清屏判定。
+    let (payload, reads, clears) = filter_stateful_chunks(&[
+        b"\x1b_Gi=1;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\x1b[3J\x1b]52;c;?\x07",
+        b"more\x1b",
+        b"\\\x1b[2J",
+    ]);
+    assert!(reads.is_empty(), "字符串内伪 OSC52 不得拦截: {reads:?}");
+    assert_eq!(clears.len(), 1, "只有 ST 后的真清屏被标记: {clears:?}");
+    assert_eq!(clears[0].kind, ClearKind::Display);
+    assert!(payload.ends_with(b"\x1b[2J"));
+}
+
+#[test]
+fn osc_c1_is_data_not_terminator() {
+    let (payload, reads, clears) = filter_stateful_chunks(&[b"\x1b]0;title\x9c\x1b[3J\x07\x1b[2J"]);
+    assert!(reads.is_empty());
+    assert_eq!(clears.len(), 1, "OSC 内 0x9C 是数据，伪清屏不标记");
+    assert_eq!(payload, b"\x1b]0;title\x9c\x1b[3J\x07\x1b[2J");
+}
+
+#[test]
+fn apc_c1_st_terminates_and_c1_introducers_abort() {
+    // 0x9C 结束 APC 后真清屏；APC 内 0x9D 中止并开启 OSC52 读取。
+    let (_, reads, clears) = filter_stateful_chunks(&[b"\x1b_Gi=1;AAAA\x9c\x1b[3J"]);
+    assert_eq!(clears.len(), 1);
+    assert!(reads.is_empty());
+    let (_, reads, _) = filter_stateful_chunks(&[b"\x1b_hello\x9d52;c;?\x07"]);
+    assert_eq!(reads, ["c"], "APC 内 C1 OSC 引入符须拦截读取");
+    let (_, _, clears) = filter_stateful_chunks(&[b"\x1b_hello\x9b3J"]);
+    assert_eq!(clears.len(), 1, "APC 内 C1 CSI 清屏须标记");
+}
+
+#[test]
+fn ground_raw_c1_is_not_introducer() {
+    let (payload, reads, clears) = filter_stateful_chunks(&[b"\x9d52;c;?\x07\x9b3J"]);
+    assert!(reads.is_empty(), "ground 裸 C1 不是引入符");
+    assert!(clears.is_empty());
+    assert_eq!(payload, b"\x9d52;c;?\x07\x9b3J");
+}
+
+#[test]
+fn dcs_passthrough_high_bytes_are_data() {
+    let (_, reads, clears) =
+        filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x1b[3J\x1b\\\x1b[2J"]);
+    assert!(reads.is_empty(), "DCS 载荷内高字节是数据");
+    assert_eq!(clears.len(), 1, "只有 ST 后真清屏");
 }

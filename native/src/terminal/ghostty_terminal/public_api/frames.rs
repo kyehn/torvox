@@ -34,7 +34,8 @@ impl GhosttyTerminal {
 
     /// 按 id 取回 Kitty 图像的原始像素；id 不存在时为 None。
     pub fn take_kitty_graphics_image(&self, image_id: u32) -> Option<KittyGraphicsImageData> {
-        self.query(
+        Self::query_on_heavy(
+            &self.query_tx,
             |tx| Query::TakeKittyGraphicsImage { id: image_id, tx },
             None,
             "take_kitty_graphics_image",
@@ -48,7 +49,7 @@ impl GhosttyTerminal {
 
     /// [`Self::take_kitty_placements`] 的通道外置版，理由同 [`Self::title_on`]。
     pub(crate) fn take_kitty_placements_on(query_tx: &Sender<Query>) -> Vec<KittyPlacementFrame> {
-        Self::query_on(
+        Self::query_on_heavy(
             query_tx,
             |tx| Query::TakeKittyPlacements { tx },
             Vec::new(),

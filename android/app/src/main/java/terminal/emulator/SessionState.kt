@@ -8,7 +8,18 @@ data class SessionInfo(
     val title: String = "",
     /** 最近一次 OSC 9;4 进度状态；null 表示未上报或已被 Remove 清除。 */
     val progress: SessionProgress? = null,
-)
+    /** OSC 7501 程序状态；null 表示无状态（从未上报、已清除或仅 idle）。 */
+    val programStatus: SessionProgramStatus? = null,
+) {
+    /**
+     * 抽屉进度行实际呈现的进度：OSC 9;4 优先，无 9;4 时用 OSC 7501 的
+     * progress 百分比，两者都无时为 null（不显示进度行）。
+     */
+    val effectiveProgress: SessionProgress?
+        get() =
+            progress
+                ?: programStatus?.progressPercent?.let { SessionProgress.Determinate(it) }
+}
 
 /** OSC 9;4（ConEmu 进度）在会话抽屉标题下方显示的进度状态。 */
 sealed interface SessionProgress {
@@ -91,6 +102,8 @@ internal fun mergeSessionMetas(
             // 进度只由 OSC 9;4 的 remove 与会话关闭清除：标题合并不得顺手把既有进度
             // 抹成 null，否则每次刷新会话元数据，抽屉里的进度条就闪没。
             progress = last?.progress,
+            // 程序状态同理：只由 7501 快照与会话关闭更新，标题合并不得抹掉。
+            programStatus = last?.programStatus,
         )
     }
 }

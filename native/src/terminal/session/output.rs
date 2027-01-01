@@ -10,6 +10,10 @@ use crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES;
 /// 待上报 OSC 52 剪贴板写入的上限。渲染暂停期间（设置页/输入法弹出）`poll_clipboard`
 /// 停调，而程序可继续发 OSC 52；超出即丢最旧，使内存不随「上游发得多快」增长。
 pub(super) const MAX_CLIPBOARD_TEXT_QUEUE: usize = 8;
+/// 待上报剪贴板写入的字节上限：每条可达 1MiB，只限条数仍可堆 8MiB。
+pub(super) const MAX_CLIPBOARD_TEXT_BYTES: usize = 2 * 1024 * 1024;
+/// 待回写 VT 应答的字节上限（与 VT 应答缓冲同口径）。
+pub(super) const MAX_PENDING_PTY_WRITE_BYTES: usize = 4 * 1024 * 1024;
 
 /// 待处理 OSC 52 读取请求的上限。渲染暂停时 `handle_clipboard_reads` 不排空
 /// 该队列，而远端可连续发 `\e]52;c;?\a`；无上限时内存随请求数无限增长。
@@ -67,7 +71,23 @@ pub(super) fn drop_excess_pty_responses(
     queue: &mut VecDeque<Vec<u8>>,
     drop_log: &crate::slow_log::CountedLogThrottle,
 ) -> Option<u32> {
-    drop_excess_queue(queue, MAX_PENDING_PTY_WRITES, drop_log)
+    let mut dropped = drop_excess_queue(queue, MAX_PENDING_PTY_WRITES, drop_log);
+    // 字节预算：条数内的大应答（OSC 52 量级）同样丢最旧。
+    let mut total: usize = queue.iter().map(Vec::len).sum();
+    let mut byte_dropped = 0u32;
+    while total > MAX_PENDING_PTY_WRITE_BYTES && queue.len() > 1 {
+        let Some(oldest) = queue.pop_front() else {
+            break;
+        };
+        total -= oldest.len();
+        byte_dropped += 1;
+    }
+    if byte_dropped > 0
+        && let Some(count) = drop_log.record_events(byte_dropped)
+    {
+        dropped = Some(dropped.unwrap_or(0) + count);
+    }
+    dropped
 }
 
 /// OSC 52 读取应答被截断的告警闸门（窗口内累计次数）。
@@ -96,18 +116,32 @@ pub(super) fn warn_clipboard_answer_truncated(
 }
 
 impl Session {
-    /// 每会话帧处理的最大 VT 输出块数，用于 PTY 输出洪水时限制渲染线程延迟。
-    const MAX_CHUNKS_PER_FRAME: u32 = 10;
+    /// 活跃会话单帧转发输出的字节预算：帧预算与块大小解耦——固定块数
+    /// 时小块饿死吞吐、大块冲垮帧时。至少转发一块，通道满仍背压。
+    const MAX_OUTPUT_BYTES_PER_FRAME: usize = 256 * 1024;
+    /// 活跃会话单帧转发输出的时间预算（持会话锁期间）。
+    const MAX_OUTPUT_TIME_PER_FRAME: std::time::Duration = std::time::Duration::from_millis(2);
 
     /// [`Self::focus_event_bytes`] 中 DECSET 1004 模式查询的超时。调用方持会话锁，
     /// 而该锁每帧都被渲染与事件收割取得，故 VT 线程卡住时必须快速失败。
     /// PTY 写入在同一把锁内，其排空上限是 `pty::WRITE_DRAIN_TIMEOUT`。
-    pub(super) const FOCUS_MODE_QUERY_TIMEOUT_MS: u64 =
-        4 * crate::terminal::ghostty_terminal::VT_IDLE_TICK_MS;
+    pub(super) const FOCUS_MODE_QUERY_TIMEOUT_MS: u64 = 200;
 
     /// 处理来自 PTY 读取线程的终端输出：读取 VT 输出、更新终端状态并排空回写应答。
     /// 处理过任何 VT 数据时返回 true。
-    pub(crate) fn poll_pty_output(&mut self, max_chunks: u32) -> bool {
+    /// 后台会话预算：64KiB/1ms 字节+时间封顶（与活跃路径同口径），
+    /// 不再按块数——块大小变化时吞吐随之漂移。
+    pub(crate) fn poll_pty_output(&mut self) -> bool {
+        self.poll_pty_output_budgeted(None, 64 * 1024, std::time::Duration::from_millis(1))
+    }
+
+    fn poll_pty_output_budgeted(
+        &mut self,
+        max_chunks: Option<u32>,
+        max_bytes: usize,
+        max_time: std::time::Duration,
+    ) -> bool {
+        let deadline = std::time::Instant::now() + max_time;
         // 先补投上一帧因 VT 命令通道满而留下的块。VT 命令通道是 FIFO，跳过去先送
         // 新块会让终端按错误顺序解析同一段 PTY 流（例如把 CSI 的后半截当前半截）。
         let mut processed = false;
@@ -123,7 +157,9 @@ impl Session {
             }
         }
         let mut count = 0u32;
+        let mut forwarded_bytes = 0usize;
         while let Ok(data) = self.output_rx.try_recv() {
+            forwarded_bytes += data.len();
             if !data.is_empty() {
                 self.new_output.store(true, Ordering::Release);
             }
@@ -141,11 +177,14 @@ impl Session {
             processed = true;
             count += 1;
             // 限制每帧处理量，避免单次渲染调用长时间持有会话锁。剩余块在下一渲染帧处理，
-            // 无正确性代价——VT 线程按 FIFO 处理命令。
-            if count >= max_chunks {
+            // 无正确性代价——VT 线程按 FIFO 处理命令。活跃路径按字节+时间
+            // 预算，后台路径仍按块数，避免饿死活跃会话。
+            if max_chunks.is_some_and(|limit| count >= limit)
+                || forwarded_bytes >= max_bytes
+                || std::time::Instant::now() >= deadline
+            {
                 log::trace!(
-                    "poll_pty_output: hit cap of {} chunks, {} remain",
-                    max_chunks,
+                    "poll_pty_output: hit frame budget after {count} chunks, {} remain",
                     self.output_rx.len(),
                 );
                 // 即使走到封顶路径也排空回写应答：输出洪水不得饿死 DECRPM/DSR/DA 应答，
@@ -282,7 +321,23 @@ impl Session {
     /// 处理本帧所有可用输出与用户输入；处理过任何 VT 输出时返回 `true`
     /// （调用方应重建显示快照）。
     pub fn process_output(&mut self) -> bool {
-        self.poll_pty_output(Self::MAX_CHUNKS_PER_FRAME)
+        self.poll_pty_output_budgeted(
+            None,
+            Self::MAX_OUTPUT_BYTES_PER_FRAME,
+            Self::MAX_OUTPUT_TIME_PER_FRAME,
+        )
+    }
+
+    /// 取走 OSC 7501 程序状态全量快照；无变化时为 `None`。
+    /// 进程已回收时先使 working/blocked 失效（只做一次）。
+    pub fn take_program_status_snapshot(
+        &mut self,
+    ) -> Option<Vec<crate::event::ProgramStatusRecord>> {
+        if self.child_reaped() && !self.program_status_exit_expired {
+            self.program_status_exit_expired = true;
+            self.terminal.expire_program_status_transient();
+        }
+        self.terminal.take_program_status_snapshot()
     }
 
     /// 会话注册表持有的 `new_output` 共享标志：渲染线程直接读它，
@@ -338,7 +393,10 @@ impl Session {
             // 丢最旧而非拒收最新：队首才是用户已等待最久、即将被上报的那条。
             // 与 clipboard_read 的洪泛削减同口径（见 ffi 的
             // MAX_UNANSWERED_CLIPBOARD_READS_PER_SESSION），只是那边答空串、这边丢弃。
-            if queue.len() > MAX_CLIPBOARD_TEXT_QUEUE {
+            while queue.len() > MAX_CLIPBOARD_TEXT_QUEUE
+                || (queue.len() > 1
+                    && queue.iter().map(String::len).sum::<usize>() > MAX_CLIPBOARD_TEXT_BYTES)
+            {
                 queue.pop_front();
                 dropped += 1;
             }
@@ -391,6 +449,16 @@ impl Session {
 
     /// 取走全部待处理的 OSC 52 剪贴板读取请求（selection 名，按序）。
     /// JNI 层将其转发给宿主应用，并经 [`Session::answer_clipboard_read`] 回传结果。
+    /// 交付宿主答复给等待中的 OSC 5522 同步读回调；无等待者返回 false，
+    /// 调用方按 OSC 52 路径写回 PTY。
+    pub fn fulfill_sync_clipboard_read(&self, answer: Option<String>) -> bool {
+        let sender = self.terminal.sync_clipboard_read.lock().take();
+        match sender {
+            Some(sender) => sender.send(answer).is_ok(),
+            None => false,
+        }
+    }
+
     pub fn take_clipboard_reads(&self) -> Vec<String> {
         let mut guard = self.clipboard_read.lock();
         guard.drain(..).collect()

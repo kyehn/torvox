@@ -1,9 +1,10 @@
 use super::render::string_to_jstring;
 use super::session::read_jni_string;
 use super::{
-    EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JObject, JString, ThrowRuntimeExAndFailure, jboolean,
-    jbyteArray, jfloat, jfloatArray, jint, jlong, jni_str, jobjectArray, jsize, jstring,
-    render_state_mut, with_render_state, with_render_state_if_present,
+    ATLAS_SIZE, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JObject, JString, PENDING_RENDER_CONFIG,
+    ThrowRuntimeExAndFailure, apply_or_defer_render_config, jboolean, jbyteArray, jfloat,
+    jfloatArray, jint, jlong, jni_str, jobjectArray, jsize, jstring, render_state_if_present,
+    with_render_state_if_present,
 };
 
 // ── 字体 ──────────────────────────────────────────────────
@@ -25,7 +26,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_listFon
         // 宿主构建的列表取自渲染字体库，须持锁取。
         #[cfg(not(target_os = "android"))]
         let families = {
-            let state = render_state_mut();
+            // 纯查询不得创建渲染状态：尚不存在时回 null，宿主按无数据处理
+            // （与 getFontInfo 同口径）。
+            let state = render_state_if_present();
             let Some(render_state) = state.as_ref() else {
                 return Ok(std::ptr::null_mut());
             };
@@ -73,9 +76,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getDefa
     _class: JClass<'local>,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(name) =
-            with_render_state(|render_state| render_state.font_pipeline.default_font_name())
-        else {
+        let Some(name) = with_render_state_if_present(|render_state| {
+            render_state.font_pipeline.default_font_name()
+        }) else {
             return Ok(std::ptr::null_mut());
         };
         string_to_jstring(env, &name)
@@ -166,12 +169,13 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
         let Some(family_str) = read_jni_string(env, &family, "setFontFamily", "family") else {
             return Ok(JNI_FALSE);
         };
-        // 字族是否已在渲染字体库中：常驻三族与用户选文件装入的面命中这条快径，
-        // 无需族文件列表——族索引也就不会被构建。
+        // 渲染状态尚不存在时登记待回放，不为选字体提前初始化 GPU；
+        // 返回 true 表示已接受（回放时未找到会记 warn）。
         let family_resident = {
-            let state = render_state_mut();
+            let state = render_state_if_present();
             let Some(render_state) = state.as_ref() else {
-                return Ok(JNI_FALSE);
+                PENDING_RENDER_CONFIG.lock().font_family = Some(family_str);
+                return Ok(JNI_TRUE);
             };
             render_state.font_pipeline.family_resident(&family_str)
         };
@@ -182,7 +186,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
         } else {
             crate::render::font::font_db::family_files(&family_str).unwrap_or_default()
         };
-        let mut state = render_state_mut();
+        let mut state = render_state_if_present();
         let Some(render_state) = state.as_mut() else {
             return Ok(JNI_FALSE);
         };
@@ -247,19 +251,27 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
 ) {
     jni_export_guard!(&mut unowned_env, (), |_env| {
         let size = (size_tenths as f32) / 10.0;
-        let mut state = render_state_mut();
-        let Some(render_state) = state.as_mut() else {
-            return Ok(());
-        };
+        // 渲染状态尚不存在时只登记待回放字号：为存一个数值提前创建
+        // 渲染器与字体管线，等于让设置下发付出 GPU 初始化的代价。
+        // 判定与登记在同一次渲染状态锁内完成，创建路径回放时必然看到它。
+        let mut state = render_state_if_present();
         // 用户可选区间只有一处定义：`SettingsRepository.fontSizeMaxSp`（Termux 的
         // 256px 上限换算）。此前这里另有一份 `4.0..=100.0` 的魔数守卫，且对超限值
         // **静默丢弃**——Kotlin 侧那份重复常量一旦漂移，用户拖到的字号就被原生悄悄
         // 丢掉，表现正是「设置条范围和实际可设置范围不一致」。守卫上界改由图集边长
-        // 推导（唯一真实约束），越界记错误日志而非无声忽略。
-        let max_size = font_size_cap_sp(
-            render_state.font_pipeline.atlas_width as f32,
-            render_state.font_pipeline.get_raster_scale(),
-        );
+        // 推导（唯一真实约束），越界记错误日志而非无声忽略。尚不存在时图集边长取
+        // 创建入参 ATLAS_SIZE、缩放取待回放值（无则管线默认 1.0），与回放时
+        // 管线自身的口径一致。
+        let max_size = match state.as_ref() {
+            Some(render_state) => font_size_cap_sp(
+                render_state.font_pipeline.atlas_width as f32,
+                render_state.font_pipeline.get_raster_scale(),
+            ),
+            None => font_size_cap_sp(
+                ATLAS_SIZE as f32,
+                PENDING_RENDER_CONFIG.lock().raster_scale_or_default(),
+            ),
+        };
         if !is_font_size_selectable(size, max_size) {
             // warn 而非 error：捏合缩放的 preview 路径以动画帧率调用本函数，
             // 一次越界会刷出每帧一条 error，把真正的错误日志淹掉；同一次捏合
@@ -273,6 +285,11 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setFont
             }
             return Ok(());
         }
+        let Some(render_state) = state.as_mut() else {
+            PENDING_RENDER_CONFIG.lock().font_size = Some(size);
+            log::info!("setFontSizeInPlace: {size_tenths} 登记待回放（渲染状态未创建）");
+            return Ok(());
+        };
         // 同值跳过：手势 preview 高频推送同一字号时不清图集，
         // 避免每帧重光栅 ASCII + 丢实例缓存（缩放撕裂/卡顿）。
         if (render_state.font_pipeline.font_size - size).abs() < f32::EPSILON {
@@ -330,16 +347,20 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setRast
             );
             return Ok(());
         }
-        let mut state = render_state_mut();
-        if let Some(render_state) = state.as_mut() {
-            // 缩放只落在字体管线上：字形位图按 `font_size*scale` 光栅化，
-            // 单元几何（`cell_builder`）与 bearing 也按同一 scale 算，着色器一律
-            // 1:1 采样。渲染器侧曾有一个同名的 uniform 字段，但它从不被着色器读取
-            // （再乘一次反而会把字形缩回逻辑像素），故已删除而非同步两处。
-            render_state.font_pipeline.set_raster_scale(scale);
-            // 位图全部重光栅：旧 UV 指向错误图块，丢缓存并重绘。
-            render_state.invalidate_glyph_instances();
-        }
+        // 渲染状态尚不存在时登记待回放（回放顺序在字号之前，见
+        // PendingRenderConfig::apply_to），不得为存一个系数提前初始化 GPU。
+        apply_or_defer_render_config(
+            |render_state| {
+                // 缩放只落在字体管线上：字形位图按 `font_size*scale` 光栅化，
+                // 单元几何（`cell_builder`）与 bearing 也按同一 scale 算，着色器一律
+                // 1:1 采样。渲染器侧曾有一个同名的 uniform 字段，但它从不被着色器读取
+                // （再乘一次反而会把字形缩回逻辑像素），故已删除而非同步两处。
+                render_state.font_pipeline.set_raster_scale(scale);
+                // 位图全部重光栅：旧 UV 指向错误图块，丢缓存并重绘。
+                render_state.invalidate_glyph_instances();
+            },
+            |pending| pending.raster_scale = Some(scale),
+        );
     });
 }
 
@@ -359,9 +380,25 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_loadFon
         // 桌面构建使用系统字体）。其他目标上拒绝加载。
         #[cfg(target_os = "android")]
         let family = {
-            let mut state = render_state_mut();
+            let mut state = render_state_if_present();
             let Some(render_state) = state.as_mut() else {
-                return Ok(std::ptr::null_mut());
+                // 无渲染状态：临时库探测族名供宿主显示，文件登记待回放装入，
+                // 不为装字体提前初始化 GPU。
+                let mut probe = fontdb::Database::new();
+                let ids = probe.load_font_source(fontdb::Source::File(
+                    std::path::PathBuf::from(&path_str).into(),
+                ));
+                let family = ids
+                    .iter()
+                    .filter_map(|face_id| probe.face(*face_id))
+                    .find_map(|face| face.families.first().map(|(name, _)| name.clone()));
+                let Some(family) = family else {
+                    log::warn!("loadFontFile: no family name in {path_str}");
+                    return Ok(std::ptr::null_mut());
+                };
+                PENDING_RENDER_CONFIG.lock().font_file_path = Some(path_str.clone());
+                log::info!("loadFontFile: {path_str} -> family {family}（待回放）");
+                return Ok(string_to_jstring(env, &family));
             };
             // 直接装进当前字体库：文件路径已知，另起一个库探测族名只是把同一个
             // 文件解析两遍。装入后族已在库内，按族名选中不必枚举全部字体文件
@@ -424,12 +461,17 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSyst
         // 管线创建前的区域决策读渲染层静态（与 setExtraFontPaths 同一门控惯例）。
         #[cfg(target_os = "android")]
         crate::render::font::font_db::set_current_locale(locale_str.clone());
-        let mut state = render_state_mut();
-        if let Some(render_state) = state.as_mut() {
-            render_state.font_pipeline.set_system_locale(&locale_str);
-            // CJK 回退排序变化会改变字形来源，同 UV 缓存过期。
-            render_state.invalidate_glyph_instances();
-        }
+        // 渲染状态尚不存在时登记待回放：进程启动期下发 locale 不得
+        // 提前创建渲染器与字体管线（进程级静态已在上方写入，管线创建
+        // 时亦会读取；待回放登记使非 Android 目标同样不丢）。
+        apply_or_defer_render_config(
+            |render_state| {
+                render_state.font_pipeline.set_system_locale(&locale_str);
+                // CJK 回退排序变化会改变字形来源，同 UV 缓存过期。
+                render_state.invalidate_glyph_instances();
+            },
+            |pending| pending.system_locale = Some(locale_str.clone()),
+        );
     });
 }
 
@@ -465,7 +507,9 @@ pub(super) unsafe extern "system" fn Java_terminal_emulator_bridge_NativeBridge_
                     let message = jni::strings::JNIString::from(format!(
                         "setExtraFontPaths: cannot read array length: {error}"
                     ));
-                    let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+                    if !env.exception_check() {
+                        let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+                    }
                     return Ok(());
                 }
             };
@@ -478,7 +522,9 @@ pub(super) unsafe extern "system" fn Java_terminal_emulator_bridge_NativeBridge_
                         let message = jni::strings::JNIString::from(format!(
                             "setExtraFontPaths: cannot read element {font_index}"
                         ));
-                        let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+                        if !env.exception_check() {
+                            let _ = env.throw_new(jni_str!("java/lang/RuntimeException"), &message);
+                        }
                     } else {
                         log::warn!("setExtraFontPaths: 读不到第 {font_index} 个元素，放弃");
                     }
