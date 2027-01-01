@@ -432,19 +432,21 @@ constructor(
     }
 
     /**
-     * 非法设置数据按「没有条目」处理：规范不设迁移与回退，损坏的一项不能让
-     * 整个设置页崩溃。读取时不重写文件，下一次合法写入自然覆盖它。
+     * 非法设置数据按「没有条目」处理，并清除损坏项：设置数据错误 → 清除设置数据，
+     * 不得让坏数据持续占据存储。读取时立即清除，下一次合法写入自然覆盖它。
      */
-    private fun decodeShellEntries(raw: String?): List<ShellEntry> {
+    private fun decodeShellEntries(raw: String?, prefs: androidx.datastore.preferences.core.MutablePreferences? = null): List<ShellEntry> {
         if (raw.isNullOrEmpty()) return emptyList()
         val decoded =
             try {
                 Json.decodeFromString<List<ShellEntry>>(raw)
             } catch (exception: SerializationException) {
-                LogUtil.warn(TAG, "Shell 入口数据损坏，按无条目处理: ${exception.javaClass.simpleName}")
+                LogUtil.warn(TAG, "Shell 入口数据损坏: ${exception.javaClass.simpleName}")
+                prefs?.remove(Keys.SHELL_ENTRIES)
                 emptyList()
             } catch (exception: IllegalArgumentException) {
-                LogUtil.warn(TAG, "Shell 入口数据非法，按无条目处理: ${exception.javaClass.simpleName}")
+                LogUtil.warn(TAG, "Shell 入口数据非法: ${exception.javaClass.simpleName}")
+                prefs?.remove(Keys.SHELL_ENTRIES)
                 emptyList()
             }
         return decoded.filter { it.name.isNotBlank() }
@@ -454,7 +456,7 @@ constructor(
     suspend fun saveShellEntry(entry: ShellEntry) {
         require(entry.name.isNotBlank()) { "Shell entry name must not be blank" }
         provider.dataStore.edit { prefs ->
-            val entries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES])
+            val entries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs)
             val updated = if (entries.any { it.name == entry.name }) {
                 entries.map { if (it.name == entry.name) entry else it }
             } else {
@@ -475,7 +477,7 @@ constructor(
     suspend fun removeShellEntry(name: String) {
         provider.dataStore.edit { prefs ->
             prefs[Keys.SHELL_ENTRIES] = Json.encodeToString(
-                decodeShellEntries(prefs[Keys.SHELL_ENTRIES]).filterNot { it.name == name },
+                decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs).filterNot { it.name == name },
             )
             if (prefs[Keys.SHELL_ACTIVE_NAME] == name) {
                 prefs.remove(Keys.SHELL_ACTIVE_NAME)
@@ -490,7 +492,7 @@ constructor(
         // 激活名指向一个已不存在的条目。
         provider.dataStore.edit { prefs ->
             val entry =
-                decodeShellEntries(prefs[Keys.SHELL_ENTRIES]).firstOrNull { it.name == name }
+                decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs).firstOrNull { it.name == name }
                     ?: throw IllegalArgumentException("Unknown shell entry: $name")
             prefs[Keys.SHELL] = entry.command
             prefs[Keys.SHELL_ACTIVE_NAME] = entry.name
