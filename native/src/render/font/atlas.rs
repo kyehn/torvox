@@ -17,6 +17,12 @@ static OVERSIZED_GLYPH_LOG: CountedLogThrottle = CountedLogThrottle::new();
 /// 只给字形号、没有码位而无法做 COLR v1 平台光栅的告警闸门。
 static COLR_MISSING_CHARACTER_LOG: CountedLogThrottle = CountedLogThrottle::new();
 
+/// 彩色位图数据截断告警的限频闸门。
+///
+/// 与「字形放不进图集」同为逐帧故障形态：只要那个畸形字形还在被请求，每帧都会
+/// 走到这里。逐帧输出会把 logcat 刷成洪水，故同口径限频并交出窗口内累计次数。
+static COLOR_DATA_TRUNCATED_LOG: CountedLogThrottle = CountedLogThrottle::new();
+
 /// 图集每个像素的字节数（RGBA）。
 pub(crate) const ATLAS_BYTES_PER_PIXEL: usize = 4;
 
@@ -214,6 +220,27 @@ impl FontPipeline {
         let allocation_id = Some(allocation.id);
         let origin_x = rect.min.x as u32;
         let origin_y = rect.min.y as u32;
+
+        // 彩色位图的数据必须覆盖整个 placement（width*height*ATLAS_BYTES_PER_PIXEL 字节）；
+        // 截断说明字体/图像数据畸形（用户可投放任意字体文件）。必须在返回 None 前回收
+        // 本次分配：该条目不会进入字形缓存，没有任何驱逐路径会再回收它，区域将成为
+        // 图集里的永久死区——畸形字形每次被请求都泄漏一块，图集被一点点吃满后每帧
+        // 都要整张重建，正是驱逐路径注释担心的「越用越慢」故障形态。
+        if matches!(image.content, swash::scale::image::Content::Color)
+            && image.data.len()
+                < (width as usize)
+                    .saturating_mul(height as usize)
+                    .saturating_mul(ATLAS_BYTES_PER_PIXEL)
+        {
+            self.atlas.deallocate(allocation.id);
+            if let Some(count) = COLOR_DATA_TRUNCATED_LOG.record() {
+                log::warn!(
+                    "ATLAS_COLOR_DATA_TRUNCATED: 彩色字形 {width}x{height} 数据仅 {} 字节，已回收分配（{count} 次）",
+                    image.data.len()
+                );
+            }
+            return None;
+        }
 
         if width > 0 && height > 0 {
             let glyph_width = width as u32;
