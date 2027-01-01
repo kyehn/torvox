@@ -10,6 +10,16 @@
 
 完成同一动作的 API 已由 JDK、Android 平台、或已采信的直接依赖提供时，MUST 直接调用该 API，MUST NOT 手写等价实现。需要失败原因的落盘动作 MUST 使用保留异常因果链的 API，MUST NOT 用布尔返回值吞掉原因；需要按字符类别校验时 MUST 使用契约要求的类别，MUST NOT 用覆盖范围更宽的 Unicode 谓词替代。
 
+#### Scenario: 通用能力不得自实现
+
+- **WHEN** 某通用动作已有 JDK、Android 平台或已采信直接依赖提供的 API（分词、URL 解码、限流、LRU 缓存、错误类型、JSON/TOML 序列化等）
+- **THEN** 实现 MUST 直接调用该 API，MUST NOT 在源码中手写等价实现
+
+#### Scenario: 落盘失败原因须保留异常因果链
+
+- **WHEN** 审查一个落盘类动作的实现
+- **THEN** 若其返回布尔值以掩盖失败原因，MUST 改用保留异常因果链的 API，MUST NOT 用布尔吞掉原因
+
 ### Requirement: 依赖采信口径
 
 每个直接依赖 MUST 满足以下任一条件：
@@ -18,9 +28,29 @@
 
 以自实现替代既有依赖时，MUST 先证明自实现覆盖了该依赖的维护状态；否则 MUST 继续使用该依赖。
 
+#### Scenario: 候选依赖先达到采信口径
+
+- **WHEN** 某依赖被提议加入 Cargo.toml 或 android/app/build.gradle.kts
+- **THEN** 其下载量与最近发布日期 MUST 经过采信口径核验，未达标的依赖 MUST NOT 被采用
+
+#### Scenario: 维护停滞的生态基线类型须写明豁免理由
+
+- **WHEN** 生态基线类型（仅作类型边界、无独立逻辑）维护停滞
+- **THEN** 留档 MUST 写明豁免理由，否则该依赖 MUST NOT 被保留
+
 ### Requirement: 审计留档必须覆盖当前代码树
 
 审计留档 MUST 记录每个直接依赖的版本、下载量事实、最近发布日期、是否被代码引用、是否可被外部库替代。改动后的代码树 MUST 与留档一致，未覆盖的依赖 MUST 视为审查未完成。
+
+#### Scenario: 依赖改动与留档一并更新
+
+- **WHEN** Cargo.toml、android/app/build.gradle.kts 或代码引用发生变更（新增、移除、升级依赖）
+- **THEN** 审计留档 MUST 在同一个提交中更新，未覆盖的依赖 MUST 视为审查未完成
+
+#### Scenario: 代码中未引用的依赖 MUST 被移除
+
+- **WHEN** 某直接依赖在代码中无引用
+- **THEN** 该依赖 MUST 被移除，而不是留档在当前依赖树
 
 ---
 

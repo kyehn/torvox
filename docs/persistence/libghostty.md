@@ -3,7 +3,7 @@
 ## 0. 来源与口径
 
 - 上游：<https://github.com/Uzaaft/libghostty-rs>，crate `libghostty-vt`（安全封装 `libghostty-vt-sys`，对 C 库 libghostty-vt 的 FFI 绑定）。
-- 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-12-27 对齐，rev `d02969b`；相对 `2ebb50d` 仅 `vt/error` 的 MSRV 构建修复），特性 `log` + `png`，无本地补丁。
+- 本项目经 `native/Cargo.toml` 的 `rev` 字段钉住 master（2026-12-27 对齐，rev `d02969b`；相对 `2ebb50d` 仅 `vt/error` 的 MSRV 构建修复），特性 `vendored` + `log` + `png`（`vendored` 编译随 crate 捆绑的 C 源，不依赖系统共享库），无本地补丁。
 - 统计口径：对 `crates/libghostty-vt/src` 中手写 `pub` 声明做静态枚举（`pub(crate)`/`pub(super)`、`#[cfg(test)]` 模块、trait 实现与私有 `io`/`sys` 子模块不计；`pub use` 按导出名逐个计；公开字段计入；宏展开生成的方法未计入）。当前 pin 手写公开项 **763** 个；该版本把大量终端查询与渲染迭代器迁到 `value` 宏与 `render` 宏，实际可调用 API 多于静态声明数。
 - 本仓接线程度可复现口径（对 `native/src` 全部 `.rs` 计）：**显式 `use libghostty_vt::` 导入名与正文全限定路径 `libghostty_vt::…` 合并去重后覆盖上游路径**；因代码经 `internal/mod.rs` 统一 `use` 后由 `super::` 再导出给兄弟模块，该口径系统性低估真实接线范围，逐项证据见 §2。
 - 目标：只接入“本仓需要且能降低本地复杂度/提高正确性”的 API；不为覆盖率而接线，不引入会话持久化等被禁止能力（见 `docs/specification/PROHIBITED.md`）。
