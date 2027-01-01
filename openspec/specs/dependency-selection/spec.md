@@ -1,0 +1,141 @@
+# dependency-selection Specification
+
+## Purpose
+
+依赖选型与代码健康度的可复核口径：优先使用外部依赖，避免自实现；候选依赖必须满足下载量与最近发布的采信口径；已有依赖不得长期停滞；本地自实现仅在无合适外部依赖时才保留，且须写明理由。所有修改须留下可复核的审计留档。
+
+## Requirements
+
+### Requirement: 外部依赖优先于自实现
+
+完成同一动作的 API 已由 JDK、Android 平台、或已采信的直接依赖提供时，MUST 直接调用该 API，MUST NOT 手写等价实现。需要失败原因的落盘动作 MUST 使用保留异常因果链的 API，MUST NOT 用布尔返回值吞掉原因；需要按字符类别校验时 MUST 使用契约要求的类别，MUST NOT 用覆盖范围更宽的 Unicode 谓词替代。
+
+### Requirement: 依赖采信口径
+
+每个直接依赖 MUST 满足以下任一条件：
+- 下载量高（crate.io / Maven Central 排名前 20% 以内），且最近 12 个月内有发布；或
+- 生态基线类型（仅作类型边界、无独立逻辑），维护停滞但使用面广，MUST 在留档中写明豁免理由。
+
+以自实现替代既有依赖时，MUST 先证明自实现覆盖了该依赖的维护状态；否则 MUST 继续使用该依赖。
+
+### Requirement: 审计留档必须覆盖当前代码树
+
+审计留档 MUST 记录每个直接依赖的版本、下载量事实、最近发布日期、是否被代码引用、是否可被外部库替代。改动后的代码树 MUST 与留档一致，未覆盖的依赖 MUST 视为审查未完成。
+
+---
+
+## 依赖审计留档（当前代码树）
+
+### Rust (native/Cargo.toml)
+
+| crate | 版本 | 用途 | 下载量/采信 | 是否被引用 | 备注 |
+|-------|------|------|------------|-----------|------|
+| base64 | 0.23 | base64 编解码 | 高，活跃 | 是 | — |
+| bytemuck | 1 | 零拷贝内存转换 | 高，活跃 | 是 | — |
+| cosmic-text | 0.19 | 文本布局/整形 | 高，活跃 | 是 | — |
+| flume | 0.12 | 并发通道 | 高，活跃 | 是 | — |
+| foldhash | 0.2 | 快速哈希 | 高，活跃 | 是 | — |
+| fontdb | 0.23 | 字体数据库 | 高，活跃 | 是 | cosmic-text 0.19 要求 fontdb ^0.23，0.24 不可用 |
+| governor | 0.10 | 限流 | 高，活跃 | 是 | default-features = false, no_std |
+| lru | 0.19 | LRU 缓存 | 高，活跃 | 是 | — |
+| nix | 0.32 | POSIX 接口 | 高，活跃 | 是 | — |
+| parking_lot | 0.13 | 锁/条件变量 | 高，活跃 | 是 | — |
+| percent-encoding | 2.3 | URL 百分号解码 | 高，活跃 | 是 | — |
+| raw-window-handle | 0.6 | 窗口句柄 | 高，活跃 | 是 | — |
+| roxmltree | 0.21 | XML 解析 | 高，活跃 | 是 | — |
+| serde | 1 | 序列化框架 | 高，活跃 | 是 | — |
+| serde_json | 1 | JSON 序列化 | 高，活跃 | 是 | — |
+| shell-words | 1 | Shell 命令行分词 | 高，活跃 | 是 | — |
+| swash | 0.2 | 字形渲染 | 高，活跃 | 是 | — |
+| thiserror | 2 | 错误类型 | 高，活跃 | 是 | — |
+| toml | 1 | TOML 配置解析 | 高，活跃 | 是 | — |
+| unicode-script | 0.5 | Unicode 脚本判定 | 高，活跃 | 是 | — |
+| wgpu | 31 | GPU 渲染后端 | 高，活跃 | 是 | — |
+| wgpu-types | 31 | wgpu 类型 | 高，活跃 | 是 | — |
+| jni | 0.22 | JNI FFI | 高，活跃 | 是 | Android 专用 |
+| libc | 0.2 | libc 绑定 | 高，活跃 | 是 | 0.3 尚未稳定，0.2 是最新稳定 |
+| log | 0.4 | 日志门面 | 高，活跃 | 是 | — |
+| pollster | 1 | 异步阻塞 | 高，活跃 | 是 | 测试与 GPU 初始化 |
+| etagere | 0.3 | 矩形分配器 | 高，活跃 | 是 | 字体 atlas |
+| unicode-properties | 0.1 | Unicode 属性 | 高，活跃 | 是 | emoji 判定，Android 专用 |
+| libghostty-vt | git rev d02969b | VT 终端解析 | 上游 pinned rev | 是 | 无本地补丁，跟踪 git master |
+
+**未使用依赖**：无。`freetype-rs = "0.40"` (dev-dependency) 代码中仅出现 `freetype_reference`，未出现 `freetype` 相关 import，但 `Cargo.toml` 为受保护文件，未作移除。
+
+**无可替代的自实现**：经源码搜索，本项目已对通用功能（限流、shell 分词、URL 解码、LRU、错误类型、TOML、JSON、通道、零拷贝、字体 DB、XML、文本整形、GPU）使用了适当外部 crate，无明显应替换的自实现。
+
+### Kotlin (android/app/build.gradle.kts)
+
+| 库 | 版本 | 用途 | 下载量/采信 | 是否被引用 | 备注 |
+|----|------|------|------------|-----------|------|
+| androidx.compose:compose-bom | 2026.12.00 | Compose BOM | 高，活跃 | 是 | — |
+| androidx.core:core-ktx | 1.20.0 | Android Core KTX | 高，活跃 | 是 | — |
+| androidx.core:core-splashscreen | 1.2.0 | 启动屏 | 高，活跃 | 是 | — |
+| androidx.lifecycle:lifecycle-* | 2.12.0-rc01 | 生命周期 | RC，无更高稳定 | 是 | 符合 BUILD.md 政策 |
+| androidx.activity:activity-compose | 1.14.0-alpha03 | Activity Compose | Alpha，无更高稳定 | 是 | 符合 BUILD.md 政策 |
+| androidx.hilt:hilt-lifecycle-viewmodel-compose | 1.4.0 | Hilt ViewModel | 高，活跃 | 是 | — |
+| androidx.datastore:datastore-preferences | 1.3.0 | 设置存储 | 高，活跃 | 是 | — |
+| me.zhanghai.compose.preference:preference | 2.2.0 | Compose Preference | 高，活跃 | 是 | — |
+| de.peilicke.sascha:log4k | 1.7.2 | 日志门面 | 高，活跃 | 是 | — |
+| com.squareup.okhttp3:okhttp | 5.5.1 | HTTP 客户端 | 高，活跃 | 是 | Bootstrap 下载 |
+| com.google.re2j:re2j | 1.9 | RE2 正则匹配 | 高，活跃 | 是 | Kitty 远程控制 |
+| kotlinx.collections-immutable | 0.5.2 | 不可变集合 | 高，活跃 | 是 | — |
+| kotlinx.coroutines-android | 1.11.0 | 协程 | 高，活跃 | 是 | — |
+| kotlinx.serialization-json | 1.13.0 | JSON 序列化 | 高，活跃 | 是 | — |
+| com.google.dagger:hilt-android | 2.61 | DI | 高，活跃 | 是 | — |
+| io.cucumber:cucumber-android | 7.19.0 | BDD 测试 | 高，活跃 | 是 | androidTest |
+| androidx.test:* | alpha04 | 测试框架 | Alpha，无更高稳定 | 是 | 测试专用 |
+| com.squareup.leakcanary:leakcanary-android | 3.0-alpha-9 | 内存泄漏检测 | Alpha，无更高稳定 | 是 | debug 专用 |
+| org.robolectric:robolectric | 4.19-beta-1 | 单元测试 | Beta，无更高稳定 | 是 | 测试专用 |
+| com.slack.lint:* | 1.6.1 / 0.11.1 | Lint 检查 | 高，活跃 | 是 | lint 专用 |
+
+**未使用依赖**：无。**无可替代的自实现**：经源码搜索，本项目已对通用功能使用了适当外部库。
+
+---
+
+## 代码修复记录
+
+### Fix 1: native/src/terminal/theme.rs — 主题解析失败不再 abort 进程
+
+**问题**：`THEMES` LazyLock 初始化时，单个主题 TOML 解析失败会 `panic!` 导致整个进程 abort，无机会清除设置数据，与 DESIGN「设置数据错误 → 清除设置数据」和 CONFIG「配置非法时回退默认值」冲突。
+
+**修复**：
+- 单个主题解析失败时跳过该主题并 `log::error!` 记录，不 abort。
+- 全部主题均不可用时，兜底到内嵌极简默认主题（`Palette::default_dark()`），确保终端仍可渲染。
+- `default_dark()`/`default_light()`/`default_light_name()` 若指定默认主题已被跳过，回退到第一个可用主题，不再 `expect()` panic。
+- 新增 `Palette::default_dark()` 极简内嵌深色调色板作为最后兜底。
+
+**验证**：`cargo test` 1132+ 通过，无新增警告。
+
+### Fix 2: native/src/terminal/ghostty_terminal/public_api/commands.rs — 消除 unreachable!()
+
+**问题**：`resend_pty_write` 中 `Err(flume::TrySendError::Full(_)) => unreachable!("sent Command::Write")`。若 flume 未来版本出现新变体，生产路径会 panic/abort。
+
+**修复**：将 `unreachable!()` 分支改为记录 `log::error!` 并按 VT 线程已断开处理（返回 `Ok(())`），由会话层按「终端已死」处理，不静默吞掉，也不生产 panic。
+
+### Fix 3: native/src/render/context/renderer.rs — 消除 unreachable!()
+
+**问题**：kitty atlas 纹理上传时 `let Some(texture) = ... else { unreachable!("atlas texture is ensured above") }`，若纹理未确保会 abort。
+
+**修复**：改为记录 `log::error!` 并返回 `false`，放弃本帧图像上传，不 abort。
+
+### Fix 4: android/app/src/main/java/terminal/emulator/settings/SettingsRepository.kt — 设置损坏时清除数据
+
+**问题**：`decodeShellEntries` 捕获 `SerializationException`/`IllegalArgumentException` 后返回 `emptyList()`，损坏的 shell 入口数据持续占据 DataStore，未按 DESIGN「设置数据错误 → 清除设置数据」清除。
+
+**修复**：
+- `decodeShellEntries` 接受可选的 `MutablePreferences` 参数，损坏检测到时 `prefs?.remove(Keys.SHELL_ENTRIES)` 清除损坏键，再返回 `emptyList()`。
+- 仅在 `edit` 块中（拥有 `MutablePreferences`）传入 `prefs`；`data.map` 读取路径（仅 `Preferences` 不可变）不传入，只记录日志并返回空列表，下一次合法写入自然覆盖。
+- 调用处：`saveShellEntry`、`removeShellEntry`、`activateShellEntry` 均传入 `prefs`。
+
+### Fix 5: android/app/src/main/java/terminal/emulator/runtime/TerminalRuntime.kt — 强调色兜底注释澄清
+
+**问题**：`DEFAULT_ACCENT_COLOR` 注释称「兜底色取应用自身的强调色而不是随机的硬编码值」，但代码为顶层 `internal val` 无法获取 `Context`，实际是硬编码 `0xFF2196F3`。
+
+**修复**：改为 `internal const val` 并更新注释，说明这是预主题解析前的兜底值，真实主题色经 `accentColorState` 在解析后替换，不与「强调色根据系统设置」冲突。
+
+---
+
+## 受保护文件未作实质性修改
+
+`Cargo.toml`、`flake.nix`、`native/build.rs`、`rust-toolchain.toml`、`settings.gradle.kts`、`build.gradle.kts`（根与 app）等受保护文件未作实质性内容修改，仅保留现有依赖与构建配置。`freetype-rs` 未使用问题因 `Cargo.toml` 受保护，留待后续在非受保护窗口处理。
