@@ -58,19 +58,24 @@ pub(super) fn store_attachment(
 
 impl Renderer {
     /// 保留帧可否呈现：累加器里必须有一帧**已渲染**的内容，且尺寸与格式都跟新交换链
-    /// 一致（`copy_texture_to_texture` 要求逐项相等）。
+    /// 一致（`copy_texture_to_texture` 要求逐项相等），且交换链纹理支持 `COPY_DST`
+    /// （拷贝的目的地）。
     ///
     /// 「内容已渲染」与「内容还新鲜」是两回事：暂停期写入的输出让累加器变陈旧
     /// （见 [`Self::frame_invalidated`]),但那正是用户离开时看到的那一帧——warmup 要
-    /// 呈现的正是它；而从未渲染过的累加器内容未定义，呈现它等于把未初始化纹理端到
+    /// 呈现的正是它；而从未渲染过的累加器内容未定义，呈现它等于把未初始化纹理端
     /// 屏幕上。
     pub(super) fn retained_frame_presentable(
         surface_loss_injected: bool,
         content_valid: bool,
+        swapchain_copy_supported: bool,
         retained: Option<(u32, u32, wgpu::TextureFormat)>,
         target: (u32, u32, wgpu::TextureFormat),
     ) -> bool {
-        !surface_loss_injected && content_valid && retained.is_some_and(|size| size == target)
+        !surface_loss_injected
+            && content_valid
+            && swapchain_copy_supported
+            && retained.is_some_and(|size| size == target)
     }
     /// Present one frame immediately (启动黑屏防护、渲染稳定性 spec §4)：
     /// 首个内容帧要等 shell 输出 + 冷启动（SwiftShader 上实测数百毫秒），
@@ -127,6 +132,7 @@ impl Renderer {
         let resume = Self::retained_frame_presentable(
             self.surface_loss_injected,
             self.frame_content_valid,
+            self.swapchain_copy_supported,
             self.frame_texture
                 .as_ref()
                 .map(|texture| (texture.width(), texture.height(), texture.format())),

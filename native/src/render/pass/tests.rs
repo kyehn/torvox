@@ -612,22 +612,30 @@ fn scroll_gate_composition_survives_predicate_flips() {
 // 判据里「内容已渲染」与「内容还新鲜」必须分开：暂停期写入的输出让累加器变陈旧
 // （`frame_invalidated`），但那正是用户离开时看到的那一帧——要呈现的正是它。
 
-/// `(injected, content_valid, retained, target) -> 可否呈现保留帧`
+/// `(injected, content_valid, swapchain_copy_supported, retained, target) -> 可否呈现保留帧`
 fn retained_frame(
     decision: (
+        bool,
         bool,
         bool,
         Option<(u32, u32, wgpu::TextureFormat)>,
         (u32, u32, wgpu::TextureFormat),
     ),
 ) -> bool {
-    Renderer::retained_frame_presentable(decision.0, decision.1, decision.2, decision.3)
+    Renderer::retained_frame_presentable(
+        decision.0,
+        decision.1,
+        decision.2,
+        decision.3,
+        decision.4,
+    )
 }
 
 #[test]
 fn retained_frame_is_presentable_when_it_matches_the_new_swapchain() {
     assert!(retained_frame((
         false,
+        true,
         true,
         Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
         (314, 592, wgpu::TextureFormat::Rgba8Unorm),
@@ -640,6 +648,7 @@ fn retained_frame_is_rejected_when_nothing_was_rendered_yet() {
     assert!(!retained_frame((
         false,
         false,
+        true,
         Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
         (314, 592, wgpu::TextureFormat::Rgba8Unorm),
     )));
@@ -651,11 +660,13 @@ fn retained_frame_is_rejected_when_geometry_or_format_differs() {
     assert!(!retained_frame((
         false,
         true,
+        true,
         Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
         (314, 321, wgpu::TextureFormat::Rgba8Unorm),
     )));
     assert!(!retained_frame((
         false,
+        true,
         true,
         Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
         (314, 592, wgpu::TextureFormat::Bgra8Unorm),
@@ -666,6 +677,7 @@ fn retained_frame_is_rejected_when_geometry_or_format_differs() {
 fn retained_frame_is_rejected_without_an_accumulator() {
     assert!(!retained_frame((
         false,
+        true,
         true,
         None,
         (314, 592, wgpu::TextureFormat::Rgba8Unorm),
@@ -678,6 +690,19 @@ fn retained_frame_is_rejected_while_surface_loss_is_injected() {
     assert!(!retained_frame((
         true,
         true,
+        true,
+        Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
+        (314, 592, wgpu::TextureFormat::Rgba8Unorm),
+    )));
+}
+
+#[test]
+fn retained_frame_is_rejected_when_swapchain_lacks_copy_dst() {
+    // 交换链纹理不支持 COPY_DST 时，`copy_texture_to_texture` 的目的地非法。
+    assert!(!retained_frame((
+        false,
+        true,
+        false,
         Some((314, 592, wgpu::TextureFormat::Rgba8Unorm)),
         (314, 592, wgpu::TextureFormat::Rgba8Unorm),
     )));
