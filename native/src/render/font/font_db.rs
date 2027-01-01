@@ -303,19 +303,32 @@ pub(crate) struct FamilyEntry {
 static FAMILY_INDEX: parking_lot::RwLock<Option<std::sync::Arc<Vec<FamilyEntry>>>> =
     parking_lot::RwLock::new(None);
 
+/// 族索引缓存失效代数：每次 [`invalidate_family_index`] 推进。构建耗时以毫秒计
+/// （要读完全部声明字体文件的 name 表），期间路径可能被替换；构建方据此判定这份
+/// 索引是否仍新鲜，避免「失效前开始、失效后完成」的构建把旧索引写回缓存（陈旧覆盖）。
+#[cfg(target_os = "android")]
+static FAMILY_INDEX_GENERATION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
 /// 额外字体路径变化后丢弃族索引，下次枚举按新路径重建。
 #[cfg(target_os = "android")]
 fn invalidate_family_index() {
+    FAMILY_INDEX_GENERATION.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     *FAMILY_INDEX.write() = None;
 }
 
 #[cfg(target_os = "android")]
 pub(crate) fn family_index() -> std::sync::Arc<Vec<FamilyEntry>> {
+    let generation = FAMILY_INDEX_GENERATION.load(std::sync::atomic::Ordering::Acquire);
     if let Some(entries) = FAMILY_INDEX.read().clone() {
         return entries;
     }
     let entries = std::sync::Arc::new(build_family_index());
-    *FAMILY_INDEX.write() = Some(std::sync::Arc::clone(&entries));
+    // 构建期间若失效代数推进，这份索引已是旧路径的视图：不写回缓存（本次仍返回
+    // 刚构建的结果），下一次调用会按新路径重建。
+    if FAMILY_INDEX_GENERATION.load(std::sync::atomic::Ordering::Acquire) == generation {
+        *FAMILY_INDEX.write() = Some(std::sync::Arc::clone(&entries));
+    }
     entries
 }
 
