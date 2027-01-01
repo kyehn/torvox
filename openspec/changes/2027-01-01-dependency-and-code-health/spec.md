@@ -190,7 +190,6 @@
 
 **验证**：`BootstrapDownloaderCancellationTest` 新增「响应头到达前取消立即取消 OkHttp Call 且不记 error」用例，原下载完成/中途取消/失败清理用例通过。
 
-
 ### Fix 10: android/app/src/main/java/terminal/emulator/installer/BootstrapInstaller.kt — 启动入口判定只检查存在性
 
 **问题**：`installedShellEntry()` 判定 "已安装" 需要读取 `usr/bin/login`／`usr/bin/bash` 文件内容（ELF magic 与 shebang 探测），与「安装状态只认启动入口存在性」的既有契约以及「禁止读取内容、扫描、解析 login 等文件」的约束相悖。
