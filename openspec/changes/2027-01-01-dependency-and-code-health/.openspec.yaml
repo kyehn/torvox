@@ -1,0 +1,6 @@
+schema: spec-driven
+created: 2027-01-01
+skip_specs: true
+goal: |
+  完成依赖与代码健康度深度审查：优先使用外部依赖，消除自实现与极小瑕疵，
+  保持文档、审计留档与现行规范一致。

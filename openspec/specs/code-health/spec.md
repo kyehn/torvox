@@ -57,6 +57,22 @@ API，MUST NOT 手写等价实现。需要失败原因的落盘动作 MUST 使�
 - **THEN** MUST 检查明确的 ASCII 范围，MUST NOT 用 `Char.isDigit` 或 `Char.isLetter`
   等 Unicode 谓词放行非 ASCII 字符
 
+### Requirement: 阻塞调用的协程取消必须落到调用本身
+
+协程在阻塞 I/O（如 OkHttp 同步 `execute()`/`read()`）上运行时，结构化取消不会自动中断阻塞调用。
+取消处理 MUST 直接作用于该阻塞调用的取消接口（如 `Call.cancel()`），MUST NOT 只等协程体返回后再清理；
+等待阻塞调用返回的协程 MUST NOT 把用户取消记为 error；被取消的下载 MUST 清理已经写入的缓存文件。
+
+#### Scenario: 响应头到达前取消下载
+
+- **WHEN** 下载协程在同步网络调用阻塞期间被取消
+- **THEN** 阻塞调用 MUST 立即收到取消信号，协程 MUST NOT 等待读超时或下载完成
+
+#### Scenario: 下载中途取消
+
+- **WHEN** 下载协程在写入正文期间被取消
+- **THEN** 原子读取 MUST 按协程激活状态中止，缓存文件 MUST 清理，日志 MUST NOT 记为 error
+
 ### Requirement: 直接依赖必须处于活跃维护状态
 
 引入或保留一个直接依赖前，MUST 核对该依赖的下载量与最近发布状态，并按同一口径

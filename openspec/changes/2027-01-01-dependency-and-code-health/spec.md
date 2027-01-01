@@ -13,6 +13,7 @@
 ### Requirement: 依赖采信口径
 
 每个直接依赖 MUST 满足以下任一条件：
+
 - 下载量高（crate.io / Maven Central 排名前 20% 以内），且最近 12 个月内有发布；或
 - 生态基线类型（仅作类型边界、无独立逻辑），维护停滞但使用面广，MUST 在留档中写明豁免理由。
 
@@ -45,7 +46,7 @@
 ### Rust (native/Cargo.toml)
 
 | crate | 版本 | 用途 | 下载量/采信 | 是否被引用 | 备注 |
-|-------|------|------|------------|-----------|------|
+| --- | --- | --- | --- | --- | --- |
 | base64 | 0.23 | base64 编解码 | 高，活跃 | 是 | — |
 | bytemuck | 1 | 零拷贝内存转换 | 高，活跃 | 是 | — |
 | cosmic-text | 0.19 | 文本布局/整形 | 高，活跃 | 是 | — |
@@ -74,7 +75,7 @@
 | pollster | 1 | 异步阻塞 | 高，活跃 | 是 | 测试与 GPU 初始化 |
 | etagere | 0.3 | 矩形分配器 | 高，活跃 | 是 | 字体 atlas |
 | unicode-properties | 0.1 | Unicode 属性 | 高，活跃 | 是 | emoji 判定，Android 专用 |
-| libghostty-vt | git rev d02969b | VT 终端解析 | 上游 pinned rev | 是 | 无本地补丁，跟踪 git master；启用 `vendored`、`log`、`png` |
+| libghostty-vt | git pinned rev（见 `native/Cargo.toml`） | VT 终端解析 | 上游 pinned rev | 是 | 无本地补丁，跟踪 git master；启用 `vendored`、`log`、`png` |
 | freetype-rs | 0.40 | 字形光栅测试参考 | 高（约 330 万下载），2026-12 活跃 | 是 | dev-dependency；`render/font/tests/freetype.rs` 以 `use ::freetype as freetype_reference` 引用 |
 
 **未使用依赖**：无。
@@ -84,7 +85,7 @@
 ### Kotlin (android/app/build.gradle.kts)
 
 | 库 | 版本 | 用途 | 下载量/采信 | 是否被引用 | 备注 |
-|----|------|------|------------|-----------|------|
+| --- | --- | --- | --- | --- | --- |
 | androidx.compose:compose-bom | 2026.12.00 | Compose BOM | 高，活跃 | 是 | — |
 | androidx.core:core-ktx | 1.20.0 | Android Core KTX | 高，活跃 | 是 | — |
 | androidx.core:core-splashscreen | 1.2.0 | 启动屏 | 高，活跃 | 是 | — |
@@ -137,6 +138,7 @@
 **问题**：`decodeShellEntries` 捕获损坏数据后返回空列表，但此前只有 `edit` 块内的写入路径能清理 `MutablePreferences`；`settings` 读取路径只有不可变 `Preferences`，坏键一直留在存储中。异常分支还分别捕获 `SerializationException` 与 `IllegalArgumentException`，前者是后者子类，日志与清理重复。
 
 **修复**：
+
 - `decodeShellEntries` 改为 `suspend` 并接收 `onCorrupt` 清理回调；读取路径在 `settings` 的 `map` 内通过 `provider.dataStore.edit` 删除 `SHELL_ENTRIES`，写入路径清理待提交的 `prefs`。
 - 合并为单个 `IllegalArgumentException` 捕获（覆盖 `SerializationException` 子类），仍记录警告并返回空列表。
 - 调用处：`saveShellEntry`、`removeShellEntry`、`activateShellEntry` 与 `settings` 读取路径。
@@ -148,6 +150,7 @@
 **问题**：`DEFAULT_ACCENT_COLOR` 注释声称取应用强调色，实际硬编码 `0xFF2196F3`，`TerminalSurface` 在运行期未绑定时也使用该常量，违反 DESIGN「强调色根据系统设置，不使用固定值」。
 
 **修复**：
+
 - 删除 `DEFAULT_ACCENT_COLOR`；`TerminalRuntime.accentColorState` 以 `context.getColor(android.R.color.system_accent1_500)` 初始化。
 - `TerminalSurface.getAccentColor()` 无运行期时取同一系统强调色资源。
 - 主题解析后仍由 `buildRenderContract` 按终端主题 ANSI 槽位 5（含 `colors.properties` 覆盖）更新强调色。
@@ -179,11 +182,19 @@
 
 **验证**：单测覆盖 SHA-256 输出与已知测试向量一致。
 
+### Fix 9: android/app/src/main/java/terminal/emulator/installer/BootstrapDownloader.kt — 同步下载响应协程取消
+
+**问题**：`download` 在 `withContext(IO)` 中同步执行 `call.execute()` 与流读取；`invokeOnCompletion` 仅在协程体因取消返回后才可能执行，而协程体阻塞在 OkHttp 调用里无法返回，取消只能等待读超时或下载完成；下载中途 `copyBootstrapArchive` 抛出的 `IOException` 还会被当作失败结果返回，用户取消被记为 error。
+
+**修复**：用 `CoroutineStart.UNDISPATCHED` 启动子协程挂起在 `awaitCancellation()`；父任务取消时子协程醒来并立即 `call.cancel()` 中断阻塞的同步调用，结束后取消子协程。`copyBootstrapArchive` 读取循环按 `shouldAbort = { !isActive }` 抛出 `InterruptedIOException`，外层捕获后按 `isActive` 重抛 `CancellationException`；下载中途取消清理已写入的缓存文件。正常路径日志不变。
+
+**验证**：`BootstrapDownloaderCancellationTest` 新增「响应头到达前取消立即取消 OkHttp Call 且不记 error」用例，原下载完成/中途取消/失败清理用例通过。
+
 ---
 
 ## 受保护文件改动说明
 
-- `native/Cargo.toml` 保持原样；`libghostty-vt` 固定跟踪上游 rev `d02969b`，`freetype-rs` 为测试参考实现的真实 dev-dependency。
+- `native/Cargo.toml` 保持原样；`libghostty-vt` 固定跟踪上游 rev（以 `native/Cargo.toml` 为准），`freetype-rs` 为测试参考实现的真实 dev-dependency。
 - `android/app/build.gradle.kts` 不新增依赖；移除源码无引用的依赖已在前序提交完成。
 - `docs/specification/` 未作实质性修改，按 AGENTS.md 受保护文件规则处理。
 - `openspec/specs/` 记录现行规范，不记录修改历史，保持整洁。
