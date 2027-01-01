@@ -293,6 +293,11 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         // 它必然非零，而切后台期间派发的隐藏态 insets 会被监听器拒收，保留的正是
         // 离开时的值（见 [installImeInsetListener]）。
         imeVisibleAtWindowHide = lastImeVisible || imeInsetPx > 0
+        // 恢复期还没结束又切回后台：停掉旧的重试窗口。旧计时器会按上一轮离开前台
+        // 的时间点超时，下一次回前台时 `requestKeyboardRestore` 又因它仍在途而跳过，
+        // 恢复窗口被消耗在后台，键盘可能再也等不到重试。
+        pendingKeyboardRestore = false
+        cancelKeyboardRestoreDeadline()
     }
 
     /**
@@ -344,8 +349,16 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         val runnable =
             Runnable {
                 keyboardRestoreDeadline = null
-                // 用户关掉软键盘（键栏开关）期间不得再把键盘要回来。
-                if (!pendingKeyboardRestore || !surface.softKeyboardEnabled) return@Runnable
+                if (!pendingKeyboardRestore) return@Runnable
+                // 用户关掉软键盘（键栏开关）期间不得再把键盘要回来；同时结束恢复期并
+                // 按隐藏态收尾，否则 `pendingKeyboardRestore` 会永远为真、隐藏态 insets
+                // 被监听器持续拒收，位移卡在离开时的值。
+                if (!surface.softKeyboardEnabled) {
+                    pendingKeyboardRestore = false
+                    applyImeInset(0)
+                    setImeVisible(false)
+                    return@Runnable
+                }
                 if (keyboardRestoreAttemptsLeft-- <= 0) {
                     pendingKeyboardRestore = false
                     LogUtil.debug(TerminalSurface.TAG, "restoreKeyboard: timeout, 按隐藏态采纳")
