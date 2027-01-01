@@ -5,6 +5,7 @@ import android.content.ClipDescription
 import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.IOException
@@ -81,7 +82,7 @@ internal object InputMedia {
         if (files.size <= keep) return
         files.sortedByDescending { it.lastModified() }
             .drop(keep)
-            .forEach { it.delete() }
+            .forEach { CacheFiles.deleteOrWarn(it, "InputMedia") }
     }
 
     private fun mimeTypeOf(context: Context, uri: Uri): String? =
@@ -108,8 +109,10 @@ internal object InputMedia {
 
     private fun ensureCacheDir(context: Context, dirName: String): File {
         val dir = File(context.cacheDir, dirName)
-        if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
-            throw IOException("无法创建缓存目录")
+        try {
+            Files.createDirectories(dir.toPath())
+        } catch (error: IOException) {
+            throw IOException("无法创建缓存目录: ${dir.name}", error)
         }
         return dir
     }
@@ -126,11 +129,7 @@ internal object InputMedia {
         }
     }
 
-    private fun discardTemp(temp: File) {
-        if (temp.exists() && !temp.delete()) {
-            LogUtil.warn("InputMedia", "无法清理缓存临时文件: ${temp.name}")
-        }
-    }
+    private fun discardTemp(temp: File) = CacheFiles.deleteOrWarn(temp, "InputMedia")
 
     private fun extensionFor(mime: String?, fallback: String): String {
         val extension = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.lowercase()

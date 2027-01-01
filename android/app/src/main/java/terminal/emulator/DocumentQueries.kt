@@ -51,10 +51,10 @@ internal class DocumentQueries(
         context.filesDir,
         "home",
     ).also { directory ->
-        // mkdirs 在目录已存在时返回 false，只有目录仍不存在才告警。
-        directory.mkdirs()
-        if (!directory.isDirectory) {
-            LogUtil.warn("TerminalDocumentsProvider", "Failed to create home directory: $directory")
+        try {
+            Files.createDirectories(directory.toPath())
+        } catch (error: IOException) {
+            LogUtil.warn("TerminalDocumentsProvider", "Failed to create home directory: $directory", error)
         }
     }.canonicalFile
 

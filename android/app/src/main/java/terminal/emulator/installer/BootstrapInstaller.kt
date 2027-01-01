@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.deleteTreeBestEffort
 import terminal.emulator.util.readAtMost
@@ -17,7 +18,6 @@ import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
 import java.nio.file.Files
-import java.nio.file.LinkOption
 import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.util.UUID
@@ -49,11 +49,7 @@ internal fun <T> withPreservedArchive(target: File, source: File, block: (File) 
     source.copyTo(target, overwrite = true)
     block(target)
 } finally {
-    if (!target.delete() &&
-        Files.exists(target.toPath(), LinkOption.NOFOLLOW_LINKS)
-    ) {
-        LogUtil.warn("BootstrapInstaller", "Failed to delete preserved archive copy")
-    }
+    CacheFiles.deleteOrWarn(target, "BootstrapInstaller")
 }
 
 /**

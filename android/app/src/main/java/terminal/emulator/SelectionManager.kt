@@ -17,10 +17,12 @@ import terminal.emulator.runtime.LogUtil
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.runtime.pasteByteChunks
 import terminal.emulator.runtime.truncatePasteText
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.truncateTextKeepingTail
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
 
 /** 剪贴板与分享文本上限：超出部分截断，避免一次性搬运超大文本（分享还受 Binder 事务上限约束）。 */
 internal const val CLIPBOARD_TEXT_MAX_LENGTH = 100_000
@@ -356,19 +358,19 @@ internal class SelectionManager(
 
     private fun writeSharedSelectionFile(text: String): File? {
         val dir = File(context.cacheDir, SHARE_DIR)
-        if (!dir.exists() && !dir.mkdirs()) {
-            LogUtil.error("SelectionManager", "writeSharedSelectionFile: cannot create $SHARE_DIR")
+        try {
+            Files.createDirectories(dir.toPath())
+        } catch (error: IOException) {
+            LogUtil.error("SelectionManager", "writeSharedSelectionFile: cannot create $SHARE_DIR", error)
             return null
         }
         // 每次分享一个新文件：固定文件名会改写在途 URI 的内容（目标应用可能还没读完）。
         return try {
-            val file = File.createTempFile("selection-", ".txt", dir)
+            val file = Files.createTempFile(dir.toPath(), "selection-", ".txt").toFile()
             try {
                 file.writeText(text, Charsets.UTF_8)
             } catch (error: IOException) {
-                if (!file.delete() && file.exists()) {
-                    LogUtil.warn("SelectionManager", "writeSharedSelectionFile: cannot delete ${file.name}")
-                }
+                CacheFiles.deleteOrWarn(file, "SelectionManager")
                 throw error
             }
             // 一次性授权用完即弃；保留最近几份，避免目录无上限增长。

@@ -110,6 +110,24 @@ class InputMediaTest {
     }
 
     @Test
+    fun `blocked cache directory reports the underlying cause`() {
+        val blocked = File(context.cacheDir, "dropped")
+        blocked.parentFile?.mkdirs()
+        blocked.writeText("not a directory")
+        try {
+            val error =
+                assertThrows(IOException::class.java) {
+                    InputMedia.resolveDroppedUri(context, contentUri("item/blocked"))
+                }
+
+            assertTrue(error.message?.contains("无法创建缓存目录") == true)
+            assertTrue("底层 IOException 必须保留为 cause", error.cause is IOException)
+        } finally {
+            blocked.delete()
+        }
+    }
+
+    @Test
     fun `clipboard images do not overwrite an earlier paste`() {
         provider.bytes = byteArrayOf(1, 2, 3)
         provider.mimeType = "image/png"

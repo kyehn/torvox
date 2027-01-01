@@ -4,6 +4,7 @@ import android.os.Process
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import terminal.emulator.detectDeviceArchitecture
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -103,7 +104,7 @@ class BootstrapOrchestrator(
             } finally {
                 // 始终删除下载的归档，失败路径亦然：
                 // 留在 cacheDir 的 150 MB 文件永不复用。
-                zipFile.delete()
+                CacheFiles.deleteOrWarn(zipFile, "BootstrapOrchestrator")
             }
         } catch (exception: CancellationException) {
             // 取消不是失败：吞掉它会让调用方收到一个「安装失败」的假结果，而协程

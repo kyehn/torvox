@@ -10,6 +10,8 @@ import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.TermuxPropertiesRepository
 import terminal.emulator.settings.resolveWorkingDirectory
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
 
 /**
  * 拥有会话启动配置：shell 解析、前缀探测与工作目录。
@@ -49,8 +51,10 @@ internal class SessionConfigBuilder(
         val homeDir =
             File(context.filesDir, "home")
                 .apply {
-                    if (!exists() && !mkdirs()) {
-                        LogUtil.warn("Runtime", "Failed to create home directory: $this")
+                    try {
+                        Files.createDirectories(toPath())
+                    } catch (error: IOException) {
+                        LogUtil.warn("Runtime", "Failed to create home directory: $this", error)
                     }
                 }
                 .absolutePath

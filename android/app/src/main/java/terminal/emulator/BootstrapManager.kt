@@ -20,6 +20,7 @@ import terminal.emulator.installer.bootstrapDirectories
 import terminal.emulator.installer.copyBootstrapArchive
 import terminal.emulator.runtime.LogUtil
 import terminal.emulator.settings.SettingsRepository
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import java.io.File
 
@@ -222,7 +223,7 @@ internal class BootstrapManager(
                 } finally {
                     // 中转包无论成败都必须删：留在 cacheDir 的是数百 MB 的引导归档，
                     // 复制中途失败留下的半截内容同样占着空间。
-                    cacheFile.delete()
+                    CacheFiles.deleteOrWarn(cacheFile, "BootstrapManager")
                 }
             }
         }

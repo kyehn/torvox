@@ -45,8 +45,10 @@ object ConfigFileEditor {
         if (Files.isSymbolicLink(dir.toPath())) {
             throw IOException("$CONFIG_DIR must not be a symbolic link")
         }
-        if (!dir.exists() && !dir.mkdirs()) {
-            throw IOException("Failed to create $CONFIG_DIR directory")
+        try {
+            Files.createDirectories(dir.toPath())
+        } catch (error: IOException) {
+            throw IOException("Failed to create $CONFIG_DIR directory", error)
         }
         if (!dir.isDirectory) {
             throw IOException("$CONFIG_DIR is not a directory")

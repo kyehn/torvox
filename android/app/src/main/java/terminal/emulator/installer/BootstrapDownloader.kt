@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import terminal.emulator.runtime.LogUtil
+import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import java.io.File
 import java.io.FileOutputStream
@@ -77,7 +78,7 @@ class BootstrapDownloader(
                 }
                 val staged = File(context.cacheDir, "bootstrap-local-$architecture.zip")
                 return@withContext try {
-                    staged.delete()
+                    CacheFiles.deleteOrWarn(staged, "BootstrapDownloader")
                     sourceFile.inputStream().use { input ->
                         FileOutputStream(staged).use { output ->
                             copyBootstrapArchive(
@@ -89,7 +90,7 @@ class BootstrapDownloader(
                     }
                     Result.success(staged)
                 } catch (exception: IOException) {
-                    staged.delete()
+                    CacheFiles.deleteOrWarn(staged, "BootstrapDownloader")
                     Result.failure(exception)
                 }
             }
@@ -133,7 +134,7 @@ class BootstrapDownloader(
                     val contentLength = response.body.contentLength()
                     val body = response.body
                     val cachedFile = File(context.cacheDir, "bootstrap-$architecture.zip")
-                    cachedFile.delete()
+                    CacheFiles.deleteOrWarn(cachedFile, "BootstrapDownloader")
                     // 不做内容完整性校验（DESIGN Bootstrap 节）：归档直接进入解压与
                     // 换入阶段，不计算摘要、不比对单独发布的校验文件。https 门控约束的是
                     // 传输链路，不是归档内容——两者都不当作内容真值。
@@ -174,7 +175,7 @@ class BootstrapDownloader(
                                     },
                                 )
                             } catch (copyError: IOException) {
-                                cachedFile.delete()
+                                CacheFiles.deleteOrWarn(cachedFile, "BootstrapDownloader")
                                 // 协程取消不是「下载失败」：返回 Result.failure 会让调用方
                                 // 把取消当成可重试的错误，而 withContext 返回时仍会抛
                                 // CancellationException——那条文案永远到不了 UI。
