@@ -115,14 +115,16 @@
 
 **修复**：改为记录 `log::error!` 并返回 `false`，放弃本帧图像上传，不 abort。
 
-### Fix 4: android/app/src/main/java/terminal/emulator/settings/SettingsRepository.kt — 设置损坏时清除数据
+### Fix 4: android/app/src/main/java/terminal/emulator/settings/SettingsRepository.kt — 读写路径均清除损坏的 shell 入口数据
 
-**问题**：`decodeShellEntries` 捕获 `SerializationException`/`IllegalArgumentException` 后返回 `emptyList()`，损坏的 shell 入口数据持续占据 DataStore，未按 DESIGN「设置数据错误 → 清除设置数据」清除。
+**问题**：`decodeShellEntries` 捕获损坏数据后返回空列表，但此前只有 `edit` 块内的写入路径能清理 `MutablePreferences`；`settings` 读取路径只有不可变 `Preferences`，坏键一直留在存储中。异常分支还分别捕获 `SerializationException` 与 `IllegalArgumentException`，前者是后者子类，日志与清理重复。
 
 **修复**：
-- `decodeShellEntries` 接受可选的 `MutablePreferences` 参数，损坏检测到时 `prefs?.remove(Keys.SHELL_ENTRIES)` 清除损坏键，再返回 `emptyList()`。
-- 仅在 `edit` 块中（拥有 `MutablePreferences`）传入 `prefs`；`data.map` 读取路径（仅 `Preferences` 不可变）不传入，只记录日志并返回空列表，下一次合法写入自然覆盖。
-- 调用处：`saveShellEntry`、`removeShellEntry`、`activateShellEntry` 均传入 `prefs`。
+- `decodeShellEntries` 改为 `suspend` 并接收 `onCorrupt` 清理回调；读取路径在 `settings` 的 `map` 内通过 `provider.dataStore.edit` 删除 `SHELL_ENTRIES`，写入路径清理待提交的 `prefs`。
+- 合并为单个 `IllegalArgumentException` 捕获（覆盖 `SerializationException` 子类），仍记录警告并返回空列表。
+- 调用处：`saveShellEntry`、`removeShellEntry`、`activateShellEntry` 与 `settings` 读取路径。
+
+**验证**：新增 `corrupt shell entries are cleared from storage on read` 单测，`SettingsRepositoryTest` 通过。
 
 ### Fix 5: android/app/src/main/java/terminal/emulator/runtime/TerminalRuntime.kt — 强调色兜底注释澄清
 

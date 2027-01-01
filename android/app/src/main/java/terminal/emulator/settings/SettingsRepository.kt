@@ -19,7 +19,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import terminal.emulator.runtime.LogLevel
 import terminal.emulator.runtime.LogUtil
@@ -305,7 +304,9 @@ constructor(
                 themeMode = TerminalThemeMode.normalize(prefs[Keys.THEME_MODE] ?: DEFAULT_THEME_MODE),
                 shell = prefs[Keys.SHELL] ?: DEFAULT_SHELL,
                 activeShellName = prefs[Keys.SHELL_ACTIVE_NAME] ?: "",
-                shellEntries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES]),
+                shellEntries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES]) {
+                    provider.dataStore.edit { it.remove(Keys.SHELL_ENTRIES) }
+                },
                 bootstrapUrl = prefs[Keys.BOOTSTRAP_URL] ?: "",
                 logLevel = LogLevel.fromOrdinal(prefs[Keys.LOG_LEVEL] ?: LogLevel.DEFAULT.ordinal).ordinal,
                 kittyRemoteControl = prefs[Keys.KITTY_REMOTE_CONTROL] ?: false,
@@ -433,20 +434,17 @@ constructor(
 
     /**
      * 非法设置数据按「没有条目」处理，并清除损坏项：设置数据错误 → 清除设置数据，
-     * 不得让坏数据持续占据存储。读取时立即清除，下一次合法写入自然覆盖它。
+     * 不得让坏数据持续占据存储。读取路径经 [onCorrupt] 在同一事件内清除存储；
+     * 写入路径直接清理待提交的 `MutablePreferences`。
      */
-    private fun decodeShellEntries(raw: String?, prefs: androidx.datastore.preferences.core.MutablePreferences? = null): List<ShellEntry> {
+    private suspend fun decodeShellEntries(raw: String?, onCorrupt: suspend () -> Unit = {}): List<ShellEntry> {
         if (raw.isNullOrEmpty()) return emptyList()
         val decoded =
             try {
                 Json.decodeFromString<List<ShellEntry>>(raw)
-            } catch (exception: SerializationException) {
-                LogUtil.warn(TAG, "Shell 入口数据损坏: ${exception.javaClass.simpleName}")
-                prefs?.remove(Keys.SHELL_ENTRIES)
-                emptyList()
             } catch (exception: IllegalArgumentException) {
-                LogUtil.warn(TAG, "Shell 入口数据非法: ${exception.javaClass.simpleName}")
-                prefs?.remove(Keys.SHELL_ENTRIES)
+                LogUtil.warn(TAG, "Shell 入口数据损坏: ${exception.javaClass.simpleName}")
+                onCorrupt()
                 emptyList()
             }
         return decoded.filter { it.name.isNotBlank() }
@@ -456,7 +454,7 @@ constructor(
     suspend fun saveShellEntry(entry: ShellEntry) {
         require(entry.name.isNotBlank()) { "Shell entry name must not be blank" }
         provider.dataStore.edit { prefs ->
-            val entries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs)
+            val entries = decodeShellEntries(prefs[Keys.SHELL_ENTRIES]) { prefs.remove(Keys.SHELL_ENTRIES) }
             val updated = if (entries.any { it.name == entry.name }) {
                 entries.map { if (it.name == entry.name) entry else it }
             } else {
@@ -477,7 +475,10 @@ constructor(
     suspend fun removeShellEntry(name: String) {
         provider.dataStore.edit { prefs ->
             prefs[Keys.SHELL_ENTRIES] = Json.encodeToString(
-                decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs).filterNot { it.name == name },
+                decodeShellEntries(prefs[Keys.SHELL_ENTRIES]) { prefs.remove(Keys.SHELL_ENTRIES) }.filterNot {
+                    it.name ==
+                        name
+                },
             )
             if (prefs[Keys.SHELL_ACTIVE_NAME] == name) {
                 prefs.remove(Keys.SHELL_ACTIVE_NAME)
@@ -492,7 +493,10 @@ constructor(
         // 激活名指向一个已不存在的条目。
         provider.dataStore.edit { prefs ->
             val entry =
-                decodeShellEntries(prefs[Keys.SHELL_ENTRIES], prefs).firstOrNull { it.name == name }
+                decodeShellEntries(prefs[Keys.SHELL_ENTRIES]) { prefs.remove(Keys.SHELL_ENTRIES) }.firstOrNull {
+                    it.name ==
+                        name
+                }
                     ?: throw IllegalArgumentException("Unknown shell entry: $name")
             prefs[Keys.SHELL] = entry.command
             prefs[Keys.SHELL_ACTIVE_NAME] = entry.name

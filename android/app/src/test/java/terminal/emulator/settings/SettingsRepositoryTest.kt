@@ -5,7 +5,9 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import io.mockk.coEvery
@@ -21,6 +23,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,6 +43,7 @@ import java.io.File
 @RunWith(RobolectricTestRunner::class)
 class SettingsRepositoryTest {
     private lateinit var prefsDir: File
+    private lateinit var dataStore: DataStore<Preferences>
     private lateinit var repository: SettingsRepository
 
     @Before
@@ -53,7 +57,7 @@ class SettingsRepositoryTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         prefsDir = File(context.cacheDir, "settings_test_${System.nanoTime()}")
         prefsDir.mkdirs()
-        val dataStore: androidx.datastore.core.DataStore<Preferences> =
+        dataStore =
             PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             ) {
@@ -476,6 +480,15 @@ class SettingsRepositoryTest {
             assertEquals("/usr/bin/alpha -l", state.shell)
             assertEquals("alpha", state.activeShellName)
         }
+    }
+
+    @Test
+    fun `corrupt shell entries are cleared from storage on read`() = runTest {
+        val key = stringPreferencesKey("shell_entries")
+        dataStore.edit { it[key] = "{not-valid-json" }
+
+        assertEquals(emptyList<ShellEntry>(), repository.settings.first().shellEntries)
+        assertNull(dataStore.data.first()[key])
     }
 
     @Test
