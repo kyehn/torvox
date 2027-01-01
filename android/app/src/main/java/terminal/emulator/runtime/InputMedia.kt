@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.Uri
 import android.webkit.MimeTypeMap
 import terminal.emulator.util.CacheFiles
+import terminal.emulator.util.ensureDirectory
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.IOException
@@ -109,11 +110,7 @@ internal object InputMedia {
 
     private fun ensureCacheDir(context: Context, dirName: String): File {
         val dir = File(context.cacheDir, dirName)
-        try {
-            Files.createDirectories(dir.toPath())
-        } catch (error: IOException) {
-            throw IOException("无法创建缓存目录: ${dir.name}", error)
-        }
+        ensureDirectory(dir, "cache directory: ${dir.name}")
         return dir
     }
 
@@ -133,6 +130,9 @@ internal object InputMedia {
 
     private fun extensionFor(mime: String?, fallback: String): String {
         val extension = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) }?.lowercase()
-        return if (extension != null && extension.matches(Regex("[a-z0-9]{1,8}"))) extension else fallback
+        val valid = extension != null &&
+            extension.length in 1..8 &&
+            extension.all { it in 'a'..'z' || it in '0'..'9' }
+        return if (valid) extension else fallback
     }
 }

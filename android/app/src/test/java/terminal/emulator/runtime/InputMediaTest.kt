@@ -120,7 +120,7 @@ class InputMediaTest {
                     InputMedia.resolveDroppedUri(context, contentUri("item/blocked"))
                 }
 
-            assertTrue(error.message?.contains("无法创建缓存目录") == true)
+            assertTrue(error.message?.contains("Failed to create cache directory") == true)
             assertTrue("底层 IOException 必须保留为 cause", error.cause is IOException)
         } finally {
             blocked.delete()
