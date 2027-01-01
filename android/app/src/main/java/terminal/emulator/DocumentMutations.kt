@@ -3,6 +3,7 @@ package terminal.emulator
 import android.content.Context
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
+import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.DirectoryListing
 import terminal.emulator.util.deleteEntryOrFail
 import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
@@ -117,8 +118,10 @@ internal class DocumentMutations(
         // 权限位必须在改名之前读：改名后原路径已不存在，读不到源 inode。
         val replacedName = source.name
         val replacedMode = posixPermissionsOrNull(source)
-        if (!source.renameTo(target)) {
-            throw IOException("Failed to rename '$displayName'")
+        try {
+            Files.move(source.toPath(), target.toPath())
+        } catch (error: IOException) {
+            throw IOException("Failed to rename '$displayName'", error)
         }
         if (replacedMode != null) {
             rememberReplacedPermissions(parent, replacedName, replacedMode)
@@ -227,9 +230,17 @@ internal class DocumentMutations(
             return requireDocId(source, root)
         }
         val target = uniqueChild(targetParent, source.name)
-        if (!source.renameTo(target)) {
-            // 同文件系统 rename 极少失败：目标已占位已在上一步排除，
-            // 剩下的是 IO 错误；退化为复制加删除，保证语义完整。
+        val moved =
+            try {
+                Files.move(source.toPath(), target.toPath())
+                true
+            } catch (error: IOException) {
+                // 同文件系统 rename 极少失败：目标已占位已在上一步排除，
+                // 剩下的是 IO 错误；退化为复制加删除，保证语义完整。
+                LogUtil.warn("DocumentMutations", "moveDocument: rename failed, falling back to copy", error)
+                false
+            }
+        if (!moved) {
             val copied = copyTree(source, targetParent, source.name)
             deleteTreeWithoutFollowingSymlinks(source)
             notifyChildren(sourceParentFile, root)
