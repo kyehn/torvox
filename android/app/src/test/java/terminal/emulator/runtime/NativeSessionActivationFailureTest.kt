@@ -89,5 +89,3 @@ class NativeSessionActivationFailureTest {
         assertTrue(runtime.state.value.sessionIds.isEmpty())
     }
 }
-
-
