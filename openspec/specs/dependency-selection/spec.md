@@ -95,17 +95,13 @@
 
 ## 代码修复记录
 
-### Fix 1: native/src/terminal/theme.rs — 主题解析失败不再 abort 进程
+### Fix 1: native/src/terminal/theme.rs — 废除硬编码兜底主题，编译期主题失败快速暴露
 
-**问题**：`THEMES` LazyLock 初始化时，单个主题 TOML 解析失败会 `panic!` 导致整个进程 abort，无机会清除设置数据，与 DESIGN「设置数据错误 → 清除设置数据」和 CONFIG「配置非法时回退默认值」冲突。
+**问题**：原实现把编译期嵌入的 alacritty 主题解析失败改为跳过并加入硬编码 `Palette::default_dark()` 兜底，既隐藏构建资源损坏，又在 24 套主题之外制造第二份默认调色板，违反单源与不隐藏错误要求。嵌入主题不是用户可编辑配置，解析失败即构建产物异常，应快速暴露。
 
-**修复**：
-- 单个主题解析失败时跳过该主题并 `log::error!` 记录，不 abort。
-- 全部主题均不可用时，兜底到内嵌极简默认主题（`Palette::default_dark()`），确保终端仍可渲染。
-- `default_dark()`/`default_light()`/`default_light_name()` 若指定默认主题已被跳过，回退到第一个可用主题，不再 `expect()` panic。
-- 新增 `Palette::default_dark()` 极简内嵌深色调色板作为最后兜底。
+**修复**：`THEMES` 恢复 `panic!` 快速失败；`default_dark()`、`default_light()`、`default_light_name()` 直接按清单下标读取；删除 `Palette::default_dark()` 硬编码调色板及所有静默跳过逻辑。用户设置数据里的未知主题名仍由调用方按 DESIGN 清理。
 
-**验证**：`cargo test` 1132+ 通过，无新增警告。
+**验证**：`cargo test --manifest-path native/Cargo.toml terminal::theme` 18 项通过。
 
 ### Fix 2: native/src/terminal/ghostty_terminal/public_api/commands.rs — 消除 unreachable!()
 

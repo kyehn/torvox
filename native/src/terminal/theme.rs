@@ -15,12 +15,11 @@ use std::sync::LazyLock;
 use libghostty_vt::color::Rgb;
 use serde::{Deserialize, Deserializer, de::Error as _};
 
-// 主题目录：alacritty 主题仓库的浅克隆（由 nix shellHook 准备，见 `flake.nix`，克隆到
-// /tmp/alacritty-theme，主题 TOML 位于其 themes/ 子目录）。这是构建期路径，仅在
-// `include_str!` 编译期求值时使用，不属运行时硬编码的 Android 路径。
+// 主题目录：alacritty 主题仓库的浅克隆（由 nix shellHook 准备，见 `flake.nix`）。
 //
 // 路径须为字面量：`include_str!` 与 `concat!` 不接受标识符参数，故由
-// [`theme_sources!`] 在调用处声明，目录在此只写一次。
+// [`theme_sources!`] 在调用处声明，目录在此只写一次。用绝对路径而非相对上跳，
+// 因为 `include_str!` 的相对基准是本文件位置，仓库移位即失效。
 
 /// 把主题清单展开为 `(源名, TOML 文本)` 表。
 ///
@@ -28,6 +27,7 @@ use serde::{Deserialize, Deserializer, de::Error as _};
 /// 默认主题用清单下标引用，因此不需要第二处名字面量。展开结果为私有 `SOURCES`。
 macro_rules! theme_sources {
     (
+        dir = $dir:literal;
         default_dark = $dark:literal, default_light = $light:literal;
         $($name:literal,)*
     ) => {
@@ -37,13 +37,14 @@ macro_rules! theme_sources {
         const DEFAULT_LIGHT_INDEX: usize = $light;
         /// `(alacritty 文件名, 构建期嵌入的 TOML 文本)`。
         static SOURCES: &[(&str, &str)] = &[
-            $(($name, include_str!(concat!("/tmp/alacritty-theme/themes/", $name, ".toml"))),)*
+            $(($name, include_str!(concat!($dir, $name, ".toml"))),)*
         ];
     };
 }
 
 // 主题清单：DESIGN「终端主题」节指定的 24 个，不多不少，标识原样保留。
 theme_sources! {
+    dir = "/tmp/alacritty-theme/themes/";
     default_dark = 2, default_light = 0;
     "catppuccin_latte",
     "gruvbox_light",
@@ -239,38 +240,6 @@ impl Palette {
     pub fn is_dark(&self) -> bool {
         self.background.perceived_luminance() <= 0.5
     }
-
-    /// 极简内嵌默认主题：全部主题解析失败时的最后兜底，确保终端仍可渲染。
-    ///
-    /// 颜色取 ghostty 上游默认深色调色板（背景 #1e1e1e、前景 #d4d4d4、光标 #d4d4d4、
-    /// 选区 #3e3e3e、ANSI 十六色按 alacritty default 槽位）。
-    #[must_use]
-    pub fn default_dark() -> Self {
-        Self {
-            background: Rgb { r: 0x1e, g: 0x1e, b: 0x1e },
-            foreground: Rgb { r: 0xd4, g: 0xd4, b: 0xd4 },
-            cursor: Rgb { r: 0xd4, g: 0xd4, b: 0xd4 },
-            selection_background: Rgb { r: 0x3e, g: 0x3e, b: 0x3e },
-            ansi: [
-                Rgb { r: 0x00, g: 0x00, b: 0x00 }, // black
-                Rgb { r: 0xcd, g: 0x00, b: 0x00 }, // red
-                Rgb { r: 0x00, g: 0xcd, b: 0x00 }, // green
-                Rgb { r: 0xcd, g: 0xcd, b: 0x00 }, // yellow
-                Rgb { r: 0x00, g: 0x00, b: 0xee }, // blue
-                Rgb { r: 0xcd, g: 0x00, b: 0xcd }, // magenta
-                Rgb { r: 0x00, g: 0xcd, b: 0xcd }, // cyan
-                Rgb { r: 0xe5, g: 0xe5, b: 0xe5 }, // white
-                Rgb { r: 0x7f, g: 0x7f, b: 0x7f }, // bright black
-                Rgb { r: 0xff, g: 0x00, b: 0x00 }, // bright red
-                Rgb { r: 0x00, g: 0xff, b: 0x00 }, // bright green
-                Rgb { r: 0xff, g: 0xff, b: 0x00 }, // bright yellow
-                Rgb { r: 0x5c, g: 0x5c, b: 0xff }, // bright blue
-                Rgb { r: 0xff, g: 0x00, b: 0xff }, // bright magenta
-                Rgb { r: 0x00, g: 0xff, b: 0xff }, // bright cyan
-                Rgb { r: 0xff, g: 0xff, b: 0xff }, // bright white
-            ],
-        }
-    }
 }
 
 /// 调色板覆盖的槽位数：背景、前景、光标，随后 16 个 ANSI 色。
@@ -409,37 +378,21 @@ pub struct Theme {
 
 /// 解析与排序只算一次，之后跨线程只读共享。
 ///
-/// 单个主题解析失败时跳过该主题并记录错误，不 abort 整个进程（DESIGN：
-/// 配置非法时回退默认值，不掩盖错误但也不让单坏主题阻塞启动）。若全部
-/// 主题均不可用，才兜底到内嵌极简默认主题，确保终端可渲染。
-///
 /// 排序在初始化时完成，故 [`all`] 返回切片而非每次调用的新 `Vec`。
 static THEMES: LazyLock<Vec<Theme>> = LazyLock::new(|| {
     let mut themes: Vec<Theme> = SOURCES
         .iter()
-        .filter_map(|(name, text)| {
-            match Palette::parse(name, text) {
-                Ok(palette) => Some(Theme {
-                    name,
-                    // 上游文档：背景亮度超过 0.5 即视为浅色，故此处取其补。
-                    dark: palette.is_dark(),
-                    palette,
-                }),
-                Err(error) => {
-                    log::error!("alacritty 主题 {name} 解析失败，已跳过: {error}");
-                    None
-                }
+        .map(|(name, text)| {
+            let palette = Palette::parse(name, text)
+                .unwrap_or_else(|error| panic!("alacritty 主题解析失败: {error}"));
+            Theme {
+                name,
+                // 上游文档：背景亮度超过 0.5 即视为浅色，故此处取其补。
+                dark: palette.is_dark(),
+                palette,
             }
         })
         .collect();
-    if themes.is_empty() {
-        log::error!("所有 alacritty 主题均解析失败，使用内嵌极简默认主题");
-        themes.push(Theme {
-            name: "builtin-default",
-            dark: true,
-            palette: Palette::default_dark(),
-        });
-    }
     themes.sort_by_key(|theme| !theme.dark);
     themes
 });
@@ -455,23 +408,16 @@ pub fn all() -> &'static [Theme] {
 
 /// 默认（夜间）主题，对应 DESIGN 指定的默认终端主题。
 ///
-/// 若清单中指定的默认主题解析失败（已被 `THEMES` 跳过），回退到第一个可用
-/// 主题；若无可用主题（不会发生，因兜底了内嵌默认主题），回退到内嵌默认。
+/// 会话初态、渲染首帧清除色与设置默认值都取这里，故不存在第二份默认主题声明。
 #[must_use]
 pub fn default_dark() -> &'static Theme {
-    by_name(SOURCES[DEFAULT_DARK_INDEX].0)
-        .or_else(|| THEMES.first())
-        .expect("THEMES 必非空：THEMES 已兜底内嵌默认主题")
+    by_name(SOURCES[DEFAULT_DARK_INDEX].0).expect("默认主题须在清单中")
 }
 
 /// 默认（日间）主题标识。
-///
-/// 若默认日间主题解析失败，回退到第一个可用主题的名字。
 #[must_use]
 pub fn default_light_name() -> &'static str {
-    by_name(SOURCES[DEFAULT_LIGHT_INDEX].0)
-        .map(|theme| theme.name)
-        .unwrap_or_else(|| THEMES.first().map(|t| t.name).expect("THEMES 必非空"))
+    SOURCES[DEFAULT_LIGHT_INDEX].0
 }
 
 /// 默认（日间）主题。
@@ -480,9 +426,7 @@ pub fn default_light_name() -> &'static str {
 /// 「先取名字再 `by_name`」时各自重复处理查不到的分支。
 #[must_use]
 pub fn default_light() -> &'static Theme {
-    by_name(default_light_name())
-        .or_else(|| THEMES.first())
-        .expect("THEMES 必非空：THEMES 已兜底内嵌默认主题")
+    by_name(default_light_name()).expect("默认日间主题须在清单中")
 }
 
 /// 主题目录一次查询的跨语言打包字节（小端）。
