@@ -2,9 +2,12 @@ package terminal.emulator.installer
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -91,6 +94,7 @@ class BootstrapDownloader(
                     Result.success(staged)
                 } catch (exception: IOException) {
                     CacheFiles.deleteOrWarn(staged, "BootstrapDownloader")
+                    if (!isActive) throw CancellationException("bootstrap download cancelled")
                     Result.failure(exception)
                 }
             }
@@ -105,11 +109,19 @@ class BootstrapDownloader(
             val request = Request.Builder().url(url).build()
             val call = client.newCall(request)
             val startedAtNanos = System.nanoTime()
-            // 协程取消必须传到 OkHttp：阻塞在读上的线程不会自己看 isActive，
-            // 不 cancel 就要等满 readTimeout（5 分钟）才释放，安装锁跟着卡住。
+            // 协程取消必须传到 OkHttp：阻塞在 `call.execute()`/读上的线程不会自己看
+            // isActive，不 cancel 就要等满 readTimeout（5 分钟）才释放，安装锁跟着卡住。
+            // `invokeOnCompletion` 要等协程体返回才触发，对阻塞调用是死锁；独立的子协程
+            // 挂在 `awaitCancellation()` 上，父任务一取消就醒来并 cancel 底层调用。
+            val parentJob = currentCoroutineContext().job
             val cancelOnCancellation =
-                currentCoroutineContext().job.invokeOnCompletion { cause ->
-                    if (cause is CancellationException) call.cancel()
+                launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        awaitCancellation()
+                    } catch (cancelled: CancellationException) {
+                        if (!parentJob.isActive) call.cancel()
+                        throw cancelled
+                    }
                 }
             try {
                 call.execute().use { response ->
@@ -192,12 +204,14 @@ class BootstrapDownloader(
                 // （`BootstrapOrchestrator` 同样先捕取消再捕异常）。
                 throw cancelled
             } catch (exception: Exception) {
+                // 阻塞调用被 cancel 后抛 IOException，取消本身不是下载失败。
+                if (!isActive) throw CancellationException("bootstrap download cancelled")
                 // 只记录异常类名而非异常本身：HTTP 错误消息会嵌入完整 URL
                 // （含任何 token/查询参数），而此日志可能被崩溃报告器采集。
                 LogUtil.error("BootstrapDownloader", "Download failed: ${exception.javaClass.simpleName}")
                 Result.failure(exception)
             } finally {
-                cancelOnCancellation.dispose()
+                cancelOnCancellation.cancel()
             }
         }
 }
