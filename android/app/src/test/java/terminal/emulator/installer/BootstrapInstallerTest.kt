@@ -418,26 +418,13 @@ class BootstrapInstallerTest {
     }
 
     @Test
-    fun installed_acceptsSystemInterpreterLoginScript() {
+    fun installed_acceptsExistingShellEntryWithoutReadingContent() {
         File(prefixDir, "bin/login").apply {
             requireNotNull(parentFile).mkdirs()
-            writeText("#!/system/bin/sh\nset -eu\nexec ./bin/proot-static\n")
+            writeText("not an executable at all")
         }
         val installer = BootstrapInstaller(prefixDir, homeDir, stagingDir)
-        assertTrue("isInstalled must be true with a system launcher script", installer.isInstalled())
-    }
-
-    @Test
-    fun installed_rejectsPrivateDirectoryLoginScript() {
-        File(prefixDir, "bin/login").apply {
-            requireNotNull(parentFile).mkdirs()
-            writeText("#!/data/data/com.termux/files/usr/bin/sh\nexec bash\n")
-        }
-        val installer = BootstrapInstaller(prefixDir, homeDir, stagingDir)
-        assertFalse(
-            "isInstalled must be false with a private-interpreter script alone",
-            installer.isInstalled(),
-        )
+        assertTrue("isInstalled must be true whenever a shell entry exists", installer.isInstalled())
     }
 
     /** parseSymlinks keeps the `target←linkPath` direction for absolute store paths. */

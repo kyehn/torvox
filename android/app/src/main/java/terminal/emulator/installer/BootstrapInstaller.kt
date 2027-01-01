@@ -133,20 +133,15 @@ class BootstrapInstaller(
     fun needsInstall(): Boolean = installedShellEntry() == null
 
     /**
-     * 引导启动入口（[SHELL_ENTRIES] 中第一个可用的相对路径），没有则 null。
+     * 引导启动入口（[SHELL_ENTRIES] 中第一个存在的相对路径），没有则 null。
      *
-     * 可用 = 存在且是 ELF 二进制或系统解释器脚本（后者经内核 shebang 直接执行）；
-     * 私有目录 shebang 脚本不计入，其解释器本身尚不可用。
+     * 只判存在性：不读取、扫描或解析启动入口文件。
      *
      * 安装状态与安装日志都取自这里：两处若各写一份判定，就会出现「日志说装好了、
      * 状态说没装」同时挂在同一次安装上。
      */
-    fun installedShellEntry(): String? = SHELL_ENTRIES.firstOrNull(::isUsableShellEntry)
-
-    private fun isUsableShellEntry(relative: String): Boolean {
-        val entry = File(prefixDir, relative)
-        return entry.isFile && (isElf(entry) || isSystemShellScript(entry))
-    }
+    fun installedShellEntry(): String? =
+        SHELL_ENTRIES.firstOrNull { relative -> File(prefixDir, relative).isFile }
 
     /** 安装状态只认启动入口存在性，不写任何标记文件。 */
     fun isInstalled(): Boolean = installedShellEntry() != null
