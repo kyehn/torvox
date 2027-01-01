@@ -42,6 +42,8 @@ class SelectionMenuActionsTest {
         assertNull(uriSchemeOf(":example"))
         assertNull(uriSchemeOf("ht tp://example.com"))
         assertNull(uriSchemeOf("1http://example.com"))
+        assertNull(uriSchemeOf("h\u00e9llo://example.com"))
+        assertNull(uriSchemeOf("http\u00e9://example.com"))
     }
 
     @Test

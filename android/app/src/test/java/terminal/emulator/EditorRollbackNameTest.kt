@@ -22,4 +22,9 @@ class EditorRollbackNameTest {
         assertFalse(isEditorRollbackName(".rollback"))
         assertFalse(isEditorRollbackName("rollback"))
     }
+
+    @Test
+    fun `non ascii digits are not the editor's file`() {
+        assertFalse(isEditorRollbackName("\u0661\u0662\u0663.rollback"))
+    }
 }

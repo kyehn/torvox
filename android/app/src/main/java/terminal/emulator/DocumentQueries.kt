@@ -23,7 +23,7 @@ import java.util.Locale
 internal fun isEditorRollbackName(name: String): Boolean {
     if (!name.endsWith(DocumentQueries.ROLLBACK_SUFFIX)) return false
     val base = name.removeSuffix(DocumentQueries.ROLLBACK_SUFFIX)
-    return base.isNotEmpty() && base.all(Char::isDigit)
+    return base.isNotEmpty() && base.all { it in '0'..'9' }
 }
 
 /**

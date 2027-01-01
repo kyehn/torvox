@@ -330,8 +330,9 @@ internal fun uriSchemeOf(uri: String): String? {
     val separator = uri.indexOf(':')
     if (separator <= 0) return null
     val scheme = uri.substring(0, separator)
-    // RFC 3986：协议由字母开头，其后为字母、数字与 `+`／`-`／`.`。
-    if (!scheme[0].isLetter() || !scheme.all { it.isLetterOrDigit() || it in "+-." }) return null
+    // RFC 3986：协议由 ASCII 字母开头，其后为 ASCII 字母、数字与 `+`／`-`／`.`。
+    if (scheme[0] !in 'a'..'z' && scheme[0] !in 'A'..'Z') return null
+    if (!scheme.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "+-." }) return null
     return scheme.lowercase()
 }
 
