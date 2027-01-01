@@ -675,3 +675,46 @@ class BootstrapInstallerNormalizePathTest {
         )
     }
 }
+
+/** 原子换入目录的底层动作：失败必须带上路径与底层原因。 */
+class BootstrapAtomicMoveTest {
+    @Test
+    fun move_renames_directory_preserving_contents() {
+        val root = Files.createTempDirectory("atomic-move").toFile()
+        try {
+            val source = File(root, "staging").apply { mkdirs() }
+            File(source, "payload").writeText("installed")
+            val target = File(root, "prefix")
+
+            moveDirectoryAtomically(source, target)
+
+            assertFalse(source.exists())
+            assertEquals("installed", File(target, "payload").readText())
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun move_failure_keeps_paths_and_cause() {
+        val root = Files.createTempDirectory("atomic-move").toFile()
+        try {
+            val source = File(root, "missing-staging")
+            val target = File(root, "prefix")
+
+            val failure =
+                try {
+                    moveDirectoryAtomically(source, target)
+                    throw AssertionError("missing source must fail")
+                } catch (error: IOException) {
+                    error
+                }
+
+            assertTrue("message must name source", failure.message?.contains(source.path) == true)
+            assertTrue("message must name target", failure.message?.contains(target.path) == true)
+            assertTrue("underlying IOException must be kept", failure.cause is IOException)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}

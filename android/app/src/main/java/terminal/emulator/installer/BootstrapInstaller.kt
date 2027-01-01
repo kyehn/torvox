@@ -19,6 +19,7 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.Paths
+import java.nio.file.StandardCopyOption
 import java.util.UUID
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -76,6 +77,20 @@ internal fun copyBootstrapArchive(
         output.write(buffer, 0, read)
         total += read
         onCopied(total)
+    }
+}
+
+/**
+ * 同文件系统内原子重命名目录，并把底层失败原因带回给调用方。
+ *
+ * `File.renameTo` 只返回布尔值，丢掉了 `IOException` 的原因；`ATOMIC_MOVE`
+ * 显式要求 rename 语义，跨文件系统或目标已存在时直接失败而不退化为复制。
+ */
+internal fun moveDirectoryAtomically(from: File, to: File) {
+    try {
+        Files.move(from.toPath(), to.toPath(), StandardCopyOption.ATOMIC_MOVE)
+    } catch (error: IOException) {
+        throw IOException("Atomic rename failed: ${from.path} -> ${to.path}", error)
     }
 }
 
@@ -450,21 +465,24 @@ class BootstrapInstaller(
             // 旧目录先整体移入随机后缀备份（同文件系统 rename 为原子操作），再换入新目录；
             // 失败则恢复备份，旧环境保持可用；成功后备份保留，由用户手动删除。
             val backup = File(prefix.parentFile, "${prefix.name}.${UUID.randomUUID().toString().take(8)}")
-            if (!prefix.renameTo(backup)) {
-                throw IOException("Failed to move old prefix aside: ${prefix.path}")
-            }
-            val renamed = staging.renameTo(prefix)
-            if (!renamed) {
+            moveDirectoryAtomically(prefix, backup)
+            try {
+                moveDirectoryAtomically(staging, prefix)
+            } catch (moveError: IOException) {
                 // 恢复旧 prefix，使先前的引导仍可用。
-                if (!backup.renameTo(prefix)) {
+                try {
+                    moveDirectoryAtomically(backup, prefix)
+                } catch (rollbackError: IOException) {
+                    rollbackError.addSuppressed(moveError)
                     throw IOException(
                         "Atomic rename failed and rollback failed: staging=${staging.path} prefix=${prefix.path} backup=${backup.path}",
+                        rollbackError,
                     )
                 }
-                throw IOException("Atomic rename failed: ${staging.path} -> ${prefix.path}")
+                throw moveError
             }
-        } else if (!staging.renameTo(prefix)) {
-            throw IOException("Atomic rename failed: ${staging.path} -> ${prefix.path}")
+        } else {
+            moveDirectoryAtomically(staging, prefix)
         }
     }
 
