@@ -205,11 +205,19 @@ class BootstrapInstaller(
     }
 
     private fun createDirectories() {
-        stagingDir.mkdirs()
+        ensureDirectory(stagingDir, "staging")
         // mkdirs 在路径已是（悬空）链接时返回 false 却不报错：必须显式确认
         // staging 是真实目录，后续解压才不会被内核顺着链接写到别处。
         if (!stagingDir.isDirectory || Files.isSymbolicLink(stagingDir.toPath())) {
             throw IOException("Bootstrap staging dir is not a real directory")
+        }
+    }
+
+    private fun ensureDirectory(dir: File, label: String) {
+        try {
+            Files.createDirectories(dir.toPath())
+        } catch (error: IOException) {
+            throw IOException("Failed to create $label directory: ${dir.name}", error)
         }
     }
 
@@ -310,10 +318,10 @@ class BootstrapInstaller(
                     )
                 }
             } else if (entry.isDirectory) {
-                File(stagingDir, name).mkdirs()
+                ensureDirectory(File(stagingDir, name), "zip entry")
             } else {
                 val targetFile = File(stagingDir, name)
-                targetFile.parentFile?.mkdirs()
+                targetFile.parentFile?.let { ensureDirectory(it, "zip parent") }
                 targetFile.outputStream().use { out ->
                     val buffer = ByteArray(COPY_BUFFER_SIZE)
                     while (true) {
@@ -446,7 +454,7 @@ class BootstrapInstaller(
                     target
                 }
             val linkFile = File(stagingDir, linkPath)
-            linkFile.parentFile?.mkdirs()
+            linkFile.parentFile?.let { ensureDirectory(it, "symlink parent") }
             // 建链用重写后的目标：校验与写入必须是同一个路径，否则校验放行、链接却
             // 指向归档里的旧 prefix（换入本机 prefix 后即断链）。
             Os.symlink(linkTarget, linkFile.absolutePath)
@@ -483,13 +491,8 @@ class BootstrapInstaller(
     }
 
     private fun prepareHomeAndTmp() {
-        if (!homeDir.isDirectory && !homeDir.mkdirs()) {
-            throw IOException("Failed to create home directory: ${homeDir.name}")
-        }
-        val tmpDir = File(stagingDir, "tmp")
-        if (!tmpDir.isDirectory && !tmpDir.mkdirs()) {
-            throw IOException("Failed to create tmp directory: ${tmpDir.name}")
-        }
+        ensureDirectory(homeDir, "home")
+        ensureDirectory(File(stagingDir, "tmp"), "tmp")
     }
 }
 

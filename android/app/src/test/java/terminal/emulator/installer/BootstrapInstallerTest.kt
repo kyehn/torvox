@@ -93,6 +93,24 @@ class BootstrapInstallerTest {
     }
 
     @Test
+    fun install_reports_blocked_staging_directory_cause() = runBlocking {
+        val blocker = File(context.cacheDir, "bstest-blocker-${UUID.randomUUID().toString().take(8)}")
+        blocker.writeText("not a directory")
+        try {
+            val error =
+                BootstrapInstaller(prefixDir, homeDir, File(blocker, "staging"))
+                    .install(zipFile)
+                    .exceptionOrNull()
+
+            assertTrue("失败必须是 IOException: $error", error is IOException)
+            assertTrue("必须保留底层 IOException 为 cause: $error", error?.cause is IOException)
+            assertTrue(error?.message?.contains("Failed to create staging directory") == true)
+        } finally {
+            blocker.delete()
+        }
+    }
+
+    @Test
     fun metadata_listing_at_exactly_the_limit_is_accepted() {
         val limit = BootstrapInstaller.MAX_METADATA_BYTES
         val (_, executables) = processEntries(listOf("EXECUTABLES.txt" to "a".repeat(limit).toByteArray()))
