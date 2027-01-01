@@ -2089,6 +2089,72 @@ MUST NOT 加过滤器、降级日志或提高阈值。
       MUST 保持在亚毫秒到 11.3ms；MUST NOT 把 15:04:32 的 209ms vsync 长尾
       或首幅图像的 33ms 一次性代价写成「持续渲染回归」
 
+### Requirement: 2026-12-31 真机日志的逐类归因与自我唤醒风暴
+
+`logcat_2026-12-31_09-02-38.txt`（296 条：V 3、D 32、I 215、W 29、E 17，F 0；
+W/E 共 46 条，其中应用进程 pid 7549 25 条、同 UID 的用户命令子进程 21 条）
+MUST 逐条按 tag 与计数归因，MUST NOT 用「平台噪声」笼统带过，MUST NOT 通过
+过滤器、降级日志、降低 `SLOW_LOOP` 阈值、sleep 或帧率节流掩盖。
+
+#### Scenario: 关闭会话后的自我唤醒风暴与接替会话的黑屏
+
+- **WHEN** 09:01:54.594 关闭活动会话 2（`detachWindow (session 2)` → 54.597
+      `release_surface: surface dropped` → 54.658 `destroySession id=2`）后，
+      日志以 session 3 名义输出 `≈1850fps`、`≈18739fps` 循环窗口；55.422
+      `destroySession id=3` 后 session 1 输出 `≈3400–43020fps` 共 20 个窗口，
+      直到 09:02:04.970 `setRenderPaused: paused=true`，且期间无任何
+      `attachWindow surface attached (session 3)`／`(session 1)`
+- **THEN** MUST 归因为两项叠加：`closeSession` 用全局 `releaseGpuSurface()`
+      拆走渲染器 Surface 后，接替会话未重新绑定 `pendingSurface`，新会话首帧
+      永远凑不齐（画面停在旧内容，切换/关闭活动会话均会触发；09:02:15.512
+      新窗口的 `attachWindow surface attached (session 1)` 才自愈）；同时
+      `prepare_render` 在缓存帧属于其他会话时仍逐帧 `request_session_repaint`，
+      VT 线程每条 Repaint 推帧经 `frame_wake` 唤醒渲染线程再次索要，形成
+      `pre_max≈0.001–0.5ms`、`avg≈0.005–0.54ms` 的自我唤醒忙循环
+- **AND** 修复 MUST 在接替会话激活时把仍有效的 `pendingSurface` 绑定到接替会话
+      并在启动渲染线程后 `notifyRender()` 唤醒首帧；`should_request_repaint`
+      MUST 仅在帧可消费且缓存会话不是当前会话时请求重推
+- **AND** 复核判据 MUST 为同一设备的新日志：关闭活动会话且仍有存活会话接替时
+      MUST 出现接替会话的 `attachWindow surface attached (session N)` 与首帧，
+      活跃窗口保持 `≈59–78fps`，MUST NOT 再现 `≈1850–43020fps` 窗口
+
+#### Scenario: 厂商 gralloc 探测与同 UID 子进程审计的逐条归因
+
+- **WHEN** 核对 46 条 `W`/`E`
+- **THEN** 应用进程 pid 7549 的 25 条 MUST 全部归为平台/厂商/framework：
+      `E/mali_gralloc` 16 条（09:01:38.503 与 09:02:15.504 两次新 Surface 的
+      `attach_surface: configured` 各 4 组 R8 格式探测失败 + `format 0x38`
+      不支持，共 8+8；5 次 `RECONFIGURE_SWAPCHAIN` 不触发探测；同 tag 另 24 条
+      `I/mali_gralloc` 为 allocator register/unregister 与 `SPRD` 属性读取）、
+      `W/libc` 3（`persist.vendor.gpu.fbc` 1、`persist.unipnp.debug` 2）、
+      `W/ziparchive` 2（`unipnp-framework.dm`）、`E/Typeface` 1、
+      `W/FeatureOpt` 1（`zte_foldable`）、`W/Parcel` 1（`Expecting binder but got null!`）、
+      `W/RemoteInputConnectionImpl` 1（`requestCursorAnchorInfo on inactive InputConnection`）
+- **AND** 同 UID 用户命令子进程的 21 条 MUST 全部为 SELinux 审计（`granted` 16、
+      `denied` 5）：`W/yazi` 5（granted execute）、`W/tokio-rt-worker` 7
+      （3 条 denied read `/proc/partitions` + 4 条 granted execute `file`）、
+      `W/file` 4（granted execute）、`W/login` 3（1 条 granted execute + 2 条 denied
+      getattr `/proc/modules`、`/proc/bus/pci/devices`）、`W/DefaultDispatch` 2
+      （granted execute `login`）；MUST NOT 由应用吞掉或过滤
+
+#### Scenario: 渲染稳定性与既有窗口口径
+
+- **WHEN** 核对 `I/Runtime` 与原生渲染诊断
+- **THEN** 应用代码 MUST NOT 出现 panic、`device lost`、`ERROR_SURFACE_LOST_KHR`、
+      `surface invalidated`、`readCoverFrame`、`SLOW_LOOP`/`SLOW_FRAME` 或 F 级日志；
+      `I/Runtime` 44 个循环窗口与 44 个帧窗口 MUST 分为：21 个正常活跃窗口
+      `≈59–78fps`、1 个 500ms 空闲闭锁窗口（23 帧 `≈11fps`、`p95=500.558ms`，
+      属设计内驻留，MUST NOT 记慢循环）、22 个上述自我唤醒风暴窗口
+- **AND** 2 次 `attach_surface: configured`、5 次 `RECONFIGURE_SWAPCHAIN` 与
+      1 次 `detachWindow` MUST 与 09:02:15.503 新窗口 `warmup: no retained frame
+      to present (472x819), clearing to the background`、`ensure_kgp_pipeline
+      9.948ms`、`initialize_pipeline_and_bind_group 67.948ms`、首次
+      `first frame presented` 对账；9.948ms/67.948ms 属首帧一次性建管线，
+      MUST NOT 计入循环慢帧
+- **AND** 两次 49ms 的暂停/恢复（09:02:00.414–463、15.650–699）、后台 10.544s
+      暂停（04.970–15.514）与最后会话退出后的暂停 MUST 归为 Surface/IME/后台
+      生命周期的预期切换，不计为渲染异常
+
 ### Requirement: 发布构建的调试级日志剥离必须真的生效
 
 发布构建 MUST NOT 保留任何调试级日志调用点：调用点连同其消息构造一起被移除。
