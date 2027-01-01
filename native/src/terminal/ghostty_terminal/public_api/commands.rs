@@ -80,7 +80,12 @@ impl GhosttyTerminal {
             Ok(()) => Ok(()),
             // flume 把未送达的消息原样带回：正是需要重试的那份载荷，无需重新成形。
             Err(flume::TrySendError::Full(Command::Write(buffer))) => Err(buffer),
-            Err(flume::TrySendError::Full(_)) => unreachable!("sent Command::Write"),
+            // flume 的 `Full` 变体仅携带被拒绝的消息：上面的分支已处理 `Command::Write`。
+            // 若未来 flume 增加新变体，此处按 VT 线程已退出处理（不静默吞掉，记错误）。
+            Err(flume::TrySendError::Full(_)) => {
+                log::error!("ghostty_terminal: pty_write: 命令通道已满，未知消息类型，按断开处理");
+                Ok(())
+            }
             Err(flume::TrySendError::Disconnected(_)) => {
                 // VT 线程已退出：没有重试对象。此处只留一条错误，由会话层按
                 // 「终端已死」处理；静默返回会让调用方误以为数据已送达。
