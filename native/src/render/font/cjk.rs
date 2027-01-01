@@ -174,7 +174,7 @@ impl FontPipeline {
                 )
             }))
         });
-        result.unwrap_or(Some(false)).unwrap_or(false)
+        result.flatten().unwrap_or(false)
     }
 
     pub(crate) fn try_cjk_outline_fallback(&mut self, ch: char) -> Option<GlyphInfo> {

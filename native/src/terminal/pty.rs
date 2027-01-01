@@ -441,11 +441,8 @@ impl PtyPair {
                 })
             }
             nix::unistd::ForkResult::Child => {
-                if let Err(error) = nix::unistd::close(master_fd) {
-                    // execve 前 close(2) 失败无害，静默忽略
-                    // （fork 后不允许分配/记日志）。
-                    let _ = error;
-                }
+                // execve 前 close(2) 失败无害，静默忽略（fork 后不允许分配/记日志）。
+                let _ = nix::unistd::close(master_fd);
                 // 子进程只留写端：读端留着则父进程永远拿不到 EOF。
                 drop(exec_failure_reader);
                 let slave_raw = slave_fd.as_raw_fd();
