@@ -55,6 +55,14 @@ const CURSOR_MARKER_ALPHA_SCALE: f32 = 0.7;
 
 use std::collections::{HashMap, HashSet};
 
+/// 共享的 foldhash `RandomState`：`RandomState::default()` 每次都要经线程局部随机
+/// 播种（线程局部状态 + 折叠乘），而本模块每帧要新建三张图/集合；复用同一实例的
+/// 克隆，让每帧的 map 构造只剩一次读取。
+fn shared_hasher() -> RandomState {
+    static SHARED: std::sync::OnceLock<RandomState> = std::sync::OnceLock::new();
+    SHARED.get_or_init(RandomState::default).clone()
+}
+
 /// 把网格码位转成 `char`：非法值退化为 U+FFFD，但**必记一条 error**。
 ///
 /// libghostty 只产出合法标量值，故这里不该被走到。原先这里只有一个 `unwrap_or`
@@ -520,7 +528,7 @@ fn rebuild_into_cache(
     // 无高亮时（常见情形）跳过每帧 HashMap 重建，
     // 每帧省下约 1920 次哈希。
     let mut highlights_by_row: HashMap<i32, Vec<&SearchHighlight>, RandomState> =
-        HashMap::with_hasher(RandomState::default());
+        HashMap::with_hasher(shared_hasher());
     if !search_highlights.is_empty() {
         for highlight in search_highlights {
             highlights_by_row
@@ -835,9 +843,9 @@ fn warm_frame_glyphs(
         let _ = font_pipeline.glyph_information('M');
         let _ = font_pipeline.glyph_information('0');
     }
-    let mut warmed: HashSet<WarmKey, RandomState> = HashSet::with_hasher(RandomState::default());
+    let mut warmed: HashSet<WarmKey, RandomState> = HashSet::with_hasher(shared_hasher());
     let mut warmed_clusters: HashSet<WarmClusterKey, RandomState> =
-        HashSet::with_hasher(RandomState::default());
+        HashSet::with_hasher(shared_hasher());
     for (row, range) in row_ranges.iter().enumerate() {
         // 掩码短于行数时按脏处理：宁可多预热，不可漏预热——漏了就是帧内光栅化，
         // 即同帧早建实例的 UV 失效。
