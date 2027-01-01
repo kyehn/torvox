@@ -46,7 +46,8 @@ struct AtlasLayout {
     entries: Vec<Option<AtlasEntry>>,
 }
 
-/// 条带布局：各有效放置的钳制源矩形与图集偏移。
+/// Shelf 布局：各有效放置的钳制源矩形与图集偏移（行宽将越限时换行，详见
+/// [`layout_strip`]）。
 /// 单个无效帧被跳过而非拖垮整张图集；无有效帧时返回 None。
 struct StripLayout {
     layout: AtlasLayout,
@@ -63,7 +64,7 @@ enum AtlasPlan<'a> {
         pixels: &'a [u8],
         layout: AtlasLayout,
     },
-    /// 条带布局：各源矩形并排铺开，需新分配图集缓冲。
+    /// Shelf 布局：各源矩形按行排布（行宽将越限时换行），需新分配图集缓冲。
     Strip(StripLayout),
 }
 
@@ -77,12 +78,22 @@ impl AtlasPlan<'_> {
     }
 }
 
-/// 条带布局：各有效放置的钳制源矩形与图集偏移（与 frames 等长，无效帧占位零矩形）。
-fn layout_strip(frames: &[KittyPlacementFrame]) -> Option<StripLayout> {
-    let mut width: u32 = 0;
-    let mut height: u32 = 0;
+/// Shelf 布局：各有效放置的钳制源矩形与图集偏移（与 frames 等长，无效帧占位零矩形）。
+///
+/// 条目自左向右排，当前行宽度将超过 `max_side` 时换到新行：单行宽度等于全部放置
+/// 宽度之和，放置一多即越过设备纹理边长上限而整张图集被丢；换行后只要总高仍在上
+/// 限内即可容纳多得多的放置。自身宽于上限的条目任何行都放不下，原样铺出并由
+/// [`check_atlas`] 按设备上限拒绝。行内条目仍紧挨着排：采样越界由着色器按条目
+/// 钳制（见 `kitty_graphics.wgsl` 的「按条目 clamp-to-edge」），图集里不必再为每个
+/// 条目留沟槽像素。
+fn layout_strip(frames: &[KittyPlacementFrame], max_side: u32) -> Option<StripLayout> {
     let mut entries: Vec<Option<AtlasEntry>> = Vec::with_capacity(frames.len());
     let mut clamped: Vec<(u32, u32, u32, u32)> = Vec::with_capacity(frames.len());
+    // 最宽一行的宽度（即图集宽）、当前行光标 x/y 与当前行高。
+    let mut atlas_width: u32 = 0;
+    let mut cursor_x: u32 = 0;
+    let mut cursor_y: u32 = 0;
+    let mut row_height: u32 = 0;
     for frame in frames {
         let rect = clamp_source(frame, frame.image_width, frame.image_height);
         if rect.2 == 0 || rect.3 == 0 {
@@ -90,34 +101,50 @@ fn layout_strip(frames: &[KittyPlacementFrame]) -> Option<StripLayout> {
             clamped.push((0, 0, 0, 0));
             continue;
         }
+        // 当前行放不下本条目且本条目自身不宽于上限时换行。`cursor_x > max_side -
+        // rect.2` 与 `cursor_x + rect.2 > max_side` 等价，但前者在 rect.2 ≤ max_side
+        // 下不会溢出。
+        if cursor_x > 0 && rect.2 <= max_side && cursor_x > max_side - rect.2 {
+            let Some(next_y) = cursor_y.checked_add(row_height) else {
+                log::error!("kitty: atlas height overflows u32; dropping image");
+                return None;
+            };
+            cursor_y = next_y;
+            cursor_x = 0;
+            row_height = 0;
+        }
         entries.push(Some(AtlasEntry {
             image_id: frame.image_id,
             source_x: rect.0,
             source_y: rect.1,
-            atlas_x: width,
-            atlas_y: 0,
+            atlas_x: cursor_x,
+            atlas_y: cursor_y,
             width: rect.2,
             height: rect.3,
         }));
         clamped.push(rect);
-        // 条目紧挨着排：采样越界由着色器按条目钳制（见 `kitty_graphics.wgsl` 的
-        // 「按条目 clamp-to-edge」），图集里不必再为每个条目留沟槽像素。
         // 受检加法：饱和会把「超限」变成一个看似正常的巨大宽度，最终以分配器
         // abort 收场（PTY 可控的图像尺寸与放置数量即可触发）。
-        let Some(next_width) = width.checked_add(rect.2) else {
+        let Some(next_x) = cursor_x.checked_add(rect.2) else {
             log::error!("kitty: atlas width overflows u32; dropping image");
             return None;
         };
-        width = next_width;
-        height = height.max(rect.3);
+        cursor_x = next_x;
+        row_height = row_height.max(rect.3);
+        atlas_width = atlas_width.max(cursor_x);
     }
-    if width == 0 || height == 0 {
+    // 图集总高 = 末行起点 y + 末行高。
+    let Some(atlas_height) = cursor_y.checked_add(row_height) else {
+        log::error!("kitty: atlas height overflows u32; dropping image");
+        return None;
+    };
+    if atlas_width == 0 || atlas_height == 0 {
         return None;
     }
     Some(StripLayout {
         layout: AtlasLayout {
-            width,
-            height,
+            width: atlas_width,
+            height: atlas_height,
             entries,
         },
         clamped,
@@ -126,8 +153,9 @@ fn layout_strip(frames: &[KittyPlacementFrame]) -> Option<StripLayout> {
 
 /// 计算图集方案（打包路径与复用路径共用）。
 ///
-/// 单图整幅时图集即该帧像素，零拷贝借用即可；其余情形为条带布局。
-fn plan_atlas(frames: &[KittyPlacementFrame]) -> Option<AtlasPlan<'_>> {
+/// 单图整幅时图集即该帧像素，零拷贝借用即可；其余情形为 shelf 布局（需 `max_side`
+/// 以便在行宽将越限时换行）。
+fn plan_atlas(frames: &[KittyPlacementFrame], max_side: u32) -> Option<AtlasPlan<'_>> {
     if let [frame] = frames {
         let (clamped_x, clamped_y, clamped_width, clamped_height) =
             clamp_source(frame, frame.image_width, frame.image_height);
@@ -157,7 +185,7 @@ fn plan_atlas(frames: &[KittyPlacementFrame]) -> Option<AtlasPlan<'_>> {
             });
         }
     }
-    Some(AtlasPlan::Strip(layout_strip(frames)?))
+    Some(AtlasPlan::Strip(layout_strip(frames, max_side)?))
 }
 
 /// 打包产物：（图集 RGBA，宽，高，与 frames 等长的条目表）。
@@ -216,7 +244,7 @@ fn check_atlas(plan: &AtlasPlan<'_>, max_side: u32) -> Result<usize, AtlasReject
 /// 计算，超出预算（[`MAX_ATLAS_BYTES`]）时明确记日志后放弃该图集，绝不先分配。
 /// 单图整幅走零拷贝借用，不分配新缓冲，故不受字节预算约束。
 fn pack_atlas(frames: &[KittyPlacementFrame], max_side: u32) -> Option<PackedAtlas<'_>> {
-    let plan = plan_atlas(frames)?;
+    let plan = plan_atlas(frames, max_side)?;
     // 预算检查必须在分配**之前**：条带布局下同一幅图像被放置 N 次就会在图集里
     // 铺 N 份，PTY 控住图像尺寸与放置数量即可让图集达到数十 GB。分配失败会让
     // 进程 abort（无日志），且这份缓冲注定传不上 GPU。
@@ -390,7 +418,7 @@ pub(crate) fn layout_entries(
     frames: &[KittyPlacementFrame],
     max_side: u32,
 ) -> Option<(u32, u32, Vec<Option<AtlasEntry>>)> {
-    let plan = plan_atlas(frames)?;
+    let plan = plan_atlas(frames, max_side)?;
     // 复用路径只判成败、不记拒绝日志：逐帧重试时它会把一条诊断刷成日志洪水
     // （打包路径已经记过同一条）。
     if check_atlas(&plan, max_side).is_err() {
@@ -588,6 +616,32 @@ mod tests {
         assert_eq!(instances[1].atlas_region, [2.0 / 3.0, 1.0]);
         assert_eq!(instances[1].quad_origin, [40.0, 0.0]);
         assert_eq!(atlas.len(), 3 * 2 * 4);
+    }
+
+    /// 多放置宽度之和越过边长上限时必须分行排布，而非整张丢弃。
+    ///
+    /// 判别力：单行条带下宽 = 全部放置宽之和，7 个宽 3 的条目总宽 21 越过上限 10
+    /// 即整张被拒；换行后每行 3 个、共 3 行，总宽 9、总高 6，宽高都在限内，7 个
+    /// 条目全部保留。第 4、7 个条目分别落到第二、三行行首。
+    #[test]
+    fn many_placements_wrap_into_rows_instead_of_dropping() {
+        const MAX_SIDE: u32 = 10;
+        let frames: Vec<KittyPlacementFrame> = (0..7).map(|_| frame_of_size(3, 2)).collect();
+        let (atlas, width, height, entries) =
+            pack_atlas(&frames, MAX_SIDE).expect("宽高在限内时不得整张丢弃");
+        assert_eq!((width, height), (9, 6), "每行 3 个共 3 行：宽 9、高 6");
+        assert!(entries.iter().all(Option::is_some), "7 个条目必须全部保留");
+        assert_eq!(
+            entries[3].as_ref().map(|e| (e.atlas_x, e.atlas_y)),
+            Some((0, 2)),
+            "第 4 个条目换到第二行行首"
+        );
+        assert_eq!(
+            entries[6].as_ref().map(|e| (e.atlas_x, e.atlas_y)),
+            Some((0, 4)),
+            "第 7 个条目换到第三行行首"
+        );
+        assert_eq!(atlas.len(), (9 * 6 * 4) as usize);
     }
 
     #[test]
