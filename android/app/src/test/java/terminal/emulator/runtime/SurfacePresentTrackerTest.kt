@@ -92,6 +92,35 @@ class SurfacePresentTrackerTest {
     }
 
     @Test
+    fun `a delayed surface removal does not cancel the new epoch callback`() {
+        val frameClock = FakeFrameClock()
+        val tasks = ArrayDeque<() -> Unit>()
+        val tracker =
+            SurfacePresentTracker(
+                postToMain = { action -> tasks.addLast(action) },
+                frameClock = frameClock,
+                onFramePresented = {},
+                onBufferPresentChanged = {},
+            )
+
+        tracker.publish(true)
+        tasks.removeFirst()()
+        tracker.publish(false)
+        val staleCleanup = tasks.removeFirst()
+        tracker.publish(true)
+        val newEpochStart = tasks.removeFirst()
+
+        // 复现并发交错：新世代已排好回调，上一世代的清尾才在主线程执行。
+        newEpochStart()
+        staleCleanup()
+
+        frameClock.step()
+        frameClock.step()
+        frameClock.step()
+        assertTrue("上一世代的清尾不得撤掉新世代的帧回调", tracker.bufferPresent.value)
+    }
+
+    @Test
     fun `a new epoch restarts the deferral gate`() {
         val harness = Harness()
         harness.tracker.publish(true)

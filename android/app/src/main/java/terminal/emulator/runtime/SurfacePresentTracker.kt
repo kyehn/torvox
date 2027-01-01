@@ -61,19 +61,22 @@ internal class SurfacePresentTracker(
      */
     fun publish(present: Boolean, reportedEpoch: Long = epoch) {
         if (!present) {
+            val staleCallback: FrameCallback?
             synchronized(lock) {
                 // 令牌一变，已排队的帧回调即使稍后执行也不会再置 true。
                 token++
                 pending = false
                 presentFlow.value = false
+                staleCallback = frameCallback
+                frameCallback = null
                 onBufferPresentChanged(false)
             }
-            postToMain {
-                frameCallback?.let(frameClock::remove)
-                frameCallback = null
+            if (staleCallback != null) {
+                postToMain { frameClock.remove(staleCallback) }
             }
             return
         }
+        val capturedToken: Long
         synchronized(lock) {
             if (reportedEpoch != token) return
             // 新的一帧已呈现：遮罩回读的追赶起点。首帧（此前无缓冲区）立即唤醒回读，
@@ -82,8 +85,8 @@ internal class SurfacePresentTracker(
             if (presentFlow.value || pending) return
             pending = true
             deferralFrames = DEFERRAL_FRAMES
+            capturedToken = token
         }
-        val capturedToken = synchronized(lock) { token }
         postToMain {
             val callback = deferralCallback(capturedToken)
             synchronized(lock) {
