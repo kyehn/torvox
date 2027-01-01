@@ -47,7 +47,10 @@ internal class CoverCapture(
 
     /** 已呈现帧的序号：每有一帧提交进缓冲区就 +1（渲染线程写）。 */
     private val generation = AtomicLong(0)
-    private var capturedGeneration = -1L
+    @Volatile private var capturedGeneration = -1L
+
+    /** 会话切换代次：回读跨越一次切换时必须丢弃旧会话的帧（由 [publishLock] 保护）。 */
+    private var sessionEpoch = 0L
 
     /** 强制回读标志：绕开周期回读的节流与暂停检查。 */
     @Volatile private var captureForced = false
@@ -117,11 +120,17 @@ internal class CoverCapture(
 
     /**
      * 换了会话：上一会话的遮罩帧不属于新会话的开孔，缓存与已发布帧一起作废。
+     *
+     * 代次与清空同锁完成：正在回读旧会话的线程即便已经过了会话 id 校验，也会在
+     * 提交缓存前看到代次变化而丢弃结果，迟到的旧帧无法污染新会话的遮罩。
      */
     fun onSessionSwitched() {
-        storedFrame = null
-        capturedGeneration = -1L
-        clear()
+        synchronized(publishLock) {
+            sessionEpoch++
+            storedFrame = null
+            capturedGeneration = -1L
+            clearLocked()
+        }
     }
 
     /**
@@ -131,13 +140,15 @@ internal class CoverCapture(
      * 「这一帧窗口到底有没有画过」。
      */
     fun clear() {
-        synchronized(publishLock) {
-            publishRequested = false
-            if (frameFlow.value == null) return
-            holeJournal.resetPainted()
-            frameFlow.value = null
-            holeJournal.record(bufferPresent(), false)
-        }
+        synchronized(publishLock) { clearLocked() }
+    }
+
+    private fun clearLocked() {
+        publishRequested = false
+        if (frameFlow.value == null) return
+        holeJournal.resetPainted()
+        frameFlow.value = null
+        holeJournal.record(bufferPresent(), false)
     }
 
     /** 仅供测试：缓存里是否已有一帧可发布的开孔遮罩。 */
@@ -183,8 +194,9 @@ internal class CoverCapture(
             if (backgroundPause.isPaused) return
             if (targetGeneration == capturedGeneration) return
         }
-        // 先清标志再取会话：会话已不在时这次强制回读作废，不留在标志里反复重试。
+        // 先清标志再取会话与代次：会话已不在时这次强制回读作废，不留在标志里反复重试。
         captureForced = false
+        val epoch = synchronized(publishLock) { sessionEpoch }
         val (sessionId, bridge) = activeSession() ?: return
         val frame =
             readCoverFrameSafely(
@@ -197,17 +209,17 @@ internal class CoverCapture(
                     )
                 },
             ) ?: return
-        // 回读期间可能已切换会话：别把旧会话的画面盖到新会话的开孔上。
-        if (activeSession()?.first != sessionId) return
-        storedFrame = frame
-        capturedGeneration = targetGeneration
-        LogUtil.debug(
-            RUNTIME_LOG_TAG,
-            "captureCoverFrame: 已缓存 ${frame.width}x${frame.height} 的开孔遮罩",
-        )
-        // 开孔正等着一份遮罩（切后台那一刻发出的发布请求）：把刚回读到的新帧发布
-        // 出去。周期回读被节流，缓存可能落后于最后一帧；不换上去，遮罩里留的是旧画面。
+        // 回读期间可能已切换会话：代次或活动会话任一变化都不得把旧画面写进新会话。
         synchronized(publishLock) {
+            if (sessionEpoch != epoch || activeSession()?.first != sessionId) return
+            storedFrame = frame
+            capturedGeneration = targetGeneration
+            LogUtil.debug(
+                RUNTIME_LOG_TAG,
+                "captureCoverFrame: 已缓存 ${frame.width}x${frame.height} 的开孔遮罩",
+            )
+            // 开孔正等着一份遮罩（切后台那一刻发出的发布请求）：把刚回读到的新帧发布
+            // 出去。周期回读被节流，缓存可能落后于最后一帧；不换上去，遮罩里留的是旧画面。
             if (publishRequested) publishLocked(frame)
         }
     }

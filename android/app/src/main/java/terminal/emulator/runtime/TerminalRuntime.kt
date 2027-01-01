@@ -726,10 +726,13 @@ constructor(
      * 外加两条「最后一个会话关闭」路径），故让「忘记」在结构上不可能。
      */
     private fun setActiveSessionId(value: Long) {
-        if (value != sessionRegistry.activeSessionId) {
+        val changed = value != sessionRegistry.activeSessionId
+        // 先更新注册表再作废遮罩：回读线程以注册表为活动会话的判定依据，顺序颠倒会
+        // 出现「已作废旧会话缓存、但读到的仍是旧活动会话」的窗口，迟到的旧帧随之落盘。
+        sessionRegistry.setActive(value)
+        if (changed) {
             coverCapture.onSessionSwitched()
         }
-        sessionRegistry.setActive(value)
         publishActiveSessionState(sessionRegistry.entry(value))
     }
 

@@ -144,6 +144,30 @@ class CoverCaptureTest {
     }
 
     @Test
+    fun `a read that finishes after a session switch is discarded`() = runTest {
+        lateinit var capture: CoverCapture
+        capture =
+            CoverCapture(
+                scope = backgroundScope,
+                backgroundPause = BackgroundRenderPause(RenderPauseLedger { _ -> }),
+                holeJournal = HoleStateJournal(),
+                bufferPresent = { true },
+                activeSession = { 1L to bridge },
+                readFrame = {
+                    // 回读期间会话已切换：即便活动会话映射尚未更新，旧帧也不得进缓存。
+                    capture.onSessionSwitched()
+                    frame()
+                },
+            )
+        capture.start()
+        capture.publishStored(refresh = true)
+        advanceTimeBy(1)
+
+        assertFalse("切会话后迟到的回读结果必须丢弃", capture.hasStored())
+        assertNull("切会话后旧帧不得发布", capture.frame.value)
+    }
+
+    @Test
     fun `invalid frame size is rejected without publishing`() = runTest {
         val capture =
             CoverCapture(
