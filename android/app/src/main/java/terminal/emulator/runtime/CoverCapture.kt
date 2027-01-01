@@ -47,6 +47,7 @@ internal class CoverCapture(
 
     /** 已呈现帧的序号：每有一帧提交进缓冲区就 +1（渲染线程写）。 */
     private val generation = AtomicLong(0)
+
     @Volatile private var capturedGeneration = -1L
 
     /** 会话切换代次：回读跨越一次切换时必须丢弃旧会话的帧（由 [publishLock] 保护）。 */

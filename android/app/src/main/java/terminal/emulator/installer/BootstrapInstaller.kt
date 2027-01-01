@@ -140,8 +140,7 @@ class BootstrapInstaller(
      * 安装状态与安装日志都取自这里：两处若各写一份判定，就会出现「日志说装好了、
      * 状态说没装」同时挂在同一次安装上。
      */
-    fun installedShellEntry(): String? =
-        SHELL_ENTRIES.firstOrNull { relative -> File(prefixDir, relative).isFile }
+    fun installedShellEntry(): String? = SHELL_ENTRIES.firstOrNull { relative -> File(prefixDir, relative).isFile }
 
     /** 安装状态只认启动入口存在性，不写任何标记文件。 */
     fun isInstalled(): Boolean = installedShellEntry() != null
