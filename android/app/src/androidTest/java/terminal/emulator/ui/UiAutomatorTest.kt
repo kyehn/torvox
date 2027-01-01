@@ -118,6 +118,11 @@ class UiAutomatorTest : TerminalLogcatTest() {
      *
      * 故：等边界停稳再点，点完校验结果，没出现就重开抽屉再点一次。真实用户按
      * 的是眼睛看到的当前位置，不会落到遮罩上——这是量具的时序问题，不是应用缺陷。
+     *
+     * 重试 MUST NOT 被循环体内的断言短路：抽屉键或 SearchButton 暂时查不到（无障碍
+     * 树导出滞后）时记摘要继续下一轮，重试用尽才抛带摘要的断言。两处曾各有一条
+     * 循环内 `assertNotNull`，节点缺失的那一轮直接抛出，[SEARCH_OPEN_ATTEMPTS]
+     * 形同虚设——CI 全量套件即以此判红。
      */
     private fun openSearchField(): UiObject2 {
         var summary = ""
@@ -125,15 +130,19 @@ class UiAutomatorTest : TerminalLogcatTest() {
             // 抽屉已开（滑入动画中节点也在树里）就别再点抽屉按钮：那次点击会落到
             // 遮罩上，把抽屉关掉。
             if (!device.hasObject(By.res(SEARCH_BUTTON))) {
-                val drawerButton = device.findObject(By.res(DRAWER_BUTTON))
-                assertNotNull("Session drawer button should exist", drawerButton)
-                requireNotNull(drawerButton).click()
+                // 抽屉键在键栏上，键栏会随输入法弹出/收起上移：节点边界未停稳时按它
+                // 点击会落空（全量套件里偶发：点完 10s 内 SearchButton 不出现）。
+                // 键暂时查不到与 SearchButton 未现同属量具的时序问题，计入重试。
+                awaitSettledButton(By.res(DRAWER_BUTTON))?.click()
             }
+            // SearchButton 未出现（抽屉还没展开）同样计入重试，不得让首轮直接判死：
+            // 与「点搜索键落空」同属量具的时序问题，重试才有机会恢复。
             val searchButton = awaitSettledButton(By.res(SEARCH_BUTTON))
-            assertNotNull("Search button should appear after opening the drawer", searchButton)
-            requireNotNull(searchButton).click()
-            val field = device.wait(Until.findObject(By.res(SEARCH_FIELD)), SEARCH_FIELD_TIMEOUT_MS)
-            if (field != null) return field
+            if (searchButton != null) {
+                searchButton.click()
+                val field = device.wait(Until.findObject(By.res(SEARCH_FIELD)), SEARCH_FIELD_TIMEOUT_MS)
+                if (field != null) return field
+            }
             summary = hierarchySummary()
             android.util.Log.i(TAG, "search open attempt ${attempt + 1} missed: $summary")
         }
