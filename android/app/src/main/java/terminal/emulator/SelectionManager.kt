@@ -361,9 +361,16 @@ internal class SelectionManager(
             return null
         }
         // 每次分享一个新文件：固定文件名会改写在途 URI 的内容（目标应用可能还没读完）。
-        val file = File(dir, "selection-${System.currentTimeMillis()}-${shareSequence.incrementAndGet()}.txt")
         return try {
-            file.writeText(text, Charsets.UTF_8)
+            val file = File.createTempFile("selection-", ".txt", dir)
+            try {
+                file.writeText(text, Charsets.UTF_8)
+            } catch (error: IOException) {
+                if (!file.delete() && file.exists()) {
+                    LogUtil.warn("SelectionManager", "writeSharedSelectionFile: cannot delete ${file.name}")
+                }
+                throw error
+            }
             // 一次性授权用完即弃；保留最近几份，避免目录无上限增长。
             InputMedia.pruneCacheDir(dir, SHARE_RETENTION)
             file
@@ -663,7 +670,6 @@ internal class SelectionManager(
     companion object {
         private const val SHARE_DIR = "share"
         private const val SHARE_RETENTION = 8
-        private val shareSequence = java.util.concurrent.atomic.AtomicLong()
 
         // 手柄拖动期间两次原生推送之间的最小间隔：一帧（60Hz），即高亮最多落后
         // 手指一帧。更长（原先 50ms≈3 帧）在快速拖动时可被看出「不跟手」，

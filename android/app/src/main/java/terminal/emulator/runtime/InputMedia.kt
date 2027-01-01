@@ -8,7 +8,8 @@ import android.webkit.MimeTypeMap
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.atomic.AtomicLong
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * 拖入文件与剪贴板图片的输入路径。
@@ -24,8 +25,6 @@ internal object InputMedia {
 
     /** 每个缓存目录保留的最新文件数：缓存无上限会被每次拖入/粘贴永久占用磁盘。 */
     internal const val CACHE_RETENTION = 32
-
-    private val clipboardImageSequence = AtomicLong()
 
     /** 拖放载荷是否可转成输入路径：URI 列表或图片。 */
     fun acceptsDrop(clipDescription: ClipDescription?): Boolean {
@@ -70,10 +69,10 @@ internal object InputMedia {
             throw IOException("剪贴板 URI 不是图片: $mime")
         }
         // 每次粘贴都是新内容：固定文件名会让上一次粘贴的路径悄悄变成新图片。
-        val name =
-            "clipboard-image-${System.currentTimeMillis()}-${clipboardImageSequence.incrementAndGet()}." +
-                extensionFor(mime, "png")
-        return cacheContent(context, uri, CLIPBOARD_IMAGE_DIR, name)
+        val dir = ensureCacheDir(context, CLIPBOARD_IMAGE_DIR)
+        val file = writeTempFile(context, uri, dir, "clipboard-image-", ".${extensionFor(mime, "png")}")
+        pruneCacheDir(dir, CACHE_RETENTION)
+        return file
     }
 
     /** 只保留目录中最新的 [keep] 个文件；其余删除。 */
@@ -89,21 +88,47 @@ internal object InputMedia {
         runCatchingCancellable { context.contentResolver.getType(uri) }.getOrNull()
 
     private fun cacheContent(context: Context, uri: Uri, dirName: String, name: String): File {
+        val dir = ensureCacheDir(context, dirName)
+        val temp = writeTempFile(context, uri, dir, "incoming-", ".tmp")
+        try {
+            val dest = File(dir, name)
+            // 同目录内原子替换：旧缓存保持可读到新内容完整落盘，不存在先删后搬的空窗。
+            Files.move(
+                temp.toPath(),
+                dest.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE,
+            )
+            pruneCacheDir(dir, CACHE_RETENTION)
+            return dest
+        } finally {
+            discardTemp(temp)
+        }
+    }
+
+    private fun ensureCacheDir(context: Context, dirName: String): File {
         val dir = File(context.cacheDir, dirName)
         if (!dir.isDirectory && !dir.mkdirs() && !dir.isDirectory) {
             throw IOException("无法创建缓存目录")
         }
-        val temp = File.createTempFile("incoming-", ".tmp", dir)
+        return dir
+    }
+
+    private fun writeTempFile(context: Context, uri: Uri, dir: File, prefix: String, suffix: String): File {
+        val temp = File.createTempFile(prefix, suffix, dir)
         try {
             val input = context.contentResolver.openInputStream(uri) ?: throw IOException("provider 未返回数据流")
             input.use { source -> temp.outputStream().use { sink -> source.copyTo(sink) } }
-            val dest = File(dir, name)
-            if (dest.exists() && !dest.delete()) throw IOException("无法替换缓存文件")
-            if (!temp.renameTo(dest)) throw IOException("无法发布缓存文件")
-            pruneCacheDir(dir, CACHE_RETENTION)
-            return dest
-        } finally {
-            temp.delete()
+            return temp
+        } catch (error: Throwable) {
+            discardTemp(temp)
+            throw error
+        }
+    }
+
+    private fun discardTemp(temp: File) {
+        if (temp.exists() && !temp.delete()) {
+            LogUtil.warn("InputMedia", "无法清理缓存临时文件: ${temp.name}")
         }
     }
 

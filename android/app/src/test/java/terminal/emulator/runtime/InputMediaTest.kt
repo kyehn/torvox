@@ -98,6 +98,18 @@ class InputMediaTest {
     }
 
     @Test
+    fun `failed content copy leaves no partial cache file`() {
+        provider.mimeType = "image/png"
+        provider.failOpen = true
+
+        assertThrows(IOException::class.java) {
+            InputMedia.resolveDroppedUri(context, contentUri("item/fail"))
+        }
+
+        assertTrue(File(context.cacheDir, "dropped").listFiles().isNullOrEmpty())
+    }
+
+    @Test
     fun `clipboard images do not overwrite an earlier paste`() {
         provider.bytes = byteArrayOf(1, 2, 3)
         provider.mimeType = "image/png"
@@ -176,6 +188,7 @@ class InputMediaTest {
     private class BytesProvider : ContentProvider() {
         var bytes: ByteArray = ByteArray(0)
         var mimeType: String? = null
+        var failOpen: Boolean = false
 
         override fun onCreate(): Boolean = true
 
@@ -190,6 +203,7 @@ class InputMediaTest {
         override fun getType(uri: Uri): String? = mimeType
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            if (failOpen) throw IOException("provider unavailable")
             val file = File.createTempFile("input-media", ".bin")
             file.writeBytes(bytes)
             return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
