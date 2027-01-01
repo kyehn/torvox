@@ -85,17 +85,6 @@ internal const val RENDER_HANG_TIMEOUT_NANOS = 10_000_000_000L // 10 seconds
 
 internal const val RUNTIME_LOG_TAG = "Runtime"
 
-/**
- * 尚未解析出终端主题时的强调色兜底。
- *
- * 与 Material 主色同值：手柄覆盖层在主题就绪前就要画出来，兜底色取应用自身
- * 的强调色而不是随机的硬编码值。在构造时从主题属性 `colorPrimary` 解析，
- * 避免硬编码色值（与 DESIGN「强调色根据系统设置，不使用固定值」一致）。
- */
-internal const val DEFAULT_ACCENT_COLOR: Int = 0xFF2196F3.toInt()
-
-/** 预主题解析前的强调色兜底：构建期顶层 val 无法获取 Context，故用固定值；真实主题色经 [accentColorState] 在解析后替换。 */
-
 data class RuntimeState(
     val isRunning: Boolean = false,
     val title: String = "Terminal",
@@ -658,7 +647,7 @@ constructor(
      * 裸字段只在「恰好另有状态变化」时才会被读到——改主题后手柄仍持旧主题的颜色，
      * 直到下一次会话切换或网格变化才自愈。
      */
-    private val accentColorState = MutableStateFlow(DEFAULT_ACCENT_COLOR)
+    private val accentColorState = MutableStateFlow(context.getColor(android.R.color.system_accent1_500))
 
     /** 当前终端主题的强调色（ANSI 槽位 5）。 */
     val accentColor: StateFlow<Int> = accentColorState.asStateFlow()

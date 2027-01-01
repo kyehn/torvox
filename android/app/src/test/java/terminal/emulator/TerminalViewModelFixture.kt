@@ -7,7 +7,6 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import terminal.emulator.runtime.DEFAULT_ACCENT_COLOR
 import terminal.emulator.runtime.RuntimeState
 import terminal.emulator.runtime.TerminalRuntime
 import terminal.emulator.settings.SettingsRepository
@@ -15,6 +14,8 @@ import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.TermuxConfiguration
 import terminal.emulator.settings.TermuxPropertiesRepository
 import java.util.concurrent.CountDownLatch
+
+private const val TEST_ACCENT_COLOR: Int = 0xFF111111.toInt()
 
 /**
  * 构造运行期假件：只有「是否已在运行」与「有哪些会话」对被测行为有影响。
@@ -29,7 +30,7 @@ internal fun createTestRuntime(sessionIds: List<Long>): TerminalRuntime {
         MutableStateFlow(
             RuntimeState(isRunning = sessionIds.isNotEmpty(), sessionIds = sessionIds),
         )
-    every { runtime.accentColor } returns MutableStateFlow(DEFAULT_ACCENT_COLOR)
+    every { runtime.accentColor } returns MutableStateFlow(TEST_ACCENT_COLOR)
     every { runtime.sessionProgress } returns MutableStateFlow(emptyMap())
     return runtime
 }
@@ -89,7 +90,7 @@ internal fun createViewModelWithSettings(
     // ViewModel 的收集协程会在启动瞬间抛出 KotlinNothingValueException，
     // 那条异常无人认领，被 kotlinx-coroutines-test 记到下一个用例头上——
     // 用例顺序一变，红的就不是出问题的那个。
-    every { runtime.accentColor } returns MutableStateFlow(DEFAULT_ACCENT_COLOR)
+    every { runtime.accentColor } returns MutableStateFlow(TEST_ACCENT_COLOR)
     every { runtime.sessionProgress } returns MutableStateFlow(emptyMap())
     val termuxProperties = mockk<TermuxPropertiesRepository>(relaxed = true)
     every { termuxProperties.configuration } returns MutableStateFlow(TermuxConfiguration())

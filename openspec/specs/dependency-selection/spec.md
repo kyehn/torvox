@@ -126,11 +126,17 @@
 
 **验证**：新增 `corrupt shell entries are cleared from storage on read` 单测，`SettingsRepositoryTest` 通过。
 
-### Fix 5: android/app/src/main/java/terminal/emulator/runtime/TerminalRuntime.kt — 强调色兜底注释澄清
+### Fix 5: android/app/src/main/java/terminal/emulator/runtime/TerminalRuntime.kt — 预解析强调色改用平台系统强调色
 
-**问题**：`DEFAULT_ACCENT_COLOR` 注释称「兜底色取应用自身的强调色而不是随机的硬编码值」，但代码为顶层 `internal val` 无法获取 `Context`，实际是硬编码 `0xFF2196F3`。
+**问题**：`DEFAULT_ACCENT_COLOR` 注释声称取应用强调色，实际硬编码 `0xFF2196F3`，`TerminalSurface` 在运行期未绑定时也使用该常量，违反 DESIGN「强调色根据系统设置，不使用固定值」。
 
-**修复**：改为 `internal const val` 并更新注释，说明这是预主题解析前的兜底值，真实主题色经 `accentColorState` 在解析后替换，不与「强调色根据系统设置」冲突。
+**修复**：
+- 删除 `DEFAULT_ACCENT_COLOR`；`TerminalRuntime.accentColorState` 以 `context.getColor(android.R.color.system_accent1_500)` 初始化。
+- `TerminalSurface.getAccentColor()` 无运行期时取同一系统强调色资源。
+- 主题解析后仍由 `buildRenderContract` 按终端主题 ANSI 槽位 5（含 `colors.properties` 覆盖）更新强调色。
+- 测试夹具改用测试自有的固定色值，不再引用生产常量。
+
+**验证**：`SelectionAccentTest`、`spotlessCheck`、`detekt` 通过。
 
 ---
 
