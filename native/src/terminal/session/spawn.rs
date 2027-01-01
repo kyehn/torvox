@@ -166,7 +166,8 @@ impl Session {
                         // 原样投递：字节级清洗的唯一归属是 `pty_write`
                         // （见 public_api 的说明），读取线程不再重复剥离。
                         let data = read_buf[..bytes_read].to_vec();
-                        let send_result = deliver_pty_output(&output_tx, &pty_send_since_nanos, data);
+                        let send_result =
+                            deliver_pty_output(&output_tx, &pty_send_since_nanos, data);
                         if send_result.is_err() {
                             log::info!("reader thread: output channel closed");
                             break;
