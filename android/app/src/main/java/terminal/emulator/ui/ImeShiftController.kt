@@ -528,10 +528,11 @@ internal class ImeShiftController(private val surface: TerminalSurface) {
         /**
          * 恢复键盘的等待上限（ms）。
          *
-         * 输入法弹出动画约 250ms，加上回前台后窗口与输入连接的就绪时间；超过它即
-         * 认为键盘不会回来，按真实 insets 重新采纳位移（见 [showKeyboardAndScheduleRetry]）。
+         * 必须覆盖输入法冷启动：CI 模拟器上 GBoard 重建输入连接实测可达约 3 秒，
+         * 2s 会在 `show` 仍被静默丢弃时提前放弃，回前台后键盘永远不回来。取 10s
+         * 留足重试余量，超时后仍按真实 insets 重新采纳位移（见 [showKeyboardAndScheduleRetry]）。
          */
-        const val KEYBOARD_RESTORE_TIMEOUT_MS = 2000L
+        const val KEYBOARD_RESTORE_TIMEOUT_MS = 10_000L
 
         /** `show` 的重试间隔（ms）：每次都可能是平台尚未就绪而被丢弃的那一次。 */
         const val KEYBOARD_RESTORE_RETRY_INTERVAL_MS = 100L
