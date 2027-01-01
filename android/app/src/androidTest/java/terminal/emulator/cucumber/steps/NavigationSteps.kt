@@ -79,12 +79,16 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
                 if (device.wait(Until.hasObject(By.text(appString(R.string.settings_button))), 5000)) {
                     device.findObject(By.text(appString(R.string.settings_button)))?.click()
                     rule.waitForIdle()
-                    Thread.sleep(500)
-                    probeAssertion {
-                        rule
-                            .onNodeWithTag("SettingsScreen", useUnmergedTree = true)
-                            .assertIsDisplayed()
-                    } || device.hasObject(By.text(appString(R.string.font_family)))
+                    // 条件等待设置页出现（超时抛错被 runCatching 收为判否，
+                    // 走后续重试），而非固定睡 500ms 后单次 probe。
+                    rule.waitUntil(timeoutMillis = 5_000) {
+                        probeAssertion {
+                            rule
+                                .onNodeWithTag("SettingsScreen", useUnmergedTree = true)
+                                .assertIsDisplayed()
+                        } || device.hasObject(By.text(appString(R.string.font_family)))
+                    }
+                    true
                 } else {
                     false
                 }
@@ -104,7 +108,7 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
                 device.findObject(By.res("SettingsButton"))?.click()
             }
             rule.waitForIdle()
-            Thread.sleep(500)
+            // waitForSettingsScreen 本身就是条件等待，前置固定睡眠纯属白等。
             settingsReached =
                 runCatchingCancellable {
                     rule.waitForSettingsScreen(timeoutMs = 15_000)

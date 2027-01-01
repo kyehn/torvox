@@ -227,6 +227,72 @@ fn split_capability_probe_is_answered_after_the_next_write() {
     );
 }
 
+/// 相对放置（`P`/`Q`/`H`/`V`）端到端：子放置锚在父放置上而非光标处，
+/// 随父放置滚动，父放置被删时一并撤下。
+///
+/// 判别力：子图只传输不显示（`a=t`），再以 `a=p,P=41,Q=1,H=3,V=2` 相对
+/// 父放置定位——若采集层把相对放置当普通放置（锚光标/原点）或干脆漏掉，
+/// 子放置的视口坐标就对不上父坐标加偏移；删父后子放置若残留，屏幕上会
+/// 留下一幅无锚点的图。
+#[test]
+fn relative_placement_follows_and_dies_with_its_parent() {
+    let mut terminal = terminal();
+    terminal.set_cell_pixel_size(CELL_WIDTH, CELL_HEIGHT);
+    // 父图在第 3 行第 5 列（1 起）显示，放置 id=1。
+    terminal.pty_write(b"\x1b[3;5H\x1b_Ga=T,f=24,s=1,v=1,i=41,p=1,q=2;/wAA\x1b\\");
+    // 子图只传输，随后相对父放置偏移 3 列 2 行放置（放置 id=2）。
+    terminal.pty_write(b"\x1b_Ga=t,f=24,s=1,v=1,i=42,q=2;/wAA\x1b\\");
+    terminal.pty_write(b"\x1b_Ga=p,i=42,p=2,P=41,Q=1,H=3,V=2,q=2;\x1b\\");
+    terminal.flush();
+
+    let placements = terminal.take_kitty_placements();
+    let parent = placements
+        .iter()
+        .find(|placement| placement.image_id == 41)
+        .expect("父放置必须可见");
+    assert_eq!(
+        (parent.viewport_col, parent.viewport_row),
+        (4, 2),
+        "父放置锚在光标处（0 起第 5 列第 3 行）"
+    );
+    let child = placements
+        .iter()
+        .find(|placement| placement.image_id == 42)
+        .expect("相对放置必须进入放置采集，不得被漏掉");
+    assert_eq!(
+        (child.viewport_col, child.viewport_row),
+        (parent.viewport_col + 3, parent.viewport_row + 2),
+        "子放置位置必须是父放置位置加 H/V 偏移（列/行）"
+    );
+
+    // 输出把屏幕上滚一行：子放置随父放置一起上移，相对偏移不变。
+    terminal.pty_write(b"\x1b[24;1H\n");
+    terminal.flush();
+    let placements = terminal.take_kitty_placements();
+    let parent = placements
+        .iter()
+        .find(|placement| placement.image_id == 41)
+        .expect("上滚后父放置仍可见");
+    let child = placements
+        .iter()
+        .find(|placement| placement.image_id == 42)
+        .expect("上滚后相对放置仍可见");
+    assert_eq!(parent.viewport_row, 1, "父放置随滚动上移一行");
+    assert_eq!(
+        (child.viewport_col, child.viewport_row),
+        (parent.viewport_col + 3, parent.viewport_row + 2),
+        "滚动后子放置仍保持相对父放置的偏移"
+    );
+
+    // 删父放置：相对放置一并撤下，不得残留。
+    terminal.pty_write(b"\x1b_Ga=d,d=i,i=41,p=1,q=2;\x1b\\");
+    terminal.flush();
+    assert!(
+        terminal.take_kitty_placements().is_empty(),
+        "父放置被删后相对放置必须一并撤下"
+    );
+}
+
 /// 直接放置一幅图像（不经客户端模拟器）：撤除路径的用例只需一个可见放置。
 ///
 /// 走 `a=T` 直传通道，图像高度取一个单元格高，正好占一行。

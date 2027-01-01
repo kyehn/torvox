@@ -75,6 +75,15 @@ impl super::GhosttyTerminal {
                 Self::apply_clear_selection(terminal, extractors, state, batch);
                 CommandOutcome::Continue
             }
+            Command::PasteClipboard(data) => {
+                Self::apply_paste_clipboard(&data, terminal);
+                CommandOutcome::Continue
+            }
+            Command::VisibilityChanged => {
+                // 状态在共享原子量里；报告在批尾 respond 统一发出
+                // （与动画 tick、搜索分片同点），此处只起唤醒作用。
+                CommandOutcome::Continue
+            }
             Command::TakeSnapshot { tx } => {
                 Self::apply_snapshot(tx, terminal, extractors, state);
                 CommandOutcome::Continue
@@ -389,6 +398,24 @@ impl super::GhosttyTerminal {
     }
 
     /// RIS 全重置：恢复初始状态并清空回滚；全部帧缓存失效。
+    /// 剪贴板粘贴（mode 5522）：走上游 `Terminal::paste`。
+    ///
+    /// 5522 开且剪贴板读效果已装时上游发 paste event 并登记一次性
+    /// 读授权（应用随后经 OSC 5522 读内容）；关时按 2004 文本粘贴。
+    /// 输出经 OnPtyWrite 进应答缓冲逐帧回写。`allow_unsafe(true)`：
+    /// 规范禁止粘贴确认对话框，保持既有本地编码路径的直接粘贴行为。
+    fn apply_paste_clipboard(data: &[u8], terminal: &mut Terminal<'_>) {
+        use std::io::Write as _;
+        let mimes = [libghostty_vt::effect::ClipboardMime::new(b"text/plain")];
+        let options = libghostty_vt::paste::Options::new().with_allow_unsafe(true);
+        match terminal.paste(options, &mimes, |_mime, out| out.write_all(data)) {
+            Ok(_) => {}
+            Err(error) => {
+                log::error!("ghostty_terminal: clipboard paste failed: {error}");
+            }
+        }
+    }
+
     fn apply_reset<'term>(
         config: &RunConfig,
         terminal: &mut Terminal<'_>,
@@ -402,9 +429,10 @@ impl super::GhosttyTerminal {
         // 块尾扣留的前缀属于重置前的字节流：留着会拼到重置后的输出上，
         // 把一条不完整的旧序列变成真的转义序列（或吞掉新输出的字节）。
         state.vt_carry.clear();
-        state.filter_state = input_filter::FilterState::default();
-        // Terminal::reset 不触发 OnReset：程序状态、进度与搜索失效
-        // 必须在这里显式做，与 RIS 路径同口径。
+        state.filter_state.reset();
+        // Terminal::reset 不触发 OnReset：程序状态、进度、标题/pwd
+        // 缓存与搜索失效必须在这里显式做，与 RIS 路径同口径。
+        *config.title_pwd.lock() = (String::new(), String::new());
         config.program_status.clear_all();
         config.progress_report.record(super::super::ProgressUpdate {
             state: super::super::ProgressState::Remove,

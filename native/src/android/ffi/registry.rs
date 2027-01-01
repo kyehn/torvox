@@ -60,6 +60,16 @@ pub(super) fn session_handle(session_id: u64) -> Option<Arc<Mutex<Session>>> {
     with_entry(session_id, |entry| Arc::clone(&entry.session.0))
 }
 
+/// 取本地输入编码器句柄；会话已销毁时返回 `None`。
+///
+/// 编码在注册表锁外、会话锁外当场完成（模式取 VT 发布的原子快照），
+/// 击键与鼠标移动不再等 VT 线程应答。
+pub(super) fn session_input_encoder(
+    session_id: u64,
+) -> Option<crate::terminal::ghostty_terminal::InputEncoderHandle> {
+    with_entry(session_id, |entry| entry.input_encoder.clone())
+}
+
 /// 取渲染唤醒器；会话已销毁时返回 `None`。
 pub(super) fn render_wake(session_id: u64) -> Option<Arc<RenderWake>> {
     with_entry(session_id, |entry| Arc::clone(&entry.render_wake))

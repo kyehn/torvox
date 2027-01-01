@@ -187,9 +187,37 @@ impl CursorInfo {
     }
 }
 
+/// 浮点 RGBA → 打包 RGBA8（低字节 R，与 GPU 实例色同布局）。
+///
+/// 单元色源头是 8 位通道（调色板/真彩色/主题色），GPU 上传前本就量化到
+/// RGBA8；以 `[f32; 4]` 逐单元携带是 48 字节的纯浪费。打包后 `CellData`
+/// 由 96 字节降到 60 字节，帧通道与行缓存的拷贝/比较同比例变小。
+#[must_use]
+pub fn pack_cell_color(color: [f32; 4]) -> u32 {
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+    channel(color[0])
+        | (channel(color[1]) << 8)
+        | (channel(color[2]) << 16)
+        | (channel(color[3]) << 24)
+}
+
+/// [`pack_cell_color`] 的逆：打包色还原为浮点 RGBA（高亮混合等 CPU 侧计算用）。
+#[must_use]
+pub fn unpack_cell_color(packed: u32) -> [f32; 4] {
+    [
+        (packed & 0xff) as f32 / 255.0,
+        ((packed >> 8) & 0xff) as f32 / 255.0,
+        ((packed >> 16) & 0xff) as f32 / 255.0,
+        ((packed >> 24) & 0xff) as f32 / 255.0,
+    ]
+}
+
+/// `CellData` 尺寸钉住：颜色打包后 60 字节，字段再膨胀须先过这条断言。
+const _: () = assert!(std::mem::size_of::<CellData>() == 60);
+
 /// 逐单元载荷：会话线程（经 Ghostty `CellIterator` 产生）→ 渲染线程（转为 `CellInstance`
-/// 上传 GPU）。定长 bytemuck 结构（96 字节），故 `Vec<CellData>` 过 flume 通道
-/// 时每单元零拷贝。
+/// 上传 GPU）。定长 bytemuck 结构（60 字节），故 `Vec<CellData>` 过 flume 通道
+/// 时每单元零拷贝。颜色为打包 RGBA8（见 [`pack_cell_color`]）。
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct CellData {
@@ -199,13 +227,13 @@ pub struct CellData {
     pub width: u32,
     /// 字素簇续接码点，多数单元为空；ASCII 只需 `codepoint`。
     pub grapheme_extra: [u32; MAX_GRAPHEME_EXTRA],
-    /// 前景色 [R, G, B, A]，取值 0..1。
-    pub foreground: [f32; 4],
-    /// 背景色 [R, G, B, A]，取值 0..1。
-    pub background: [f32; 4],
-    /// 下划线（SGR 58）色 [R, G, B, A]，取值 0..1；单元未显式设置时回退到前景色，
+    /// 前景色（打包 RGBA8）。
+    pub foreground: u32,
+    /// 背景色（打包 RGBA8）。
+    pub background: u32,
+    /// 下划线（SGR 58）色（打包 RGBA8）；单元未显式设置时回退到前景色，
     /// 与着色器沿用的 `deco_color = foreground` 一致。
-    pub underline_color: [f32; 4],
+    pub underline_color: u32,
     /// 打包的样式标志，位定义见 [`cell_flags`]，由 `pack_style_flags` 打包。
     pub flags: u32,
     /// 网格行号（渲染线程据此算屏幕空间位置）。
@@ -226,7 +254,20 @@ pub(crate) fn build_row_ranges(
     cell_data: &[CellData],
     rows: u32,
 ) -> Option<Vec<std::ops::Range<usize>>> {
-    let mut ranges: Vec<std::ops::Range<usize>> = (0..rows as usize).map(|_| 0..0).collect();
+    let mut ranges = Vec::new();
+    build_row_ranges_into(cell_data, rows, &mut ranges).then_some(ranges)
+}
+
+/// [`build_row_ranges`] 的复用缓冲版：帧路径每帧划分行区间，
+/// 写入调用方跨帧保留的 `ranges`（清空后重填，容量不释放）。
+/// 返回是否划分成功（判据与 [`build_row_ranges`] 一致）。
+pub(crate) fn build_row_ranges_into(
+    cell_data: &[CellData],
+    rows: u32,
+    ranges: &mut Vec<std::ops::Range<usize>>,
+) -> bool {
+    ranges.clear();
+    ranges.resize(rows as usize, 0..0);
     let mut current = 0usize;
     for (row, range) in ranges.iter_mut().enumerate() {
         let start = current;
@@ -235,10 +276,7 @@ pub(crate) fn build_row_ranges(
         }
         *range = start..current;
     }
-    if current < cell_data.len() {
-        return None;
-    }
-    Some(ranges)
+    current >= cell_data.len()
 }
 
 /// 终端网格的渲染快照：终端线程构建，渲染线程消费。
@@ -409,7 +447,7 @@ pub(crate) const QUERY_TIMEOUT_MS: u64 = 500;
 /// VT 线程同时等待命令通道与查询通道（任一就绪即醒），故查询的应答延迟与本值无关：
 /// 本值只决定「无命令无查询时」多久做一次周期职责（排空残留查询、推送单元数据）。
 /// 但命令批处理期间不排空查询（批尾才应答），一次查询最坏要等一整批命令处理完，
-/// 故调用方的查询窗口仍须显著大于本值（见 `Session::FOCUS_MODE_QUERY_TIMEOUT_MS`）。
+/// 故调用方的查询窗口仍须显著大于一批命令的处理时长。
 pub(crate) const VT_IDLE_TICK_MS: u64 = 250;
 /// 构造函数等待 VT 线程进入其闭包的时限。超过即判定线程调度异常。
 /// 与 [`QUERY_TIMEOUT_MS`] 同量级：正常调度是微秒级，超时只可能来自系统过载。

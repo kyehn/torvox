@@ -523,3 +523,25 @@ fn search_select_does_not_scroll_the_viewport() {
         "navigation MUST NOT move the viewport; centering belongs to the host"
     );
 }
+
+/// 大块 `vt_write` 按 64KiB 分片入队后仍须逐字节抵达：跨分片边界的
+/// OSC 标题与尾部标记都不得丢失或错位。
+#[test]
+fn large_vt_write_survives_chunking() {
+    let mut terminal_under_test = GhosttyTerminal::new(5, 40, 100).expect("terminal");
+    let mut data = vec![b'a'; 64 * 1024 - 3];
+    data.extend_from_slice(b"\x1b]2;chunked-title\x07\r\nMARKER");
+    data.extend(std::iter::repeat_n(b'b', 64 * 1024));
+    data.extend_from_slice(b"\r\nTAIL");
+    terminal_under_test.vt_write(&data);
+    terminal_under_test.flush();
+    assert_eq!(
+        terminal_under_test.title(),
+        "chunked-title",
+        "跨分片边界的 OSC 标题必须完整抵达"
+    );
+    assert!(
+        terminal_under_test.read_visible_text().contains("TAIL"),
+        "最后一片的尾部标记必须可见"
+    );
+}

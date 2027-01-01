@@ -174,6 +174,11 @@ impl Renderer {
     /// 重建后强制全量重绘：累加器里的内容属于旧尺寸，对不上新交换链。
     #[cfg(target_os = "android")]
     pub fn reconfigure_swapchain(&mut self, width: u32, height: u32) {
+        // 本函数只由 attach 快速路径调用（切后台返回、输入法收起等）：
+        // 即使尺寸未变、下面提前返回，期间 BufferQueue 也可能已回收或
+        // 重分配缓冲，交换链图像年龄未知。先作废年龄假设，后续部分帧
+        // 整幅拷贝直到历史重新攒满；不得因同尺寸而沿用旧历史部分拷贝。
+        self.invalidate_swapchain_age();
         let (surface, config) = match (self.surface.as_ref(), self.surface_config.as_mut()) {
             (Some(surface), Some(config)) => (surface, config),
             _ => return,

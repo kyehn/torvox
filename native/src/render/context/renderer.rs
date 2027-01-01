@@ -52,6 +52,9 @@ impl Renderer {
             self.frame_invalidated = true;
             // 内容未定义，同样不是「保留帧」：warmup 呈现它等于呈现未初始化纹理。
             self.frame_content_valid = false;
+            // 新累加器与旧损伤历史的坐标/尺寸无关：年龄假设作废，
+            // 后续部分帧整幅拷贝直到历史重新攒满。
+            self.invalidate_swapchain_age();
         }
         self.frame_view.clone()
     }
@@ -63,23 +66,33 @@ impl Renderer {
     /// [`Self::surface_invalidated`]：连续 [`SURFACE_LOSS_STREAK_LIMIT`] 次 surface 级
     /// 失败即判死窗口，使下一次 `attach_surface` 走重建慢路径。
     pub(crate) fn begin_frame(&mut self) -> Option<FrameContext> {
-        let config_width = self
-            .surface_config
-            .as_ref()
-            .map(|surface_config| surface_config.width)?;
-        let config_height = self
-            .surface_config
-            .as_ref()
-            .map(|surface_config| surface_config.height)?;
+        let (Some(config_width), Some(config_height)) = (
+            self.surface_config
+                .as_ref()
+                .map(|surface_config| surface_config.width),
+            self.surface_config
+                .as_ref()
+                .map(|surface_config| surface_config.height),
+        ) else {
+            // 无配置即无从断言交换链图像年龄：保守作废。
+            self.invalidate_swapchain_age();
+            return None;
+        };
 
         self.refresh_cell_uniforms(config_width as f32, config_height as f32);
         self.ensure_kgp_pipeline(config_width, config_height);
 
-        let surface = std::sync::Arc::clone(self.surface.as_ref()?);
+        let Some(surface) = self.surface.as_ref().map(std::sync::Arc::clone) else {
+            self.invalidate_swapchain_age();
+            return None;
+        };
         // 上一帧取到次优纹理：此刻没有在途纹理，重配交换链是安全的。
         // 在持有在途纹理时重配会销毁旧交换链，之后呈现即悬垂。
         if std::mem::take(&mut self.surface_reconfigure_pending) {
             Self::reconfigure_surface(&surface, self.surface_config.as_ref(), &self.device);
+            // 重配重建交换链图像：新图像内容未定义，年龄未知，
+            // 后续部分帧整幅拷贝直到历史重新攒满。
+            self.invalidate_swapchain_age();
         }
         let mut outcome =
             self.acquire_texture(&surface, config_width, config_height, ACQUIRE_TIMEOUT);
@@ -93,6 +106,10 @@ impl Renderer {
         self.note_surface_acquire(&outcome);
         match &outcome {
             AcquireOutcome::Skipped => {
+                // 跳过不等于什么都没发生：超时放弃的纹理可能已被工作
+                // 线程清屏呈现，未配置 panic 路径还可能已重配交换链。
+                // 额外呈现/重配都让年龄假设失效，保守作废。
+                self.invalidate_swapchain_age();
                 self.consecutive_skip_frames = self.consecutive_skip_frames.saturating_add(1);
                 if self.consecutive_skip_frames == SKIP_FATAL_FRAME_LIMIT {
                     log::error!(
@@ -101,9 +118,12 @@ impl Renderer {
                     );
                 }
             }
-            AcquireOutcome::Acquired(_)
-            | AcquireOutcome::AcquiredSuboptimal(_)
-            | AcquireOutcome::SurfaceLost => {
+            AcquireOutcome::Acquired(_) | AcquireOutcome::AcquiredSuboptimal(_) => {
+                self.consecutive_skip_frames = 0;
+            }
+            AcquireOutcome::SurfaceLost => {
+                // Lost/Outdated 已在取纹理路径原地重配：新图像未定义。
+                self.invalidate_swapchain_age();
                 self.consecutive_skip_frames = 0;
             }
         }
@@ -141,6 +161,8 @@ impl Renderer {
                 self.surface_config = Some(new_config);
             }
             self.frame_invalidated = true;
+            // 刚额外呈现了一张清屏纹理且已重配：年龄未知。
+            self.invalidate_swapchain_age();
             return None;
         }
 
@@ -301,11 +323,15 @@ impl Renderer {
             kgp_uniform_buffer: None,
             kgp_sampler: None,
             kgp_instance_buffer: None,
+            kgp_uploaded_instances: Vec::new(),
+            kgp_instances_dirty: true,
             kgp_texture: None,
             kgp_atlas_width: 0,
             kgp_atlas_height: 0,
             render_paused: false,
             frame_texture: None,
+            presented_damage_history: Vec::new(),
+            swapchain_age_unknown: true,
             frame_view: None,
             frame_invalidated: true,
             frame_content_valid: false,
@@ -385,6 +411,10 @@ impl Renderer {
         // 原地 reconfigure 而非丢弃重建。重建会与渲染线程竞争，在 SwiftShader 上
         // 报 ERROR_NATIVE_WINDOW_IN_USE_KHR；reconfigure 是零拷贝的。
         let window = ptr as usize;
+        // 挂载即切后台返回/换窗口：旧交换链图像可能已被回收或重分配，
+        // 年龄未知。快速路径同尺寸重挂也不例外（reconfigure_swapchain
+        // 同样作废）；慢路径随后 warmup 整幅呈现并记第一帧历史。
+        self.invalidate_swapchain_age();
         if self.can_reuse_attached_surface(window) {
             self.reconfigure_swapchain(width, height);
             log::info!("attach_surface: RECONFIGURE_SWAPCHAIN (fast path, existing surface)");
@@ -627,6 +657,8 @@ impl Renderer {
         self.attached_window = None;
         self.surface_invalidated = false;
         self.surface_loss_streak = 0;
+        // 切后台释放 surface：下次挂载的图像年龄未知。
+        self.invalidate_swapchain_age();
         log::info!("release_surface: surface dropped");
     }
 
@@ -652,6 +684,7 @@ impl Renderer {
     /// `retired_window` 保留（见 `rebuild_blocked_by_in_flight_surface`）。
     /// 帧累加器与 `release_surface` 一样保留。
     pub fn discard_surface(&mut self) {
+        self.invalidate_swapchain_age();
         self.retired_window = retired_window_after(self.attached_window, self.retired_window);
         self.surface = None;
         self.surface_config = None;
@@ -675,6 +708,7 @@ impl Renderer {
         self.retired_window =
             retired_window_after(self.attached_window.take(), self.retired_window);
         self.surface_invalidated = true;
+        self.invalidate_swapchain_age();
     }
 
     /// 当前缓存的 surface 是否已判死（见 [`Self::surface_invalidated`]）。
@@ -730,8 +764,20 @@ impl Renderer {
     }
 
     /// 暂停或恢复渲染：暂停时不再出帧，终端内容照常累积。
+    ///
+    /// 暂停/恢复即切后台往返：期间 BufferQueue 可能回收或重分配缓冲，
+    /// 交换链图像年龄未知，故任一方向的切换都作废年龄假设，后续部分
+    /// 帧整幅拷贝直到历史重新攒满。恢复时另强制全量重绘（暂停期写入
+    /// 的内容不在任何脏带里）；同值重复调用不作废，避免无谓整幅拷贝。
     pub fn set_render_paused(&mut self, paused: bool) {
+        if self.render_paused == paused {
+            return;
+        }
         self.render_paused = paused;
+        self.invalidate_swapchain_age();
+        if !paused {
+            self.frame_invalidated = true;
+        }
     }
 
     /// 非有限输入被忽略；Kotlin 侧把该值限制在一行高度内（整行走行通道）。

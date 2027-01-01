@@ -1,5 +1,6 @@
 package terminal.emulator.ui
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -300,8 +301,13 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
                 Intent(Intent.ACTION_VIEW, uri)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             surface.context.startActivity(intent)
-        } catch (exception: Exception) {
+        } catch (exception: ActivityNotFoundException) {
             // 异常消息内含 Intent（即完整 URI），日志会原样带出；只记类名。
+            LogUtil.warn(
+                TerminalSurface.TAG,
+                "openSelectionAsLink: no handler (${exception.javaClass.simpleName})",
+            )
+        } catch (exception: SecurityException) {
             LogUtil.warn(
                 TerminalSurface.TAG,
                 "openSelectionAsLink: no handler (${exception.javaClass.simpleName})",
@@ -450,8 +456,8 @@ internal class SelectionMenu(private val surface: TerminalSurface) {
         )
         try {
             popup.dismiss()
-        } catch (exception: Exception) {
-            // 已 dismiss——只记日志，使原因不丢失。
+        } catch (exception: IllegalArgumentException) {
+            // 已 dismiss（视图未附着）——只记日志，使原因不丢失。
             LogUtil.warn(TerminalSurface.TAG, "hideSelectionMenu: dismiss failed", exception)
         }
         if (restoreHandles) surface.reshowSelectionHandles()

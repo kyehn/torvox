@@ -39,7 +39,10 @@ fn cell_colors(session: &Arc<Mutex<Session>>, row: u32, col: u32) -> ([f32; 4], 
         .iter()
         .find(|cell| cell.row == row && cell.col == col)
         .expect("该格须在帧内");
-    (cell.foreground, cell.background)
+    (
+        crate::terminal::ghostty_terminal::unpack_cell_color(cell.foreground),
+        crate::terminal::ghostty_terminal::unpack_cell_color(cell.background),
+    )
 }
 
 /// 选区写入必须真的落到终端：选中行的前景背景互换（经典反白）。

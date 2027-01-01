@@ -141,6 +141,12 @@ constructor(
 
     @Volatile private var lastGridCols = 0
 
+    // 上次触发已存字体重应用的会话集合与活动会话：字体只随会话/bridge 变化重应用，
+    // 标题、网格、运行标志等状态发射不得反复触发（见 runtime.state 收集器）。
+    @Volatile private var lastFontSessionIds: List<Long> = emptyList()
+
+    @Volatile private var lastFontActiveSessionId = 0L
+
     // 视图侧回写的回滚长度缓存：选区行是绝对行（0 = 回滚顶部），
     // 钳位上界必须是绝对空间最后一行（回滚长度 + 视口行数 - 1），不得用视口行数。
     private val fontManager =
@@ -618,18 +624,21 @@ constructor(
                             activeSessionId = active,
                         )
                     }
-                    // 用本轮的快照，不再二次读 runtime.state：两读之间会话可能已全部关闭，
-                    // 那会让已发布的空列表又去应用一次字体。
-                    if (sortedIds.isNotEmpty()) {
-                        // 会话启动只应用已存字体（bridge 按会话持有）；列表枚举是
-                        // 字体列表 UI 的事，不在此触发。
+                    // 只在会话集合或活动会话变化时重应用已存字体：runtime.state 的
+                    // 每次发射（标题刷新、网格 resize、运行标志）都触发的话，同一
+                    // bridge 上同字族被反复下发。FontManager 内还有 conflated 合并
+                    // 与同 bridge/同字族去重兜底。字体状态发布在应用轮内完成，
+                    // 不再另起协程与应用赛跑。
+                    if (sortedIds.isNotEmpty() &&
+                        (sortedIds != lastFontSessionIds || active != lastFontActiveSessionId)
+                    ) {
+                        lastFontSessionIds = sortedIds
+                        lastFontActiveSessionId = active
                         fontManager.applyStoredFontSettings()
-                        // 字体查询是同步 JNI，不得在 Main.immediate 收集器上执行。
-                        viewModelScope.launch(TerminalDispatchers.inputOutput) {
-                            fontManager.publishFontState(runtime.bridge())
-                        }
                     }
                 } else {
+                    lastFontSessionIds = emptyList()
+                    lastFontActiveSessionId = 0L
                     _state.update { current ->
                         current.copy(
                             sessions = mergeSessions(current.sessions, sortedIds),
@@ -1341,7 +1350,7 @@ constructor(
                 NativeBridge.resetTerminal(sessionId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 LogUtil.error("TerminalViewModel", "resetTerminal failed for id=$sessionId", exception)
                 return@launch
             }

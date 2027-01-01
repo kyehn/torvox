@@ -47,20 +47,36 @@ impl Renderer {
         height: u32,
         dirty_rect: Option<(u32, u32, u32, u32)>,
     ) {
-        if let Some(texture) = &self.atlas_texture {
-            let (origin_x, origin_y, upload_width, upload_height) = match dirty_rect {
-                Some((dirty_x, dirty_y, dirty_width, dirty_height)) => {
-                    let clamped_width = dirty_width.min(width);
-                    let clamped_height = dirty_height.min(height);
-                    (
-                        dirty_x.min(width - clamped_width),
-                        dirty_y.min(height - clamped_height),
-                        clamped_width,
-                        clamped_height,
-                    )
-                }
-                None => (0, 0, width, height),
-            };
+        match dirty_rect {
+            Some(rect) => self.upload_atlas_rects(data, width, height, &[rect]),
+            None => self.upload_atlas_rects(data, width, height, &[(0, 0, width, height)]),
+        }
+    }
+
+    /// 逐脏矩形上传图集像素：相距很远的新字形只传各自的矩形，
+    /// 不传单包围盒中间的整片图集。空列表不上传。
+    pub fn upload_atlas_rects(
+        &self,
+        data: &[u8],
+        width: u32,
+        height: u32,
+        dirty_rects: &[(u32, u32, u32, u32)],
+    ) {
+        let Some(texture) = &self.atlas_texture else {
+            return;
+        };
+        for &(dirty_x, dirty_y, dirty_width, dirty_height) in dirty_rects {
+            let clamped_width = dirty_width.min(width);
+            let clamped_height = dirty_height.min(height);
+            if clamped_width == 0 || clamped_height == 0 {
+                continue;
+            }
+            let (origin_x, origin_y, upload_width, upload_height) = (
+                dirty_x.min(width - clamped_width),
+                dirty_y.min(height - clamped_height),
+                clamped_width,
+                clamped_height,
+            );
             let offset = (u64::from(origin_y) * u64::from(width) + u64::from(origin_x))
                 * crate::render::font::ATLAS_BYTES_PER_PIXEL as u64;
             // 长度下界必须按 wgpu 的**跨步**规则算，而不是「宽 × 高 × BPP」：

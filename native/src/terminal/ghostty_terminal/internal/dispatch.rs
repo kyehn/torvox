@@ -1,8 +1,7 @@
 use super::{
     CommandState, DISCONNECTED_CURSOR_VISIBLE, DISCONNECTED_CURSOR_X, DISCONNECTED_CURSOR_Y,
-    KittyGraphicsImageData, Mode, Mods, PasteMode, Query, QueryContext, RenderExtractors, Terminal,
-    cell_codepoint, cursor_in_viewport, encode_paste_data, grid_cols, grid_rows, mouse,
-    scrollback_len, try_send, viewport_row,
+    KittyGraphicsImageData, Query, QueryContext, RenderExtractors, Terminal, cell_codepoint,
+    cursor_in_viewport, grid_cols, grid_rows, scrollback_len, try_send, viewport_row,
 };
 
 // ── 查询应答 ─────────────────────────────────────────────────
@@ -12,17 +11,13 @@ use super::{
 /// 剩余查询由下一轮循环（查询通道仍就绪，`wait_for_event` 立即唤醒）继续处理。
 pub(super) const MAX_QUERIES_PER_DRAIN: usize = 32;
 
-/// 查询分级：交互查询（击键/鼠标编码、模式、标题、光标）不得排在
+/// 查询分级：交互查询（模式、光标；键鼠编码已本地化、不走查询队）不得排在
 /// 全量扫描类重查询之后等满超时。0 最高、2 最低；同级保持 FIFO，
 /// 使 SearchSetNeedle→SearchSelect、SelectWordAt→SelectionText 等
 /// 有序对不被打乱。
 pub(super) fn query_priority(query: &Query) -> u8 {
     match query {
-        Query::EncodeKeyEvent { .. }
-        | Query::EncodeMouseEvent { .. }
-        | Query::EncodeMouseWheel { .. }
-        | Query::ModeGet(..)
-        | Query::Title(_)
+        Query::ModeGet(..)
         | Query::Rows(_)
         | Query::Cols(_)
         | Query::CursorX(_)
@@ -43,14 +38,6 @@ pub(super) fn query_priority(query: &Query) -> u8 {
         | Query::SelectionText { .. }
         | Query::SemanticSelectionBounds { .. }
         | Query::ReadVisibleText(_) => 1,
-        // 大粘贴编码本身是重活；小粘贴是交互路径。
-        Query::EncodePaste { data, .. } => {
-            if data.len() > 64 * 1024 {
-                2
-            } else {
-                1
-            }
-        }
         Query::SemanticPromptRows { .. }
         | Query::ReadAlternateText { .. }
         | Query::ReadLastCommandOutput(_)
@@ -117,14 +104,6 @@ impl super::GhosttyTerminal {
                     "query channel send failed",
                 );
             }
-            Query::Title(tx) => {
-                // pwd 是 OSC 7（也可能是 OSC 9/1337）的原始字节，不做 URI 解析——
-                // 解析与回退判定属于 JNI 会话标题层，见 `session_display_title`。
-                let title =
-                    String::from_utf8_lossy(terminal.title().unwrap_or_default()).into_owned();
-                let pwd = String::from_utf8_lossy(terminal.pwd().unwrap_or_default()).into_owned();
-                try_send(&tx, (title, pwd), "query channel send failed");
-            }
             Query::ModeGet(mode, tx) => {
                 // 模式查询失败按「未启用」作答，但必须出声：静默 false 会让调用方
                 // 把「读不到」当成「应用没开」，焦点上报与粘贴包装都会走错分支。
@@ -158,14 +137,24 @@ impl super::GhosttyTerminal {
             Query::SemanticPromptRows { tx } => {
                 try_send(
                     &tx,
-                    Self::semantic_prompt_rows_impl(terminal),
+                    Self::semantic_prompt_rows_cached(
+                        terminal,
+                        query_context,
+                        state.content_generation,
+                    ),
                     "semantic prompt rows response send failed",
                 );
             }
             Query::SemanticSelectionBounds { row, col, tx } => {
                 try_send(
                     &tx,
-                    Self::semantic_selection_bounds_impl(terminal, row, col),
+                    Self::semantic_selection_bounds_cached(
+                        terminal,
+                        query_context,
+                        state.content_generation,
+                        row,
+                        col,
+                    ),
                     "semantic selection bounds response send failed",
                 );
             }
@@ -210,7 +199,7 @@ impl super::GhosttyTerminal {
             Query::ReadVisibleText(tx) => {
                 try_send(
                     &tx,
-                    Self::viewport_text_impl(terminal),
+                    Some(Self::viewport_text_impl(terminal)),
                     "ghostty_terminal: query channel send failed",
                 );
             }
@@ -255,7 +244,7 @@ impl super::GhosttyTerminal {
                 }
                 try_send(
                     &tx,
-                    state.cached_all_text.clone().unwrap_or_default(),
+                    state.cached_all_text.clone(),
                     "ghostty_terminal: query channel send failed",
                 );
             }
@@ -289,12 +278,23 @@ impl super::GhosttyTerminal {
                 );
             }
             Query::SearchSetNeedle { needle, tx } => {
-                let total = Self::search_set_needle_impl(query_context, terminal, &needle);
-                try_send(
-                    &tx,
-                    total,
-                    "ghostty_terminal: search needle response send failed",
-                );
+                // 分片搜索：一个时间片内完成直接应答；未完挂起应答
+                // 通道，VT 循环逐片推进（见 drive_search_slice）。
+                // 旧挂起通道直接丢弃——新 needle 已使旧搜索作废，
+                // 旧调用方 recv 断开快速回退，不等超时重发。
+                match Self::search_set_needle_impl(query_context, terminal, &needle) {
+                    Some(total) => {
+                        query_context.pending_search_reply = None;
+                        try_send(
+                            &tx,
+                            total,
+                            "ghostty_terminal: search needle response send failed",
+                        );
+                    }
+                    None => {
+                        query_context.pending_search_reply = Some(tx);
+                    }
+                }
             }
             Query::SearchSelect { forward, tx } => {
                 let selection = Self::search_select_impl(
@@ -303,6 +303,15 @@ impl super::GhosttyTerminal {
                     forward,
                     state.content_generation,
                 );
+                // select 的 catch-up 已把分片搜索跑完：补应答挂起的总数，
+                // 否则 set_needle 调用方要等满长期限才回退。
+                if let Some(pending_tx) = query_context.pending_search_reply.take() {
+                    try_send(
+                        &pending_tx,
+                        Self::search_total(query_context),
+                        "ghostty_terminal: search needle response send failed",
+                    );
+                }
                 try_send(
                     &tx,
                     selection,
@@ -363,136 +372,6 @@ impl super::GhosttyTerminal {
                     "ghostty_terminal: query channel send failed",
                 );
             }
-            Query::EncodeMouseEvent {
-                position,
-                action,
-                button,
-                modifiers,
-                cell_width,
-                cell_height,
-                tx,
-            } => {
-                let mut response = Vec::new();
-                // 参考：zelland src-tauri/src/terminal.rs 的 `encode_mouse_event`——
-                // 用 Ghostty 鼠标编码器配合渲染器的实时单元格尺寸，并在鼠标上报
-                // 关闭时丢弃事件。编码器选项取自终端（跟踪模式 + 格式），故
-                // SGR/X10/UTF-8 输出遵循应用的 DECSET 选择。
-                Self::encode_mouse_event_into(
-                    &mut query_context.encoders,
-                    terminal,
-                    &mut response,
-                    position,
-                    match action {
-                        1 => mouse::Action::Release,
-                        2 => mouse::Action::Motion,
-                        _ => mouse::Action::Press,
-                    },
-                    Some(Self::mouse_button(button)),
-                    modifiers,
-                    cell_width,
-                    cell_height,
-                );
-                try_send(&tx, response, "mouse encode response send failed");
-            }
-            Query::EncodeMouseWheel {
-                position,
-                button,
-                modifiers,
-                cell_width,
-                cell_height,
-                repeat,
-                tx,
-            } => {
-                let mut response = Vec::new();
-                // 一个滚轮档 = press + release。`repeat` 档合并在这一次应答里：
-                // 触摸拖动一次事件滚过几行就编几档，PTY 也只写一次。
-                let wheel = Some(Self::mouse_button(button));
-                for _ in 0..repeat.max(1) {
-                    Self::encode_mouse_event_into(
-                        &mut query_context.encoders,
-                        terminal,
-                        &mut response,
-                        position,
-                        mouse::Action::Press,
-                        wheel,
-                        modifiers,
-                        cell_width,
-                        cell_height,
-                    );
-                    Self::encode_mouse_event_into(
-                        &mut query_context.encoders,
-                        terminal,
-                        &mut response,
-                        position,
-                        mouse::Action::Release,
-                        wheel,
-                        modifiers,
-                        cell_width,
-                        cell_height,
-                    );
-                }
-                try_send(&tx, response, "mouse encode response send failed");
-            }
-            Query::EncodeKeyEvent {
-                key,
-                action,
-                modifiers,
-                text,
-                unshifted,
-                tx,
-            } => {
-                let (key_encoder, key_event) = &mut query_context.encoders.key;
-                let mods = Mods::from_bits_retain(modifiers);
-                key_encoder.set_options_from_terminal(terminal);
-                key_event
-                    .set_action(action)
-                    .set_key(key)
-                    .set_mods(mods)
-                    // Shift 已体现在文本里（如 Shift+A 的 `A`）：不标为已消费，
-                    // 编码器会再叠一层 Shift 修饰序列，终端收到的是两次 Shift+A。
-                    .set_consumed_mods(if text.is_some() {
-                        mods & Mods::SHIFT
-                    } else {
-                        Mods::empty()
-                    })
-                    .set_utf8(text.map(String::from))
-                    // `key::Event` 跨事件复用而 `set_unshifted_codepoint` 没有清零入口：
-                    // 只在有值时设置，上一键的码位会残留到本次。上游以 0 表示「未提供」
-                    // （kitty 表格未命中时不猜码位、Ctrl 折叠不套用大写字母的基字母），
-                    // 故缺省时显式写 0。
-                    .set_unshifted_codepoint(unshifted.unwrap_or('\0'));
-                let mut response = Vec::new();
-                if let Err(error) = key_encoder.encode_to_vec(key_event, &mut response) {
-                    log::warn!("ghostty_terminal: key encode failed: {error}");
-                }
-                try_send(&tx, response, "key encode response send failed");
-            }
-            Query::EncodePaste { data, mode, tx } => {
-                // 剪贴板粘贴取活体模式 2004；send-text 的 enable/auto 按上游语义
-                // 强制包裹或仅按活体状态决定，不在这里猜测客户端意图。
-                // 查询失败按未启用处理但记 error：这是粘贴注入的防线，失效必须可诊断。
-                let bracketed = match mode {
-                    PasteMode::Bracketed => true,
-                    _ => match terminal.mode(Mode::BRACKETED_PASTE) {
-                        Ok(bracketed) => bracketed,
-                        Err(error) => {
-                            log::error!(
-                                "ghostty_terminal: bracketed paste mode query failed: {error}"
-                            );
-                            false
-                        }
-                    },
-                };
-                if mode == PasteMode::TextAuto && !bracketed {
-                    try_send(&tx, data, "paste encode response send failed");
-                } else {
-                    try_send(
-                        &tx,
-                        encode_paste_data(data, bracketed),
-                        "paste encode response send failed",
-                    );
-                }
-            }
         }
         selection_installed
     }
@@ -519,6 +398,7 @@ impl super::GhosttyTerminal {
             query_context.seen_reset_generation = generation;
             query_context.search = None;
             query_context.selected_search.clear();
+            query_context.semantic_cache = super::selection::SemanticCache::default();
         }
         // 先收集本批（上轮分级/预算留下的 + 本轮取走的 + 通道内至多
         // MAX_QUERIES_PER_DRAIN 条），按分级稳定排序后处理；预算外

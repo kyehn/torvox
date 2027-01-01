@@ -36,7 +36,7 @@ pub struct PtyMaster {
     /// `request_exit` 必须在**不取互斥量**的前提下读到它：那条路经 `destroySession`
     /// 跑在 UI 线程上，而互斥量此刻可能被 `PtyMaster::write` 持住——后者要等子进程
     /// 消费，且每有部分写入就重置期限，故持锁时间**无上界**。子进程退出后该路若被
-    /// 堵住，`Session::drop` 的 `join_with_timeout` 随之超时并分离等待线程。
+    /// 堵住，`Session::drop` 的回收 join 也会被拖住。
     ///
     /// 进程组在 spawn 之后不再改变，故这个值与经 `Pty::child_pid` 现取完全等价。
     child_pid: nix::unistd::Pid,
@@ -126,6 +126,20 @@ impl PtyMaster {
         // 让超支的情形落到 0，而不是回绕成一个巨大的期限）。
         let remaining = drain_timeout.saturating_sub(started.elapsed());
         Some(self.pty.write_all(data, remaining, false))
+    }
+
+    /// 零等待试写：取不到写入锁或主端满（EAGAIN）立即返回，绝不等待。
+    ///
+    /// VT 应答逐帧收割全程持会话锁：此前每帧最多等
+    /// `WRITE_BACK_TIMEOUT`（50ms）排空，子进程不读 stdin 时渲染与
+    /// 看门狗每帧被按住 50ms。应答是请求-响应语义，晚一帧无害；
+    /// 写不完的留队退避重试（见 `Session::drain_pty_write_back`）。
+    /// `None` = 写入锁忙；`Some((已写字节, 结果))` 同
+    /// [`Self::write_with_timeout_counted`]。
+    #[must_use]
+    pub fn try_write_counted(&self, data: &[u8]) -> Option<(usize, std::io::Result<()>)> {
+        let _order = self.write_order.try_lock()?;
+        Some(self.pty.write_all(data, std::time::Duration::ZERO, false))
     }
 
     pub(super) fn pty_write_order(&self) -> parking_lot::MutexGuard<'_, ()> {

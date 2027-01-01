@@ -57,9 +57,20 @@ internal data class RenderContract(
  * 故「契约有哪些字段」与「契约怎么落到原生」由同一处回答。
  */
 internal fun Bridge.applyRenderContract(contract: RenderContract) {
+    applySessionContract(contract)
+    applyFontContract(contract.fontFamily, contract.fontSizeTenths, contract.rasterScale)
+}
+
+/**
+ * 契约中**按会话**下发的部分（主题、光标样式）。
+ *
+ * 与 [applyFontContract] 分开：字族/字号/光栅尺度是全局量，多会话时逐会话重推
+ * 同一组值是纯重复 JNI；主题与光标则落在各会话自己的原生状态上，必须逐个下发。
+ * 全量下发路径（建会话、配置变化）据此只推一次字体、逐会话推主题。
+ */
+internal fun Bridge.applySessionContract(contract: RenderContract) {
     setTheme(contract.themeName, contract.themeOverrides)
     setCursorStyle(contract.cursorStyleNativeValue)
-    applyFontContract(contract.fontFamily, contract.fontSizeTenths, contract.rasterScale)
 }
 
 /**

@@ -37,11 +37,12 @@ fn vs_main(
     @location(1) quad_origin: vec2<f32>,
     @location(2) uv_offset: vec2<f32>,
     @location(3) uv_size: vec2<f32>,
-    @location(4) foreground: vec4<f32>,
-    @location(5) background: vec4<f32>,
-    @location(10) deco_color: vec4<f32>,
+    // 颜色与标志打包为 u32 传入（实例步长 92 -> 56 字节），此处解包。
+    @location(4) foreground: u32,
+    @location(5) background: u32,
+    @location(10) deco_color: u32,
     @location(6) quad_size: vec2<f32>,
-    @location(7) flags: f32,
+    @location(7) flags: u32,
     @location(8) bearing: vec2<f32>,
 ) -> VertexOutput {
     let half_quad = quad_size * 0.5;
@@ -52,15 +53,16 @@ fn vs_main(
     output.position = clip_pos;
     let uv_corner = offset * 0.5 + vec2<f32>(0.5);
     output.cell_uv = uv_corner;
-    output.foreground = foreground;
-    output.background = background;
-    output.deco_color = deco_color;
+    output.foreground = unpack4x8unorm(foreground);
+    output.background = unpack4x8unorm(background);
+    output.deco_color = unpack4x8unorm(deco_color);
     output.has_glyph = f32(uv_size.x * uv_size.y > 0.0);
     output.bearing = bearing;
     output.glyph_size_px = uv_size * uniforms.atlas_size;
     output.quad_size = quad_size;
     output.uv_offset = uv_offset;
-    output.flags = flags;
+    // 标志位最高 23 位，f32 精确表示；片元侧 u32(flags) 还原无损。
+    output.flags = f32(flags);
     return output;
 }
 

@@ -289,6 +289,13 @@ struct SessionEntry {
     /// 通道），故注册表持一份即可。取查询通道走 UI 线程（标题刷新与击键同级、
     /// 搜索逐键），取会话锁会把它按在 PTY 收割与 VT 解析上。
     query_tx: flume::Sender<Query>,
+    /// 标题/pwd 共享缓存：VT 回调写入，标题刷新读缓存替代经查询
+    /// 通道轮询 VT 线程（与击键同级频率，VT 忙时轮询最长阻塞一个
+    /// 查询超时）。
+    title_pwd: crate::terminal::ghostty_terminal::TitlePwdCache,
+    /// 本地输入编码器句柄：键鼠/粘贴编码不走查询队列、不取会话锁，
+    /// 注册表持一份克隆供输入路径直接取用。
+    input_encoder: crate::terminal::ghostty_terminal::InputEncoderHandle,
     /// 会话 home（创建时经 `ShellEnv` 解析好的值）。
     ///
     /// 会话标题的 OSC 7 回退把路径前缀折叠为 `~`，匹配对象必须是**本会话**的
@@ -306,6 +313,8 @@ impl SessionEntry {
             pty_send_since_nanos,
             grid_size_packed,
             query_tx,
+            title_pwd,
+            input_encoder,
         ) = {
             let session = session.lock();
             (
@@ -316,6 +325,8 @@ impl SessionEntry {
                 session.pty_send_since_nanos_flag(),
                 session.grid_size_mirror(),
                 session.terminal().query_channel(),
+                session.terminal().title_pwd_cache(),
+                session.terminal().input_encoder_handle(),
             )
         };
         Self {
@@ -332,6 +343,8 @@ impl SessionEntry {
             pty_send_since_nanos,
             grid_size_packed,
             query_tx,
+            title_pwd,
+            input_encoder,
             home,
         }
     }
@@ -806,6 +819,13 @@ static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 static ACTIVE_SESSION_ID: AtomicU64 = AtomicU64::new(0);
 
+/// 应用是否在前台（mode 2033 可见性判据之一）：由 Kotlin 生命周期钩子
+/// （Activity onStart/onStop）经 `setAppForeground` 写入。初值取「可能可见」
+/// 的保守口径，与会话可见性初值一致；钩子首次回调后即为确知值。切会话/
+/// 获焦置可见前须先看它——后台切换会话（远程控制、通知）不得把会话报成
+/// 可见。
+static APP_FOREGROUND: AtomicBool = AtomicBool::new(true);
+
 fn next_session_id() -> u64 {
     NEXT_SESSION_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
@@ -972,6 +992,8 @@ mod font_size_cap_tests;
 mod grid_size_query_tests;
 #[cfg(test)]
 mod idle_repaint_gate_tests;
+#[cfg(test)]
+mod jni_contract_tests;
 #[cfg(test)]
 mod notification_poll_tests;
 #[cfg(test)]

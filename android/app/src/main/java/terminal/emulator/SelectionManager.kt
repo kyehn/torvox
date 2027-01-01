@@ -24,8 +24,14 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 
-/** 剪贴板与分享文本上限：超出部分截断，避免一次性搬运超大文本（分享还受 Binder 事务上限约束）。 */
+/** 剪贴板文本上限：超出部分只取后段，避免一次性搬运超大文本。 */
 internal const val CLIPBOARD_TEXT_MAX_LENGTH = 100_000
+
+/**
+ * 分享文件文本上限（字符）：超限只取后段，与复制同口径。
+ * 分享走文件不走 Binder，但无上限时一次全选可写出数十 MB 缓存文件并长期占用。
+ */
+internal const val SHARE_TEXT_MAX_LENGTH = 1_000_000
 
 /**
  * 选区状态机：开始/更新/结束、拖动手柄、剪贴板复制/分享/粘贴、全选。
@@ -234,8 +240,10 @@ internal class SelectionManager(
      * （实测：长按落在有内容的格子、抽取范围却整段落在行尾空白列上，
      * 修剪后为空串，点复制后剪贴板不变、菜单照样关闭）。
      */
-    fun resolvedSelectionText(): String {
-        val selection = terminalState.value.selection
+    fun resolvedSelectionText(): String = resolvedSelectionText(terminalState.value.selection)
+
+    /** 同 [resolvedSelectionText]，但按发起时捕获的选区快照解析，供异步动作使用。 */
+    private fun resolvedSelectionText(selection: SelectionState): String {
         if (!selection.active) return ""
         // 重新提取而不信任缓存的 selectedText：若缓存文本为空
         // （某些回滚状态下原生 selection_text 为 null），
@@ -256,8 +264,9 @@ internal class SelectionManager(
     }
 
     /** 选区边界的日志形式：空解析告警必须自带定位信息，否则等于没记。 */
-    private fun selectionBoundsForLog(): String {
-        val selection = terminalState.value.selection
+    private fun selectionBoundsForLog(): String = selectionBoundsForLog(terminalState.value.selection)
+
+    private fun selectionBoundsForLog(selection: SelectionState): String {
         val start = selection.start
         val end = selection.end
         if (start == null || end == null) return "(无界)"
@@ -317,43 +326,57 @@ internal class SelectionManager(
         )
     }
 
+    /**
+     * 分享选区。提取（同步 JNI）与写文件都在 IO 线程：菜单点击回调在主线程，
+     * 大选区提取可达数百毫秒、写文件又是整段落盘，在主线程做会卡住手势收尾。
+     * 选区在发起时捕获快照：异步期间切会话/改选区不得改变本次分享内容。
+     */
     fun shareSelection() {
-        val rawText = resolvedSelectionText()
-        if (rawText.isEmpty()) {
-            LogUtil.warn("SelectionManager", "分享跳过: 选区文本为空 ${selectionBoundsForLog()}")
-            return
-        }
-        // 超限文本不进入 Intent extra：整段选区可达数百万字符，经 Binder 传给目标应用会超过
-        // 事务上限，startActivity 直接抛 TransactionTooLargeException。改为写入私有缓存后
-        // 只传受一次性授权的内容 URI（DESIGN「文本选择」节）。
-        val send =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                if (rawText.length <= CLIPBOARD_TEXT_MAX_LENGTH) {
-                    putExtra(Intent.EXTRA_TEXT, rawText)
-                } else {
-                    val file = writeSharedSelectionFile(rawText) ?: return
-                    val uri =
-                        FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file,
-                        )
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    clipData = ClipData.newUri(context.contentResolver, "selection", uri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }
+        val selection = terminalState.value.selection
+        scope.launch(TerminalDispatchers.inputOutput) {
+            val rawText = resolvedSelectionText(selection)
+            if (rawText.isEmpty()) {
+                LogUtil.warn("SelectionManager", "分享跳过: 选区文本为空 ${selectionBoundsForLog(selection)}")
+                return@launch
             }
-        val shareIntent = Intent.createChooser(send, null)
-        shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        try {
-            context.startActivity(shareIntent)
-        } catch (error: android.content.ActivityNotFoundException) {
-            LogUtil.error("SelectionManager", "shareSelection: no activity for chooser", error)
-            return
+            // 超限文本不进入 Intent extra：整段选区可达数百万字符，经 Binder 传给目标应用会超过
+            // 事务上限，startActivity 直接抛 TransactionTooLargeException。改为写入私有缓存后
+            // 只传受一次性授权的内容 URI（DESIGN「文本选择」节）。文件本身同样设上限，
+            // 超出只取后段（与复制同口径，选区尾端是最新输出）。
+            val sharedFile = if (rawText.length <= CLIPBOARD_TEXT_MAX_LENGTH) {
+                null
+            } else {
+                writeSharedSelectionFile(truncateTextKeepingTail(rawText, SHARE_TEXT_MAX_LENGTH))
+                    ?: return@launch
+            }
+            val send =
+                Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    if (sharedFile == null) {
+                        putExtra(Intent.EXTRA_TEXT, rawText)
+                    } else {
+                        val uri =
+                            FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                sharedFile,
+                            )
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newUri(context.contentResolver, "selection", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
+            val shareIntent = Intent.createChooser(send, null)
+            shareIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            try {
+                context.startActivity(shareIntent)
+            } catch (error: android.content.ActivityNotFoundException) {
+                LogUtil.error("SelectionManager", "shareSelection: no activity for chooser", error)
+                return@launch
+            }
+            // 动作完成后关闭浮动菜单。
+            terminalState.update { it.copy(selection = it.selection.copy(menuDismissed = true)) }
         }
-        // 动作完成后关闭浮动菜单。
-        terminalState.update { it.copy(selection = it.selection.copy(menuDismissed = true)) }
     }
 
     private fun writeSharedSelectionFile(text: String): File? {
@@ -373,8 +396,8 @@ internal class SelectionManager(
                 CacheFiles.deleteOrWarn(file, "SelectionManager")
                 throw error
             }
-            // 一次性授权用完即弃；保留最近几份，避免目录无上限增长。
-            InputMedia.pruneCacheDir(dir, SHARE_RETENTION)
+            // 一次性授权用完即弃；保留最近几份且总字节有上限，避免目录无上限增长。
+            InputMedia.pruneCacheDir(dir, SHARE_RETENTION, SHARE_CACHE_MAX_BYTES, protect = file)
             file
         } catch (error: IOException) {
             LogUtil.error("SelectionManager", "writeSharedSelectionFile: write failed", error)
@@ -558,9 +581,14 @@ internal class SelectionManager(
         val sessionId = runtime.inputTargetSessionId
         scope.launch(TerminalDispatchers.inputOutput) {
             try {
-                val paths = uris.mapNotNull { uri ->
+                // 一次拖放的复制总量预算逐项扣减：单文件上限挡不住多文件叠加。
+                // file:// 直用路径不复制、不占预算（见 InputMedia.resolveDroppedUri）。
+                var remainingBytes = InputMedia.MAX_DROP_TOTAL_BYTES
+                val paths = uris.take(InputMedia.MAX_DROPPED_ITEMS).mapNotNull { uri ->
                     try {
-                        InputMedia.resolveDroppedUri(context, uri)
+                        val resolved = InputMedia.resolveDroppedUri(context, uri, remainingBytes)
+                        remainingBytes -= resolved.copiedBytes
+                        resolved.path
                     } catch (error: IOException) {
                         LogUtil.warn("SelectionManager", "拖入路径解析失败: ${error.javaClass.simpleName}")
                         null
@@ -601,7 +629,7 @@ internal class SelectionManager(
         val encoded =
             try {
                 NativeBridge.encodePaste(sessionId, truncated.toByteArray(Charsets.UTF_8), 0)
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 LogUtil.warn("SelectionManager", "粘贴编码失败", exception)
                 null
             }
@@ -672,6 +700,9 @@ internal class SelectionManager(
     companion object {
         private const val SHARE_DIR = "share"
         private const val SHARE_RETENTION = 8
+
+        // 分享缓存总字节上限：单份已限 SHARE_TEXT_MAX_LENGTH 字符，目录总量再封一层。
+        private const val SHARE_CACHE_MAX_BYTES = 32L * 1024 * 1024
 
         // 手柄拖动期间两次原生推送之间的最小间隔：一帧（60Hz），即高亮最多落后
         // 手指一帧。更长（原先 50ms≈3 帧）在快速拖动时可被看出「不跟手」，

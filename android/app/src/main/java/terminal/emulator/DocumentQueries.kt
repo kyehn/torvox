@@ -54,9 +54,12 @@ internal class DocumentQueries(
         try {
             Files.createDirectories(directory.toPath())
         } catch (error: IOException) {
-            LogUtil.warn("TerminalDocumentsProvider", "Failed to create home directory: $directory", error)
+            LogUtil.warn(
+                "TerminalDocumentsProvider",
+                "Failed to create home directory: ${error.javaClass.simpleName}",
+            )
         }
-    }.canonicalFile
+    }.let { TerminalDocumentsProvider.canonicalFile(it) }
 
     // 链接条目返回链接自身而非目标：与 queryChildDocuments 给出的行
     // 保持同一 docId，否则客户端按浏览结果回查会拿到另一个 id。
@@ -78,7 +81,10 @@ internal class DocumentQueries(
     fun canonicalOrNull(file: File): String? = try {
         file.canonicalPath
     } catch (error: IOException) {
-        LogUtil.warn("TerminalDocumentsProvider", "query skipping unreadable entry", error)
+        LogUtil.warn(
+            "TerminalDocumentsProvider",
+            "query skipping unreadable entry: ${error.javaClass.simpleName}",
+        )
         null
     }
 
@@ -114,7 +120,7 @@ internal class DocumentQueries(
         // 继续往一个看不见内容的路径写入。
         val children =
             listDirectoryEntries(parentCanonical)
-                ?: throw FileNotFoundException("queryChildDocuments: cannot list directory '$parentRel'")
+                ?: throw FileNotFoundException("queryChildDocuments: cannot list directory")
         for (child in children) {
             // 编辑器「替换保存」的让位文件（rename 原文件为 `.rollback` → 建同名
             // 新文件 → 删让位文件）是过程性临时名，不是用户文件：列表不显示它。
@@ -133,7 +139,10 @@ internal class DocumentQueries(
                         LinkOption.NOFOLLOW_LINKS,
                     )
                 } catch (error: IOException) {
-                    LogUtil.warn("TerminalDocumentsProvider", "query skipping unreadable entry", error)
+                    LogUtil.warn(
+                        "TerminalDocumentsProvider",
+                        "query skipping unreadable entry: ${error.javaClass.simpleName}",
+                    )
                     continue
                 }
             val docId = if (parentRel.isEmpty()) child.name else "$parentRel/${child.name}"

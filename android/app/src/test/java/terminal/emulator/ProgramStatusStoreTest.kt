@@ -1,5 +1,11 @@
 package terminal.emulator
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -257,5 +263,140 @@ class ProgramStatusStoreTest {
     @Test(expected = IllegalArgumentException::class)
     fun `normalize rejects out of range progress`() {
         normalizeProgramStatusRecords(listOf(record("a", ProgramState.Working, progress = 101)))
+    }
+
+    @Test
+    fun `capsule prefers message then differing title`() {
+        // msg 存在：胶囊用 msg（哪怕 title 也存在且不同）。
+        assertEquals(
+            "等待输入",
+            SessionProgramStatus(
+                listOf(record("a", ProgramState.Blocked, title = "构建", message = "等待输入")),
+            ).capsuleText("~"),
+        )
+        // 无 msg、title 与会话标题不同：胶囊用 title。
+        assertEquals(
+            "构建",
+            SessionProgramStatus(listOf(record("a", ProgramState.Working, title = "构建")))
+                .capsuleText("~"),
+        )
+        // title 与会话标题相同：不重复显示。
+        assertNull(
+            SessionProgramStatus(listOf(record("a", ProgramState.Working, title = "~")))
+                .capsuleText("~"),
+        )
+        // 两者皆无：无胶囊。次级记录的 msg / title 不回退混入聚合记录的胶囊。
+        assertNull(
+            SessionProgramStatus(listOf(record("a", ProgramState.Working))).capsuleText("~"),
+        )
+        assertNull(
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked),
+                    record("b", ProgramState.Working, message = "次级"),
+                ),
+            ).capsuleText("~"),
+        )
+        assertNull(
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked),
+                    record("b", ProgramState.Working, title = "次级标题"),
+                ),
+            ).capsuleText("~"),
+        )
+        // 聚合 title 与会话标题相同：同样不回退次级记录的 msg / title。
+        assertNull(
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked, title = "~"),
+                    record("b", ProgramState.Working, title = "次级标题", message = "次级"),
+                ),
+            ).capsuleText("~"),
+        )
+        // 聚合记录有可用文本时用聚合的，不被次级记录的 msg 顶替。
+        assertEquals(
+            "聚合标题",
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked, title = "聚合标题"),
+                    record("b", ProgramState.Working, message = "次级"),
+                ),
+            ).capsuleText("~"),
+        )
+        assertEquals(
+            "聚合消息",
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked, message = "聚合消息"),
+                    record("b", ProgramState.Working, message = "次级"),
+                ),
+            ).capsuleText("~"),
+        )
+        // 同级多条时聚合取快照中靠前一条，胶囊随之取该条而非同级后到者。
+        assertNull(
+            SessionProgramStatus(
+                listOf(
+                    record("a", ProgramState.Blocked),
+                    record("b", ProgramState.Blocked, message = "同级后到"),
+                ),
+            ).capsuleText("~"),
+        )
+    }
+
+    @Test
+    fun `raw lines keep protocol names and verbatim values`() {
+        assertEquals(
+            listOf(
+                "state=blocked",
+                "kind=build",
+                "progress=40",
+                "app=make",
+                "title=构建 目标",
+                "msg=等待 输入",
+            ),
+            programStatusRawLines(
+                record(
+                    "a",
+                    ProgramState.Blocked,
+                    kind = "build",
+                    progress = 40,
+                    applicationName = "make",
+                    title = "构建 目标",
+                    message = "等待 输入",
+                ),
+            ),
+        )
+        // 缺失字段不占行；状态用原始协议名不翻译。
+        assertEquals(
+            listOf("state=done"),
+            programStatusRawLines(record("a", ProgramState.Done)),
+        )
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `throttle latest emits leading value and coalesces bursts`() = runTest {
+        val source = MutableStateFlow(0)
+        val seen = mutableListOf<Int>()
+        val job = launch { source.throttleLatest(100L).collect { seen.add(it) } }
+        runCurrent()
+        assertEquals(listOf(0), seen)
+        // 间隔内连发：只保留最新，间隔满后才发出。
+        source.value = 1
+        source.value = 2
+        runCurrent()
+        assertEquals(listOf(0), seen)
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(listOf(0, 2), seen)
+        // 下一窗口内到达的值同样等窗口结束，不提前、不丢失。
+        source.value = 3
+        runCurrent()
+        assertEquals(listOf(0, 2), seen)
+        advanceTimeBy(100L)
+        runCurrent()
+        assertEquals(listOf(0, 2, 3), seen)
+        job.cancel()
     }
 }

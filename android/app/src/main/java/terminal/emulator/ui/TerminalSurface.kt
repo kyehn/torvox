@@ -27,6 +27,7 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import terminal.emulator.R
 import terminal.emulator.TerminalViewModel
 import terminal.emulator.bridge.Bridge
 import terminal.emulator.input.KeyModifiers
@@ -63,7 +64,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
                     Context.INPUT_METHOD_SERVICE,
                 ) as InputMethodManager
             inputMethodManager.hideSoftInputFromWindow(windowToken, 0)
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             // 视图已拆除时窗口令牌可能已失效——属正常退化，记 debug 便于事后核对
             // 「键盘是否真的隐藏了」（这一步失败正是键盘残留显示在已销毁窗口之上的
             // 成因，完全静默会让这条线索无从追查）。
@@ -341,7 +342,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         try {
             magnifier = magnifier ?: Magnifier.Builder(this).build()
             magnifier?.show(rawX, rawY)
-        } catch (exception: Exception) {
+        } catch (exception: IllegalStateException) {
             LogUtil.warn(TAG, "magnifier show failed (non-critical)", exception)
         }
     }
@@ -356,7 +357,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     internal fun dismissMagnifier(reason: String) {
         try {
             magnifier?.dismiss()
-        } catch (exception: Exception) {
+        } catch (exception: IllegalStateException) {
             LogUtil.warn(TAG, "magnifier dismiss failed ($reason, non-critical)", exception)
         }
         magnifier = null
@@ -603,7 +604,8 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         // 先打洞、后画遮罩。去掉这一行，遮罩一次都不会被调用——切后台返回即闪。
         setWillNotDraw(false)
         // 无障碍静态标题：只报「终端」与会话名，不暴露终端文本（不朗读内容）。
-        contentDescription = "终端"
+        // 标题走 strings 双语资源，不写死中文——英文系统下 TalkBack 此前也读「终端」。
+        contentDescription = context.getString(R.string.cd_terminal)
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         // 输入法遮挡高度的唯一来源：平台 insets 派发（见 installImeInsetListener）。
         ime.installImeInsetListener()
@@ -612,7 +614,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
         super.onInitializeAccessibilityNodeInfo(info)
         info.className = "android.view.View"
-        info.contentDescription = contentDescription ?: "终端"
+        info.contentDescription = contentDescription ?: context.getString(R.string.cd_terminal)
         info.isFocusable = true
     }
 
@@ -840,7 +842,7 @@ constructor(context: Context, attrs: AttributeSet? = null, defStyleAttr: Int = 0
         cachedScrollbackLength =
             try {
                 bridge.scrollbackLength().also { lastScrollbackQueryNanos = now }
-            } catch (error: Exception) {
+            } catch (error: RuntimeException) {
                 LogUtil.error(TAG, "scrollbackLength query failed", error)
                 cachedScrollbackLength
             }

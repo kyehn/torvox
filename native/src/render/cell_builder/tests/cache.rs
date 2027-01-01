@@ -163,6 +163,34 @@ fn incremental_rebuild_reuses_scratch_buffers() {
     assert_eq!(cache.row_counts.capacity(), row_counts_capacity);
 }
 
+/// 帧级暂存（行区间/脏带/预热去重集）跨帧复用：首帧用过后容量保留，
+/// 下一帧同规模构建不再增长——退化为每帧新建时容量会归零或重涨。
+#[test]
+fn frame_scratch_buffers_are_reused_across_frames() {
+    let SeededCacheBuild {
+        cells,
+        cursor,
+        mut font_pipeline,
+        mut cache,
+    } = seeded_cache_build();
+    let mut dirty = vec![false; 24];
+    dirty[2] = true;
+    assert_eq!(
+        run_cached_build(&cells, cursor, &dirty, &mut font_pipeline, &mut cache),
+        Some(true)
+    );
+    let row_ranges_capacity = cache.scratch.row_ranges.capacity();
+    let bands_capacity = cache.scratch.bands.capacity();
+    assert!(row_ranges_capacity >= 24, "行区间暂存必须用过");
+    assert!(bands_capacity > 0, "脏带暂存必须用过");
+    assert_eq!(
+        run_cached_build(&cells, cursor, &dirty, &mut font_pipeline, &mut cache),
+        Some(true)
+    );
+    assert_eq!(cache.scratch.row_ranges.capacity(), row_ranges_capacity);
+    assert_eq!(cache.scratch.bands.capacity(), bands_capacity);
+}
+
 /// 图集陈旧（重建或字形驱逐会搬迁 UV）：按更旧图集代际
 /// 构建的缓存绝不可提供干净行——该帧必须等于完整
 /// 重建，否则陈旧 UV 会渲染出错或空白，
@@ -335,7 +363,7 @@ fn incremental_frame_with_midframe_eviction_has_current_uvs() {
     let cell_instances: Vec<&CellInstance> = cache
         .instances()
         .iter()
-        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .filter(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY == 0)
         .collect();
     assert_eq!(
         cell_instances.len(),
@@ -722,7 +750,7 @@ fn incremental_frame_uv_matches_atlas_after_eviction() {
         .cache
         .instances()
         .iter()
-        .filter(|instance| (instance.flags as u32) & crate::render::INSTANCE_INK_ONLY == 0)
+        .filter(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY == 0)
         .collect();
     assert_eq!(main.len(), fixture.frame.len(), "每个单元恰有一个主体实例");
     for (cell, instance) in fixture.frame.iter().zip(main.iter()) {

@@ -101,7 +101,7 @@ impl super::GhosttyTerminal {
         // 区间按行数划分，错位复用会把别行的内容写进本行。
         // 旧帧缓冲经 `take_previous` 移出后即由本帧输出重建，故不留悬空副本。
         let reusable_rows = row_cache.covers(rows);
-        let (mut previous_cells, mut previous_ranges) = if reusable_rows {
+        let (previous_cells, previous_ranges) = if reusable_rows {
             row_cache.take_previous()
         } else {
             (Arc::new(Vec::new()), Vec::new())
@@ -109,15 +109,13 @@ impl super::GhosttyTerminal {
         // 纯视口滚动：上一帧的每一行内容整体上下移动，平移缓存即可复用，
         // 只需逐格抽取露出的 |delta| 行。没有这一步时每次滚轮事件都会
         // 重走全网格（真机 24×80 约 58ms/帧），滚动明显卡顿。
+        // 只记平移量与逐行复用标记：干净行在下面从上一帧源行直接拷进
+        // 本帧输出并改行号，不先物化一份平移副本（每行少一次整行拷贝）。
         let shifted_clean = if reusable_rows
             && let Some(delta) = scroll_shift
             && delta != 0
         {
-            let (shifted_cells, shifted_ranges, reusable) =
-                RowCache::shift_previous(&previous_cells, &previous_ranges, delta, rows);
-            previous_cells = Arc::new(shifted_cells);
-            previous_ranges = shifted_ranges;
-            Some(reusable)
+            Some((delta, RowCache::shift_reusable(delta, rows)))
         } else {
             None
         };
@@ -135,11 +133,10 @@ impl super::GhosttyTerminal {
         let mut changed_rows: u64 = if shifted_clean.is_some() { u64::MAX } else { 0 };
         let mut current_row = 0u32;
         let mut extraction_complete = true;
-        // 逐单元复用的两处缓冲：组合记号码位与行内单元。
-        // 两者都按帧复用，避免每单元/每行一次堆分配（全屏重绘即约 1920 次）。
+        // 组合记号码位的复用缓冲，避免每单元一次堆分配。
+        // 脏行单元直接写进本帧输出尾部（见 `row_start`），不再经行缓冲
+        // 中转拷贝一遍（60B/单元）。
         let mut grapheme_buffer = ['\0'; MAX_GRAPHEME_CLUSTERS];
-        let mut row_data: Vec<crate::terminal::ghostty_terminal::CellData> =
-            Vec::with_capacity(cols as usize);
         // 本次抽取的行级分流结果，仅测试读取；生产构建不声明，零开销。
         #[cfg(test)]
         let (mut reused_rows, mut extracted_rows) = (0u64, 0u64);
@@ -154,6 +151,16 @@ impl super::GhosttyTerminal {
         };
 
         while let Some(row) = row_iter_impl.next() {
+            // 行数校验：迭代器给出行数多于网格行数时整帧作废——继续
+            // 处理会让平移复用标记越界索引、行边界与网格错位。少于
+            // 网格行数在循环后统一校验（半张网格不得发布）。
+            if current_row >= rows {
+                log::error!(
+                    "build_cell_data: row iterator yielded more than {rows} rows — frame dropped"
+                );
+                extraction_complete = false;
+                break;
+            }
             // 行级脏判定：缓存不可复用（尺寸变更/首次）时全部行逐格抽取；
             // 上游报该行干净时整段复制上一帧该行——内容逐字节相同，省下
             // 一次逐单元 FFI 往返。判读失败按「脏」处理：宁可多抽，
@@ -162,7 +169,7 @@ impl super::GhosttyTerminal {
                 // 平移帧：缓存命中行内容就是本帧该行（整体移动），直接复用；
                 // 露出行没有旧内容，必须逐格抽取，不能再问上游脏标记——
                 // 上游只报告内容变化，不报告视口移动。
-                Some(clean) => !clean[current_row as usize],
+                Some((_, clean)) => !clean[current_row as usize],
                 None => {
                     !reusable_rows
                         || match row.dirty() {
@@ -175,11 +182,23 @@ impl super::GhosttyTerminal {
                 }
             };
             if !row_dirty {
+                // 平移帧的源行是上一帧的 `current_row + delta` 行：直接
+                // 拷进输出并改行号（旧内容与帧邮箱共享，不可就地改写）。
+                let (source_row, rewrite_row) = match &shifted_clean {
+                    Some((delta, _)) => ((current_row as isize + delta) as u32, true),
+                    None => (current_row, false),
+                };
+                let row_start = data.len();
                 data.extend_from_slice(RowCache::row_slice(
                     &previous_cells,
                     &previous_ranges,
-                    current_row,
+                    source_row,
                 ));
+                if rewrite_row {
+                    for cell in &mut data[row_start..] {
+                        cell.row = current_row;
+                    }
+                }
                 // 行边界两条分支都要记：漏记会让本行在下一帧被当成空区间。
                 row_ends.push(data.len());
                 #[cfg(test)]
@@ -215,7 +234,8 @@ impl super::GhosttyTerminal {
                 None
             };
 
-            row_data.clear();
+            // 本行单元直接追加到帧输出尾部；行起点供去重比较切片。
+            let row_start = data.len();
             let mut current_col = 0u32;
             // CellRun 式逐行样式缓存（termlib CellRun.kt）：共享同一 style_id 的
             // 连续单元只解析一次 style/前景/背景；扁平 CellData 输出不变，
@@ -302,7 +322,7 @@ impl super::GhosttyTerminal {
                                     log::warn!("build_cell_data: cell style read failed: {error}");
                                     if let Some(width) = width {
                                         Self::push_blank_cell(
-                                            &mut row_data,
+                                            &mut data,
                                             default_foreground,
                                             default_background,
                                             current_row,
@@ -386,13 +406,13 @@ impl super::GhosttyTerminal {
                             underline_color
                         };
 
-                        row_data.push(CellData {
+                        data.push(CellData {
                             codepoint: u32::from(codepoint),
                             width,
                             grapheme_extra,
-                            foreground,
-                            background,
-                            underline_color,
+                            foreground: super::super::pack_cell_color(foreground),
+                            background: super::super::pack_cell_color(background),
+                            underline_color: super::super::pack_cell_color(underline_color),
                             flags: if selected {
                                 flags | (1 << cell_flags::SELECTED)
                             } else {
@@ -414,7 +434,7 @@ impl super::GhosttyTerminal {
                     log::warn!("build_cell_data: row cells_raw failed: {error}");
                     for _ in 0..cols {
                         Self::push_blank_cell(
-                            &mut row_data,
+                            &mut data,
                             default_foreground,
                             default_background,
                             current_row,
@@ -433,15 +453,14 @@ impl super::GhosttyTerminal {
                     RowCache::row_slice(&previous_cells, &previous_ranges, current_row);
                 #[cfg(test)]
                 cache_stats.record_dedup_compare(
-                    (row_data.len() * std::mem::size_of::<CellData>()) as u64,
+                    ((data.len() - row_start) * std::mem::size_of::<CellData>()) as u64,
                 );
                 if bytemuck::cast_slice::<CellData, u8>(previous_row)
-                    != bytemuck::cast_slice::<CellData, u8>(&row_data)
+                    != bytemuck::cast_slice::<CellData, u8>(&data[row_start..])
                 {
                     content_changed = true;
                 }
             }
-            data.extend_from_slice(&row_data);
             row_ends.push(data.len());
             current_row += 1;
         }
@@ -449,8 +468,15 @@ impl super::GhosttyTerminal {
         // 而后续的 `Snapshot::clean` 与读光标都只取 `&self`，两者不冲突——
         // 无需提前 drop（`RowIteration` 不实现 `Drop`，显式 drop 只延长借用而无作用）。
 
-        // 抽取中断：该帧网格不完整，不得把半张网格推给渲染线程，也不留作缓存。
-        if !extraction_complete {
+        // 抽取中断或行数与网格不一致：该帧网格不完整，不得把半张
+        // 网格推给渲染线程，也不留作缓存（行边界按网格行数划分，
+        // 缺行补空区间只会让下一帧把空行当干净行复用）。
+        if !extraction_complete || current_row != rows {
+            if extraction_complete {
+                log::error!(
+                    "build_cell_data: row iterator yielded {current_row} of {rows} rows — frame dropped"
+                );
+            }
             row_cache.invalidate();
             return None;
         }
@@ -846,20 +872,20 @@ impl super::GhosttyTerminal {
     /// 向行数据推入空白（码点 0）单元。用于原始 ghostty 数据或样式
     /// 无法解析的单元。
     pub(crate) fn push_blank_cell(
-        row_data: &mut Vec<CellData>,
+        data: &mut Vec<CellData>,
         default_foreground: [f32; 4],
         default_background: [f32; 4],
         row: u32,
         col: u32,
         width: u32,
     ) {
-        row_data.push(CellData {
+        data.push(CellData {
             codepoint: 0,
             width,
             grapheme_extra: [0; MAX_GRAPHEME_EXTRA],
-            foreground: default_foreground,
-            background: default_background,
-            underline_color: default_foreground,
+            foreground: super::super::pack_cell_color(default_foreground),
+            background: super::super::pack_cell_color(default_background),
+            underline_color: super::super::pack_cell_color(default_foreground),
             flags: 0,
             row,
             col,

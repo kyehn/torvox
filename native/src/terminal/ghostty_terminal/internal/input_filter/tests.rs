@@ -161,19 +161,61 @@ fn a_doubled_escape_split_across_blocks_still_reports_the_clear() {
         temp_dir: None,
     };
     let first = filter_input(b"\x1b\x1b", capabilities);
-    assert_eq!(first.payload.as_ref(), b"", "连续 ESC 全部扣留待下一块判定");
-    assert_eq!(first.carry.as_ref(), b"\x1b\x1b");
+    assert_eq!(first.payload.as_ref(), b"", "块尾 ESC 不得先行透传");
+    assert_eq!(
+        first.carry.as_ref(),
+        b"\x1b",
+        "连续 ESC 只保留最后一个参与下一块判定"
+    );
 
     let joined = [first.carry.as_ref(), b"[3J"].concat();
     let second = filter_input(&joined, capabilities);
     assert_eq!(
         second.clears,
         [Clear {
-            offset: 1,
+            offset: 0,
             kind: ClearKind::Scrollback,
         }],
         "跨块拼回的 ED3 必须被标出"
     );
+}
+
+/// 块尾 ESC 连发的 carry 必须有界：整块全是 ESC、且连续多块如此时，
+/// carry 恒为单个 ESC，不得跨块累积；拼回后的清屏与 OSC 52 读取
+/// 判定不受折叠影响（被吞序列前不得残留 ESC）。
+#[test]
+fn trailing_escape_run_carry_is_bounded_across_blocks() {
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let flood = vec![0x1b; 8192];
+    let mut carry: Vec<u8> = Vec::new();
+    for _ in 0..4 {
+        let joined = [carry.as_slice(), flood.as_slice()].concat();
+        let filtered = filter_input(&joined, capabilities);
+        assert!(filtered.payload.is_empty(), "ESC 连发不得透传");
+        assert_eq!(filtered.carry.as_ref(), b"\x1b", "carry 恒为单个 ESC");
+        carry = filtered.carry.into_owned();
+    }
+
+    let joined = [carry.as_slice(), b"[3J"].concat();
+    let second = filter_input(&joined, capabilities);
+    assert_eq!(second.payload.as_ref(), b"\x1b[3J");
+    assert_eq!(
+        second.clears,
+        [Clear {
+            offset: 0,
+            kind: ClearKind::Scrollback,
+        }],
+        "折叠后跨块拼回的 ED3 仍必须被标出"
+    );
+
+    // ESC 连发后跨块到达 OSC 52 读取：读取被吞且不残留 ESC，
+    // 否则后续文本会被上游当作转义序列。
+    let (payload, reads) = filter_chunks(&[b"\x1b\x1b\x1b", b"]52;c;?\x07after"]);
+    assert_eq!(reads, ["c"]);
+    assert_eq!(payload, b"after", "被吞的读取请求前不得残留 ESC");
 }
 
 /// 中止的 Kitty APC 已见部分透传，其后的清屏继续扫描。
@@ -1196,4 +1238,87 @@ fn dcs_passthrough_high_bytes_are_data() {
         filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x1b[3J\x1b\\\x1b[2J"]);
     assert!(reads.is_empty(), "DCS 载荷内高字节是数据");
     assert_eq!(clears.len(), 1, "只有 ST 后真清屏");
+}
+
+/// 惰性 Cow：无序列被丢弃时载荷整块借用输入（SGR/清屏标记都不物化），
+/// 有序列被丢弃时才物化拼接，内容与逐字节拷贝路径一致。
+#[test]
+fn payload_borrows_input_until_a_sequence_is_dropped() {
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let passthrough = filter_input(b"\x1b[31mred text\x1b[0m\x1b[2Jtail", capabilities);
+    assert!(
+        matches!(passthrough.payload, Cow::Borrowed(_)),
+        "全透传块不得拷贝载荷"
+    );
+    assert_eq!(passthrough.clears.len(), 1, "清屏标记在借用路径同样产出");
+
+    let dropped = filter_input(b"before\x1b[*xafter", capabilities);
+    assert!(
+        matches!(dropped.payload, Cow::Owned(_)),
+        "DECSACE 被丢弃后载荷必须物化拼接"
+    );
+    assert_eq!(dropped.payload.as_ref(), b"beforeafter");
+
+    // 块尾不完整 CSI 被扣留：载荷是借用的输入前缀，carry 是借用的后缀。
+    let carried = filter_input(b"text\x1b[2", capabilities);
+    assert!(matches!(carried.payload, Cow::Borrowed(_)));
+    assert_eq!(carried.payload.as_ref(), b"text");
+    assert_eq!(carried.carry.as_ref(), b"\x1b[2");
+}
+
+/// mode 2033 单参数形式被接管：不透传上游，应答由本层给出；
+/// 多参数形式透传（上游恒可见应答至多多一份，不误报不可见）。
+#[test]
+fn visibility_mode_forms_are_intercepted() {
+    let (payload, responses) = filter(b"a\x1b[?2033hb");
+    assert_eq!(payload, b"ab", "DECSET 2033 不得透传上游");
+    assert_eq!(responses, vec![b"\x1b[?999;1n".to_vec()]);
+
+    let (payload, responses) = filter(b"\x1b[?2033$p");
+    assert!(payload.is_empty());
+    assert_eq!(responses, vec![b"\x1b[?2033;2$y".to_vec()]);
+
+    let (payload, responses) = filter(b"\x1b[?998n");
+    assert!(payload.is_empty());
+    assert_eq!(responses, vec![b"\x1b[?999;1n".to_vec()]);
+
+    let (payload, responses) = filter(b"\x1b[?2033;1004h");
+    assert_eq!(payload, b"\x1b[?2033;1004h", "多参数形式透传上游");
+    assert!(responses.is_empty());
+}
+
+/// 可见性变化报告只在启用且值变化时产生；RIS 停用报告。
+#[test]
+fn visibility_change_report_requires_enable_and_change() {
+    let flag = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let mut state = FilterState::default();
+    state.set_visible_flag(std::sync::Arc::clone(&flag));
+    assert!(
+        state.take_visibility_change_report().is_none(),
+        "未启用不报"
+    );
+
+    let capabilities = MediaCapabilities {
+        shared_memory: false,
+        temp_dir: None,
+    };
+    let _ = filter_input_stateful(b"\x1b[?2033h", capabilities, &mut state);
+    assert!(
+        state.take_visibility_change_report().is_none(),
+        "启用时已报告当前值，无变化不重复报"
+    );
+    flag.store(false, std::sync::atomic::Ordering::Release);
+    assert_eq!(
+        state.take_visibility_change_report(),
+        Some(b"\x1b[?999;2n".to_vec())
+    );
+    let _ = filter_input_stateful(b"\x1bc", capabilities, &mut state);
+    flag.store(true, std::sync::atomic::Ordering::Release);
+    assert!(
+        state.take_visibility_change_report().is_none(),
+        "RIS 后报告停用"
+    );
 }

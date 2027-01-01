@@ -84,32 +84,46 @@ pub struct ShapeKey {
     /// 是否斜体。
     pub italic: bool,
 }
+/// 各级 LRU 的统一类型：foldhash 替代默认 SipHash（键全是内部值，
+/// 无哈希洪泛面；逐单元查表是发射段主成本之一）。
+pub type FoldLruCache<K, V> = LruCache<K, V, RandomState>;
+
+/// 建一个有界但不预分配的 LRU：`LruCache::new/with_hasher` 按容量
+/// 预分配哈希表（各级容量合计三万余条，管线一建就付），而实际工作集
+/// 远小于上限。先 unbounded 建空表再 `resize` 设上限：增长方向的
+/// resize 不预留，表随实际条目几何增长。
+fn bounded_lru<K: std::hash::Hash + Eq, V>(capacity: NonZeroUsize) -> FoldLruCache<K, V> {
+    let mut cache = LruCache::unbounded_with_hasher(RandomState::default());
+    cache.resize(capacity);
+    cache
+}
+
 /// 字体管线的各级缓存。
 pub struct GlyphCache {
     /// 字形缓存：光栅化结果 → 图集位置与度量。
-    pub glyph_cache: LruCache<GlyphKey, GlyphInfo>,
+    pub glyph_cache: FoldLruCache<GlyphKey, GlyphInfo>,
     /// 整形缓存：文本 → 逐字形的推进量与偏移。
-    pub shape_cache: LruCache<ShapeKey, std::sync::Arc<[super::ShapedGlyphInfo]>>,
+    pub shape_cache: FoldLruCache<ShapeKey, std::sync::Arc<[super::ShapedGlyphInfo]>>,
     /// ASCII 快速路径：预分配的 ' '..'~' 字形 id 数组。
     pub ascii_glyph_ids: [Option<swash::GlyphId>; ASCII_UPPER_BOUND as usize],
     /// CJK 字形解析（字符 → 最终 `font_id` + `glyph_id`）。
-    pub cjk_glyph_cache: LruCache<char, (fontdb::ID, swash::GlyphId)>,
+    pub cjk_glyph_cache: FoldLruCache<char, (fontdb::ID, swash::GlyphId)>,
     /// 同族样式面解析（基础字体、bold、italic）→ 胜出面 id，需合成时为 None。
     /// 缓存可避免逐帧逐单元重跑 fontdb 的族/字重/样式查询：实测样式字形查询
     /// 约 20µs/单元，普通文本仅 0.2µs。
-    pub style_face_cache: LruCache<(fontdb::ID, bool, bool), Option<fontdb::ID>>,
+    pub style_face_cache: FoldLruCache<(fontdb::ID, bool, bool), Option<fontdb::ID>>,
     /// charmap 查询（面, 码点 → glyph id），避免逐帧重入 `with_face_data`
     /// （字体解压与 charmap 构建）。
     ///
     /// 样式面与 CJK 回退链共用：两者查的是同一件事（某个面能否解析某个码位），
     /// 键与值都相同，故不入两处。合成运行（粗体/斜体）逐帧重走回退链，
     /// 不入缓存则每帧每字都要重建一次 charmap。
-    pub face_glyph_id_cache: LruCache<(fontdb::ID, u32), swash::GlyphId>,
+    pub face_glyph_id_cache: FoldLruCache<(fontdb::ID, u32), swash::GlyphId>,
     /// 轮廓来源缓存（font id, glyph id, 光栅尺寸 → 是否轮廓）。
     /// swash scaler 构建 + Render 约 20µs/次，缓存后 CJK 解析降至约 0.2µs，
     /// 首屏构建次数从 400 降到约 3。键必须带光栅尺寸：embedded bitmap 只在
     /// 特定尺寸存在，同样 (font, gid) 在不同字号/缩放下结论可能相反。
-    pub outline_cache: LruCache<(fontdb::ID, swash::GlyphId, u32), bool>,
+    pub outline_cache: FoldLruCache<(fontdb::ID, swash::GlyphId, u32), bool>,
     /// 「库内无面能解析此码位」的负缓存：值恒为 `()`，只用作集合。
     ///
     /// 链条走到全库扫描仍找不到时记入，此后跳过一次「遍历 fontdb 全部 face 并逐个
@@ -117,7 +131,7 @@ pub struct GlyphCache {
     ///
     /// 与 [`Self::cjk_glyph_cache`] 同批失效（`clear_identity_caches`，即换字体/
     /// 换 locale/换字号三处），故新增字体后不会留下永久误判。
-    pub unresolvable_glyphs: LruCache<char, ()>,
+    pub unresolvable_glyphs: FoldLruCache<char, ()>,
     /// 「此字形确定光栅不出图」的负缓存：键为字形键加码位，值恒为 `()`。
     ///
     /// 光栅化失败分两类：由（面、字形号、光栅尺寸、合成模式、码位）完全
@@ -127,7 +141,7 @@ pub struct GlyphCache {
     /// 码位必须进键：COLR 平台光栅按码位请求，同一字形号配不同码位
     /// 结论可能相反。失效与 `unresolvable_glyphs` 同批（换字体/换 locale/
     /// 换字号/换缩放/装入字体文件），库里多了新面时旧结论不成立。
-    pub failed_glyphs: LruCache<(GlyphKey, char), ()>,
+    pub failed_glyphs: FoldLruCache<(GlyphKey, char), ()>,
     /// 实际供出过字形的面，按首次命中顺序去重。`FontPipeline::font_info` 据此上报
     /// 「其他被使用字体」——符号族经全库扫描参与渲染，却不在 `cjk_fallback_ids` 里，
     /// 只按回退层上报会让实际渲染所用的面全部隐形。
@@ -152,17 +166,58 @@ pub struct GlyphCache {
 ///
 /// 键的位布局与预热遍的去重键一致：Unicode 标量值占低 21 位（上限 U+10FFFF），
 /// 粗/斜各占 1 位。
-#[derive(Debug, Default)]
+/// ASCII 直查表大小：128 个码位 × 粗/斜四种组合。
+const ASCII_MEMO_SLOTS: usize = 128 * 4;
+
 pub struct GlyphMemo {
     /// 备忘表建立时的图集代际；与当前代际不符即整表作废。
     generation: u64,
     entries: HashMap<u32, GlyphDraw, RandomState>,
+    /// ASCII 发射记录直查表：终端文本绝大多数是 ASCII，逐单元哈希查表
+    /// （预热去重一次、发射备忘一次）是双倍白付；直查只需一次下标计算。
+    /// 下标 = 码位 | 粗<<7 | 斜<<8，与 [`Self::key`] 的粗斜位同义。
+    ascii: Box<[Option<GlyphDraw>; ASCII_MEMO_SLOTS]>,
+}
+
+impl Default for GlyphMemo {
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            entries: HashMap::default(),
+            ascii: Box::new([None; ASCII_MEMO_SLOTS]),
+        }
+    }
+}
+
+impl std::fmt::Debug for GlyphMemo {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("GlyphMemo")
+            .field("generation", &self.generation)
+            .field("entries", &self.entries.len())
+            .field(
+                "ascii_filled",
+                &self.ascii.iter().filter(|slot| slot.is_some()).count(),
+            )
+            .finish()
+    }
 }
 
 impl GlyphMemo {
     /// 备忘表的键：码位 + 粗斜位。
     pub(crate) fn key(ch: char, bold: bool, italic: bool) -> u32 {
         ch as u32 | if bold { 1 << 21 } else { 0 } | if italic { 1 << 22 } else { 0 }
+    }
+
+    /// ASCII 键在直查表中的下标；非 ASCII 返回 `None` 走哈希表。
+    fn ascii_slot(key: u32) -> Option<usize> {
+        let codepoint = key & ((1 << 21) - 1);
+        if codepoint >= 128 {
+            return None;
+        }
+        let bold = (key >> 21) & 1;
+        let italic = (key >> 22) & 1;
+        Some((codepoint | (bold << 7) | (italic << 8)) as usize)
     }
 
     /// 取备忘条目；代际不符即整表作废后返回 `None`。
@@ -173,7 +228,10 @@ impl GlyphMemo {
             self.clear(generation);
             return None;
         }
-        self.entries.get(&key).copied()
+        match Self::ascii_slot(key) {
+            Some(slot) => self.ascii[slot],
+            None => self.entries.get(&key).copied(),
+        }
     }
 
     /// 记入备忘条目。
@@ -184,6 +242,10 @@ impl GlyphMemo {
         if self.generation != generation {
             self.clear(generation);
         }
+        if let Some(slot) = Self::ascii_slot(key) {
+            self.ascii[slot] = Some(*draw);
+            return;
+        }
         if self.entries.len() >= GLYPH_MEMO_CAPACITY {
             self.clear(generation);
         }
@@ -193,6 +255,7 @@ impl GlyphMemo {
     /// 清空备忘表（字面来源变化时调用）。
     pub(crate) fn clear(&mut self, generation: u64) {
         self.entries.clear();
+        self.ascii.fill(None);
         self.generation = generation;
     }
 }
@@ -204,7 +267,7 @@ impl Default for GlyphCache {
 }
 
 impl GlyphCache {
-    /// 创建空缓存：各 LRU 按各自容量预分配。
+    /// 创建空缓存：各 LRU 只设容量上限，不预分配（见 `bounded_lru`）。
     #[must_use]
     pub fn new() -> Self {
         Self::with_glyph_capacity(GLYPH_CACHE_CAPACITY)
@@ -234,15 +297,15 @@ impl GlyphCache {
         let failed_glyph_cap = NonZeroUsize::new(FAILED_GLYPH_CACHE_CAPACITY)
             .expect("FAILED_GLYPH_CACHE_CAPACITY > 0");
         Self {
-            glyph_cache: LruCache::new(cache_cap),
-            shape_cache: LruCache::new(shape_cache_cap),
+            glyph_cache: bounded_lru(cache_cap),
+            shape_cache: bounded_lru(shape_cache_cap),
             ascii_glyph_ids: [None; ASCII_UPPER_BOUND as usize],
-            cjk_glyph_cache: LruCache::new(cjk_cache_cap),
-            style_face_cache: LruCache::new(style_face_cache_cap),
-            face_glyph_id_cache: LruCache::new(face_glyph_id_cap),
-            outline_cache: LruCache::new(outline_cache_cap),
-            unresolvable_glyphs: LruCache::new(unresolvable_cap),
-            failed_glyphs: LruCache::new(failed_glyph_cap),
+            cjk_glyph_cache: bounded_lru(cjk_cache_cap),
+            style_face_cache: bounded_lru(style_face_cache_cap),
+            face_glyph_id_cache: bounded_lru(face_glyph_id_cap),
+            outline_cache: bounded_lru(outline_cache_cap),
+            unresolvable_glyphs: bounded_lru(unresolvable_cap),
+            failed_glyphs: bounded_lru(failed_glyph_cap),
             used_faces: Vec::new(),
             glyph_memo: GlyphMemo::default(),
         }
@@ -261,6 +324,28 @@ impl GlyphCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 有界不预分配：各级容量上限与常量一致（resize 设上限的口径），
+    /// 新建时条目为零。容量被改动时淘汰行为随之变化，须显式钉住。
+    #[test]
+    fn glyph_cache_capacities_match_constants() {
+        let glyph_cache = GlyphCache::new();
+        assert_eq!(glyph_cache.glyph_cache.cap().get(), GLYPH_CACHE_CAPACITY);
+        assert_eq!(
+            glyph_cache.outline_cache.cap().get(),
+            OUTLINE_CACHE_CAPACITY
+        );
+        assert_eq!(glyph_cache.shape_cache.cap().get(), SHAPE_CACHE_CAPACITY);
+        assert_eq!(
+            glyph_cache.cjk_glyph_cache.cap().get(),
+            GLYPH_CACHE_CAPACITY
+        );
+        assert_eq!(
+            glyph_cache.face_glyph_id_cache.cap().get(),
+            FACE_GLYPH_ID_CACHE_CAPACITY
+        );
+        assert_eq!(glyph_cache.glyph_cache.len(), 0);
+    }
 
     #[test]
     fn glyph_cache_new_is_empty() {
@@ -317,5 +402,50 @@ mod tests {
             glyph_cache.outline_cache.get(&(font, gid, 200)),
             Some(&false)
         );
+    }
+
+    fn memo_draw(marker: f32) -> GlyphDraw {
+        GlyphDraw {
+            atlas_offset: [marker, 0.0],
+            atlas_size: [0.1, 0.1],
+            bearing_x: 0.0,
+            placement_top: 0.0,
+            width_px: 1.0,
+            height_px: 1.0,
+            is_color: false,
+            premultiplied_alpha: false,
+        }
+    }
+
+    /// ASCII 直查与哈希路径同义：粗斜组合互不串扰，代际变化整表作废，
+    /// 非 ASCII 仍走哈希表且不受 ASCII 槽位影响。
+    #[test]
+    fn glyph_memo_ascii_direct_slots_distinguish_styles_and_generation() {
+        let mut memo = GlyphMemo::default();
+        memo.put(1, GlyphMemo::key('a', false, false), &memo_draw(1.0));
+        memo.put(1, GlyphMemo::key('a', true, false), &memo_draw(2.0));
+        memo.put(1, GlyphMemo::key('a', false, true), &memo_draw(3.0));
+        memo.put(1, GlyphMemo::key('a', true, true), &memo_draw(4.0));
+        memo.put(1, GlyphMemo::key('b', false, false), &memo_draw(5.0));
+        memo.put(1, GlyphMemo::key('汉', false, false), &memo_draw(6.0));
+        assert_eq!(
+            memo.get(1, GlyphMemo::key('a', false, false))
+                .map(|draw| draw.atlas_offset[0]),
+            Some(1.0)
+        );
+        assert_eq!(
+            memo.get(1, GlyphMemo::key('a', true, true))
+                .map(|draw| draw.atlas_offset[0]),
+            Some(4.0)
+        );
+        assert_eq!(
+            memo.get(1, GlyphMemo::key('汉', false, false))
+                .map(|draw| draw.atlas_offset[0]),
+            Some(6.0)
+        );
+        assert!(memo.get(1, GlyphMemo::key('c', false, false)).is_none());
+        // 代际推进：ASCII 与哈希条目一并作废。
+        assert!(memo.get(2, GlyphMemo::key('a', false, false)).is_none());
+        assert!(memo.get(2, GlyphMemo::key('汉', false, false)).is_none());
     }
 }

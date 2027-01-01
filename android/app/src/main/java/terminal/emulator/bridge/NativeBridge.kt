@@ -278,6 +278,13 @@ object NativeBridge {
     @JvmStatic external fun focusEvent(sessionId: Long, focused: Boolean): Boolean
 
     /**
+     * 上报应用前后台（Activity onStart/onStop）给原生侧 mode 2033 可见性报告：
+     * 切后台全部会话确知不可见，回前台仅活跃会话确知可见。分屏仍是 onStart，
+     * 不会误报不可见；失焦也不走这里。
+     */
+    @JvmStatic external fun setAppForeground(foreground: Boolean)
+
+    /**
      * 回复 OSC 52 剪贴板读取请求。每个请求必须且只能回复一次，同一请求 ID 的重复回复是原生空操作。
      * `text` 为 null 表示读取失败：原生据此不写回应答（空串会被远端当成用户清空了剪贴板）。
      */
@@ -550,7 +557,7 @@ object NativeBridge {
                 }
             }
             packed.array()
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             LogUtil.warn(TAG, "COLR v1 rasterization failed (${exception.javaClass.simpleName})")
             null
         }

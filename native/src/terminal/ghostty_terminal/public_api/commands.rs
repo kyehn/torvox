@@ -7,6 +7,16 @@ use super::super::commands::{Command, ViewportTarget};
 use super::super::types::CursorStyle;
 use super::sanitize_vt_input;
 
+/// 单条 `Command::Write` 的字节上限：命令通道字节上界 = 容量 × 分片，
+/// 不被单块大载荷撑爆。`vt_write` 与 PTY 输出路径共用同一分片判据。
+const WRITE_CHUNK_BYTES: usize = 64 * 1024;
+
+/// 切出首个分片与余下部分；空输入切出空分片（调用方仍发一条空写，
+/// 与分片前的行为一致）。
+fn write_chunk(data: &[u8]) -> (&[u8], &[u8]) {
+    data.split_at(data.len().min(WRITE_CHUNK_BYTES))
+}
+
 impl GhosttyTerminal {
     /// 命令入队失败时的统一告警。
     ///
@@ -29,13 +39,25 @@ impl GhosttyTerminal {
     /// 把字节送入 VT 解析：先做输入清洗，再分片直透（不追加闭合序列）。
     pub fn vt_write(&mut self, data: &[u8]) {
         let sanitized = sanitize_vt_input(data);
-        let mut buffer = Vec::with_capacity(data.len() + 4);
-        buffer.extend_from_slice(&sanitized);
-        // 分片直透：上游解析器在同一 Terminal 对象上跨调用保持状态，此处不得追加
-        // ST/SGR 提前闭合（会截断合法跨块 OSC 并洗掉颜色）。用 try_send：VT 线程卡住时
-        // 不得无限期阻塞调用方（与 pty_write 同策略）。
-        if let Err(error) = self.cmd_tx.try_send(Command::Write(buffer)) {
-            self.warn_command_dropped("vt_write", &error);
+        // 64KiB 分片直透：单条命令不设上限时，一块大输入独占命令通道
+        // 字节预算且 VT 线程单批处理时长无界；分片后通道上界 =
+        // 容量 × 分片（与 PTY 输出路径同口径）。上游解析器在同一
+        // Terminal 对象上跨调用保持状态，输入过滤器的 carry 拼回
+        // 跨分片序列，此处不得追加 ST/SGR 提前闭合（会截断合法跨块
+        // OSC 并洗掉颜色）。用 try_send：VT 线程卡住时不得无限期
+        // 阻塞调用方（与 pty_write 同策略）；中途入队失败则余下
+        // 分片一并丢弃并告警一次，不留半截序列继续入队。
+        let mut rest = sanitized.as_slice();
+        loop {
+            let (chunk, tail) = write_chunk(rest);
+            if let Err(error) = self.cmd_tx.try_send(Command::Write(chunk.to_vec())) {
+                self.warn_command_dropped("vt_write", &error);
+                break;
+            }
+            if tail.is_empty() {
+                break;
+            }
+            rest = tail;
         }
     }
 
@@ -45,11 +67,9 @@ impl GhosttyTerminal {
     /// OSC/APC/DCS 载荷内的字节由 libghostty 按终端模式解析。会话路径 MUST 用它
     /// 而非 [`Self::try_pty_write`]，重试时原样入队，不得再次改写。
     pub fn resend_pty_write(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>> {
-        // Write 分片 64KiB：命令通道字节上界 = 容量 × 分片，不被单块大载荷撑爆。
-        const WRITE_CHUNK_BYTES: usize = 64 * 1024;
         let mut rest = buffer.as_slice();
         while !rest.is_empty() {
-            let (chunk, tail) = rest.split_at(rest.len().min(WRITE_CHUNK_BYTES));
+            let (chunk, tail) = write_chunk(rest);
             match self.cmd_tx.try_send(Command::Write(chunk.to_vec())) {
                 Ok(()) => rest = tail,
                 Err(flume::TrySendError::Full(Command::Write(_))) => {
@@ -217,10 +237,84 @@ impl GhosttyTerminal {
         }
     }
 
+    /// 记录会话可见性（mode 2033 报告数据源）并唤醒 VT 线程。
+    ///
+    /// 只在确知时调用：切走会话 = 确知不可见，切入/获焦 = 确知可见。
+    /// 失焦不调用（分屏时失焦仍可见，协议要求未知报「可能可见」）。
+    /// 值未变不发命令，免得焦点抖动灌满命令通道。
+    pub fn set_visible(&self, visible: bool) {
+        if self.visible.swap(visible, Ordering::AcqRel) != visible {
+            if let Err(error) = self.cmd_tx.try_send(Command::VisibilityChanged) {
+                self.warn_command_dropped("set_visible", &error);
+            }
+        }
+    }
+
+    /// mode 5522（paste events）当前是否启用：读输入编码快照，
+    /// 本地判定不等 VT 应答（至多滞后一批命令，与 2004 同口径）。
+    #[must_use]
+    pub fn paste_events_enabled(&self) -> bool {
+        super::super::input_encoding::InputEncodingSnapshot::unpack(
+            self.input_snapshot.load(Ordering::Acquire),
+        )
+        .paste_events
+    }
+
+    /// 剪贴板粘贴走 VT 线程的上游 `Terminal::paste`（mode 5522）。
+    ///
+    /// 5522 开时上游发 paste event 并登记一次性读授权，应用随后经
+    /// OSC 5522 读剪贴板；本地编码路径发不出事件、也登记不了授权，
+    /// 此前 DECRQM 应答「5522 可设置」与粘贴行为不一致。返回命令
+    /// 是否入队；输出经应答缓冲逐帧回写（紧随的击键可能超车，与
+    /// 既有 VT 应答同性质）。
+    pub fn paste_clipboard_event(&self, data: Vec<u8>) -> bool {
+        if let Err(error) = self.cmd_tx.try_send(Command::PasteClipboard(data)) {
+            self.warn_command_dropped("paste_clipboard_event", &error);
+            return false;
+        }
+        true
+    }
+
     /// 清除当前选区。
     pub fn clear_selection(&self) {
         if let Err(error) = self.cmd_tx.try_send(Command::ClearSelection) {
             self.warn_command_dropped("clear_selection", &error);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WRITE_CHUNK_BYTES, write_chunk};
+
+    /// 分片判据：每片至多 64KiB、拼接还原原文、空输入切出空片。
+    #[test]
+    fn write_chunks_are_bounded_and_lossless() {
+        for len in [
+            0,
+            1,
+            WRITE_CHUNK_BYTES - 1,
+            WRITE_CHUNK_BYTES,
+            WRITE_CHUNK_BYTES + 1,
+            WRITE_CHUNK_BYTES * 3 + 7,
+        ] {
+            let data = vec![b'x'; len];
+            let mut rest = data.as_slice();
+            let mut chunks = Vec::new();
+            loop {
+                let (chunk, tail) = write_chunk(rest);
+                assert!(
+                    chunk.len() <= WRITE_CHUNK_BYTES,
+                    "分片超上限: {}",
+                    chunk.len()
+                );
+                chunks.extend_from_slice(chunk);
+                if tail.is_empty() {
+                    break;
+                }
+                rest = tail;
+            }
+            assert_eq!(chunks, data, "分片拼接必须还原原文 (len={len})");
         }
     }
 }

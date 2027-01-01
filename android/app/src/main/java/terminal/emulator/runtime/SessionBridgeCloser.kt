@@ -30,7 +30,7 @@ internal fun SessionEntry.closeBridgeUnlessRenderThreadAlive(
     }
     try {
         close(bridge)
-    } catch (exception: Exception) {
+    } catch (exception: RuntimeException) {
         LogUtil.error("Runtime", "session $sessionId bridge close failed ($reason)", exception)
     }
 }

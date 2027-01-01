@@ -37,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -76,7 +77,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import terminal.emulator.R
+import terminal.emulator.SessionProgramStatus
 import terminal.emulator.TerminalViewModel
+import terminal.emulator.throttleLatest
 import terminal.emulator.bridge.SearchMatchRange
 import terminal.emulator.bridge.searchQueryMaxChars
 import terminal.emulator.runtime.LogUtil
@@ -109,6 +112,9 @@ private const val SURFACE_READY_RETRY_DELAY_MS = 200L
  */
 private const val SEMANTIC_PROMPT_REFRESH_DELAY_MS = 120L
 
+/** OSC 7501 程序状态进抽屉的限频间隔（ms）：约 10 次/秒，见 [throttleLatest]。 */
+private const val PROGRAM_STATUS_UI_INTERVAL_MS = 100L
+
 /**
  * 搜索查询串长度上限：向原生取真实值（原生为唯一真源，不在此处自带副本）。
  * 超长查询在 UI 侧直接判为无命中，不送原生（见 [coerceSearchQuery]）。
@@ -135,16 +141,81 @@ fun TerminalScreen(
     onSettings: () -> Unit = {},
     isOverlayVisible: Boolean = false,
 ) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    // 终端内容 Box 的高度（下方的上下文菜单按相对此 Box 的偏移定位
-    // ——菜单必须按 BOX 高度而非全屏高度放置，
-    // 否则「全选」选区（selBottom == box 高度）会把菜单推到工具栏之下的屏幕外）。
-    val viewModelThemeMode = settings.themeMode
-    val viewModelThemeName = settings.themeName
-    val viewModelDayThemeName = settings.dayThemeName
-    val viewModelNightThemeName = settings.nightThemeName
-    val runtimeState by viewModel.runtime.state.collectAsStateWithLifecycle()
+    // 状态读取收窄：整份 TerminalState/SettingsState/RuntimeState 任一字段变化
+    // （标题刷新、字号落盘回流、网格 resize）都会让顶层整屏重组。改为持有
+    // State 本体、只经 derivedStateOf 读本页真正用到的字段：派生值未变时
+    // 读取方不失效，未用到的字段变化（如 state.title、settings.fontSize）
+    // 不再牵动终端页。
+    val terminalStateHolder = viewModel.state.collectAsStateWithLifecycle()
+    val settingsHolder = viewModel.settings.collectAsStateWithLifecycle()
+    val runtimeStateHolder = viewModel.runtime.state.collectAsStateWithLifecycle()
+    val termuxConfigurationHolder = viewModel.termuxConfiguration.collectAsStateWithLifecycle()
+    val terminalSessions by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.sessions }
+    }
+    val activeSessionId by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.activeSessionId }
+    }
+    val selectionState by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.selection }
+    }
+    val selectionAccent by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.selectionAccent }
+    }
+    val scrollEpoch by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.scrollEpoch }
+    }
+    val scrollActive by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.scrollActive }
+    }
+    val ctrlState by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.ctrlState }
+    }
+    val altState by remember(terminalStateHolder) {
+        derivedStateOf { terminalStateHolder.value.altState }
+    }
+    val viewModelThemeMode by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.themeMode }
+    }
+    val viewModelThemeName by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.themeName }
+    }
+    val viewModelDayThemeName by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.dayThemeName }
+    }
+    val viewModelNightThemeName by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.nightThemeName }
+    }
+    val appThemeMode by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.appThemeMode }
+    }
+    val shellEntries by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.shellEntries }
+    }
+    val activeShellName by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.activeShellName }
+    }
+    val osc133SemanticPrompt by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.osc133SemanticPrompt }
+    }
+    val osc133PreviousButton by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.osc133PreviousButton }
+    }
+    val osc133NextButton by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.osc133NextButton }
+    }
+    val osc133BackToBottomButton by remember(settingsHolder) {
+        derivedStateOf { settingsHolder.value.osc133BackToBottomButton }
+    }
+    val runtimeActiveSessionId by remember(runtimeStateHolder) {
+        derivedStateOf { runtimeStateHolder.value.activeSessionId }
+    }
+    val gridRows by remember(runtimeStateHolder) {
+        derivedStateOf { runtimeStateHolder.value.rows }
+    }
+    val gridCols by remember(runtimeStateHolder) {
+        derivedStateOf { runtimeStateHolder.value.cols }
+    }
     // 开孔遮罩（切后台时回读的上一帧）**不画在组合层**：窗口层的像素在平台给
     // SurfaceView 打的洞之下，一律被抹掉（实测组合层涂的底色只在 SurfaceView 之外的
     // 边距上可见，洞里始终是空的）。遮罩由视图自己在 `onDraw` 里画（见
@@ -153,26 +224,29 @@ fun TerminalScreen(
     // 的重绘就是用户看到的那一下闪。
     //
     // `~/.termux/termux.properties` 的解析结果。视图只读，不自己读文件——读取时机
-    // （启动、设置变化）统一由运行期裁定。
-    val termuxProperties by viewModel.termuxConfiguration.collectAsStateWithLifecycle()
+    // （启动、设置变化）统一由运行期裁定。只取 properties 本体：colors/errors
+    // 等其余字段变化不牵动本页。
+    val termuxPropertyValues by remember(termuxConfigurationHolder) {
+        derivedStateOf { termuxConfigurationHolder.value.properties }
+    }
     val modifierLayout =
         remember(
-            termuxProperties.properties.extraKeys,
-            termuxProperties.properties.extraKeysStyle,
-            termuxProperties.properties.extraKeysTextAllCaps,
+            termuxPropertyValues.extraKeys,
+            termuxPropertyValues.extraKeysStyle,
+            termuxPropertyValues.extraKeysTextAllCaps,
         ) {
             buildExtraKeySlots(
-                rows = termuxProperties.properties.extraKeys,
-                style = termuxProperties.properties.extraKeysStyle,
-                allCaps = termuxProperties.properties.extraKeysTextAllCaps,
+                rows = termuxPropertyValues.extraKeys,
+                style = termuxPropertyValues.extraKeysStyle,
+                allCaps = termuxPropertyValues.extraKeysTextAllCaps,
             )
         }
     val isSettingsDark =
-        resolveAppDarkMode(settings.appThemeMode, isSystemInDarkTheme())
+        resolveAppDarkMode(appThemeMode, isSystemInDarkTheme())
     // `soft-keyboard-toggle-behaviour = enable/disable` 时 KEYBOARD 键翻转的是
     // 「软键盘可用与否」，而不是当次可见性。状态放在组合里：翻转后 AndroidView 的
     // update 块把新值推给 TerminalSurface，轻点路径据此决定要不要拉起输入法。
-    val softKeyboardBehaviour = termuxProperties.properties.softKeyboardToggleBehaviour
+    val softKeyboardBehaviour = termuxPropertyValues.softKeyboardToggleBehaviour
     var softKeyboardEnabled by rememberSaveable(softKeyboardBehaviour) { mutableStateOf(true) }
     // 未知名已在 TerminalRuntime.clearUnknownThemeNames 清除对应键；此处取不到
     // 说明该键刚被写入但尚未生效，用默认主题渲染本帧，不抛。
@@ -230,8 +304,8 @@ fun TerminalScreen(
         SystemBarsFollowBackground(view, Color(terminalBackground))
         SystemBarsFullscreen(
             view = view,
-            fullscreen = termuxProperties.properties.fullscreen,
-            transientBarsBySwipe = termuxProperties.properties.useFullscreenWorkaround,
+            fullscreen = termuxPropertyValues.fullscreen,
+            transientBarsBySwipe = termuxPropertyValues.useFullscreenWorkaround,
         )
         // 窗口背景取终端底色。
         //
@@ -396,7 +470,7 @@ fun TerminalScreen(
     // 抽屉面板要避开状态栏：见 DrawerSheet。全屏时状态栏被隐藏，而隐藏后
     // `WindowInsets.statusBars` 仍可能报出旧高度——按它内缩会在面板顶端留一条空白。
     val statusBarTop =
-        if (termuxProperties.properties.fullscreen) {
+        if (termuxPropertyValues.fullscreen) {
             0.dp
         } else {
             with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
@@ -418,23 +492,50 @@ fun TerminalScreen(
         drawerContent = {
             // 进度在这里收集而非顶层：它可每帧更新，放进 TerminalState 会让整屏重组；
             // 抽屉内容的重组范围只覆盖会话列表。
-            val sessionProgress by viewModel.runtime.sessionProgress.collectAsStateWithLifecycle()
-            val sessionProgramStatuses by viewModel.runtime.sessionProgramStatuses.collectAsStateWithLifecycle()
+            // 抽屉内容在关闭时仍在组合树里（开合动画需要），故再经 derivedStateOf
+            // 门控：关闭期间派生值恒为 emptyMap，逐帧进度只重算这一支判据，
+            // 不再失效会话列表；打开（含动画中，targetValue 已先变）即恢复实时值。
+            val sessionProgressState = viewModel.runtime.sessionProgress.collectAsStateWithLifecycle()
+            val sessionProgress by remember(drawerState, sessionProgressState) {
+                derivedStateOf {
+                    if (drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open) {
+                        sessionProgressState.value
+                    } else {
+                        emptyMap()
+                    }
+                }
+            }
+            // 程序状态可被程序高频上报（progress 逐帧变化）：限频到约 10 次/秒
+            // 再进抽屉重组，间隔内只保留最新全量快照；通知判据在存储层同步
+            // 完成，不受此限频延迟。抽屉关闭期间同上门控，不失效会话列表。
+            val sessionProgramStatusesState =
+                remember(viewModel.runtime) {
+                    viewModel.runtime.sessionProgramStatuses.throttleLatest(PROGRAM_STATUS_UI_INTERVAL_MS)
+                }.collectAsStateWithLifecycle(initialValue = emptyMap<Long, SessionProgramStatus>())
+            val sessionProgramStatuses by remember(drawerState, sessionProgramStatusesState) {
+                derivedStateOf {
+                    if (drawerState.currentValue == DrawerValue.Open || drawerState.targetValue == DrawerValue.Open) {
+                        sessionProgramStatusesState.value
+                    } else {
+                        emptyMap()
+                    }
+                }
+            }
             DrawerSheet(statusBarTop = statusBarTop) {
                 SessionDrawer(
                     sessions =
-                    state.sessions.map {
+                    terminalSessions.map {
                         it.copy(
                             progress = sessionProgress[it.sessionId],
                             programStatus = sessionProgramStatuses[it.sessionId],
                         )
                     },
-                    activeSessionId = state.activeSessionId,
+                    activeSessionId = activeSessionId,
                     onSwitchSession = { viewModel.switchSession(it) },
                     onCloseSession = { viewModel.closeSession(it) },
                     onAddSession = { viewModel.createSession() },
-                    shellEntries = settings.shellEntries,
-                    activeShellName = settings.activeShellName,
+                    shellEntries = shellEntries,
+                    activeShellName = activeShellName,
                     onAddSessionFromEntry = { viewModel.createSession(it) },
                     onSettings = {
                         scope.launch { drawerState.close() }
@@ -477,7 +578,7 @@ fun TerminalScreen(
                     viewModel.refreshSessionMetas(force = true)
                 }
             }
-            val selection = state.selection
+            val selection = selectionState
             val selectionActive = selection.active && selection.start != null && selection.end != null
 
             // 使用旧的 View.startActionMode(Callback) 时，系统不会拦截返回键
@@ -524,7 +625,7 @@ fun TerminalScreen(
             // Bridge 会做一次注册表查找，故同样经 rememberUpdatedState 取组合期快照。
             val semanticPromptEnabledState =
                 rememberUpdatedState(viewModel.runtime.bridge()?.osc133SemanticPrompt == true)
-            val backToBottomEnabledState = rememberUpdatedState(settings.osc133BackToBottomButton)
+            val backToBottomEnabledState = rememberUpdatedState(osc133BackToBottomButton)
 
             val searchWasOpen = remember { AtomicReference(false) }
             LaunchedEffect(showTextSearch) {
@@ -539,7 +640,7 @@ fun TerminalScreen(
 
             // 冷启动时视图 attach 早于首个 Bridge 出现，会话切换又会换掉 Bridge：
             // 只在 attach 时安装会让硬件键/鼠标退回主线程同步写 PTY（主端满时冻结 5s）。
-            LaunchedEffect(runtimeState.activeSessionId, surfaceRef.value) {
+            LaunchedEffect(runtimeActiveSessionId, surfaceRef.value) {
                 surfaceRef.value?.bindActivePtyWriteQueue()
             }
 
@@ -586,13 +687,13 @@ fun TerminalScreen(
 
             LaunchedEffect(
                 semanticPromptRefreshEpoch,
-                state.activeSessionId,
-                state.scrollEpoch,
-                runtimeState.rows,
-                runtimeState.cols,
+                activeSessionId,
+                scrollEpoch,
+                gridRows,
+                gridCols,
                 surfaceRef.value,
                 semanticPromptEnabledState.value,
-                settings.osc133BackToBottomButton,
+                osc133BackToBottomButton,
             ) {
                 val surface = surfaceRef.value
                 val bridge = viewModel.runtime.bridge()
@@ -629,7 +730,7 @@ fun TerminalScreen(
                     withContext(TerminalDispatchers.inputOutput) { bridge.searchSetNeedle("") }
                 } catch (error: CancellationException) {
                     throw error
-                } catch (error: Exception) {
+                } catch (error: RuntimeException) {
                     LogUtil.warn("TerminalScreen", "clearing native search failed: ${error.message}")
                 }
             }
@@ -652,7 +753,7 @@ fun TerminalScreen(
                             }
                         } catch (error: CancellationException) {
                             throw error
-                        } catch (error: Exception) {
+                        } catch (error: RuntimeException) {
                             LogUtil.warn(
                                 "TerminalScreen",
                                 "native search failed: ${error.message}",
@@ -673,8 +774,8 @@ fun TerminalScreen(
                 }
             }
 
-            LaunchedEffect(state.activeSessionId) {
-                val currentSessionId = state.activeSessionId
+            LaunchedEffect(activeSessionId) {
+                val currentSessionId = activeSessionId
                 val previousSessionId = lastSearchSessionId.getAndSet(currentSessionId)
                 // 组字串属于旧会话：先结束组字基线，后续退格/提交才不会按旧会话的
                 // 组字长度向新会话发送；真正切换时还要通知输入法重置陈旧组字状态。
@@ -707,8 +808,8 @@ fun TerminalScreen(
 
             // 程序化滚动复位（由输入驱动的贴底）：重同步 Surface 的私有偏移，
             // 使选区/拖动的坐标计算与运行时视口保持一致。
-            LaunchedEffect(state.scrollEpoch) {
-                if (state.scrollEpoch > 0L) {
+            LaunchedEffect(scrollEpoch) {
+                if (scrollEpoch > 0L) {
                     resyncSurfaceScrollOffset()
                 }
             }
@@ -853,8 +954,8 @@ fun TerminalScreen(
                             // 背景涂满外层，边距处露出的是同一片终端底色，看起来只是
                             // 文字离屏幕边缘远了一点。网格由 Surface 尺寸算出，随之收窄。
                             .padding(
-                                horizontal = termuxProperties.properties.terminalMarginHorizontalDp.dp,
-                                vertical = termuxProperties.properties.terminalMarginVerticalDp.dp,
+                                horizontal = termuxPropertyValues.terminalMarginHorizontalDp.dp,
+                                vertical = termuxPropertyValues.terminalMarginVerticalDp.dp,
                             ),
                     ) {
                         // 工厂在**组合期**被调用（ComposeNode 创建阶段），而
@@ -888,7 +989,7 @@ fun TerminalScreen(
                                         }
                                     }
                                     .apply {
-                                        setDimensions(runtimeState.rows, runtimeState.cols)
+                                        setDimensions(gridRows, gridCols)
                                         onZoomChanged = { sizeSp ->
                                             // ⑥ 双指缩放终结：持久化稳定尺寸并执行完整应用
                                             // （单次网格重排）。
@@ -917,7 +1018,7 @@ fun TerminalScreen(
                                 // 「一次」由运行期认领（见 TerminalRuntime.claimStartupKeyboardRequest），
                                 // 不由本块计数：宿主换掉整个 SurfaceView 后新实例的 update 块
                                 // 会再跑一次，按块计数会让键盘在换视图后再次弹出。
-                                if (!termuxProperties.properties.hideSoftKeyboardOnStartup &&
+                                if (!termuxPropertyValues.hideSoftKeyboardOnStartup &&
                                     viewModel.runtime.claimStartupKeyboardRequest()
                                 ) {
                                     surface.requestKeyboardOnStart()
@@ -927,14 +1028,14 @@ fun TerminalScreen(
                                 // 此处无条件 requestLayout() 会迫使每次选区拖动与滚动事件
                                 // 都走一遍完整的 View 布局流程——UI 卡顿的一个主要来源。
                                 if (
-                                    runtimeState.rows > 0 &&
-                                    runtimeState.cols > 0 &&
+                                    gridRows > 0 &&
+                                    gridCols > 0 &&
                                     (
-                                        surface.getRows() != runtimeState.rows ||
-                                            surface.getCols() != runtimeState.cols
+                                        surface.getRows() != gridRows ||
+                                            surface.getCols() != gridCols
                                         )
                                 ) {
-                                    surface.setDimensions(runtimeState.rows, runtimeState.cols)
+                                    surface.setDimensions(gridRows, gridCols)
                                     surface.requestLayout()
                                 }
                             },
@@ -955,8 +1056,8 @@ fun TerminalScreen(
                             val hiRow = bounds.endRow
                             val hiCol = bounds.endCol
                             val themeAccent =
-                                if (state.selectionAccent != 0) {
-                                    Color(state.selectionAccent)
+                                if (selectionAccent != 0) {
+                                    Color(selectionAccent)
                                 } else {
                                     Color(resolvedTerminalTheme.foreground)
                                 }
@@ -1161,9 +1262,9 @@ fun TerminalScreen(
                                 onPasteClick = modifierBarActions.onPasteClick,
                                 onScrollClick = modifierBarActions.onScrollClick,
                                 onMacro = modifierBarActions.onMacro,
-                                scrollActive = state.scrollActive,
-                                ctrlState = state.ctrlState,
-                                altState = state.altState,
+                                scrollActive = scrollActive,
+                                ctrlState = ctrlState,
+                                altState = altState,
                                 onToggleCtrl = modifierBarActions.onToggleCtrl,
                                 onToggleAlt = modifierBarActions.onToggleAlt,
                                 onLockCtrl = modifierBarActions.onLockCtrl,
@@ -1171,7 +1272,7 @@ fun TerminalScreen(
                                 textColor = Color(resolvedTerminalTheme.foreground),
                                 backgroundColor = Color(resolvedTerminalTheme.background),
                                 layout = modifierLayout,
-                                buttonHeightScale = termuxProperties.properties.terminalToolbarHeightScale,
+                                buttonHeightScale = termuxPropertyValues.terminalToolbarHeightScale,
                                 onTextInputPageLeft = {
                                     surfaceRef.value?.reclaimKeyboardFocus()
                                 },
@@ -1181,9 +1282,9 @@ fun TerminalScreen(
                 }
                 SemanticPromptJumpButtons(
                     navigation = semanticNavigation,
-                    showPrevious = settings.osc133SemanticPrompt && settings.osc133PreviousButton,
-                    showNext = settings.osc133SemanticPrompt && settings.osc133NextButton,
-                    showBackToBottom = settings.osc133BackToBottomButton,
+                    showPrevious = osc133SemanticPrompt && osc133PreviousButton,
+                    showNext = osc133SemanticPrompt && osc133NextButton,
+                    showBackToBottom = osc133BackToBottomButton,
                     onPrevious = { jumpToSemanticPrompt(previous = true) },
                     onNext = { jumpToSemanticPrompt(previous = false) },
                     onBackToBottom = { surfaceRef.value?.scrollToBottom() },
@@ -1199,6 +1300,9 @@ fun TerminalScreen(
                     hostState = snackbarHostState,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        // 跟键栏/跳转按钮同源上移：不跟随的话提示条停在键盘底下，
+                        // 输入法打开时完全看不见。
+                        .imeLift(imeInsetPx, density)
                         .padding(bottom = modifierBarHeight),
                 )
             } // 关闭内容盒——终端 Surface 与键栏读同一个 ime 高度，但平移量按内容

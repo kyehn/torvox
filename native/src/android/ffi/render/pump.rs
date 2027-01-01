@@ -167,6 +167,11 @@ pub(crate) fn pump_sessions() {
     let clipboard_reads = std::mem::take(&mut buffers.clipboard_reads);
     handle_clipboard_reads(clipboard_reads, &mut buffers.events);
 
+    if !buffers.exits.is_empty() {
+        // 进程退出使 working/blocked 程序状态失效，而失效判定在收割
+        // 快照时才做；不置脏标志，收割门控会跳过它，指示点永久残留。
+        crate::terminal::ghostty_terminal::mark_program_status_dirty();
+    }
     for (id, reported) in buffers.exits.drain(..) {
         buffers.events.push(Event::Exit {
             session_id: id,

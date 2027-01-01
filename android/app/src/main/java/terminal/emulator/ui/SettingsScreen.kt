@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,7 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,22 +44,44 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.collectLatest
 import terminal.emulator.R
 import terminal.emulator.TerminalViewModel
-import terminal.emulator.installer.BootstrapProgress
 
 /** 设置单页：全部设置项在同一纵向列表内按类别分组呈现，不分子页。 */
 @Composable
 fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel: TerminalViewModel = hiltViewModel()) {
     val backgroundColor = MaterialTheme.colorScheme.surface
 
-    // 单一订阅：SettingsRepository 只暴露一条设置 flow，在列表外订阅一次向下传递，
-    // 避免每个 item 各自 collect 造成多条并行管线。
-    val settings by viewModel.settings.collectAsStateWithLifecycle()
-    val availableFonts by viewModel.availableFonts.collectAsStateWithLifecycle()
-    val defaultFontName by viewModel.defaultFontName.collectAsStateWithLifecycle()
-    val fontInfo by viewModel.fontInfo.collectAsStateWithLifecycle()
-    val bootstrapRunning by viewModel.bootstrapRunning.collectAsStateWithLifecycle()
-    val bootstrapResult by viewModel.bootstrapResult.collectAsStateWithLifecycle()
-    val bootstrapProgress: BootstrapProgress? by viewModel.bootstrapProgress.collectAsStateWithLifecycle()
+    // 单一订阅但不在顶层读取：只持有 State 本体，各 LazyColumn item 在自己的
+    // 组合作用域里读 .value。顶层 by 委托会让任一设置字段变化（拖字号、引导
+    // 进度逐帧）重组整页并重跑全部 item 的内容 lambda；item 内读取则只失效
+    // 读到变化值的可见 item，屏外分区根本不组合（懒加载）。设置字段再经
+    // 下面的逐字段 derivedStateOf 收窄到字段级。
+    val settingsHolder = viewModel.settings.collectAsStateWithLifecycle()
+    val availableFontsHolder = viewModel.availableFonts.collectAsStateWithLifecycle()
+    val defaultFontNameHolder = viewModel.defaultFontName.collectAsStateWithLifecycle()
+    val fontInfoHolder = viewModel.fontInfo.collectAsStateWithLifecycle()
+    val bootstrapRunningHolder = viewModel.bootstrapRunning.collectAsStateWithLifecycle()
+    val bootstrapResultHolder = viewModel.bootstrapResult.collectAsStateWithLifecycle()
+    val bootstrapProgressHolder = viewModel.bootstrapProgress.collectAsStateWithLifecycle()
+    // 逐字段派生子集：item 内直接读 settingsHolder.value.<字段> 时快照读的是
+    // 整个 SettingsState，任一字段变化（拖字号逐帧写）都会失效全部可见
+    // 分区。derivedStateOf 只在本字段值真变时才通知读它的 item，其余分区
+    // 不重组。remember 无键：派生闭包读的是 holder 本体，holder 身份不变。
+    val fontSizeState = remember { derivedStateOf { settingsHolder.value.fontSize } }
+    val fontFamilyState = remember { derivedStateOf { settingsHolder.value.fontFamily } }
+    val appThemeModeState = remember { derivedStateOf { settingsHolder.value.appThemeMode } }
+    val themeModeState = remember { derivedStateOf { settingsHolder.value.themeMode } }
+    val dayThemeNameState = remember { derivedStateOf { settingsHolder.value.dayThemeName } }
+    val nightThemeNameState = remember { derivedStateOf { settingsHolder.value.nightThemeName } }
+    val themeNameState = remember { derivedStateOf { settingsHolder.value.themeName } }
+    val activeShellNameState = remember { derivedStateOf { settingsHolder.value.activeShellName } }
+    val shellEntriesState = remember { derivedStateOf { settingsHolder.value.shellEntries } }
+    val osc133SemanticPromptState = remember { derivedStateOf { settingsHolder.value.osc133SemanticPrompt } }
+    val osc133PreviousButtonState = remember { derivedStateOf { settingsHolder.value.osc133PreviousButton } }
+    val osc133NextButtonState = remember { derivedStateOf { settingsHolder.value.osc133NextButton } }
+    val osc133BackToBottomButtonState = remember { derivedStateOf { settingsHolder.value.osc133BackToBottomButton } }
+    val kittyRemoteControlState = remember { derivedStateOf { settingsHolder.value.kittyRemoteControl } }
+    val bootstrapUrlState = remember { derivedStateOf { settingsHolder.value.bootstrapUrl } }
+    val logLevelState = remember { derivedStateOf { settingsHolder.value.logLevel } }
     // 应用内瞬时提示：订阅 ViewModel 持有的通道并以 Snackbar 呈现。
     // 设置页只在覆盖层打开时在场，故与终端页不会同时呈现同一条消息。
     val snackbarHostState = remember { SnackbarHostState() }
@@ -106,22 +129,22 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                     modifier = Modifier.fillMaxSize().testTag("SettingsLazyColumn"),
                     contentPadding = PaddingValues(bottom = 16.dp),
                 ) {
-                    item {
+                    item(key = "appearance-header") {
                         SettingsSectionHeader(
                             stringResource(R.string.appearance),
                             Modifier.testTag("SettingsSection_Appearance"),
                         )
                     }
-                    item {
+                    item(key = "appearance") {
                         SettingsSection {
                             AppearanceSectionContent(
-                                fontSize = settings.fontSize,
+                                fontSize = fontSizeState.value,
                                 spToPxScale = viewModel.runtime.spToPxScale,
                                 screenWidthDp = viewModel.runtime.screenWidthDp,
-                                fontFamily = settings.fontFamily,
-                                availableFonts = availableFonts,
-                                defaultFontName = defaultFontName,
-                                fontInfo = fontInfo,
+                                fontFamily = fontFamilyState.value,
+                                availableFonts = availableFontsHolder.value,
+                                defaultFontName = defaultFontNameHolder.value,
+                                fontInfo = fontInfoHolder.value,
                                 onFontSizePreview = { viewModel.setFontSizeInPlacePreview(it) },
                                 onFontSizeCommitted = { viewModel.setFontSize(it) },
                                 onFontFamilySelected = { viewModel.setFontFamily(it) },
@@ -129,27 +152,27 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                             )
                         }
                     }
-                    item {
+                    item(key = "theme-header") {
                         SettingsSectionHeader(
                             stringResource(R.string.theme_settings),
                             Modifier.testTag("SettingsSection_Theme"),
                         )
                     }
-                    item {
+                    item(key = "app-theme") {
                         SettingsSection {
                             AppThemeSection(
-                                appThemeMode = settings.appThemeMode,
+                                appThemeMode = appThemeModeState.value,
                                 onAppThemeModeSelected = { viewModel.setAppThemeMode(it) },
                             )
                         }
                     }
-                    item {
+                    item(key = "terminal-theme") {
                         SettingsSection {
                             TerminalThemeSection(
-                                themeMode = settings.themeMode,
-                                dayThemeName = settings.dayThemeName,
-                                nightThemeName = settings.nightThemeName,
-                                themeName = settings.themeName,
+                                themeMode = themeModeState.value,
+                                dayThemeName = dayThemeNameState.value,
+                                nightThemeName = nightThemeNameState.value,
+                                themeName = themeNameState.value,
                                 onThemeModeSelected = { viewModel.setThemeMode(it) },
                                 onDayThemeSelected = { viewModel.setDayThemeName(it) },
                                 onNightThemeSelected = { viewModel.setNightThemeName(it) },
@@ -157,80 +180,80 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                             )
                         }
                     }
-                    item {
+                    item(key = "terminal-header") {
                         SettingsSectionHeader(
                             stringResource(R.string.terminal),
                             Modifier.testTag("SettingsSection_Terminal"),
                         )
                     }
-                    item {
+                    item(key = "shell-entries") {
                         SettingsSection {
                             TerminalConfigSection(
-                                activeShellName = settings.activeShellName,
-                                shellEntries = settings.shellEntries,
+                                activeShellName = activeShellNameState.value,
+                                shellEntries = shellEntriesState.value,
                                 onShellEntrySaved = { name, command -> viewModel.saveShellEntry(name, command) },
                                 onShellEntryRemoved = { viewModel.removeShellEntry(it) },
                                 onShellEntryActivated = { viewModel.activateShellEntry(it) },
                             )
                         }
                     }
-                    item { SettingsSection { ConfigFilesSection() } }
-                    item {
+                    item(key = "config-files") { SettingsSection { ConfigFilesSection() } }
+                    item(key = "osc133") {
                         SettingsSection {
                             Osc133SemanticPromptSection(
-                                enabled = settings.osc133SemanticPrompt,
+                                enabled = osc133SemanticPromptState.value,
                                 onEnabledChange = { viewModel.setOsc133SemanticPrompt(it) },
-                                previousButton = settings.osc133PreviousButton,
+                                previousButton = osc133PreviousButtonState.value,
                                 onPreviousButtonChange = { viewModel.setOsc133PreviousButton(it) },
-                                nextButton = settings.osc133NextButton,
+                                nextButton = osc133NextButtonState.value,
                                 onNextButtonChange = { viewModel.setOsc133NextButton(it) },
-                                backToBottomButton = settings.osc133BackToBottomButton,
+                                backToBottomButton = osc133BackToBottomButtonState.value,
                                 onBackToBottomButtonChange = { viewModel.setOsc133BackToBottomButton(it) },
                             )
                         }
                     }
-                    item {
+                    item(key = "kitty-remote") {
                         SettingsSection {
                             KittyRemoteSection(
-                                enabled = settings.kittyRemoteControl,
+                                enabled = kittyRemoteControlState.value,
                                 onEnabledChange = { viewModel.setKittyRemoteControl(it) },
                             )
                         }
                     }
-                    item {
+                    item(key = "bootstrap-header") {
                         SettingsSectionHeader(
                             stringResource(R.string.bootstrap),
                             Modifier.testTag("SettingsSection_Bootstrap"),
                         )
                     }
-                    item {
+                    item(key = "bootstrap") {
                         SettingsSection {
                             BootstrapSectionFromSettings(
-                                bootstrapUrl = settings.bootstrapUrl,
-                                bootstrapRunning = bootstrapRunning,
-                                bootstrapResult = bootstrapResult,
-                                bootstrapProgress = bootstrapProgress,
+                                bootstrapUrl = bootstrapUrlState.value,
+                                bootstrapRunning = bootstrapRunningHolder.value,
+                                bootstrapResult = bootstrapResultHolder.value,
+                                bootstrapProgress = bootstrapProgressHolder.value,
                                 onUrlChanged = { viewModel.setBootstrapUrl(it) },
                                 onRunBootstrap = { viewModel.runBootstrap() },
                                 onInstallOffline = { viewModel.installOffline(it) },
                             )
                         }
                     }
-                    item {
+                    item(key = "system-header") {
                         SettingsSectionHeader(
                             stringResource(R.string.system),
                             Modifier.testTag("SettingsSection_System"),
                         )
                     }
-                    item {
+                    item(key = "log-level") {
                         SettingsSection {
                             LogLevelSection(
-                                logLevel = settings.logLevel,
+                                logLevel = logLevelState.value,
                                 onLogLevelSelected = { viewModel.setLogLevel(it) },
                             )
                         }
                     }
-                    item {
+                    item(key = "clear-data") {
                         SettingsSection {
                             ClearAppDataSectionItem(onClearAppData = { viewModel.clearAppData() })
                         }
@@ -242,6 +265,9 @@ fun SettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier, viewModel:
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    // 编辑 URL/Shell 入口时键盘打开，提示条须跟随 IME 上移，
+                    // 否则被键盘完全遮住。
+                    .imePadding()
                     .navigationBarsPadding(),
             )
         }

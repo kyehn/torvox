@@ -499,12 +499,12 @@ fn italic_d_rasterizes_distinct_from_regular() {
 }
 
 #[test]
-fn first_build_leaves_pending_dirty_rect_covering_all_glyphs() {
+fn first_build_leaves_pending_dirty_rects_covering_all_glyphs() {
     use crate::terminal::ghostty_terminal::CellData;
     use crate::terminal::ghostty_terminal::cell_flags;
     let mut font_pipeline = ascii_font();
     // 模拟 render_inner Phase 1：先取走构建前的脏区（ASCII 预热字形）。
-    let _pre_frame_upload = font_pipeline.take_dirty_rect();
+    let _pre_frame_upload = font_pipeline.take_dirty_rects();
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let text = "abcdefghijklmnop";
     let cell_data: Vec<CellData> = text
@@ -527,22 +527,26 @@ fn first_build_leaves_pending_dirty_rect_covering_all_glyphs() {
     // 一只只画墨迹的补充四边形（承载溢出墨迹，不铺底色）。
     let glyph_quads = instances
         .iter()
-        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .filter(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY == 0)
         .count();
     assert_eq!(glyph_quads, text.len(), "每个字形一个 quad");
-    let (rect_x, rect_y, rect_w, rect_h) = font_pipeline
-        .take_dirty_rect()
-        .expect("构建后必须有待上传脏区（首帧上传契约）");
+    let dirty_rects = font_pipeline.take_dirty_rects();
+    assert!(
+        !dirty_rects.is_empty(),
+        "构建后必须有待上传脏区（首帧上传契约）"
+    );
     for ch in text.chars() {
         let info = font_pipeline
             .glyph_information_styled(ch, false, true)
             .expect("斜体字形必须可解析");
         assert!(
-            info.atlas_x as u32 >= rect_x
-                && info.atlas_y as u32 >= rect_y
-                && (info.atlas_x as u32 + info.width as u32) <= rect_x + rect_w
-                && (info.atlas_y as u32 + info.height as u32) <= rect_y + rect_h,
-            "字形 '{ch}' 区域 ({},{} {}x{}) 必须落在待上传脏区 ({rect_x},{rect_y} {rect_w}x{rect_h}) 内",
+            dirty_rects.iter().any(|&(rect_x, rect_y, rect_w, rect_h)| {
+                info.atlas_x as u32 >= rect_x
+                    && info.atlas_y as u32 >= rect_y
+                    && (info.atlas_x as u32 + info.width as u32) <= rect_x + rect_w
+                    && (info.atlas_y as u32 + info.height as u32) <= rect_y + rect_h
+            }),
+            "字形 '{ch}' 区域 ({},{} {}x{}) 必须落在某个待上传脏矩形 {dirty_rects:?} 内",
             info.atlas_x,
             info.atlas_y,
             info.width,
@@ -550,42 +554,47 @@ fn first_build_leaves_pending_dirty_rect_covering_all_glyphs() {
         );
     }
     assert!(
-        font_pipeline.take_dirty_rect().is_none(),
+        font_pipeline.take_dirty_rects().is_empty(),
         "取走脏区后不得残留待上传区域"
     );
 }
 
-/// 管线重建后的图集重传只覆盖缓存字形的包围盒（spec render-stability）：
+/// 管线重建后的图集重传只覆盖缓存字形的矩形（spec render-stability）：
 /// GPU 侧图集纹理被重建为空纹理，CPU 侧的字形像素必须重新上传——否则终端只剩
-/// 背景、无文字。但重传只该覆盖实际用到的那块：整幅图集是 2048×2048×4B =
+/// 背景、无文字。但重传只该覆盖实际用到的块：整幅图集是 2048×2048×4B =
 /// 16MB，而实际用到的字形通常只有几十 KB。
 #[test]
-fn pipeline_rebuild_reuploads_only_cached_glyph_bounds() {
+fn pipeline_rebuild_reuploads_only_cached_glyph_rects() {
     let mut font_pipeline = ascii_font();
     // 先取走 ASCII 预热字形的脏区，模拟「已上传」。
-    let _ = font_pipeline.take_dirty_rect();
+    let _ = font_pipeline.take_dirty_rects();
 
     // 模拟管线重建：GPU 侧纹理是空的，CPU 侧的字形像素还在。
     assert!(
         font_pipeline.reset_dirty_rect_to_cached_glyphs(),
         "有缓存字形时必须有重传脏区"
     );
-    let (rect_x, rect_y, rect_w, rect_h) = font_pipeline
-        .take_dirty_rect()
-        .expect("重建后必须有重传脏区");
+    let dirty_rects = font_pipeline.take_dirty_rects();
+    assert!(!dirty_rects.is_empty(), "重建后必须有重传脏区");
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
+    let uploaded_area: u64 = dirty_rects
+        .iter()
+        .map(|&(_, _, rect_w, rect_h)| u64::from(rect_w) * u64::from(rect_h))
+        .sum();
     assert!(
-        rect_w < atlas_width || rect_h < atlas_height,
-        "重传区域 ({rect_x},{rect_y} {rect_w}x{rect_h}) 不得是整幅图集 ({atlas_width}x{atlas_height})"
+        uploaded_area < u64::from(atlas_width) * u64::from(atlas_height),
+        "重传矩形 {dirty_rects:?} 总面积不得是整幅图集 ({atlas_width}x{atlas_height})"
     );
     for ch in "aA0".chars() {
         let info = font_pipeline.glyph_information(ch).expect("字形必须可解析");
         assert!(
-            info.atlas_x as u32 >= rect_x
-                && info.atlas_y as u32 >= rect_y
-                && (info.atlas_x as u32 + info.width as u32) <= rect_x + rect_w
-                && (info.atlas_y as u32 + info.height as u32) <= rect_y + rect_h,
-            "字形 '{ch}' 区域 ({},{} {}x{}) 必须落在重传脏区 ({rect_x},{rect_y} {rect_w}x{rect_h}) 内",
+            dirty_rects.iter().any(|&(rect_x, rect_y, rect_w, rect_h)| {
+                info.atlas_x as u32 >= rect_x
+                    && info.atlas_y as u32 >= rect_y
+                    && (info.atlas_x as u32 + info.width as u32) <= rect_x + rect_w
+                    && (info.atlas_y as u32 + info.height as u32) <= rect_y + rect_h
+            }),
+            "字形 '{ch}' 区域 ({},{} {}x{}) 必须落在某个重传脏矩形 {dirty_rects:?} 内",
             info.atlas_x,
             info.atlas_y,
             info.width,
@@ -598,11 +607,11 @@ fn pipeline_rebuild_reuploads_only_cached_glyph_bounds() {
 /// 构建必须全部命中字形缓存——不产生新脏区（GPU 纹理无需更新）、实例
 /// 与首帧逐字节一致、已上传字形像素不被改写。
 #[test]
-fn repeat_build_is_identical_and_produces_no_new_dirty_rect() {
+fn repeat_build_is_identical_and_produces_no_new_dirty_rects() {
     use crate::terminal::ghostty_terminal::CellData;
     use crate::terminal::ghostty_terminal::cell_flags;
     let mut font_pipeline = ascii_font();
-    let _ = font_pipeline.take_dirty_rect();
+    let _ = font_pipeline.take_dirty_rects();
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let text = "abcdefghijklmnop";
     let cell_data: Vec<CellData> = text
@@ -629,12 +638,14 @@ fn repeat_build_is_identical_and_produces_no_new_dirty_rect() {
             .is_some(),
         "首帧构建失败"
     );
-    let rect = font_pipeline
-        .take_dirty_rect()
-        .expect("首帧构建必须产生待上传脏区");
+    let dirty_rects = font_pipeline.take_dirty_rects();
+    assert!(!dirty_rects.is_empty(), "首帧构建必须产生待上传脏区");
     let first_bitmap = font_pipeline.atlas_bitmap().to_vec();
     let (atlas_w, atlas_h) = font_pipeline.atlas_dimensions();
-    let upload_bytes = snapshot_atlas_rect(&first_bitmap, atlas_w as usize, rect);
+    let upload_bytes: Vec<u8> = dirty_rects
+        .iter()
+        .flat_map(|&rect| snapshot_atlas_rect(&first_bitmap, atlas_w as usize, rect))
+        .collect();
     assert!(
         upload_bytes.iter().any(|&byte| byte > 0),
         "首帧脏区必须包含字形像素"
@@ -655,11 +666,14 @@ fn repeat_build_is_identical_and_produces_no_new_dirty_rect() {
         "重复构建实例必须与首帧逐字节一致"
     );
     assert!(
-        font_pipeline.take_dirty_rect().is_none(),
+        font_pipeline.take_dirty_rects().is_empty(),
         "重复构建全部命中缓存，不得产生新脏区"
     );
     let second_bitmap = font_pipeline.atlas_bitmap();
-    let upload_after = snapshot_atlas_rect(second_bitmap, atlas_w as usize, rect);
+    let upload_after: Vec<u8> = dirty_rects
+        .iter()
+        .flat_map(|&rect| snapshot_atlas_rect(second_bitmap, atlas_w as usize, rect))
+        .collect();
     assert_eq!(upload_bytes, upload_after, "重复帧不得改写已上传字形像素");
     let _ = atlas_h;
 }
@@ -701,11 +715,11 @@ fn gpu_scroll_offset_full_redraw_has_no_stale_pixels() {
                 quad_origin: [0.0, row as f32 * cell_height_px],
                 atlas_offset: [0.0; 2],
                 atlas_size: [0.0; 2],
-                foreground: color,
-                background: color,
-                underline_color: color,
+                foreground: pack_color(color),
+                background: pack_color(color),
+                underline_color: pack_color(color),
                 quad_size: [surface_width as f32, cell_height_px],
-                flags: 0.0,
+                flags: 0,
                 bearing: [0.0; 2],
             }
         })

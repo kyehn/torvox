@@ -56,6 +56,8 @@ class DocumentsProviderTest {
             it.moveToFirst()
             assertEquals("terminal_home", it.getString(idIndex))
             assertEquals("Terminal Home", it.getString(titleIndex))
+            val summaryIndex = it.getColumnIndex(DocumentsContract.Root.COLUMN_SUMMARY)
+            assertTrue("root summary must not expose the absolute home path", it.isNull(summaryIndex))
         }
     }
 
@@ -442,8 +444,9 @@ class DocumentsProviderTest {
                 provider.openDocument("absent.txt", "r", null)
             }
         assertTrue(
-            "read-only open must report the missing document, got: ${thrown.message}",
-            thrown.message?.contains("absent.txt") == true,
+            "read-only open must refuse without leaking the name/path, got: ${thrown.message}",
+            thrown.message?.contains("absent.txt") == false &&
+                thrown.message?.contains(home.absolutePath) == false,
         )
     }
 
@@ -462,8 +465,8 @@ class DocumentsProviderTest {
                     provider.openDocument("pipe", "r", null)
                 }
             assertTrue(
-                "non-regular file must be refused, got: ${thrown.message}",
-                thrown.message?.contains("pipe") == true,
+                "non-regular file must be refused without leaking the name, got: ${thrown.message}",
+                thrown.message?.contains("pipe") == false,
             )
         } finally {
             fifo.delete()
@@ -484,10 +487,35 @@ class DocumentsProviderTest {
                 provider.openDocument("../escaped.txt", "w", null)
             }
         assertTrue(
-            "escape must be refused, got: ${thrown.message}",
-            thrown.message?.contains("escaped.txt") == true,
+            "escape must be refused without leaking the name/path, got: ${thrown.message}",
+            thrown.message?.contains("escaped.txt") == false &&
+                thrown.message?.contains(home.absolutePath) == false,
         )
         assertTrue("no file may be created outside the root", !outside.exists())
+    }
+
+    /**
+     * 符号链接环的规范化失败不得泄漏路径：`canonicalFile` 抛的 IOException
+     * 消息带绝对路径，跨 Binder 前必须换成通用 FileNotFoundException。
+     * 平台规范化不抛错时打开环本身同样失败，断言口径一致。
+     */
+    @Test
+    fun openDocument_symlink_loop_fails_without_leaking_path() {
+        val home = rootDir()
+        val loopA = java.io.File(home, "loop-a")
+        val loopB = java.io.File(home, "loop-b")
+        java.nio.file.Files.createSymbolicLink(loopA.toPath(), loopB.toPath())
+        java.nio.file.Files.createSymbolicLink(loopB.toPath(), loopA.toPath())
+        val thrown =
+            assertThrows(java.io.FileNotFoundException::class.java) {
+                provider.openDocument("loop-a", "r", null)
+            }
+        assertTrue(
+            "canonical failure must not leak the name/path, got: ${thrown.message}",
+            thrown.message?.contains("loop-a") == false &&
+                thrown.message?.contains(home.absolutePath) == false &&
+                thrown.cause == null,
+        )
     }
 
     /**
@@ -1451,8 +1479,8 @@ class DocumentsProviderTest {
 
         assertNotNull("listing failure must be reported", failure)
         assertTrue(
-            "message must name the directory: ${failure?.message}",
-            failure?.message?.contains("unlistable") == true,
+            "message must not name the directory: ${failure?.message}",
+            failure?.message?.contains("unlistable") == false,
         )
     }
 

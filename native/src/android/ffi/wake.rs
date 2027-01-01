@@ -86,9 +86,17 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_pollEve
 /// （Kotlin 同一 store 去重、只通知一次；后台经通知队列及时送达）。
 /// 会话锁忙则本轮跳过，快照留待下轮，不阻塞轮询线程。
 fn harvest_program_status() {
+    // 脏标志门控：无会话报告过程序状态变化时，整段收割（克隆全部会话
+    // 句柄 + 逐个 try_lock）跳过。排空循环每取一条事件都会走到这里，
+    // 无门控时一帧最多白收割 MAX_EVENTS_PER_POLL 次。
+    if !crate::terminal::ghostty_terminal::take_program_status_dirty() {
+        return;
+    }
     let mut snapshots = Vec::new();
+    let mut skipped_locked_session = false;
     for (session_id, session) in session_handles() {
         let Some(mut session) = session.try_lock() else {
+            skipped_locked_session = true;
             continue;
         };
         if let Some(records) = session.take_program_status_snapshot() {
@@ -97,6 +105,11 @@ fn harvest_program_status() {
                 records,
             });
         }
+    }
+    if skipped_locked_session {
+        // 有会话没收割成：脏标志已取走，必须重新置位，否则该会话的
+        // 快照要等下一次状态变化才会被收割（可能永远不来）。
+        crate::terminal::ghostty_terminal::mark_program_status_dirty();
     }
     // 释放全部会话锁后再入队，保持锁顺序 registry → Session → EventQueue。
     for event in snapshots {
@@ -126,6 +139,14 @@ fn deliver_peeked_event(env: &mut Env<'_>, queue: &EventQueue, entry: &str) -> j
 }
 
 pub(super) fn poll_event_inner<'local>(env: &mut Env<'local>, _class: JClass<'local>) -> jstring {
+    // 队列已有待交付事件时直接交付：宿主排空循环每取一条就调一次，
+    // 每条都先推进全部会话等于把一帧的推进做 MAX_EVENTS_PER_POLL 遍；
+    // 推进新产生的事件本就排在现有事件之后，推迟到队列排空的那一调
+    // 不改变交付顺序。积压有界（队列上限），推进至多推迟积压排空的
+    // 帧数，且积压期间不再产生新事件（产生事件靠推进本身）。
+    if EVENT_QUEUE.is_dirty() {
+        return deliver_peeked_event(env, &EVENT_QUEUE, "pollEvent");
+    }
     // 步骤 1：推进全部会话（输出灌入终端、收割 VT 副作用、事件入队）。
     pump_sessions();
     harvest_program_status();
@@ -160,7 +181,7 @@ pub(super) fn poll_notification_event_inner<'local>(
     // 先 try_lock 收割已产生的程序状态（不推进会话），队列仍空才推进
     // 一轮再收割；交付走 peek 后 pop，失败不丢事件。
     harvest_program_status();
-    if NOTIFICATION_QUEUE.peek().is_none() {
+    if !NOTIFICATION_QUEUE.is_dirty() {
         pump_sessions();
         harvest_program_status();
     }

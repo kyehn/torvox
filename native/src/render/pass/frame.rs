@@ -1,7 +1,8 @@
 //! 帧提交：实例上传、脏带合成与呈现。
 use super::acquire::ACQUIRE_TIMEOUT;
 use super::bands::{
-    ensure_instance_capacity, instance_upload_layout, partial_frame_bands, partial_instance_uploads,
+    band_copy_ranges, ensure_instance_capacity, instance_upload_layout, partial_frame_bands,
+    partial_instance_uploads, presented_copy_ranges,
 };
 use crate::render::GpuError;
 use crate::render::Renderer;
@@ -16,6 +17,19 @@ use crate::slow_log::CountedLogThrottle;
 static SLOW_RENDER_PHASE_THROTTLE: CountedLogThrottle = CountedLogThrottle::new();
 /// 单元构建慢帧诊断的限频闸门（与渲染分段各自限频）。
 static SLOW_CELL_BUILD_THROTTLE: CountedLogThrottle = CountedLogThrottle::new();
+
+/// 实例缓冲扩容后的尺寸：自当前尺寸起翻倍直至容纳 `needed_size`。
+///
+/// 调用方保证 `current_size < needed_size`。翻倍上限不另设：当前尺寸
+/// 小于需求时翻倍至多超出需求一倍，浪费有界；需求本身跳增时
+/// （切大屏）直接落到需求量级，不逐档重建。
+pub(super) fn instance_buffer_grown_size(current_size: u64, needed_size: u64) -> u64 {
+    let mut size = current_size.max(1);
+    while size < needed_size {
+        size = size.saturating_mul(2);
+    }
+    size
+}
 /// 绘制一段 Kitty 图集实例。
 ///
 /// 生产帧与回读脚手架共用：文字之下的负层与文字之上的其余层只是区间不同，
@@ -88,13 +102,21 @@ impl Renderer {
     /// 离开时的画面，而不是 300ms 的纯底色；累加器缺席或已失效（冷启动、尺寸/
     /// 格式变化）才退回背景色清屏。
     pub fn warmup(&mut self) {
+        // 新交换链的图像内容未知（至多一张被 warmup 整幅写过）：年龄
+        // 假设作废，后续部分帧整幅拷贝直到历史重新攒满。warmup 本身
+        // 整幅呈现成功后记为历史第一帧（见函数末尾）。
+        self.invalidate_swapchain_age();
         let Some(surface) = self.surface.as_ref() else {
             return;
         };
         let Some(config) = self.surface_config.as_ref() else {
             return;
         };
-        let acquired = self.acquire_texture(surface, config.width, config.height, ACQUIRE_TIMEOUT);
+        // 先复制配置值：函数末尾记历史/判死都要 &mut self，
+        // 不能让 config 的借用活到那时。
+        let (config_width, config_height, config_format) =
+            (config.width, config.height, config.format);
+        let acquired = self.acquire_texture(surface, config_width, config_height, ACQUIRE_TIMEOUT);
         // 测试注入下 warmup 只清屏、不呈现缓存帧。注入模拟的是 BufferQueue 被废弃
         // ——渲染循环的帧按 surface 级失败处理（begin_frame 同口径），「无缓冲区」
         // 的稳定态据此成立；但 warmup 的清屏 present 是生产路径「无内容帧期间的
@@ -136,13 +158,13 @@ impl Renderer {
             self.frame_texture
                 .as_ref()
                 .map(|texture| (texture.width(), texture.height(), texture.format())),
-            (config.width, config.height, config.format),
+            (config_width, config_height, config_format),
         );
         if resume {
             log::info!(
                 "warmup: presenting the retained last frame ({}x{})",
-                config.width,
-                config.height
+                config_width,
+                config_height
             );
             // SAFETY（借用）：累加器与交换链纹理互不重叠，copy 合法。
             if let Some(texture) = self.frame_texture.as_ref() {
@@ -150,8 +172,8 @@ impl Renderer {
                     texture.as_image_copy(),
                     output.texture.as_image_copy(),
                     wgpu::Extent3d {
-                        width: config.width,
-                        height: config.height,
+                        width: config_width,
+                        height: config_height,
                         depth_or_array_layers: 1,
                     },
                 );
@@ -159,8 +181,8 @@ impl Renderer {
         } else {
             log::info!(
                 "warmup: no retained frame to present ({}x{}), clearing to the background",
-                config.width,
-                config.height
+                config_width,
+                config_height
             );
             let view = output
                 .texture
@@ -173,33 +195,83 @@ impl Renderer {
             });
         }
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Submit);
-        if self
+        let submitted = self
             .queue
             .submit(std::iter::once(encoder.finish()))
-            .is_none()
-        {
+            .is_some();
+        if !submitted {
             log::warn!("warmup: queue submission failed; presenting without the clear pass");
             self.mark_surface_invalidated();
         }
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
         self.queue.present(output);
+        if submitted {
+            // warmup 整幅写过一张图像：记为已呈现历史第一帧，后续还须
+            // 三次整幅拷贝才攒满年龄上限、允许部分拷贝。提交失败时
+            // 呈现的可能是未定义内容，不记账且年龄保持未知。
+            self.record_presented_damage(vec![(0, config_height)]);
+        }
     }
-    /// 按需扩容并上传 KGP 实例数据，同 [`Self::upload_instances`]。
+    /// KGP 实例是否需要上传（纯函数，判定表见 `pass::tests`）：脏标志置位、
+    /// 实例字节与上次上传不同、或缓冲缺失/容量不足时才传。空实例永不传
+    /// （绘制区间为空，缓冲里的旧内容不会被读）。
+    pub(super) fn kgp_upload_needed(
+        instances_dirty: bool,
+        uploaded_instances: &[crate::render::KittyGraphicsInstance],
+        kgp_instances: &[crate::render::KittyGraphicsInstance],
+        buffer_size: Option<u64>,
+    ) -> bool {
+        if kgp_instances.is_empty() {
+            return false;
+        }
+        let needed_size = (kgp_instances.len()
+            * std::mem::size_of::<crate::render::KittyGraphicsInstance>())
+            as u64;
+        instances_dirty
+            || bytemuck::cast_slice::<crate::render::KittyGraphicsInstance, u8>(uploaded_instances)
+                != bytemuck::cast_slice::<crate::render::KittyGraphicsInstance, u8>(kgp_instances)
+            || buffer_size.is_none_or(|size| size < needed_size)
+    }
+
+    /// 按需上传 KGP 实例：实例未变且缓冲完好时跳过（静止图像不再逐帧
+    /// 整段 `write_buffer`）。生产帧与回读共用同一缓冲与脏标志，
+    /// 两条路径的缓存结论才不会互相过期。
     pub(super) fn upload_kgp_instances(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        kgp_instance_buffer: &mut Option<wgpu::Buffer>,
+        &mut self,
         kgp_instances: &[crate::render::KittyGraphicsInstance],
         label: &str,
     ) {
+        if !Self::kgp_upload_needed(
+            self.kgp_instances_dirty,
+            &self.kgp_uploaded_instances,
+            kgp_instances,
+            self.kgp_instance_buffer
+                .as_ref()
+                .map(|buffer| buffer.size()),
+        ) {
+            // 空实例也清脏：缓冲内容与「无实例」无关，下次非空时由字节
+            // 比较（缓存已同步为空）重新判定。
+            if self.kgp_uploaded_instances.len() != kgp_instances.len() {
+                self.kgp_uploaded_instances.clear();
+                self.kgp_uploaded_instances.extend_from_slice(kgp_instances);
+            }
+            self.kgp_instances_dirty = false;
+            return;
+        }
+        // 先克隆设备/队列句柄，避开与 `&mut self.kgp_instance_buffer` 的借用冲突。
+        let device = self.device.clone();
+        let queue = self.queue.clone();
         Self::upload_instances(
-            device,
-            queue,
-            kgp_instance_buffer,
+            &device,
+            &queue,
+            &mut self.kgp_instance_buffer,
             bytemuck::cast_slice(kgp_instances),
             0,
             label,
         );
+        self.kgp_uploaded_instances.clear();
+        self.kgp_uploaded_instances.extend_from_slice(kgp_instances);
+        self.kgp_instances_dirty = false;
     }
 
     /// 两类实例共用的上传：容量不足时按需重建，否则原地覆写到 `offset_bytes`。
@@ -215,13 +287,14 @@ impl Renderer {
             return;
         }
         let needed_size = offset_bytes + instance_data.len() as u64;
-        let resize_buffer = instance_buffer
-            .as_ref()
-            .is_none_or(|buf| buf.size() < needed_size);
-        if resize_buffer {
+        let current_size = instance_buffer.as_ref().map_or(0, |buf| buf.size());
+        if current_size < needed_size {
+            // 几何增长：按需精确重建时实例数逐帧小步增长（滚动、输出渐增）
+            // 每帧都要新建 GPU 缓冲；翻倍使重建次数对数化，浪费至多一倍。
+            let grown_size = instance_buffer_grown_size(current_size, needed_size);
             *instance_buffer = Some(device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
-                size: needed_size.max(MIN_VERTEX_BUFFER_SIZE),
+                size: grown_size.max(MIN_VERTEX_BUFFER_SIZE),
                 usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
@@ -282,6 +355,8 @@ impl Renderer {
                 frame_ctx.texture,
                 self.background,
             );
+            // 额外呈现了一张清屏纹理：轮换多走一格，年龄假设作废。
+            self.invalidate_swapchain_age();
             return Err(GpuError::Surface("No render pipeline".to_string()));
         };
 
@@ -309,6 +384,16 @@ impl Renderer {
             self.viewport_scroll_px,
             self.last_drawn_viewport_scroll_px,
         );
+        if Self::is_large_scroll_jump(
+            self.viewport_scroll_px,
+            self.last_drawn_viewport_scroll_px,
+            plan.cell_height_px,
+        ) {
+            // 滚动大跳变：历史损伤坐标与当前内容错位整行以上。本帧已由
+            // 滚动门控全量重绘并整幅拷贝；另作废年龄假设，使后续部分
+            // 帧也整幅拷贝直到历史按新坐标重新攒满。
+            self.invalidate_swapchain_age();
+        }
         // 负层图像与脏带不相交时可走部分帧：图像像素留在累加器、脏带不触碰；
         // 相交时仍全量，保证负层夹在底色与文字之间的层序。
         let under_text_untouched = under_text == 0
@@ -391,13 +476,7 @@ impl Renderer {
             );
             instances.len() as u64 * instance_stride
         };
-        Self::upload_kgp_instances(
-            &self.device,
-            &self.queue,
-            &mut self.kgp_instance_buffer,
-            kgp_instances,
-            "KGP Instance Buffer",
-        );
+        self.upload_kgp_instances(kgp_instances, "KGP Instance Buffer");
         // 有累加器时各通道写入其中（呈现的正是它的内容），否则直接写交换链。
         let view = match accumulator_view.as_ref() {
             Some(acc) => acc,
@@ -592,22 +671,69 @@ impl Renderer {
 
         drop(render_pass);
 
-        // ── 呈现：一次拷贝（累加器 → 交换链） ─────────────
+        // ── 呈现：拷贝累加器 → 交换链 ─────────────
         // 只在**本帧确实写入了累加器**时拷贝：`swapchain_copy_supported` 为假时
         // 渲染直接写交换链，而 `resume_last_frame` 可能保留了旧 surface 的累加器
         // （格式/尺寸未必与新交换链一致），照拷会触发 wgpu 的 copy 校验失败。
+        // 部分帧只拷损伤行区间（本帧脏带 ∪ 历史损伤，见
+        // `presented_copy_ranges`），不再整幅拷贝；全量帧整幅。
+        let copy_width = config_width.min(frame_ctx.texture.texture.width());
+        let copy_height = config_height.min(frame_ctx.texture.texture.height());
+        let current_damage = if partial {
+            let ranges = band_copy_ranges(
+                dirty_bands,
+                plan.cell_height_px,
+                self.viewport_scroll_px,
+                copy_height,
+            );
+            // 几何未就绪算不出脏带行区间：本帧按整幅损伤记账，
+            // 拷贝与历史都不得漏掉这一帧的变化。
+            if ranges.is_empty() {
+                vec![(0, copy_height)]
+            } else {
+                ranges
+            }
+        } else {
+            vec![(0, copy_height)]
+        };
         if accumulator_view.is_some()
             && let Some(acc_texture) = self.frame_texture.as_ref()
         {
-            encoder.copy_texture_to_texture(
-                acc_texture.as_image_copy(),
-                frame_ctx.texture.texture.as_image_copy(),
-                wgpu::Extent3d {
-                    width: config_width.min(frame_ctx.texture.texture.width()),
-                    height: config_height.min(frame_ctx.texture.texture.height()),
-                    depth_or_array_layers: 1,
-                },
-            );
+            let copy_ranges = if partial {
+                presented_copy_ranges(
+                    &current_damage,
+                    &self.presented_damage_history,
+                    copy_height,
+                    self.assumed_swapchain_age(),
+                )
+            } else {
+                vec![(0, copy_height)]
+            };
+            for (top, bottom) in copy_ranges {
+                if bottom <= top || copy_width == 0 {
+                    continue;
+                }
+                let origin = wgpu::Origin3d { x: 0, y: top, z: 0 };
+                encoder.copy_texture_to_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: acc_texture,
+                        mip_level: 0,
+                        origin,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &frame_ctx.texture.texture,
+                        mip_level: 0,
+                        origin,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::Extent3d {
+                        width: copy_width,
+                        height: bottom - top,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
         }
         // 提交 + 呈现
         let encode_done = std::time::Instant::now();
@@ -630,6 +756,15 @@ impl Renderer {
         if submitted {
             // 本帧已按当前偏移呈现：作为下一帧滚动变化判定基准。
             self.last_drawn_viewport_scroll_px = self.viewport_scroll_px;
+            // 损伤入历史：部分帧拷贝靠它覆盖交换链图像的年龄。
+            self.record_presented_damage(current_damage);
+        } else {
+            // 未提交却仍须 present 归还图像（见下）：上屏的可能是未定义
+            // 内容，累加器也未更新。年龄假设作废且下一帧全量重绘——
+            // 部分帧时 `frame_invalidated` 本为假，不显式置位就会让
+            // 下一帧在陈旧累加器上继续部分绘制、部分拷贝。
+            self.invalidate_swapchain_age();
+            self.frame_invalidated = true;
         }
         let submit_done = std::time::Instant::now();
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
@@ -740,15 +875,16 @@ impl Renderer {
         let build_done = std::time::Instant::now();
 
         // 字形首帧完整性：实例构建（`CachedInstances::rebuild_*`）期间新光栅化
-        // 的字形只写入了 CPU 侧 atlas_bitmap 并登记 dirty_rect，尚未到达
+        // 的字形只写入了 CPU 侧 atlas_bitmap 并登记脏矩形，尚未到达
         // GPU 纹理。render_inner 的上传发生在实例构建之前（下一帧才轮到
         // 本帧的脏区），若此处不补传，本帧绘制将按空纹理采样，而 Idle
         // 门控又不会为重绘触发额外帧——斜体/新字形首帧缺失直到下次输出。
         // 必须在 encoder submit 之前调用：write_texture 以调用顺序入队，
         // 先于本帧绘制命令执行。
-        if let Some(rect) = font_pipeline.take_dirty_rect() {
+        let dirty_rects = font_pipeline.take_dirty_rects();
+        if !dirty_rects.is_empty() {
             let (atlas_w, atlas_h) = font_pipeline.atlas_dimensions();
-            self.upload_atlas(font_pipeline.atlas_bitmap(), atlas_w, atlas_h, Some(rect));
+            self.upload_atlas_rects(font_pipeline.atlas_bitmap(), atlas_w, atlas_h, &dirty_rects);
         }
         let upload_done = std::time::Instant::now();
         let Some(incremental) = built else {

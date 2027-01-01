@@ -2,7 +2,11 @@ use super::acquire::{
     AcquireLane, ResultHandoff, acquire_worker_tx, clear_to_background, discard_unqueued_request,
     drain_in_flight_acquires,
 };
-use super::bands::{instance_upload_layout, partial_frame_bands, partial_instance_uploads};
+use super::bands::{
+    band_copy_ranges, instance_upload_layout, partial_frame_bands, partial_instance_uploads,
+    presented_copy_ranges,
+};
+use super::frame::instance_buffer_grown_size;
 use crate::render::Renderer;
 
 #[test]
@@ -249,6 +253,227 @@ fn partial_instance_uploads_skip_empty_and_out_of_range_bands() {
     assert_eq!(
         partial_instance_uploads(&[band(8, 12)], 10, 0),
         vec![(8 * stride, 8..10)]
+    );
+}
+
+/// 脏带拷贝区间只覆盖脏带行（按滚动偏移平移、钳到帧高），
+/// 相接的带合并为一段拷贝。
+#[test]
+fn band_copy_ranges_cover_only_dirty_rows() {
+    let band =
+        |start_row: usize, end_row_exclusive: usize| crate::render::cell_builder::DirtyBand {
+            start_row,
+            end_row_exclusive,
+            instance_start: 0,
+            instance_end: 0,
+        };
+    // 行高 20：带 [1,2) 与 [3,4) 各 20px（上下各扩一像素），中间干净行不拷。
+    assert_eq!(
+        band_copy_ranges(&[band(1, 2), band(3, 4)], 20.0, 0.0, 200),
+        vec![(19, 41), (59, 81)]
+    );
+    // 相接带合并；滚动偏移同量平移（累加器是屏幕空间）。
+    assert_eq!(
+        band_copy_ranges(&[band(1, 2), band(2, 3)], 20.0, 5.0, 200),
+        vec![(24, 66)]
+    );
+    // 几何未就绪或帧高为零时无区间，调用方据此整幅拷贝。
+    assert!(band_copy_ranges(&[band(1, 2)], 0.0, 0.0, 200).is_empty());
+    assert!(band_copy_ranges(&[band(1, 2)], 20.0, 0.0, 0).is_empty());
+}
+
+/// 部分帧拷贝取本帧与最近 `age - 1` 帧历史损伤的并集（交换链图像
+/// 年龄假设 ≤4）；年龄未知/为 0/超限、历史不足以证明图像已写过、
+/// 或本帧损伤为空时整幅拷贝，不得呈现未定义像素。
+#[test]
+fn presented_copy_ranges_union_damage_history() {
+    // 历史旧→新共 4 帧：最旧一帧 (180, 200) 只作已呈现证明，
+    // 年龄 4 的并集取最近 3 帧 + 本帧，不得把它算进来。
+    let history = vec![
+        vec![(180, 200)],
+        vec![(0, 20)],
+        vec![(100, 120)],
+        vec![(40, 60)],
+    ];
+    assert_eq!(
+        presented_copy_ranges(&[(60, 80)], &history, 200, Some(4)),
+        vec![(0, 20), (40, 80), (100, 120)],
+        "并集须覆盖年龄内历史损伤，相接区间合并"
+    );
+    // 年龄更小时只回溯 age - 1 帧。
+    assert_eq!(
+        presented_copy_ranges(&[(60, 80)], &history, 200, Some(2)),
+        vec![(40, 80)],
+        "年龄 2 只须本帧与上一帧损伤"
+    );
+    // 差一陷阱：历史只有 3 帧时年龄 4 的图像可能从未写过，整幅拷贝。
+    assert_eq!(
+        presented_copy_ranges(&[(60, 80)], &history[..3], 200, Some(4)),
+        vec![(0, 200)],
+        "历史少于年龄整幅拷贝"
+    );
+    assert_eq!(
+        presented_copy_ranges(&[(60, 80)], &history[..1], 200, Some(2)),
+        vec![(0, 200)],
+        "历史少于年龄整幅拷贝（小年龄同理）"
+    );
+    // 年龄未知 / 0（平台报 0 即未知）/ 超过假设上限 4：一律整幅。
+    for age in [None, Some(0), Some(5), Some(usize::MAX)] {
+        assert_eq!(
+            presented_copy_ranges(&[(60, 80)], &history, 200, age),
+            vec![(0, 200)],
+            "年龄 {age:?} 必须整幅拷贝"
+        );
+    }
+    assert_eq!(
+        presented_copy_ranges(&[], &history, 200, Some(4)),
+        vec![(0, 200)],
+        "本帧损伤为空整幅拷贝"
+    );
+    assert!(presented_copy_ranges(&[(0, 20)], &history, 0, Some(4)).is_empty());
+}
+
+/// 滚动大跳变判定：跳满一整行、几何未知时的非零变化、非有限值
+/// 都算大跳变（历史坐标失效）；亚行连续变化不算。
+#[test]
+fn large_scroll_jump_table() {
+    assert!(!Renderer::is_large_scroll_jump(0.0, 0.0, 20.0));
+    assert!(
+        !Renderer::is_large_scroll_jump(19.5, 0.0, 20.0),
+        "亚行变化不算"
+    );
+    assert!(
+        Renderer::is_large_scroll_jump(20.0, 0.0, 20.0),
+        "跳满一行算"
+    );
+    assert!(
+        Renderer::is_large_scroll_jump(-25.0, 5.0, 20.0),
+        "反向大跳算"
+    );
+    assert!(
+        Renderer::is_large_scroll_jump(1.0, 0.0, 0.0),
+        "行高未知时非零变化保守算大跳变"
+    );
+    assert!(!Renderer::is_large_scroll_jump(0.0, 0.0, 0.0));
+    assert!(Renderer::is_large_scroll_jump(f32::NAN, 0.0, 20.0));
+    assert!(Renderer::is_large_scroll_jump(0.0, f32::INFINITY, 20.0));
+}
+
+/// 年龄假设状态机：初始未知，攒满 4 次已呈现帧后成立；切后台
+/// （暂停/恢复）、surface 判死/丢弃、取纹理无 surface 失败都作废
+/// 并清空历史；同值重复暂停不作废。
+#[test]
+fn swapchain_age_assumption_lifecycle() {
+    let mut renderer = Renderer::new_with_no_surface();
+    assert_eq!(renderer.assumed_swapchain_age(), None, "初始年龄未知");
+    for _ in 0..3 {
+        renderer.record_presented_damage(vec![(0, 20)]);
+        assert_eq!(
+            renderer.assumed_swapchain_age(),
+            None,
+            "未攒满 4 帧不得部分拷贝"
+        );
+    }
+    renderer.record_presented_damage(vec![(0, 20)]);
+    assert_eq!(renderer.assumed_swapchain_age(), Some(4));
+    // 历史只保留最近 4 帧。
+    renderer.record_presented_damage(vec![(20, 40)]);
+    assert_eq!(renderer.presented_damage_history.len(), 4);
+    assert_eq!(renderer.presented_damage_history[3], vec![(20, 40)]);
+
+    // 切后台：暂停作废；同值重复暂停不作废（恢复后攒的历史保留）。
+    renderer.set_render_paused(true);
+    assert_eq!(renderer.assumed_swapchain_age(), None, "暂停须作废年龄");
+    assert!(renderer.presented_damage_history.is_empty());
+    for _ in 0..4 {
+        renderer.record_presented_damage(vec![(0, 20)]);
+    }
+    renderer.set_render_paused(true);
+    assert_eq!(
+        renderer.assumed_swapchain_age(),
+        Some(4),
+        "同值重复暂停不得作废"
+    );
+    // 恢复同样作废且强制全量重绘。
+    renderer.frame_invalidated = false;
+    renderer.set_render_paused(false);
+    assert_eq!(renderer.assumed_swapchain_age(), None, "恢复须作废年龄");
+    assert!(renderer.frame_invalidated, "恢复须全量重绘");
+
+    // surface 判死/丢弃作废。
+    for _ in 0..4 {
+        renderer.record_presented_damage(vec![(0, 20)]);
+    }
+    renderer.mark_surface_invalidated();
+    assert_eq!(renderer.assumed_swapchain_age(), None, "判死须作废年龄");
+    for _ in 0..4 {
+        renderer.record_presented_damage(vec![(0, 20)]);
+    }
+    renderer.discard_surface();
+    assert_eq!(renderer.assumed_swapchain_age(), None, "丢弃须作废年龄");
+
+    // 无 surface 取纹理失败作废（begin_frame 提前返回路径）。
+    for _ in 0..4 {
+        renderer.record_presented_damage(vec![(0, 20)]);
+    }
+    assert!(renderer.begin_frame().is_none());
+    assert_eq!(
+        renderer.assumed_swapchain_age(),
+        None,
+        "取纹理失败须作废年龄"
+    );
+}
+
+/// KGP 实例脏判定：未变且缓冲完好时跳过上传；脏标志、字节变化、
+/// 缓冲缺失/过小任一成立即上传；空实例永不传。
+#[test]
+fn kgp_upload_needed_table() {
+    let instance = crate::render::KittyGraphicsInstance::new(
+        [0.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 0.0],
+        [10.0, 10.0],
+        1.0,
+    );
+    let moved = crate::render::KittyGraphicsInstance::new(
+        [5.0, 0.0],
+        [10.0, 10.0],
+        [0.0, 0.0],
+        [10.0, 10.0],
+        1.0,
+    );
+    let stride = std::mem::size_of::<crate::render::KittyGraphicsInstance>() as u64;
+    assert!(
+        !Renderer::kgp_upload_needed(false, &[instance], &[instance], Some(stride)),
+        "未变且缓冲完好须跳过"
+    );
+    assert!(Renderer::kgp_upload_needed(
+        true,
+        &[instance],
+        &[instance],
+        Some(stride)
+    ));
+    assert!(Renderer::kgp_upload_needed(
+        false,
+        &[instance],
+        &[moved],
+        Some(stride)
+    ));
+    assert!(Renderer::kgp_upload_needed(
+        false,
+        &[instance],
+        &[instance],
+        None
+    ));
+    assert!(Renderer::kgp_upload_needed(
+        false,
+        &[instance],
+        &[instance],
+        Some(stride - 1)
+    ));
+    assert!(
+        !Renderer::kgp_upload_needed(true, &[instance], &[], None),
+        "空实例永不传"
     );
 }
 
@@ -622,13 +847,7 @@ fn retained_frame(
         (u32, u32, wgpu::TextureFormat),
     ),
 ) -> bool {
-    Renderer::retained_frame_presentable(
-        decision.0,
-        decision.1,
-        decision.2,
-        decision.3,
-        decision.4,
-    )
+    Renderer::retained_frame_presentable(decision.0, decision.1, decision.2, decision.3, decision.4)
 }
 
 #[test]
@@ -818,4 +1037,17 @@ fn returned_texture_is_cleared_to_the_background() {
     );
     drop(data);
     buffer.unmap();
+}
+
+/// 实例缓冲几何增长：小步增长只翻倍、不逐帧精确重建；跳增直接到位。
+#[test]
+fn instance_buffer_grows_geometrically() {
+    assert_eq!(instance_buffer_grown_size(0, 100), 128);
+    assert_eq!(instance_buffer_grown_size(1024, 1025), 2048);
+    assert_eq!(instance_buffer_grown_size(1024, 100_000), 131_072);
+    // 浪费至多一倍：结果恒 < 2×需求（需求非零时）。
+    for needed in [1u64, 3, 100, 4097, 1_000_000] {
+        let grown = instance_buffer_grown_size(needed / 2, needed);
+        assert!(grown >= needed && grown < needed.saturating_mul(2).max(2));
+    }
 }

@@ -49,7 +49,7 @@ impl GhosttyTerminal {
         Self::mode_get_on(&self.query_tx, mode, timeout)
     }
 
-    /// [`Self::mode_get_with_timeout`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::mode_get_with_timeout`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     /// 本查询自带超时参数（其余走 `query_on` 的统一期限），故不并入 `query_on`。
     pub(crate) fn mode_get_on(
         query_tx: &Sender<Query>,
@@ -122,13 +122,31 @@ impl GhosttyTerminal {
         method: &str,
         attempts: u8,
     ) -> T {
+        Self::query_on_attempts_timeout(
+            query_tx,
+            build,
+            fallback,
+            method,
+            attempts,
+            std::time::Duration::from_millis(QUERY_TIMEOUT_MS),
+        )
+    }
+
+    fn query_on_attempts_timeout<T>(
+        query_tx: &Sender<Query>,
+        build: impl Fn(Sender<T>) -> Query,
+        fallback: T,
+        method: &str,
+        attempts: u8,
+        timeout: std::time::Duration,
+    ) -> T {
         for attempt in 1..=attempts {
             let (tx, rx) = bounded(1);
             if let Err(error) = query_tx.try_send(build(tx)) {
                 log::warn!("ghostty_terminal: query_tx full/dropped failed for {method}: {error}");
                 return fallback;
             }
-            match rx.recv_timeout(std::time::Duration::from_millis(QUERY_TIMEOUT_MS)) {
+            match rx.recv_timeout(timeout) {
                 Ok(value) => return value,
                 Err(error) if attempt < attempts => {
                     log::warn!(
@@ -150,23 +168,23 @@ impl GhosttyTerminal {
         self.query_tx.clone()
     }
 
-    /// 当前终端标题（OSC 0/2）；查询失败时回退为空串。
+    /// 当前终端标题（OSC 0/2）：读 VT 回调维护的共享缓存，不发查询。
     pub fn title(&self) -> String {
-        Self::title_and_pwd_on(&self.query_tx).0
+        Self::title_and_pwd_on(&self.title_pwd).0
     }
 
-    /// [`Self::title`] 的通道外置版，理由同 [`Self::encode_key_event_on`]。
-    /// 标题随每次状态更新从 Kotlin 侧拉取，频率与击键同级。
-    ///
-    /// 同时取回 OSC 7 pwd：会话标题在 title 缺失时用其 `file://` URI 回退，
-    /// 一次往返同时取回两项，避免无标题会话每次刷新都发第二次查询。
-    pub(crate) fn title_and_pwd_on(query_tx: &Sender<Query>) -> (String, String) {
-        Self::query_on(
-            query_tx,
-            Query::Title,
-            (String::new(), String::new()),
-            "title",
-        )
+    /// 克隆标题/pwd 共享缓存句柄：注册表持一份，标题刷新不取会话锁、
+    /// 不经查询通道向 VT 线程轮询。
+    pub(crate) fn title_pwd_cache(&self) -> super::super::TitlePwdCache {
+        std::sync::Arc::clone(&self.title_pwd)
+    }
+
+    /// 从共享缓存取标题与 pwd：`(title, pwd)` 分别是 OSC 0/2 与
+    /// OSC 7 原文。会话标题在 title 缺失时用 pwd 的 `file://` URI
+    /// 回退，故两项同取；缓存由 `OnTitleChanged`/`OnPwdChanged`
+    /// 回调维护，RIS 与宿主重置时清零。
+    pub(crate) fn title_and_pwd_on(cache: &super::super::TitlePwdCache) -> (String, String) {
+        cache.lock().clone()
     }
 
     /// 当前终端调色板（kitty `get-colors` 行格式）；查询失败时为 None。
@@ -236,7 +254,7 @@ impl GhosttyTerminal {
         Self::scrollback_length_on(&self.query_tx)
     }
 
-    /// [`Self::scrollback_length`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::scrollback_length`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn scrollback_length_on(query_tx: &Sender<Query>) -> u32 {
         Self::query_on(
             query_tx,
@@ -289,7 +307,7 @@ impl GhosttyTerminal {
         Self::read_line_text_on(&self.query_tx, row)
     }
 
-    /// [`Self::read_line_text`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::read_line_text`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn read_line_text_on(query_tx: &Sender<Query>, row: u32) -> Option<String> {
         Self::query_on(
             query_tx,
@@ -301,27 +319,24 @@ impl GhosttyTerminal {
 
     /// 读取视口内的全部文本。
     pub fn read_visible_text(&self) -> String {
-        Self::read_visible_text_on(&self.query_tx)
+        Self::read_visible_text_on(&self.query_tx).unwrap_or_default()
     }
 
-    /// [`Self::read_visible_text`] 的通道外置版，理由同 [`Self::title_on`]。
-    pub(crate) fn read_visible_text_on(query_tx: &Sender<Query>) -> String {
-        Self::query_on(
-            query_tx,
-            Query::ReadVisibleText,
-            String::new(),
-            "read_visible_text",
-        )
+    /// [`Self::read_visible_text`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
+    /// 查询超时/断连返回 `None`，与真实空终端的空串区分（JNI 契约回 null）。
+    pub(crate) fn read_visible_text_on(query_tx: &Sender<Query>) -> Option<String> {
+        Self::query_on(query_tx, Query::ReadVisibleText, None, "read_visible_text")
     }
 
     /// 视口 + 回滚区全量文本。`dump_grid` 的等价替代：调用方只需字符，无需样式。
     pub fn read_all_text(&self) -> String {
-        Self::read_all_text_on(&self.query_tx)
+        Self::read_all_text_on(&self.query_tx).unwrap_or_default()
     }
 
-    /// [`Self::read_all_text`] 的通道外置版，理由同 [`Self::title_on`]。
-    pub(crate) fn read_all_text_on(query_tx: &Sender<Query>) -> String {
-        Self::query_on_heavy(query_tx, Query::ReadAllText, String::new(), "read_all_text")
+    /// [`Self::read_all_text`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
+    /// 查询超时/断连返回 `None`，与真实空终端的空串区分（JNI 契约回 null）。
+    pub(crate) fn read_all_text_on(query_tx: &Sender<Query>) -> Option<String> {
+        Self::query_on_heavy(query_tx, Query::ReadAllText, None, "read_all_text")
     }
 
     /// 提取选区文本（用上游格式化器：软换行合并、去尾随空白）。
@@ -329,7 +344,7 @@ impl GhosttyTerminal {
         Self::selection_text_on(&self.query_tx, start, end)
     }
 
-    /// [`Self::selection_text`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::selection_text`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn selection_text_on(
         query_tx: &Sender<Query>,
         start: (u32, u32),
@@ -348,7 +363,7 @@ impl GhosttyTerminal {
         Self::select_word_at_on(&self.query_tx, row, col)
     }
 
-    /// [`Self::select_word_at`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::select_word_at`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn select_word_at_on(
         query_tx: &Sender<Query>,
         row: u32,
@@ -395,7 +410,7 @@ impl GhosttyTerminal {
         Self::hyperlink_at_on(&self.query_tx, row, col)
     }
 
-    /// [`Self::hyperlink_at`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::hyperlink_at`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn hyperlink_at_on(query_tx: &Sender<Query>, row: u32, col: u32) -> Option<String> {
         Self::query_on(
             query_tx,
@@ -405,7 +420,7 @@ impl GhosttyTerminal {
         )
     }
 
-    /// 设置搜索 needle 并同步跑完搜索，返回命中总数；空 needle 清除搜索。
+    /// 设置搜索 needle 并等分片搜索跑完，返回命中总数；空 needle 清除搜索。
     ///
     /// 匹配、软换行跨行与增量同步均由上游 `search::Search` 承担，搜索对象随
     /// VT 线程存活，故连续查询复用同一份索引状态。
@@ -422,7 +437,11 @@ impl GhosttyTerminal {
         } else {
             needle
         };
-        Self::query_on(
+        // 单发 + 长期限：VT 侧分片推进大回滚扫描（每片 4ms、其间
+        // 帧与查询照常），总数在扫描完成时才应答。此前 500ms×2 次
+        // 重试：扫描超期限即误报 0，重发再扫一遍仍误报。5s 仍超
+        // （极端回滚）才回退 0，且不重发。
+        Self::query_on_attempts_timeout(
             query_tx,
             |tx| Query::SearchSetNeedle {
                 needle: needle.to_string(),
@@ -430,6 +449,8 @@ impl GhosttyTerminal {
             },
             0,
             "search_set_needle",
+            1,
+            std::time::Duration::from_secs(5),
         )
     }
 

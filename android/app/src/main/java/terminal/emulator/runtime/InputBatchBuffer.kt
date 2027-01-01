@@ -140,7 +140,7 @@ class InputBatchBuffer(
             sender.execute {
                 try {
                     flushSink(sessionId, bytes)
-                } catch (exception: Exception) {
+                } catch (exception: RuntimeException) {
                     LogUtil.error("InputBatchBuffer", "PTY write failed", exception)
                 }
             }

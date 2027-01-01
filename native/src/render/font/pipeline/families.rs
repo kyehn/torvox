@@ -102,7 +102,7 @@ impl FontPipeline {
             // ——`resolve_style_face` 随后判「基底面已带斜体」而不再合成，斜体整段
             // 直立，ASCII 预热又已缓存这些字形。回归用例
             // `italic_d_rasterizes_distinct_from_regular` 与
-            // `first_build_leaves_pending_dirty_rect_covering_all_glyphs` 钉住该前提。
+            // `first_build_leaves_pending_dirty_rects_covering_all_glyphs` 钉住该前提。
             let face = font_db::pick_upright_or_first(
                 font_database.faces().filter(|face| usable_monospace(face)),
             )

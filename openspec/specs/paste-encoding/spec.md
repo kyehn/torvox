@@ -109,3 +109,19 @@ bracketed 包裹序列 MUST 完整出现在编码流的首尾，MUST NOT 跨越�
 
 - **WHEN** 截断点恰落在代理对中间
 - **THEN** 多取一字符保住完整码点，MUST NOT 产出半个 UTF-8 序列
+
+### Requirement: mode 5522 粘贴事件与 DECRQM 对齐
+
+DEC 私有模式 5522（paste events）启用时，剪贴板粘贴 MUST 走 VT 线程
+上游 `Terminal::paste` 发 paste event 并登记一次性读授权，MUST NOT 走
+本地文本编码——本地编码发不出事件，DECRQM 应答「可设置」与行为不一致。
+5522 未启用时上游 paste 按模式 2004 文本粘贴。文本注入（send-text 的
+强制/自动 bracketed）不是剪贴板，MUST NOT 发 paste event。粘贴 MUST NOT
+弹确认对话框（`allow_unsafe`），与既有直接粘贴行为一致。5522 状态经输入
+编码快照发布，粘贴路径本地判定、不等 VT 应答。
+
+#### Scenario: 5522 启用时粘贴发事件
+
+- **WHEN** 程序 DECSET 5522 后用户粘贴剪贴板文本
+- **THEN** PTY 收到 OSC 5522 paste event（不含剪贴板文本本体），程序可凭
+  一次性密码经 OSC 5522 读取内容

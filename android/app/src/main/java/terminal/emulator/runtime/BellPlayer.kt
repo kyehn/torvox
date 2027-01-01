@@ -95,7 +95,7 @@ class BellPlayer internal constructor(
                 val generator =
                     holder[0] ?: try {
                         ToneGenerator(AudioManager.STREAM_NOTIFICATION, TONE_VOLUME_PERCENT)
-                    } catch (exception: Exception) {
+                    } catch (exception: RuntimeException) {
                         LogUtil.warn(TAG, "ToneGenerator unavailable; bell beep skipped", exception)
                         null
                     }?.also { holder[0] = it } ?: return@beep

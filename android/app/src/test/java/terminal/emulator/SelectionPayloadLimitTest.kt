@@ -75,9 +75,17 @@ class SelectionPayloadLimitTest {
 
     private fun sharedTarget(manager: SelectionManager): Intent {
         manager.shareSelection()
+        // 分享的提取与写文件在 IO 线程：等 chooser 真正发出再断言，不假设同步完成。
         val application = ApplicationProvider.getApplicationContext<Application>()
-        val chooser = shadowOf(application).nextStartedActivity
-        return requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (System.nanoTime() < deadline) {
+            val chooser = shadowOf(application).nextStartedActivity
+            if (chooser != null) {
+                return requireNotNull(chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java))
+            }
+            Thread.sleep(10)
+        }
+        throw AssertionError("shareSelection 未在 5 秒内发出 chooser")
     }
 
     private fun readSharedFile(target: Intent): String {
@@ -123,6 +131,17 @@ class SelectionPayloadLimitTest {
 
         assertEquals(text, shared)
         assertTrue("完整文件不留下半个代理项", shared.startsWith("😀"))
+    }
+
+    @Test
+    fun `share file is capped keeping the tail`() {
+        val text = "a".repeat(SHARE_TEXT_MAX_LENGTH) + "TAIL"
+        val target = sharedTarget(managerWithText(text))
+
+        val shared = readSharedFile(target)
+
+        assertEquals(SHARE_TEXT_MAX_LENGTH, shared.length)
+        assertTrue("超上限分享只取后段", shared.endsWith("TAIL"))
     }
 
     @Test

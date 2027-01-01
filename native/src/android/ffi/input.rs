@@ -1,9 +1,9 @@
-use super::query::session_query_channel;
 use super::registry::session_handle;
+use super::registry::session_input_encoder;
 use super::session::read_jni_string;
 use super::state::read_terminal_flag_jboolean;
 use super::{
-    Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JNIString, JString, Ordering,
+    APP_FOREGROUND, Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JNIString, JString, Ordering,
     ThrowRuntimeExAndFailure, encode_meta_prefix, jboolean, jbyteArray, jfloat, jint, jlong,
     jni_str, key, narrow_jint, throw_session_missing,
 };
@@ -162,7 +162,7 @@ pub(super) fn focus_event_inner(
     let id = session_id as u64;
     // 写入在两把锁之外：主端满时排空上限是 5s，而会话锁每帧被渲染与事件收割取得、
     // 注册表读锁被销毁/切换会话等写操作等待——持任一把写入都会把整台终端冻住
-    // 同样长的时间（理由同 `feed_pty`）。故锁内只做 VT 查询与克隆写入面。
+    // 同样长的时间（理由同 `feed_pty`）。故锁内只读本地模式快照与克隆写入面。
     let (payload, pty_master) = {
         // 会话句柄在注册表读锁内取、锁外用：抛 JNI 异常可能触发 JVM GC safepoint，
         // 持注册表锁抛异常会把整台终端冻在 safepoint 上。
@@ -173,6 +173,11 @@ pub(super) fn focus_event_inner(
             return JNI_FALSE;
         };
         let mut session = session.lock();
+        // 获焦 = 确知可见（mode 2033）；失焦不置不可见（分屏仍可见）。
+        // 应用在后台时获焦不成立（窗口已停），不得把会话报成可见。
+        if focused == JNI_TRUE && APP_FOREGROUND.load(Ordering::Acquire) {
+            session.set_visible(true);
+        }
         let payload = session.focus_event_bytes(focused == JNI_TRUE);
         (payload, session.pty_master())
     };
@@ -431,9 +436,9 @@ pub(super) fn encode_mouse_event_inner(
     cell_height: jfloat,
 ) -> jbyteArray {
     let id = session_id as u64;
-    // 通道外置：查询在两把锁之外执行（每次鼠标移动都会走到这里，锁内等待 VT
-    // 应答会连同按帧取锁的渲染一起卡住一个查询超时）。
-    let Some(query_tx) = session_query_channel(id) else {
+    // 本地编码：句柄在注册表读锁内克隆、锁外编码，不等 VT 应答
+    // （每次鼠标移动都会走到这里）。
+    let Some(encoder) = session_input_encoder(id) else {
         return empty_java_byte_array(env);
     };
     // 逐个收窄、逐个早退：收窄失败已经抛了异常并把它挂起，此后**不得**再调任何
@@ -449,7 +454,7 @@ pub(super) fn encode_mouse_event_inner(
         return std::ptr::null_mut();
     };
     let Some(bytes) = crate::terminal::ghostty_terminal::GhosttyTerminal::encode_mouse_event_on(
-        &query_tx,
+        &encoder,
         (x_px, y_px),
         action,
         button,
@@ -520,7 +525,7 @@ pub(super) fn encode_mouse_wheel_inner(
     event: MouseWheelEvent,
 ) -> jbyteArray {
     let id = session_id as u64;
-    let Some(query_tx) = session_query_channel(id) else {
+    let Some(encoder) = session_input_encoder(id) else {
         return empty_java_byte_array(env);
     };
     // 逐个收窄、逐个早退：收窄失败已经抛了异常并把它挂起，此后不得再调 JNI。
@@ -534,7 +539,7 @@ pub(super) fn encode_mouse_wheel_inner(
         return std::ptr::null_mut();
     };
     let Some(bytes) = crate::terminal::ghostty_terminal::GhosttyTerminal::encode_mouse_wheel_on(
-        &query_tx,
+        &encoder,
         (event.x_px, event.y_px),
         button,
         modifiers,
@@ -573,8 +578,11 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_mouseTr
 // 用 Ghostty 键编码器把按键事件编码为终端转义序列。DECCKM、modifyOtherKeys、
 // kitty 键盘协议等模式全部由编码器从终端状态读取，Kotlin 不再自行查询模式。
 // `keyCode`/`unicodeChar`/`unshiftedChar` 为 Android 键事件字段，`modifiers`
-// 为上游 `key.Mods` 原始位。未收录的键码、不产生序列的键（单独的修饰键）与
-// 编码失败都返回空字节数组，由 Kotlin 决定是否回退到按键文本。
+// 为上游 `key.Mods` 原始位。`action` 是本契约自己的枚举（0 Press、1 Release、
+// 2 Repeat），不是 Android `KeyEvent` 常量本身——数值恰与 ACTION_DOWN=0 对齐
+// 只是巧合，非法值判无效返回空，不静默当 Press。未收录的键码、不产生序列的键
+// （单独的修饰键）与编码失败都返回空字节数组，由 Kotlin 决定是否回退到按键文本。
+// 编码在本地完成（模式取 VT 发布的快照），不走 VT 查询队列。
 
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_encodeKeyEvent(
@@ -612,22 +620,41 @@ pub(super) fn encode_key_event_inner(
     let Some(key) = crate::android::keymap::key_for_android_keycode(key_code) else {
         return empty_java_byte_array(env);
     };
-    // 通道外置：查询在两把锁之外执行（理由同 `encode_mouse_event_inner`）。
-    let Some(query_tx) = session_query_channel(session_id as u64) else {
+    // mode 5522（paste events）启用时剪贴板粘贴必须走 VT 线程的
+    // 上游 paste：本地编码发不出 paste event、登记不了一次性读
+    // 授权，DECRQM 应答与行为会不一致。事件经应答缓冲回写 PTY，
+    // 此处返回空数组（调用方对空只记 warn 跳过直写）。send-text
+    // 的 Bracketed/TextAuto 是文本注入、非剪贴板，永不发事件。
+    if mode == PasteMode::Live {
+        if let Some(session) = session_handle(session_id as u64) {
+            let session = session.lock();
+            if session.paste_events_enabled() {
+                session.paste_clipboard_event(input);
+                return empty_java_byte_array(env);
+            }
+        }
+    }
+    // 本地编码（理由同 `encode_mouse_event_inner`）。
+    let Some(encoder) = session_input_encoder(session_id as u64) else {
         return empty_java_byte_array(env);
     };
     // 收窄失败已挂起 Java 异常：此后不得再调 JNI（同上），故直接交回失败值。
     let Some(modifiers) = narrow_jint(env, "encodeKeyEvent", "modifiers", modifiers) else {
         return std::ptr::null_mut();
     };
+    let action = match action {
+        0 => key::Action::Press,
+        1 => key::Action::Release,
+        2 => key::Action::Repeat,
+        invalid => {
+            log::warn!("encodeKeyEvent: 非法 action {invalid}，已忽略");
+            return empty_java_byte_array(env);
+        }
+    };
     let Some(bytes) = crate::terminal::ghostty_terminal::GhosttyTerminal::encode_key_event_on(
-        &query_tx,
+        &encoder,
         key,
-        match action {
-            1 => key::Action::Release,
-            2 => key::Action::Repeat,
-            _ => key::Action::Press,
-        },
+        action,
         modifiers,
         key_event_text(unicode_char),
         key_event_text(unshifted_char),
@@ -687,13 +714,13 @@ pub(super) fn encode_paste_inner(
         );
         input.truncate(crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES);
     }
-    // 通道外置：查询在两把锁之外执行（理由同 `encode_mouse_event_inner`）。
-    let Some(query_tx) = session_query_channel(session_id as u64) else {
+    // 本地编码（理由同 `encode_mouse_event_inner`）。
+    let Some(encoder) = session_input_encoder(session_id as u64) else {
         return empty_java_byte_array(env);
     };
-    let Some(bytes) = crate::terminal::ghostty_terminal::GhosttyTerminal::encode_paste_on(
-        &query_tx, &input, mode,
-    ) else {
+    let Some(bytes) =
+        crate::terminal::ghostty_terminal::GhosttyTerminal::encode_paste_on(&encoder, &input, mode)
+    else {
         return empty_java_byte_array(env);
     };
     java_bytes_or_empty(env, &bytes)

@@ -26,7 +26,8 @@ use super::{
 ///
 /// 回调都在 VT 写入路径上同步执行：不得阻塞、不得 panic。
 struct EffectHandlers {
-    response_buffer: Arc<parking_lot::Mutex<std::collections::VecDeque<Vec<u8>>>>,
+    response_buffer: Arc<parking_lot::Mutex<VtResponseBuffer>>,
+    title_pwd: super::super::TitlePwdCache,
     clipboard_tx: flume::Sender<(String, String)>,
     notification_queue: Arc<NotificationQueue>,
     bell_flag: Arc<std::sync::atomic::AtomicBool>,
@@ -52,33 +53,83 @@ impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
     }
 }
 
+/// VT 应答缓冲：队列与字节总数同处一锁内维护。
+///
+/// `total_bytes` 是 running total：入队/逐出/排空时增量更新，
+/// 不得每次入队遍历队列求和——洪泛应答（程序循环发 DSR）下那是
+/// 每条应答一次 O(条数) 扫描，且在回调路径上持锁执行。
+#[derive(Default)]
+pub(crate) struct VtResponseBuffer {
+    queue: std::collections::VecDeque<Vec<u8>>,
+    total_bytes: usize,
+}
+
+impl VtResponseBuffer {
+    /// 取走全部待回写应答并清零字节总数。
+    pub(crate) fn drain_all(&mut self) -> Vec<Vec<u8>> {
+        self.total_bytes = 0;
+        self.queue.drain(..).collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn total_bytes(&self) -> usize {
+        self.total_bytes
+    }
+
+    #[cfg(test)]
+    pub(crate) fn front(&self) -> Option<&Vec<u8>> {
+        self.queue.front()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn back(&self) -> Option<&Vec<u8>> {
+        self.queue.back()
+    }
+}
+
+/// VT 应答缓冲字节预算：条数上限挡不住大应答（OSC 52 应答可达约
+/// 1.4MiB），256 条即数百 MiB。字节与条数取先到者，丢最旧。
+pub(super) const MAX_VT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
 /// VT 应答入队的唯一入口：源头封顶，丢最旧并限频告警。
 ///
 /// 不封顶时，一整块洪泛输出（程序循环发 DSR）产生的应答会全部堆在内存里，直到
 /// 下一帧才由宿主写回；下游写回队列本就有界且丢最旧，源头同口径只是让丢弃更早
 /// 发生，省掉中间那几十 MB。
-/// VT 应答缓冲字节预算：条数上限挡不住大应答（OSC 52 应答可达约
-/// 1.4MiB），256 条即数百 MiB。字节与条数取先到者，丢最旧。
-pub(super) const MAX_VT_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
-
-pub(super) fn push_vt_response(
-    buffer: &parking_lot::Mutex<std::collections::VecDeque<Vec<u8>>>,
-    data: Vec<u8>,
-) {
+///
+/// 单条应答本身超过字节预算时整条丢弃、保留已有队列：截断会把协议
+/// 序列切成半截（OSC 52 应答截断即非法 base64 且无终止符），为它
+/// 逐出全部已有应答再存入超预算单条则预算形同虚设。合法应答上限
+/// 是剪贴板负载封顶后的约 1.4MiB，超预算单条无合法来源。
+pub(super) fn push_vt_response(buffer: &parking_lot::Mutex<VtResponseBuffer>, data: Vec<u8>) {
     static DROP_LOG: crate::slow_log::CountedLogThrottle =
         crate::slow_log::CountedLogThrottle::new();
-    let mut guard = buffer.lock();
-    let mut total_bytes: usize = guard.iter().map(Vec::len).sum();
-    let mut dropped = 0u32;
-    while guard.len() >= crate::terminal::pty::MAX_PENDING_VT_RESPONSES
-        || total_bytes + data.len() > MAX_VT_RESPONSE_BYTES
-    {
-        let Some(evicted) = guard.pop_front() else {
-            break;
-        };
-        total_bytes -= evicted.len();
-        dropped += 1;
-    }
+    let dropped = {
+        let mut guard = buffer.lock();
+        if data.len() > MAX_VT_RESPONSE_BYTES {
+            1
+        } else {
+            let mut dropped = 0u32;
+            while guard.queue.len() >= crate::terminal::pty::MAX_PENDING_VT_RESPONSES
+                || guard.total_bytes + data.len() > MAX_VT_RESPONSE_BYTES
+            {
+                let Some(evicted) = guard.queue.pop_front() else {
+                    break;
+                };
+                guard.total_bytes = guard.total_bytes.saturating_sub(evicted.len());
+                dropped += 1;
+            }
+            guard.total_bytes += data.len();
+            guard.queue.push_back(data);
+            dropped
+        }
+    };
+    // 锁外记日志：回调路径持锁打日志会把日志后端延迟带进 VT 解析。
     if dropped > 0
         && let Some(dropped_in_window) = DROP_LOG.record_events(dropped)
     {
@@ -86,7 +137,32 @@ pub(super) fn push_vt_response(
             "ghostty_terminal: VT response buffer full, dropped {dropped_in_window} responses in window"
         );
     }
-    guard.push_back(data);
+}
+
+impl libghostty_vt::effect::OnXtversion for EffectHandlers {
+    /// XTVERSION（CSI > q）：报本应用名而非上游默认的 libghostty——
+    /// 程序据此识别终端，报库名会让它按 Ghostty 的行为差异分支。
+    fn on_xtversion<'t>(&mut self, _terminal: &'t Terminal<'_>) -> Option<&'t [u8]> {
+        Some(b"Torvox")
+    }
+}
+
+impl libghostty_vt::effect::OnTitleChanged for EffectHandlers {
+    /// OSC 0/2 标题变化：写入共享缓存，宿主读缓存替代逐帧轮询查询。
+    /// 新值已由上游存好，回调内直接读 `title()`（绑定文档口径）。
+    fn on_title_changed(&mut self, terminal: &Terminal<'_>) {
+        let title = String::from_utf8_lossy(terminal.title().unwrap_or_default()).into_owned();
+        self.title_pwd.lock().0 = title;
+    }
+}
+
+impl libghostty_vt::effect::OnPwdChanged for EffectHandlers {
+    /// OSC 7/9/1337 pwd 变化：同标题写入共享缓存（原文不解析，
+    /// URI 解析与回退判定属于 JNI 会话标题层）。
+    fn on_pwd_changed(&mut self, terminal: &Terminal<'_>) {
+        let pwd = String::from_utf8_lossy(terminal.pwd().unwrap_or_default()).into_owned();
+        self.title_pwd.lock().1 = pwd;
+    }
 }
 
 impl libghostty_vt::effect::OnBell for EffectHandlers {
@@ -394,6 +470,9 @@ impl libghostty_vt::effect::OnReset for EffectHandlers {
     /// RIS 全重置：程序状态与进度已被上游先行回调清除，这里再清一遍
     /// 兜底，并推进重置代数使 VT 线程失效搜索状态。
     fn on_reset(&mut self, _terminal: &Terminal<'_>) {
+        // RIS 清除标题/pwd 时上游不发 TitleChanged/PwdChanged，
+        // 缓存必须在这里清，否则宿主继续显示重置前的标题。
+        *self.title_pwd.lock() = (String::new(), String::new());
         self.program_status.clear_all();
         self.progress_report.record(super::super::ProgressUpdate {
             state: super::super::ProgressState::Remove,
@@ -478,6 +557,17 @@ impl super::GhosttyTerminal {
         Self::apply_theme(&mut terminal, &config.theme.palette);
 
         let mut state = CommandState::new(&config.theme.palette);
+        state
+            .filter_state
+            .set_visible_flag(std::sync::Arc::clone(&config.visible));
+        // 首帧/首键之前先发布输入编码快照：构造返回后立刻按键也按真实
+        // 初始模式（网格尺寸等）编码，而不是全零快照。
+        super::input_publish::publish_input_encoding(
+            &terminal,
+            &mut query_context.encoders,
+            &config.input_snapshot,
+        );
+        query_context.published_input_generation = Some(state.content_generation);
         // 初始化全部成功后才向构造方握手；任一失败经 run 的返回值把具体原因
         // 发回构造方，绝不交出降级句柄。
         if config.vt_ready.send(Ok(())).is_err() {
@@ -494,10 +584,18 @@ impl super::GhosttyTerminal {
             // 本轮已从通道取出的查询：查询就绪时它已离开通道，必须一并处理。
             let mut taken_query = None;
             // 上轮预算外留下的查询已离开通道：不等待节拍，立即继续排空。
-            let mut pending = if !query_context.pending_queries.is_empty() {
+            let mut pending = if !query_context.pending_queries.is_empty()
+                || query_context.pending_search_reply.is_some()
+            {
+                // 分片搜索在途：不等待，立即推进下一片（其余 deadline
+                // 由 wait 超时覆盖，见 vt_wait_timeout）。
                 None
             } else {
-                match Self::wait_for_event(&config, query_channel_open) {
+                match Self::wait_for_event(
+                    &config,
+                    query_channel_open,
+                    Self::vt_wait_timeout(&state),
+                ) {
                     Err(flume::select::SelectError::Timeout) => None,
                     Ok(VtEvent::Command(Ok(command))) => Some(command),
                     Ok(VtEvent::Command(Err(_))) => break,
@@ -594,6 +692,31 @@ impl super::GhosttyTerminal {
         Ok(())
     }
 
+    /// VT 等待超时：空闲节拍与各 deadline 取最小。
+    ///
+    /// deadline 子集：Kitty 动画下一帧时刻、同步输出保持超时点
+    /// （保持中帧被扣下，到期须醒来强制发布）。分片搜索不走这里
+    /// （在途时主循环不等待）。此前固定 250ms 节拍：动画帧最多晚
+    /// 250ms 推进（且 tick 根本没人调用，动画不动），同步保持
+    /// 超时也晚至下一节拍才解锁。
+    fn vt_wait_timeout(state: &CommandState) -> std::time::Duration {
+        let idle = std::time::Duration::from_millis(super::super::types::VT_IDLE_TICK_MS);
+        let mut timeout = idle;
+        if let Some(next_frame_ms) = state.kitty_next_frame_ms {
+            let now_ms = crate::monotonic_nanos() / 1_000_000;
+            timeout = timeout.min(std::time::Duration::from_millis(
+                next_frame_ms.saturating_sub(now_ms),
+            ));
+        }
+        if let Some(held_since) = state.synchronized_output_held_since {
+            let remaining = super::SYNC_OUTPUT_HOLD_TIMEOUT
+                .checked_sub(held_since.elapsed())
+                .unwrap_or(std::time::Duration::ZERO);
+            timeout = timeout.min(remaining);
+        }
+        timeout
+    }
+
     /// 等待命令或查询就绪；超时返回 `Err`。
     ///
     /// 同时等待命令与查询：任一就绪即醒。查询必须即时应答——只按空闲节拍
@@ -603,8 +726,8 @@ impl super::GhosttyTerminal {
     fn wait_for_event(
         config: &RunConfig,
         query_channel_open: bool,
+        timeout: std::time::Duration,
     ) -> Result<VtEvent, flume::select::SelectError> {
-        let timeout = std::time::Duration::from_millis(super::super::types::VT_IDLE_TICK_MS);
         let selector = flume::Selector::new().recv(&config.command_receiver, VtEvent::Command);
         let selector = if query_channel_open {
             selector.recv(&config.query_receiver, VtEvent::Query)
@@ -653,6 +776,16 @@ impl super::GhosttyTerminal {
         query_context: &mut QueryContext<'term>,
         state: &mut CommandState,
     ) {
+        // 输入编码快照与帧同批发布：看到新画面的用户按键按新模式编码。
+        // 只在内容代数变化时重探（模式只能被 VT 写入/缩放/重置改变）。
+        if query_context.published_input_generation != Some(state.content_generation) {
+            super::input_publish::publish_input_encoding(
+                terminal,
+                &mut query_context.encoders,
+                &config.input_snapshot,
+            );
+            query_context.published_input_generation = Some(state.content_generation);
+        }
         let selection_installed = Self::drain_queries(
             &config.query_receiver,
             taken_query,
@@ -667,6 +800,52 @@ impl super::GhosttyTerminal {
             state.grid_dirty = true;
             extractors.invalidate_row_cache();
             state.cell_data_dirty = true;
+        }
+        // 分片搜索推进一片：完成则应答挂起的总数。放在查询排空之后，
+        // 本轮新到的 needle 同轮就能多推进一片。
+        if query_context.pending_search_reply.is_some()
+            && let Some(total) = Self::drive_search_slice(query_context, terminal)
+            && let Some(tx) = query_context.pending_search_reply.take()
+        {
+            try_send(
+                &tx,
+                total,
+                "ghostty_terminal: search needle response send failed",
+            );
+        }
+        // Kitty 动画 tick：推进到期帧并记下一帧 deadline（等待超时
+        // 据此醒来）。此前从未调用 tick_animation，动画图静止在首帧。
+        // 每批尾/节拍都 tick 一次：新动画由写入创建，须在此发现其
+        // deadline；帧到期推进后置脏推新帧，渲染侧据 generation
+        // 变化重查放置。无动画时 tick 返回 None，代价一次 FFI 调用。
+        {
+            let now_ms = crate::monotonic_nanos() / 1_000_000;
+            let frame_due = state
+                .kitty_next_frame_ms
+                .is_some_and(|deadline| now_ms >= deadline);
+            match terminal.kitty_graphics() {
+                Ok(mut graphics) => match graphics.tick_animation(now_ms) {
+                    Ok(next_frame_ms) => {
+                        state.kitty_next_frame_ms = next_frame_ms;
+                        if frame_due {
+                            state.cell_data_dirty = true;
+                        }
+                    }
+                    Err(error) => {
+                        log::error!("ghostty_terminal: kitty animation tick failed: {error}");
+                        state.kitty_next_frame_ms = None;
+                    }
+                },
+                Err(_) => {
+                    // 构建未启用 kitty graphics 时恒 Err：静默清 deadline，
+                    // 不逐批记日志（与放置查询的 .ok() 口径一致）。
+                    state.kitty_next_frame_ms = None;
+                }
+            }
+        }
+        // mode 2033 可见性变化报告（启用态与上次报告在过滤器状态里）。
+        if let Some(report) = state.filter_state.take_visibility_change_report() {
+            push_vt_response(&config.response_buffer, report);
         }
         if state.cell_data_dirty {
             Self::publish_cell_data(config, terminal, extractors, state);
@@ -716,6 +895,7 @@ impl super::GhosttyTerminal {
     ) -> Result<(), libghostty_vt::Error> {
         let effects = terminal.register_effects(EffectHandlers {
             response_buffer: Arc::clone(&config.response_buffer),
+            title_pwd: Arc::clone(&config.title_pwd),
             clipboard_tx: config.clipboard_tx.clone(),
             notification_queue: Arc::clone(&config.notification_queue),
             bell_flag: Arc::clone(&config.bell_flag),
@@ -749,6 +929,9 @@ impl super::GhosttyTerminal {
             .with_on_size()?
             .with_on_color_scheme()?
             .with_on_render_hold()?
+            .with_on_xtversion()?
+            .with_on_title_changed()?
+            .with_on_pwd_changed()?
             .with_on_clipboard_read()?;
         Ok(())
     }
@@ -924,10 +1107,9 @@ pub(super) use crate::terminal::truncate_clipboard_payload;
 mod tests {
     use super::super::dispatch::MAX_QUERIES_PER_DRAIN;
     use super::super::{CommandState, GhosttyTerminal, Query, QueryContext, RenderExtractors};
-    use super::push_vt_response;
+    use super::{VtResponseBuffer, push_vt_response};
     use libghostty_vt::Terminal;
     use parking_lot::Mutex;
-    use std::collections::VecDeque;
 
     /// 查询排空必须有单批预算：积压超过预算时只处理前一批，余下留给下一轮循环，
     /// 不能把 VT 线程卡在逐条扫描整屏的查询里。
@@ -971,7 +1153,7 @@ mod tests {
     /// 源头封顶必须丢最旧、保留最新：上游洪泛输出时中间缓冲不得无限增长。
     #[test]
     fn response_buffer_drops_oldest_at_cap() {
-        let buffer = Mutex::new(VecDeque::new());
+        let buffer = Mutex::new(VtResponseBuffer::default());
         let cap = crate::terminal::pty::MAX_PENDING_VT_RESPONSES;
         for index in 0..(cap + 3) {
             push_vt_response(&buffer, vec![index as u8]);
@@ -985,16 +1167,43 @@ mod tests {
     /// 字节预算：大应答（OSC 52 量级）不得靠条数上限堆到数百 MiB。
     #[test]
     fn response_buffer_drops_oldest_at_byte_budget() {
-        let buffer = Mutex::new(VecDeque::new());
+        let buffer = Mutex::new(VtResponseBuffer::default());
         for _ in 0..8 {
             push_vt_response(&buffer, vec![0u8; 1024 * 1024]);
         }
         let guard = buffer.lock();
-        let total: usize = guard.iter().map(Vec::len).sum();
         assert!(
-            total <= super::MAX_VT_RESPONSE_BYTES,
-            "应答缓冲字节数 {total} 超预算"
+            guard.total_bytes() <= super::MAX_VT_RESPONSE_BYTES,
+            "应答缓冲字节数 {} 超预算",
+            guard.total_bytes()
         );
         assert_eq!(guard.len(), 4, "8 条 1MiB 应答在 4MiB 预算下只留 4 条");
+        assert_eq!(
+            guard.total_bytes(),
+            4 * 1024 * 1024,
+            "running total 必须与队列一致"
+        );
+    }
+
+    /// 单条超预算应答整条丢弃且保留已有队列；排空后 running total
+    /// 清零，后续入队不被旧总数误逐。
+    #[test]
+    fn response_buffer_drops_oversized_single_and_resets_total_on_drain() {
+        let buffer = Mutex::new(VtResponseBuffer::default());
+        push_vt_response(&buffer, b"keep".to_vec());
+        push_vt_response(&buffer, vec![0u8; super::MAX_VT_RESPONSE_BYTES + 1]);
+        {
+            let guard = buffer.lock();
+            assert_eq!(guard.len(), 1, "超预算单条不得逐出已有应答");
+            assert_eq!(guard.front(), Some(&b"keep".to_vec()));
+            assert_eq!(guard.total_bytes(), 4);
+        }
+        let drained = buffer.lock().drain_all();
+        assert_eq!(drained, [b"keep".to_vec()]);
+        assert_eq!(buffer.lock().total_bytes(), 0, "排空后总数清零");
+        push_vt_response(&buffer, vec![0u8; super::MAX_VT_RESPONSE_BYTES]);
+        let guard = buffer.lock();
+        assert_eq!(guard.len(), 1, "恰达预算的单条应入队");
+        assert_eq!(guard.total_bytes(), super::MAX_VT_RESPONSE_BYTES);
     }
 }

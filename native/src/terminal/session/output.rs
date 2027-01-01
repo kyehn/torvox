@@ -122,11 +122,6 @@ impl Session {
     /// 活跃会话单帧转发输出的时间预算（持会话锁期间）。
     const MAX_OUTPUT_TIME_PER_FRAME: std::time::Duration = std::time::Duration::from_millis(2);
 
-    /// [`Self::focus_event_bytes`] 中 DECSET 1004 模式查询的超时。调用方持会话锁，
-    /// 而该锁每帧都被渲染与事件收割取得，故 VT 线程卡住时必须快速失败。
-    /// PTY 写入在同一把锁内，其排空上限是 `pty::WRITE_DRAIN_TIMEOUT`。
-    pub(super) const FOCUS_MODE_QUERY_TIMEOUT_MS: u64 = 200;
-
     /// 处理来自 PTY 读取线程的终端输出：读取 VT 输出、更新终端状态并排空回写应答。
     /// 处理过任何 VT 数据时返回 true。
     /// 后台会话预算：64KiB/1ms 字节+时间封顶（与活跃路径同口径），
@@ -221,9 +216,11 @@ impl Session {
 
     /// 把待处理的 VT 应答（DECRPM、DSR、DA 等）回写到子 PTY。VT 引擎负责缓冲，子进程在等它们。
     ///
-    /// 每帧至多写 [`MAX_PTY_WRITES_PER_FRAME`] 条，写不完的（含失败的那条）留在
-    /// [`Self::pty_write_back_queue`] 下帧续写。**首次写失败即停**：一次失败已说明
-    /// 子进程此刻不读 stdin，继续按同一条件逐条重试只会把本帧的持锁时间乘以条数。
+    /// 每帧至多**零等待试写** [`MAX_PTY_WRITES_PER_FRAME`] 条，写不完的
+    /// （含失败的那条）留在 [`Self::pty_write_back_queue`] 退避续写。
+    /// **首次写失败即停并指数退避**：一次失败已说明子进程此刻不读
+    /// stdin，逐帧重试只是逐帧付失败的系统调用；全程持会话锁，
+    /// 更不得等主端排空（旧实现每帧最多等 50ms）。
     /// 队列封顶丢最旧——应答是请求-响应语义，子进程不消费就永远不会回头读，
     /// 无限保留只是白占内存；丢弃时记错误，不静默。
     ///
@@ -259,47 +256,65 @@ impl Session {
                 "session: dropped {dropped_in_window} VT responses, child is not reading stdin"
             );
         }
-        // 整段持会话锁的时间以**墙钟**为界而非以条数计：每条各自等满
-        // `WRITE_BACK_TIMEOUT` 的话，`条数 × 期限` 在主端满时仍能按住渲染与看门狗
-        // 近一秒。逐帧收割且全程持会话锁，故到期即止，余下留队下帧。
-        let deadline = std::time::Instant::now() + crate::terminal::pty::WRITE_BACK_TIMEOUT;
+        // 退避期内只收割入队、不试写：子进程不读 stdin 时逐帧试写
+        // 只是逐帧付一次注定失败的系统调用。应答晚至退避到期再发，
+        // 请求-响应语义下无害（子进程本来就没在读）。
+        if self
+            .pty_write_back_retry_at
+            .is_some_and(|retry_at| std::time::Instant::now() < retry_at)
+        {
+            return;
+        }
+        // 零等待试写：全程持会话锁，绝不等主端排空。此前每帧最多等
+        // WRITE_BACK_TIMEOUT（50ms），子进程不读 stdin 时渲染与看门狗
+        // 每帧被按住 50ms。试写失败即停并退避（见 note_write_back_failure）。
         for _ in 0..MAX_PTY_WRITES_PER_FRAME {
-            // 把**剩余**预算交给这一条，而不是整份期限：否则每条都能再等满一个
-            // WRITE_BACK_TIMEOUT，最坏持锁时间变成两倍，与「以墙钟为界」的说法不符。
-            let Some(budget) = deadline.checked_duration_since(std::time::Instant::now()) else {
-                return;
-            };
             let Some(response) = self.pty_write_back_queue.pop_front() else {
+                // 队列排空：退避清零，下次失败从最小间隔重新开始。
+                self.pty_write_back_retry_at = None;
+                self.pty_write_back_backoff = std::time::Duration::ZERO;
                 return;
             };
             log::trace!("poll_pty_output: pty write-back {} bytes", response.len());
-            let Some((written, result)) = self.pty.write_with_timeout_counted(&response, budget)
-            else {
-                // 写入锁被等满剩余预算（用户输入正占着主端）：本条退回队首下帧续写，
-                // 与墙钟闸同一语义——到期即止，不拖住会话锁。
+            let Some((written, result)) = self.pty.try_write_counted(&response) else {
+                // 写入锁忙（用户输入正占着主端）：整条退回队首，退避重试。
                 self.pty_write_back_queue.push_front(response);
+                self.note_write_back_failure();
                 return;
             };
             if let Err(error) = result {
-                // 失败的应答退回队首，下帧重试：子进程不读 stdin 时逐帧都会命中。
-                // 逐帧记一行会把 logcat 刷成 error 级洪水，故按窗口汇总，行内带上
-                // 窗口内累计的失败次数。
+                // 失败按窗口汇总记错误（子进程不读 stdin 时退避到期
+                // 仍会反复命中，逐次记一行会刷成 error 级洪水）。
                 if let Some(failed_writes) = self.pty_write_back_fail_log.record_events(1) {
                     log::error!(
                         "session: PTY write-back failed: {error} \
                          (failed_writes={failed_writes} in window)"
                     );
                 }
-                // 只退回**未写出**的部分：整条退回会让下一帧把已发出的前缀再发一遍，
+                // 只退回**未写出**的部分：整条退回会让下次把已发出的前缀再发一遍，
                 // 子应用于是收到两条 DECRPM/DSR 应答；而全部丢掉又让子应用永远等不到
                 // 一个完整回答。
                 if written < response.len() {
                     self.pty_write_back_queue
                         .push_front(response[written..].to_vec());
                 }
+                self.note_write_back_failure();
                 return;
             }
         }
+    }
+
+    /// 记一次写回失败并推进指数退避：16ms 起、翻倍、500ms 封顶。
+    fn note_write_back_failure(&mut self) {
+        const MIN_BACKOFF: std::time::Duration = std::time::Duration::from_millis(16);
+        const MAX_BACKOFF: std::time::Duration = std::time::Duration::from_millis(500);
+        self.pty_write_back_backoff = if self.pty_write_back_backoff.is_zero() {
+            MIN_BACKOFF
+        } else {
+            (self.pty_write_back_backoff * 2).min(MAX_BACKOFF)
+        };
+        self.pty_write_back_retry_at =
+            Some(std::time::Instant::now() + self.pty_write_back_backoff);
     }
 
     /// 把一条应答排入续写队尾：队满时丢最旧并按窗口汇总记错误。
@@ -484,16 +499,12 @@ impl Session {
     /// 向 PTY 写入 `ESC ] 52 ; <selection> ; <base64> ESC \\` 应答待处理的 OSC 52
     /// 剪贴板读取请求。selection 为空串（惯例默认 `c`）时原样应答，含义由应用自行解释。
     ///
-    /// 写入**有界**：调用点持会话锁，而 `pty_write_order` 互斥量此刻可能正被用户输入
-    /// 写入持住（用户输入走 5s 排空期限且每有部分写入就续额，持锁时长无上界）。
-    /// 若取锁无期限、排空按进度续额，两者都会把每帧取同一把锁的渲染与看门狗一起按住，
-    /// 渲染停滞会让看门狗误判渲染线程已死并关掉会话。故取锁与排空都受 `budget`
-    /// 约束——该期限的文档本就写着「OSC 52 应答」与逐帧收割同属持会话锁的帧级路径。
-    ///
-    /// `budget` 是「等主端写入锁 + 排空」整段的**绝对墙钟**上限，由调用点给出：
-    /// 单次应答用满额（`pty::WRITE_BACK_TIMEOUT`），而同一帧内成批回写（洪泛削减）
-    /// MUST 共用一份帧级预算并逐条扣减——每条各拿满额时，最坏耗时是「条数 × 期限」，
-    /// 一帧就能把渲染线程按住数百毫秒。
+    /// 写入**零等待试写**：调用点持会话锁，而 `pty_write_order` 互斥量
+    /// 此刻可能正被用户输入写入持住（用户输入走 5s 排空期限），主端
+    /// 也可能已满。等任一者都会把每帧取同一把锁的渲染与看门狗按住，
+    /// 故只试写一次，写不完入队由逐帧收割退避续写。`budget` 保留
+    /// 调用方的帧级预算口径（洪泛削减据此决定本帧答多少条），本路径
+    /// 实际耗时为一次系统调用量级，不再消费它。
     ///
     /// 未写完的部分退回续写队列（`pty_write_back_queue`），由逐帧收割补齐：应答是
     /// 请求-响应语义，截断在 base64 中间会让子应用永久等不到一个完整回答。
@@ -529,13 +540,18 @@ impl Session {
             self.enqueue_pty_write_back(response);
             return Ok(());
         }
-        match self.pty.write_with_timeout_counted(&response, budget) {
+        // 零等待试写（同 drain_pty_write_back）：调用点持会话锁，
+        // 不等主端排空；写不完入队退避续写。`budget` 保留作调用方
+        // 帧级预算的记录口径，本路径实际耗时为一次系统调用量级。
+        let _ = budget;
+        match self.pty.try_write_counted(&response) {
             Some((_, Ok(()))) => Ok(()),
             Some((written, Err(error))) => {
                 // 只退回**未写出**的部分：整条退回会让下一帧把已发出的前缀再发一遍，
                 // 子应用于是收到两条应答；而全部丢掉又让子应用永远等不到一个完整回答。
                 if written < response.len() {
                     self.enqueue_pty_write_back(response[written..].to_vec());
+                    self.note_write_back_failure();
                 }
                 Err(SessionError::Io(error))
             }
@@ -554,29 +570,29 @@ impl Session {
     ///
     /// 序列必须**直接**写入子 PTY 而非进入 VT 引擎——引擎的输出流解析器把 `CSI I` 当作
     /// CHT（光标水平制表）、`CSI O` 当作非法 CSI，送入引擎只会把光标移到下一个制表位而非
-    /// 通知应用。仅当子进程确实启用了 1004 时才发送（xterm 语义）。查询窗口须短于用户输入
-    /// 的排空上限：调用方持会话锁，VT 线程卡住时不得拖满通用查询超时。
+    /// 通知应用。仅当子进程确实启用了 1004 时才发送（xterm 语义）。模式判定读 VT
+    /// 线程发布的输入编码快照（本地判定，不查询 VT、不等应答），至多滞后一批命令。
     ///
     /// 写入刻意留给调用方在**释放会话锁之后**做：主端满时排空上限是 5s，而会话锁每帧被
     /// 渲染与事件收割取得（理由同 [`PtyMaster`](super::PtyMaster)）。
     pub fn focus_event_bytes(&mut self, focused: bool) -> Option<[u8; 3]> {
-        if !self.terminal.mode_get_with_timeout(
-            libghostty_vt::mode::Mode::FOCUS_EVENT,
-            std::time::Duration::from_millis(Self::FOCUS_MODE_QUERY_TIMEOUT_MS),
-        ) {
-            return None;
-        }
-        use libghostty_vt::focus::Event;
-        let event = if focused { Event::Gained } else { Event::Lost };
-        let mut payload = [0; 3];
-        let written = event
-            .encode(&mut payload)
-            .expect("焦点事件编码器必须接受三字节缓冲");
-        assert_eq!(
-            written,
-            payload.len(),
-            "焦点事件编码长度必须恰好填满三字节缓冲"
-        );
-        Some(payload)
+        self.terminal.focus_event_bytes(focused)
+    }
+
+    /// 记录会话可见性（mode 2033）：切走 = 确知不可见，切入/获焦 =
+    /// 确知可见。失焦不调用（分屏仍可见，协议保守语义）。
+    pub fn set_visible(&self, visible: bool) {
+        self.terminal.set_visible(visible);
+    }
+
+    /// mode 5522 paste events 是否启用（读输入编码快照）。
+    #[must_use]
+    pub fn paste_events_enabled(&self) -> bool {
+        self.terminal.paste_events_enabled()
+    }
+
+    /// 剪贴板粘贴走 VT 线程 paste event（mode 5522）；返回是否入队。
+    pub fn paste_clipboard_event(&self, data: Vec<u8>) -> bool {
+        self.terminal.paste_clipboard_event(data)
     }
 }

@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use foldhash::fast::RandomState;
 
-use crate::render::CellInstance;
+use crate::render::{CellInstance, pack_color};
 use crate::terminal::CursorStyle;
 use crate::terminal::ghostty_terminal::{KITTY_PLACEHOLDER, cell_flags};
 
@@ -78,11 +78,11 @@ fn push_flat_instance(
         quad_origin: origin,
         atlas_offset: [0.0; 2],
         atlas_size: [0.0; 2],
-        foreground,
-        background,
-        underline_color,
+        foreground: pack_color(foreground),
+        background: pack_color(background),
+        underline_color: pack_color(underline_color),
         quad_size: size,
-        flags: flags as f32,
+        flags,
         bearing: [0.0; 2],
     });
 }
@@ -118,8 +118,8 @@ pub(super) fn resolve_cell_colors(
     is_cursor: bool,
     highlight: Option<[u8; 4]>,
 ) -> ResolvedCellColors {
-    let mut foreground = cell.foreground;
-    let mut background = cell.background;
+    let mut foreground = crate::terminal::ghostty_terminal::unpack_cell_color(cell.foreground);
+    let mut background = crate::terminal::ghostty_terminal::unpack_cell_color(cell.background);
     // 未显式设置 SGR 58 时 underline_color 就是单元前景色，须随反显/高亮/光标一起变，
     // 否则反显格的下划线用原前景色画在原背景上，可能完全不可见。
     // 判据是显式位而不是颜色等值：程序把 SGR 58 设成与前景相同的颜色时，
@@ -167,7 +167,7 @@ pub(super) fn resolve_cell_colors(
     let underline_color = if underline_follows_foreground {
         foreground
     } else {
-        cell.underline_color
+        crate::terminal::ghostty_terminal::unpack_cell_color(cell.underline_color)
     };
     ResolvedCellColors {
         foreground,
@@ -181,15 +181,15 @@ pub(super) fn resolve_cell_colors(
 
 /// 给本格刚生成的实例打上图层位：默认底色 vs 光标/选区/高亮底色。
 fn mark_layer_flags(instances: &mut [CellInstance], elevated: bool, default_background: [f32; 4]) {
+    // 打包后比较：量化到同一 8 位色的底色与默认底色在帧缓冲里无区别。
+    let default_background = pack_color(default_background);
     for instance in instances {
-        let mut flags = instance.flags as u32;
         if elevated {
-            flags |= crate::render::INSTANCE_ELEVATED_BACKGROUND;
+            instance.flags |= crate::render::INSTANCE_ELEVATED_BACKGROUND;
         }
         if instance.background == default_background {
-            flags |= crate::render::INSTANCE_DEFAULT_BACKGROUND;
+            instance.flags |= crate::render::INSTANCE_DEFAULT_BACKGROUND;
         }
-        instance.flags = flags as f32;
     }
 }
 
@@ -202,7 +202,8 @@ pub(super) fn append_row_instances(
     ascent_pixels: f32,
     raster_scale: f32,
     cursor: CellCursor,
-    highlights_by_row: &HashMap<i32, Vec<&SearchHighlight>, RandomState>,
+    search_highlights: &[SearchHighlight],
+    highlights_by_row: &HashMap<i32, Vec<usize>, RandomState>,
     default_background: [f32; 4],
     font_pipeline: &mut crate::render::font::FontPipeline,
     instances: &mut Vec<CellInstance>,
@@ -230,7 +231,12 @@ pub(super) fn append_row_instances(
         // 反显、搜索高亮、SGR 8 与方块光标反色都在 `resolve_cell_colors` 里
         // 按固定顺序算完；本循环只负责把这些颜色发成四边形。
         let highlight = if has_highlights {
-            cell_highlight(cell_data_entry.row, cell_data_entry.col, highlights_by_row).copied()
+            cell_highlight(
+                cell_data_entry.row,
+                cell_data_entry.col,
+                search_highlights,
+                highlights_by_row,
+            )
         } else {
             None
         };
@@ -407,11 +413,11 @@ pub(super) fn append_row_instances(
                 quad_origin,
                 atlas_offset,
                 atlas_size,
-                foreground: effective_foreground,
-                background: effective_background,
-                underline_color: effective_underline_color,
+                foreground: pack_color(effective_foreground),
+                background: pack_color(effective_background),
+                underline_color: pack_color(effective_underline_color),
                 quad_size,
-                flags: (cell_data_entry.flags | draw.instance_flags()) as f32,
+                flags: cell_data_entry.flags | draw.instance_flags(),
                 bearing: [bearing_x, bearing_y],
             };
             font_pipeline.glyph_overflow_instances(&glyph_instance, &mut *overflow_instances);
@@ -458,7 +464,7 @@ pub(super) fn append_row_instances(
                                 foreground: effective_foreground,
                                 background: effective_background,
                                 deco: effective_underline_color,
-                                flags: cell_data_entry.flags as f32,
+                                flags: cell_data_entry.flags,
                             },
                             cell_height,
                         );
@@ -480,7 +486,7 @@ pub(super) fn append_row_instances(
                             foreground: effective_foreground,
                             background: effective_background,
                             deco: effective_underline_color,
-                            flags: cell_data_entry.flags as f32,
+                            flags: cell_data_entry.flags,
                         },
                         cell_height,
                     ) {

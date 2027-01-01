@@ -47,7 +47,7 @@ impl GhosttyTerminal {
         Self::take_kitty_placements_on(&self.query_tx)
     }
 
-    /// [`Self::take_kitty_placements`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::take_kitty_placements`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     pub(crate) fn take_kitty_placements_on(query_tx: &Sender<Query>) -> Vec<KittyPlacementFrame> {
         Self::query_on_heavy(
             query_tx,
@@ -62,7 +62,7 @@ impl GhosttyTerminal {
         Self::render_cursor_on(&self.query_tx)
     }
 
-    /// [`Self::render_cursor`] 的通道外置版，理由同 [`Self::title_on`]。
+    /// [`Self::render_cursor`] 的通道外置版，理由同 [`Self::title_and_pwd_on`]。
     ///
     /// 这一条比其余查询更该走锁外：光标坐标取自 `build_cell_data`，即与渲染同源的
     /// **整网格**构建，耗时随网格面积走（忙时上限两次查询超时）。持着注册表读锁与

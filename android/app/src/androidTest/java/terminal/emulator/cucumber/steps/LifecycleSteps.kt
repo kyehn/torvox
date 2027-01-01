@@ -1,11 +1,13 @@
 package terminal.emulator.cucumber.steps
 
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithTag
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
+import terminal.emulator.UxTestUtils
 import terminal.emulator.assertTerminalScreenDisplayed
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.waitForSession
@@ -29,14 +31,29 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
 
     @When("^设备方向改变$")
     fun deviceConfigurationChangesOrientation() {
+        // 条件等待方向真的变过去再变回来：固定睡眠既可能在慢设备上没等到
+        // 配置变更就切回（等于没测），又在快设备上白等。
         composeRuleHolder.composeRule.activityRule.scenario.onActivity { activity ->
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE
         }
-        Thread.sleep(2000)
+        awaitOrientation(Configuration.ORIENTATION_LANDSCAPE)
         composeRuleHolder.composeRule.activityRule.scenario.onActivity { activity ->
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
         }
-        Thread.sleep(2000)
+        awaitOrientation(Configuration.ORIENTATION_PORTRAIT)
+    }
+
+    /** 等 Activity 的当前配置方向变为 [expected]，超时大声失败。 */
+    private fun awaitOrientation(expected: Int) {
+        val reached =
+            UxTestUtils.pollUntilTrue(timeoutMs = 10_000, intervalMs = 100) {
+                var orientation = Configuration.ORIENTATION_UNDEFINED
+                composeRuleHolder.composeRule.activityRule.scenario.onActivity { activity ->
+                    orientation = activity.resources.configuration.orientation
+                }
+                orientation == expected
+            }
+        check(reached != null) { "方向未在 10s 内变为 $expected" }
     }
 
     @Then("^终端界面仍显示$")

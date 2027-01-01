@@ -42,7 +42,7 @@ fn search_highlight_blends_on_non_cursor_cell() {
     use crate::terminal::ghostty_terminal::CellData;
     let mut font_pipeline = ascii_font();
     let cell_data = vec![CellData {
-        background: [0.0, 0.0, 0.0, 1.0],
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
         ..test_cell_data('X' as u32, 0, 0)
     }];
     let cell = build_highlighted_main_instance(
@@ -52,9 +52,9 @@ fn search_highlight_blends_on_non_cursor_cell() {
         &mut font_pipeline,
     );
     assert!(
-        cell.background[0] > 0.4,
+        cell.background_color()[0] > 0.4,
         "highlighted cell background should have red tint from blending: {:?}",
-        cell.background
+        cell.background_color()
     );
 }
 
@@ -63,9 +63,9 @@ fn cursor_cell_not_affected_by_search_highlight() {
     use crate::terminal::ghostty_terminal::CellData;
     let mut font_pipeline = ascii_font();
     let cell_data = vec![CellData {
-        foreground: [0.0, 1.0, 0.0, 1.0],
-        background: [0.0, 0.0, 0.0, 1.0],
-        underline_color: [0.0, 1.0, 0.0, 1.0],
+        foreground: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 1.0, 0.0, 1.0]),
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
+        underline_color: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 1.0, 0.0, 1.0]),
         ..test_cell_data('A' as u32, 0, 0)
     }];
     let cursor = CellCursor {
@@ -75,7 +75,7 @@ fn cursor_cell_not_affected_by_search_highlight() {
     let cell =
         build_highlighted_main_instance(&cell_data, cursor, [200, 0, 0, 200], &mut font_pipeline);
     assert!(
-        f32_arrays_equal(&cell.background, &[0.5, 0.5, 1.0, 1.0]),
+        cell.background == pack_color([0.5, 0.5, 1.0, 1.0]),
         "cursor cell background should be the opaque cursor color, not highlight color"
     );
 }
@@ -92,7 +92,7 @@ fn search_highlight_current_match_inverts_foreground_background() {
         color: [200, 100, 50, 160], // current match: alpha >= 128
     }];
     let by_row = group_highlights_by_row(&highlights);
-    let hl = cell_highlight(0, 3, &by_row);
+    let hl = cell_highlight(0, 3, &highlights, &by_row);
     assert!(hl.is_some(), "cell (0,3) should have highlight");
     let color = hl.expect("cell must have highlight");
     assert_eq!(color[3], 160, "alpha should be preserved");
@@ -108,7 +108,7 @@ fn search_highlight_other_match_no_invert() {
         color: [100, 150, 200, 64], // other match: alpha < 128
     }];
     let by_row = group_highlights_by_row(&highlights);
-    let hl = cell_highlight(0, 3, &by_row);
+    let hl = cell_highlight(0, 3, &highlights, &by_row);
     assert!(hl.is_some(), "cell (0,3) should have highlight");
     let color = hl.expect("cell must have highlight");
     assert_eq!(color[3], 64, "alpha should be preserved");
@@ -124,11 +124,11 @@ fn search_highlight_outside_range_not_found() {
     }];
     let by_row = group_highlights_by_row(&highlights);
     // Before start
-    assert!(cell_highlight(0, 1, &by_row).is_none());
+    assert!(cell_highlight(0, 1, &highlights, &by_row).is_none());
     // After end (end_col_exclusive)
-    assert!(cell_highlight(0, 5, &by_row).is_none());
+    assert!(cell_highlight(0, 5, &highlights, &by_row).is_none());
     // Wrong row
-    assert!(cell_highlight(1, 3, &by_row).is_none());
+    assert!(cell_highlight(1, 3, &highlights, &by_row).is_none());
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn search_highlight_zero_alpha_no_invert() {
         color: [100, 150, 200, 0], // fully transparent
     }];
     let by_row = group_highlights_by_row(&highlights);
-    let hl = cell_highlight(0, 5, &by_row);
+    let hl = cell_highlight(0, 5, &highlights, &by_row);
     assert!(hl.is_some(), "should find highlight at row 0 col 5");
     assert_eq!(hl.expect("must have highlight")[3], 0);
 }
@@ -164,7 +164,7 @@ fn search_highlight_multiple_matches_same_row() {
     let by_row = group_highlights_by_row(&highlights);
 
     // First highlight (other match)
-    let hl = cell_highlight(0, 1, &by_row);
+    let hl = cell_highlight(0, 1, &highlights, &by_row);
     assert!(hl.is_some(), "cell (0,1) should have other match highlight");
     assert_eq!(
         hl.expect("other match must have highlight")[3],
@@ -174,12 +174,12 @@ fn search_highlight_multiple_matches_same_row() {
 
     // Between highlights — no highlight
     assert!(
-        cell_highlight(0, 5, &by_row).is_none(),
+        cell_highlight(0, 5, &highlights, &by_row).is_none(),
         "cell (0,5) should not be highlighted"
     );
 
     // Second highlight (current match)
-    let hl = cell_highlight(0, 12, &by_row);
+    let hl = cell_highlight(0, 12, &highlights, &by_row);
     assert!(
         hl.is_some(),
         "cell (0,12) should have current match highlight"
@@ -327,9 +327,9 @@ fn selection_intersect_current_match_double_swap() {
     let mut font_pipeline = ascii_font();
     // Terminal-baked selection: white-on-black becomes black-on-white.
     let cell_data = vec![CellData {
-        foreground: [0.0, 0.0, 0.0, 1.0],
-        background: [1.0, 1.0, 1.0, 1.0],
-        underline_color: [0.0, 0.0, 0.0, 1.0],
+        foreground: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
+        background: crate::terminal::ghostty_terminal::pack_cell_color([1.0, 1.0, 1.0, 1.0]),
+        underline_color: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
         ..test_cell_data('X' as u32, 0, 0)
     }];
     let cell = build_highlighted_main_instance(
@@ -340,13 +340,13 @@ fn selection_intersect_current_match_double_swap() {
     );
     // Double swap cancels: the text keeps its ORIGINAL foreground...
     assert!(
-        f32_arrays_equal(&cell.foreground, &[1.0, 1.0, 1.0, 1.0]),
+        cell.foreground == pack_color([1.0, 1.0, 1.0, 1.0]),
         "selection swap + highlight swap must cancel; foreground keeps original: {:?}",
         cell.foreground
     );
     // ...and the background is fully covered by the opaque highlight.
     assert!(
-        f32_arrays_equal(&cell.background, &[1.0, 200.0 / 255.0, 0.0, 1.0]),
+        cell.background == pack_color([1.0, 200.0 / 255.0, 0.0, 1.0]),
         "background should be the fully-opaque highlight color: {:?}",
         cell.background
     );
@@ -424,7 +424,7 @@ fn cursor_not_rendered_when_visible_false() {
     let cell = &instances[0];
     // 非光标位置的空白格用默认背景色，而非（不透明的）光标色
     assert!(
-        !f32_arrays_equal(&cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        cell.background != pack_color([1.0, 1.0, 1.0, 1.0]),
         "cursor cell should not be filled with the cursor color when cursor_visible=false"
     );
 }
@@ -449,7 +449,7 @@ fn cursor_at_origin() {
     );
     let cell = &instances[0];
     assert!(
-        f32_arrays_equal(&cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        cell.background == pack_color([1.0, 1.0, 1.0, 1.0]),
         "cursor at origin must be filled with the opaque cursor color"
     );
 }
@@ -471,11 +471,11 @@ fn cursor_with_text_and_block_style() {
     let cell = &instances[0];
     // 整格反色（termux `invertCursorTextColor`）：文字取原格背景色，背景取光标色。
     assert!(
-        f32_arrays_equal(&cell.foreground, &[0.0, 0.0, 1.0, 1.0]),
+        cell.foreground == pack_color([0.0, 0.0, 1.0, 1.0]),
         "block cursor on text: foreground must become the cell background color"
     );
     assert!(
-        f32_arrays_equal(&cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        cell.background == pack_color([1.0, 1.0, 1.0, 1.0]),
         "block cursor on text: background must be the opaque cursor color"
     );
 }
@@ -486,7 +486,7 @@ fn cursor_color_custom_values() {
     let mut font_pipeline = ascii_font();
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let cell_data = vec![CellData {
-        background: [0.0, 0.0, 0.0, 1.0],
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
         ..test_cell_data(0x20, 0, 0)
     }];
     let cursor = CellCursor {
@@ -501,11 +501,11 @@ fn cursor_color_custom_values() {
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     assert!(
-        f32_arrays_equal(&cell.background, &[0.5, 0.3, 0.8, 1.0]),
+        cell.background == pack_color([0.5, 0.3, 0.8, 1.0]),
         "custom cursor color must fill the block cursor cell opaquely"
     );
     assert!(
-        f32_arrays_equal(&cell.foreground, &[0.0, 0.0, 0.0, 1.0]),
+        cell.foreground == pack_color([0.0, 0.0, 0.0, 1.0]),
         "block cursor text must take the cell background color"
     );
 }
@@ -676,11 +676,11 @@ fn bench_gpu_full_submit_throughput() {
             ],
             atlas_offset: [0.0, 0.0],
             atlas_size: [0.0, 0.0],
-            foreground: [0.9, 0.9, 0.9, 1.0],
-            background: [0.1, 0.1, 0.1, 1.0],
-            underline_color: [0.9, 0.9, 0.9, 1.0],
+            foreground: pack_color([0.9, 0.9, 0.9, 1.0]),
+            background: pack_color([0.1, 0.1, 0.1, 1.0]),
+            underline_color: pack_color([0.9, 0.9, 0.9, 1.0]),
             quad_size: [10.0, 20.0],
-            flags: 0.0,
+            flags: 0,
             bearing: [0.0, 0.0],
         })
         .collect();
@@ -1066,7 +1066,7 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
     let mut text = build_single_cell_instance('A', cell_width, cell_height, &mut font_pipeline);
     // 真实终端底色不透明：透明底会让图像直接透出来，掩盖「底色盖住负层图像」的缺陷。
     for instance in &mut text {
-        instance.background = [0.0, 0.0, 0.0, 1.0];
+        instance.background = pack_color([0.0, 0.0, 0.0, 1.0]);
     }
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
     context.upload_atlas(
@@ -1105,7 +1105,7 @@ fn kitty_images_with_a_negative_layer_are_drawn_under_text() {
 fn kitty_deep_negative_image_shows_through_default_background_cells() {
     let (mut context, mut font_pipeline, cell_width, cell_height) = gpu_context_with_ascii_font();
     let cells = vec![crate::terminal::ghostty_terminal::CellData {
-        background: [0.0, 0.0, 0.0, 1.0],
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
         ..test_cell_data('A' as u32, 0, 0)
     }];
     let text = build_configured_cell_instance(
@@ -1137,7 +1137,7 @@ fn kitty_deep_negative_image_shows_through_default_background_cells() {
 fn kitty_negative_layer_does_not_cover_cursor_background() {
     let (mut context, mut font_pipeline, cell_width, cell_height) = gpu_context_with_ascii_font();
     let cells = vec![crate::terminal::ghostty_terminal::CellData {
-        background: [0.0, 0.0, 0.0, 1.0],
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
         ..test_cell_data(' ' as u32, 0, 0)
     }];
     let cursor = CellCursor {
@@ -1237,11 +1237,11 @@ fn synthetic_bold_row(
     let cells = vec![
         CellData {
             flags: 1 << cell_flags::BOLD,
-            background: cell_background,
+            background: crate::terminal::ghostty_terminal::pack_cell_color(cell_background),
             ..test_cell_data('A' as u32, 0, 0)
         },
         CellData {
-            background: neighbor_background,
+            background: crate::terminal::ghostty_terminal::pack_cell_color(neighbor_background),
             ..test_cell_data(' ' as u32, 0, 1)
         },
     ];
@@ -1257,7 +1257,7 @@ fn synthetic_bold_row(
 fn overflow_instance(instances: &[crate::render::CellInstance]) -> crate::render::CellInstance {
     instances
         .iter()
-        .find(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY != 0)
+        .find(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY != 0)
         .copied()
         .expect("合成粗体溢出单元格时必须补一个只画墨迹的四边形")
 }
@@ -1295,7 +1295,7 @@ fn synthetic_bold_overflow_ink_is_drawn_over_the_next_cell() {
     let with_overflow = context.render_to_buffer(&instances, &[]).expect("readback");
     let without_overflow: Vec<crate::render::CellInstance> = instances
         .iter()
-        .filter(|instance| instance.flags as u32 & crate::render::INSTANCE_INK_ONLY == 0)
+        .filter(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY == 0)
         .copied()
         .collect();
     let without_overflow = context
@@ -1396,7 +1396,7 @@ fn color_emoji_rgba_survives_the_gpu_pipeline() {
     assert!(
         instances
             .iter()
-            .any(|instance| instance.flags as u32 & crate::render::INSTANCE_COLOR_BITMAP != 0),
+            .any(|instance| instance.flags & crate::render::INSTANCE_COLOR_BITMAP != 0),
         "彩色 emoji 实例必须携带 RGBA 合成标志"
     );
     let (atlas_width, atlas_height) = font_pipeline.atlas_dimensions();
@@ -1434,9 +1434,9 @@ fn colr_premultiplied_rgba_is_not_multiplied_twice() {
         quad_origin: [0.0, 0.0],
         atlas_offset: [0.0, 0.0],
         atlas_size: [1.0 / 256.0, 1.0 / 256.0],
-        foreground: [1.0; 4],
-        background: [0.0, 0.0, 1.0, 1.0],
-        underline_color: [1.0; 4],
+        foreground: pack_color([1.0; 4]),
+        background: pack_color([0.0, 0.0, 1.0, 1.0]),
+        underline_color: pack_color([1.0; 4]),
         quad_size: [1.0, 1.0],
         flags: (crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_PREMULTIPLIED_ALPHA)
             as f32,
@@ -1470,11 +1470,11 @@ fn color_overlay_ink_only_keeps_the_base_layer_visible() {
             quad_origin: [0.0, 0.0],
             atlas_offset: [0.0, 0.0],
             atlas_size,
-            foreground,
-            background,
-            underline_color: [1.0; 4],
+            foreground: pack_color(foreground),
+            background: pack_color(background),
+            underline_color: pack_color([1.0; 4]),
             quad_size: [1.0, 1.0],
-            flags: flags as f32,
+            flags,
             bearing: [0.0, 0.0],
         }
     };
@@ -1517,11 +1517,11 @@ fn color_over_transparent(atlas_rgba: [u8; 4], flags: u32) -> Vec<u8> {
         quad_origin: [0.0, 0.0],
         atlas_offset: [0.0, 0.0],
         atlas_size: [1.0 / 256.0, 1.0 / 256.0],
-        foreground: [1.0; 4],
-        background: [0.0; 4],
-        underline_color: [1.0; 4],
+        foreground: pack_color([1.0; 4]),
+        background: pack_color([0.0; 4]),
+        underline_color: pack_color([1.0; 4]),
         quad_size: [1.0, 1.0],
-        flags: flags as f32,
+        flags,
         bearing: [0.0, 0.0],
     };
     context

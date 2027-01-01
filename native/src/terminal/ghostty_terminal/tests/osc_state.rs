@@ -208,3 +208,19 @@ fn configured_colors_ignore_runtime_osc_overrides() {
         "configured=true 必须忽略运行期 OSC 覆写"
     );
 }
+
+/// XTVERSION（CSI > q）必须报 Torvox 而非上游默认的 libghostty：
+/// 程序据此识别终端并按行为差异分支。
+#[test]
+fn xtversion_reports_torvox() {
+    let mut terminal_under_test = terminal();
+    let reply = query(&mut terminal_under_test, b"\x1b[>q");
+    assert!(
+        reply.contains("Torvox"),
+        "XTVERSION 应答必须含 Torvox，实际 {reply:?}"
+    );
+    assert!(
+        !reply.contains("libghostty"),
+        "XTVERSION 不得报上游库名，实际 {reply:?}"
+    );
+}

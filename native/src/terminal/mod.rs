@@ -13,6 +13,7 @@ pub mod ghostty_terminal;
 #[cfg(test)]
 pub mod mock_pty;
 pub mod pty;
+pub(crate) mod reaper;
 pub mod session;
 
 pub mod shell_env;

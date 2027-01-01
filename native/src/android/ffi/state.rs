@@ -375,10 +375,27 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setSele
     has_selection: jboolean,
 ) -> jboolean {
     jni_export_guard!(&mut unowned_env, JNI_TRUE, |_env| {
+        // 负坐标是调用方算错的落点：钳到 0 会把选区安到左上角。判无效并
+        // 回「无需写入」（JNI_TRUE），免得调用方按未写入逐帧重试同一坏坐标。
+        if has_selection == jni::sys::JNI_TRUE
+            && (start_row < 0 || start_col < 0 || end_row < 0 || end_col < 0)
+        {
+            log::warn!(
+                "setSelection: 负坐标 ({start_row}, {start_col})-({end_row}, {end_col})，已忽略"
+            );
+            return Ok(JNI_TRUE);
+        }
+        // 无选区时坐标不参与写入，负值钳零无害。
+        let (start_row, start_col, end_row, end_col) = (
+            start_row.max(0) as u32,
+            start_col.max(0) as u32,
+            end_row.max(0) as u32,
+            end_col.max(0) as u32,
+        );
         let outcome = write_selection(
             session_id as u64,
-            (start_row.max(0) as u32, start_col.max(0) as u32),
-            (end_row.max(0) as u32, end_col.max(0) as u32),
+            (start_row, start_col),
+            (end_row, end_col),
             has_selection == jni::sys::JNI_TRUE,
         );
         match outcome {

@@ -34,10 +34,11 @@ class SelectionTapDismissTest : ComposeTerminalLogcatTest() {
     fun setUp() {
         composeTestRule.waitForTerminalScreen()
         composeTestRule.awaitBridge()
+        // 条件等待终端文本出现即就绪；用例随后直写标记行，不依赖提示符落定，
+        // 不再额外固定睡眠。
         UxTestUtils.pollUntilTrue(timeoutMs = 20_000, intervalMs = 200) {
             composeTestRule.requireBridge().getTerminalText()?.isNotBlank() == true
         }
-        Thread.sleep(1_000)
     }
 
     private data class SelectionSnapshot(
@@ -85,7 +86,11 @@ class SelectionTapDismissTest : ComposeTerminalLogcatTest() {
         device.executeShellCommand(
             "input touchscreen swipe $pressX $pressY $pressX $pressY $LONG_PRESS_MILLIS",
         )
-        Thread.sleep(800)
+        // 条件等待选区激活，而非固定睡 800ms 后单次采样（慢设备上选区可能
+        // 晚于固定时长才落定，单次采样会误报「长按没建选区」）。
+        UxTestUtils.pollUntilTrue(timeoutMs = 5_000, intervalMs = 50) {
+            selectionStateForTest().active
+        }
         val afterLongPress = selectionStateForTest()
         assertTrue(
             "long-press must create an active selection (got $afterLongPress, press=($pressX,$pressY))",

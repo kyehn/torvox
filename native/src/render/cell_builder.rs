@@ -9,7 +9,7 @@ use crate::slow_log::SlowLogThrottle;
 use crate::terminal::CursorStyle;
 use crate::terminal::ghostty_terminal::GhosttyTerminal;
 use crate::terminal::ghostty_terminal::KITTY_PLACEHOLDER;
-use crate::terminal::ghostty_terminal::build_row_ranges;
+use crate::terminal::ghostty_terminal::build_row_ranges_into;
 use crate::terminal::ghostty_terminal::cell_flags;
 
 use foldhash::fast::RandomState;
@@ -173,16 +173,23 @@ fn blank_cell_needs_quad(
 }
 
 /// 判断某单元格是否落在搜索高亮区间内。
-pub(crate) fn cell_highlight<'a>(
+///
+/// `by_row` 存的是 `highlights` 内的下标而非引用：索引表要跨帧复用
+/// （见 `FrameScratch`），借用当帧高亮切片的引用表存不进缓存结构。
+pub(crate) fn cell_highlight(
     row: u32,
     col: u32,
-    by_row: &'a HashMap<i32, Vec<&'a SearchHighlight>, RandomState>,
-) -> Option<&'a [u8; 4]> {
+    highlights: &[SearchHighlight],
+    by_row: &HashMap<i32, Vec<usize>, RandomState>,
+) -> Option<[u8; 4]> {
     let highlight_list = by_row.get(&(row as i32))?;
-    let highlight = highlight_list.iter().find(|candidate| {
-        (col as i32) >= candidate.start_col && (col as i32) < candidate.end_col_exclusive
-    })?;
-    Some(&highlight.color)
+    let highlight = highlight_list
+        .iter()
+        .map(|&index| &highlights[index])
+        .find(|candidate| {
+            (col as i32) >= candidate.start_col && (col as i32) < candidate.end_col_exclusive
+        })?;
+    Some(highlight.color)
 }
 
 /// 把高亮 RGBA 混合进浮点颜色（字节通道经终端侧同源函数归一）。
@@ -264,7 +271,14 @@ pub struct FramePatch {
 /// 纯函数——表驱动单测（`compute_dirty_bands_tests`）。
 #[must_use]
 pub fn compute_dirty_bands(dirty: &[bool]) -> Vec<(usize, usize)> {
-    let mut bands: Vec<(usize, usize)> = Vec::new();
+    let mut bands = Vec::new();
+    compute_dirty_bands_into(dirty, &mut bands);
+    bands
+}
+
+/// [`compute_dirty_bands`] 的复用缓冲版：帧路径写入跨帧保留的 `bands`。
+pub(crate) fn compute_dirty_bands_into(dirty: &[bool], bands: &mut Vec<(usize, usize)>) {
+    bands.clear();
     let mut start: Option<usize> = None;
     for (row, &is_dirty) in dirty.iter().enumerate() {
         if is_dirty {
@@ -278,7 +292,6 @@ pub fn compute_dirty_bands(dirty: &[bool]) -> Vec<(usize, usize)> {
     if let Some(band_start) = start {
         bands.push((band_start, dirty.len()));
     }
-    bands
 }
 
 /// 视口内最后一个有内容的行（0 起）；视口全空返回 `None`。
@@ -343,6 +356,38 @@ pub struct CachedInstances {
     scratch_instances: Vec<CellInstance>,
     overflow_instances: Vec<CellInstance>,
     row_counts: Vec<usize>,
+    /// 跨帧复用的帧级暂存：行区间、高亮索引、脏带、簇文本与预热去重集。
+    /// 此前每帧新建（行区间 Vec、高亮 HashMap、两个预热 HashSet、
+    /// 簇文本 String），稳态 60fps 下是持续的小分配流。
+    scratch: FrameScratch,
+}
+
+/// 一帧构建的全部暂存缓冲，跨帧复用、只清不清容量。
+///
+/// 高亮索引存下标（见 [`cell_highlight`]）才能进本结构；预热去重集
+/// 同理只存 POD 键。构建时整份 `take` 出缓存、结束归还，与
+/// `scratch_instances` 的取还纪律一致（全部返回路径都须归还）。
+#[derive(Debug)]
+struct FrameScratch {
+    row_ranges: Vec<std::ops::Range<usize>>,
+    highlights_by_row: HashMap<i32, Vec<usize>, RandomState>,
+    bands: Vec<(usize, usize)>,
+    cluster_text: String,
+    warm_seen: HashSet<WarmKey, RandomState>,
+    warm_clusters_seen: HashSet<WarmClusterKey, RandomState>,
+}
+
+impl Default for FrameScratch {
+    fn default() -> Self {
+        Self {
+            row_ranges: Vec::new(),
+            highlights_by_row: HashMap::with_hasher(shared_hasher()),
+            bands: Vec::new(),
+            cluster_text: String::new(),
+            warm_seen: HashSet::with_hasher(shared_hasher()),
+            warm_clusters_seen: HashSet::with_hasher(shared_hasher()),
+        }
+    }
 }
 
 impl CachedInstances {
@@ -359,6 +404,7 @@ impl CachedInstances {
             scratch_instances: Vec::new(),
             overflow_instances: Vec::new(),
             row_counts: Vec::new(),
+            scratch: FrameScratch::default(),
         }
     }
 
@@ -485,16 +531,24 @@ pub(crate) fn diff_dirty_rows_into(
         "脏标记数组比行数短：rows={rows}, dirty.len()={}",
         dirty.len()
     );
-    let (Some(old_ranges), Some(new_ranges)) =
-        (build_row_ranges(old, rows), build_row_ranges(new, rows))
-    else {
+    // 单遍双指针逐行切分比较：此前先为两帧各建一份行区间 Vec
+    // （两次分配 + 两遍扫描），此处零分配。任一帧非行主序或行号
+    // 越界（陈旧/失配数据）即整屏标脏，宁可多建不可漏建。
+    let mut old_index = 0usize;
+    let mut new_index = 0usize;
+    for row in 0..rows as usize {
+        let old_start = old_index;
+        while old_index < old.len() && old[old_index].row as usize == row {
+            old_index += 1;
+        }
+        let new_start = new_index;
+        while new_index < new.len() && new[new_index].row as usize == row {
+            new_index += 1;
+        }
+        dirty[row] = !rows_equal(&old[old_start..old_index], &new[new_start..new_index]);
+    }
+    if old_index < old.len() || new_index < new.len() {
         dirty[..rows as usize].fill(true);
-        return;
-    };
-    for row_index in 0..rows as usize {
-        let old_row = &old[old_ranges[row_index].clone()];
-        let new_row = &new[new_ranges[row_index].clone()];
-        dirty[row_index] = !rows_equal(old_row, new_row);
     }
 }
 
@@ -526,25 +580,36 @@ fn rebuild_into_cache(
         "cell_builder: grid {rows}x{cols} cell {grid_cell_width:.1}x{grid_cell_height:.1} cells={}",
         cell_data.len()
     );
+    // 跨帧复用的帧暂存整份取出，全部返回路径都须归还（见 FrameScratch）。
+    let mut scratch = std::mem::take(&mut cache.scratch);
     // 一次性划分为每行范围；同时用于增量
     // 脏行判定与下面的逐行迭代。
-    let row_ranges = build_row_ranges(cell_data, rows)?;
+    if !build_row_ranges_into(cell_data, rows, &mut scratch.row_ranges) {
+        cache.scratch = scratch;
+        return None;
+    }
 
     // 用 foldhash（0.2，已在依赖树中）而非 std 默认的
     // SipHash13：该 map 每帧重建并查询
     // （60fps 约 1920 次哈希/帧）；foldhash 在 i32 键上快约 5-10 倍。
-    // 无高亮时（常见情形）跳过每帧 HashMap 重建，
-    // 每帧省下约 1920 次哈希。
-    let mut highlights_by_row: HashMap<i32, Vec<&SearchHighlight>, RandomState> =
-        HashMap::with_hasher(shared_hasher());
+    // 无高亮时（常见情形）跳过索引重建，每帧省下约 1920 次哈希。
+    // 索引表跨帧复用：清空保留容量，值 Vec 一并保留。
+    for indices in scratch.highlights_by_row.values_mut() {
+        indices.clear();
+    }
     if !search_highlights.is_empty() {
-        for highlight in search_highlights {
-            highlights_by_row
+        for (index, highlight) in search_highlights.iter().enumerate() {
+            scratch
+                .highlights_by_row
                 .entry(highlight.row)
                 .or_default()
-                .push(highlight);
+                .push(index);
         }
     }
+    // 清掉本帧无高亮的行键，避免空 Vec 随历史行号累积。
+    scratch
+        .highlights_by_row
+        .retain(|_, indices| !indices.is_empty());
 
     // 掩码短于行数时按全脏处理：宁可多建，不可漏建。
     let dirty_mask = dirty_rows.and_then(|dirty| dirty.get(..rows as usize));
@@ -558,8 +623,7 @@ fn rebuild_into_cache(
             && cache.atlas_generation == font_pipeline.atlas_generation()
     });
 
-    // 组合簇文本的跨单元复用缓冲：预热遍与发射遍共用，命中整形缓存时零分配。
-    let mut cluster_text = String::new();
+    // 组合簇文本缓冲在 scratch 内跨帧复用：预热遍与发射遍共用。
     // 发射前预热：本帧要重建的行里的字形先光栅化（结果丢弃）。atlas 驱逐搬迁 UV，
     // 帧内 rasterize 会使同帧早建实例失效（同字不同区渲染不一致）。
     // 预热后发射遍为纯查表，UV 稳定；若代际仍变化（防御），缓存已热，
@@ -571,61 +635,44 @@ fn rebuild_into_cache(
     // 整屏预热：三条降级路径（预热挤出干净行字形、脏行发射期间图集搬迁）共用
     // 同一份参数，只此一处写出，避免三处名单各自漂移。
     let warm_full = |font_pipeline: &mut crate::render::font::FontPipeline,
-                     cluster_text: &mut String| {
+                     scratch: &mut FrameScratch| {
         warm_frame_glyphs(
             cell_data,
-            &row_ranges,
             None,
             cursor,
             grid_cell_width,
             grid_cell_height,
             font_pipeline,
-            cluster_text,
+            scratch,
         );
     };
     warm_frame_glyphs(
         cell_data,
-        &row_ranges,
         if incremental { dirty_mask } else { None },
         cursor,
         grid_cell_width,
         grid_cell_height,
         font_pipeline,
-        &mut cluster_text,
+        &mut scratch,
     );
     if incremental && font_pipeline.atlas_generation() != generation_at_entry {
         // 预热把干净行的字形挤出了图集：缓存行的旧 UV 已失效，必须降级为全量
         // 重建；全量重建要整帧字形都在图集里，否则发射遍边建边光栅化会再次驱逐。
         incremental = false;
-        warm_full(font_pipeline, &mut cluster_text);
+        warm_full(font_pipeline, &mut scratch);
     }
     if incremental {
         let dirty = dirty_mask.expect("incremental 蕴含脏掩码存在");
-        if rebuild_dirty_rows(
-            cell_data,
-            &row_ranges,
-            dirty,
-            config,
-            font_pipeline,
-            &mut cluster_text,
-            &highlights_by_row,
-            cache,
-        ) {
+        if rebuild_dirty_rows(cell_data, dirty, config, font_pipeline, &mut scratch, cache) {
+            cache.scratch = scratch;
             return Some(true);
         }
         // 脏行发射期间图集搬迁：已拼接的带作废，整帧重建覆盖它们。
         // 先重新预热整屏——脏行发射可能驱逐了干净行依赖的字形。
-        warm_full(font_pipeline, &mut cluster_text);
+        warm_full(font_pipeline, &mut scratch);
     }
-    rebuild_all_rows(
-        cell_data,
-        &row_ranges,
-        config,
-        font_pipeline,
-        &mut cluster_text,
-        &highlights_by_row,
-        cache,
-    );
+    rebuild_all_rows(cell_data, config, font_pipeline, &mut scratch, cache);
+    cache.scratch = scratch;
     Some(false)
 }
 
@@ -635,12 +682,10 @@ fn rebuild_into_cache(
 /// 由调用方用全量重建覆盖已提交的部分。
 fn rebuild_dirty_rows(
     cell_data: &[crate::terminal::ghostty_terminal::CellData],
-    row_ranges: &[std::ops::Range<usize>],
     dirty_rows: &[bool],
     config: CellInstanceConfig<'_>,
     font_pipeline: &mut crate::render::font::FontPipeline,
-    cluster_text: &mut String,
-    highlights_by_row: &HashMap<i32, Vec<&SearchHighlight>, RandomState>,
+    scratch: &mut FrameScratch,
     cache: &mut CachedInstances,
 ) -> bool {
     let rows = config.rows as usize;
@@ -649,32 +694,35 @@ fn rebuild_dirty_rows(
     let raster_scale = font_pipeline.get_raster_scale();
     // 取出跨帧复用缓冲（与 cache.instances 的拼接互不借用冲突）；
     // 全部返回路径都必须归还，包括代际变化的提前返回。
-    let mut scratch = std::mem::take(&mut cache.scratch_instances);
+    let mut band_instances = std::mem::take(&mut cache.scratch_instances);
     let mut overflow = std::mem::take(&mut cache.overflow_instances);
     let mut row_counts = std::mem::take(&mut cache.row_counts);
-    for (start_row, end_row_exclusive) in compute_dirty_bands(&dirty_rows[..rows]) {
-        scratch.clear();
+    compute_dirty_bands_into(&dirty_rows[..rows], &mut scratch.bands);
+    for band_index in 0..scratch.bands.len() {
+        let (start_row, end_row_exclusive) = scratch.bands[band_index];
+        band_instances.clear();
         row_counts.clear();
         for row in start_row..end_row_exclusive {
-            let before = scratch.len();
+            let before = band_instances.len();
             append_row_instances(
                 config.grid_cell_width,
                 config.grid_cell_height,
                 ascent_pixels,
                 raster_scale,
                 config.cursor,
-                highlights_by_row,
+                config.search_highlights,
+                &scratch.highlights_by_row,
                 config.default_background,
                 font_pipeline,
-                &mut scratch,
+                &mut band_instances,
                 &mut overflow,
-                &cell_data[row_ranges[row].clone()],
-                cluster_text,
+                &cell_data[scratch.row_ranges[row].clone()],
+                &mut scratch.cluster_text,
             );
-            row_counts.push(scratch.len() - before);
+            row_counts.push(band_instances.len() - before);
         }
         if font_pipeline.atlas_generation() != generation_before_emit {
-            cache.scratch_instances = scratch;
+            cache.scratch_instances = band_instances;
             cache.overflow_instances = overflow;
             cache.row_counts = row_counts;
             return false;
@@ -688,8 +736,8 @@ fn rebuild_dirty_rows(
         let old_count = old_end - old_start;
         cache
             .instances
-            .splice(old_start..old_end, scratch.iter().copied());
-        let shift = scratch.len() as isize - old_count as isize;
+            .splice(old_start..old_end, band_instances.iter().copied());
+        let shift = band_instances.len() as isize - old_count as isize;
         let mut row_end = old_start;
         for (offset, count) in row_counts.iter().enumerate() {
             row_end += count;
@@ -699,7 +747,7 @@ fn rebuild_dirty_rows(
             *later_row_end = (*later_row_end as isize + shift) as usize;
         }
     }
-    cache.scratch_instances = scratch;
+    cache.scratch_instances = band_instances;
     cache.overflow_instances = overflow;
     cache.row_counts = row_counts;
     cache.atlas_generation = font_pipeline.atlas_generation();
@@ -714,11 +762,9 @@ fn rebuild_dirty_rows(
 /// 下一帧强制重建（陈旧 UV 不得被打上当前代际）。
 fn rebuild_all_rows(
     cell_data: &[crate::terminal::ghostty_terminal::CellData],
-    row_ranges: &[std::ops::Range<usize>],
     config: CellInstanceConfig<'_>,
     font_pipeline: &mut crate::render::font::FontPipeline,
-    cluster_text: &mut String,
-    highlights_by_row: &HashMap<i32, Vec<&SearchHighlight>, RandomState>,
+    scratch: &mut FrameScratch,
     cache: &mut CachedInstances,
 ) {
     let CellInstanceConfig {
@@ -742,20 +788,22 @@ fn rebuild_all_rows(
         cache.instances.clear();
         cache.row_ends.clear();
         let generation_before_emit = font_pipeline.atlas_generation();
-        for range in row_ranges {
+        for range_index in 0..scratch.row_ranges.len() {
+            let range = scratch.row_ranges[range_index].clone();
             append_row_instances(
                 grid_cell_width,
                 grid_cell_height,
                 ascent_pixels,
                 raster_scale,
                 cursor,
-                highlights_by_row,
+                config.search_highlights,
+                &scratch.highlights_by_row,
                 default_background,
                 font_pipeline,
                 &mut cache.instances,
                 &mut overflow,
-                &cell_data[range.clone()],
-                cluster_text,
+                &cell_data[range],
+                &mut scratch.cluster_text,
             );
             cache.row_ends.push(cache.instances.len());
         }
@@ -847,23 +895,26 @@ pub(crate) fn warm_glyph_requests() -> u64 {
 /// 去重表按（码位, 粗, 斜）记账，重复出现直接跳过。
 fn warm_frame_glyphs(
     cell_data: &[crate::terminal::ghostty_terminal::CellData],
-    row_ranges: &[std::ops::Range<usize>],
     dirty_rows: Option<&[bool]>,
     cursor: CellCursor,
     cell_width: f32,
     cell_height: f32,
     font_pipeline: &mut crate::render::font::FontPipeline,
-    cluster_text: &mut String,
+    scratch: &mut FrameScratch,
 ) {
     if cursor.visible {
         // 空单元格光标路径的参考字形（'M' 优先，'0' 兜底），与发射遍一致。
         let _ = font_pipeline.glyph_information('M');
         let _ = font_pipeline.glyph_information('0');
     }
-    let mut warmed: HashSet<WarmKey, RandomState> = HashSet::with_hasher(shared_hasher());
-    let mut warmed_clusters: HashSet<WarmClusterKey, RandomState> =
-        HashSet::with_hasher(shared_hasher());
-    for (row, range) in row_ranges.iter().enumerate() {
+    // 去重集跨帧复用（清空保留容量）；ASCII 走栈上位集直查——预热去重
+    // 哈希 + 发射备忘哈希是逐单元双哈希，ASCII 占绝大多数时两处都免掉
+    // （发射侧对应 `GlyphMemo` 的 ASCII 直查表）。
+    scratch.warm_seen.clear();
+    scratch.warm_clusters_seen.clear();
+    let mut warmed_ascii = [0u64; 8];
+    for row in 0..scratch.row_ranges.len() {
+        let range = scratch.row_ranges[row].clone();
         // 掩码短于行数时按脏处理：宁可多预热，不可漏预热——漏了就是帧内光栅化，
         // 即同帧早建实例的 UV 失效。
         if dirty_rows.is_some_and(|dirty| !dirty.get(row).copied().unwrap_or(true)) {
@@ -888,7 +939,18 @@ fn warm_frame_glyphs(
             let key = character as u32
                 | if bold { WARM_BOLD_BIT } else { 0 }
                 | if italic { WARM_ITALIC_BIT } else { 0 };
-            if warmed.insert(key) {
+            let first_seen = if (character as u32) < 128 {
+                let slot =
+                    (character as usize) | (usize::from(bold) << 7) | (usize::from(italic) << 8);
+                let word = &mut warmed_ascii[slot / 64];
+                let bit = 1u64 << (slot % 64);
+                let seen = *word & bit != 0;
+                *word |= bit;
+                !seen
+            } else {
+                scratch.warm_seen.insert(key)
+            };
+            if first_seen {
                 #[cfg(test)]
                 WARM_GLYPH_REQUESTS.with(|counter| counter.set(counter.get() + 1));
                 // 走 LRU 查表（刷最近使用次序，保住本帧工作集）并记入查表备忘：
@@ -903,16 +965,20 @@ fn warm_frame_glyphs(
                 continue;
             }
             let cluster_key = (character, cell_data_entry.grapheme_extra, bold, italic);
-            if !warmed_clusters.insert(cluster_key) {
+            if !scratch.warm_clusters_seen.insert(cluster_key) {
                 continue;
             }
-            cluster_text_into(cluster_text, character, &cell_data_entry.grapheme_extra);
-            if cluster_text.chars().count() <= 1 {
+            cluster_text_into(
+                &mut scratch.cluster_text,
+                character,
+                &cell_data_entry.grapheme_extra,
+            );
+            if scratch.cluster_text.chars().count() <= 1 {
                 continue;
             }
             #[cfg(test)]
             WARM_GLYPH_REQUESTS.with(|counter| counter.set(counter.get() + 1));
-            let shaped = font_pipeline.shape_run_styled(cluster_text, bold, italic);
+            let shaped = font_pipeline.shape_run_styled(&scratch.cluster_text, bold, italic);
             match shaped.len() {
                 1 => {
                     let glyph = &shaped[0];
@@ -939,7 +1005,7 @@ fn warm_frame_glyphs(
                         foreground: [0.0; 4],
                         background: [0.0; 4],
                         deco: [0.0; 4],
-                        flags: 0.0,
+                        flags: 0,
                     };
                     for codepoint in &cell_data_entry.grapheme_extra {
                         if *codepoint == 0 {

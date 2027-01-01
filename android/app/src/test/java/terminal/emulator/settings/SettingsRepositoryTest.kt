@@ -452,7 +452,8 @@ class SettingsRepositoryTest {
         kotlinx.coroutines.runBlocking {
             repository.invalidatePendingBootstrapUrlEdits()
             repository.recordBootstrapUrlEdit(duringClearUrl)
-            Thread.sleep(700)
+            // 条件等待即下方的 first { it == duringClearUrl }：固定睡眠只是
+            // 让它「大概率已落盘」，删掉后断言仍等到落盘或超时判红。
             assertEquals(
                 "清除进行期间的编辑必须落盘",
                 duringClearUrl,

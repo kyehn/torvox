@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import io.cucumber.java.en.Given
 import io.cucumber.java.en.Then
 import io.cucumber.java.en.When
+import terminal.emulator.UxTestUtils
 import terminal.emulator.cucumber.ComposeRuleHolder
 import terminal.emulator.probeAssertion
 import javax.inject.Inject
@@ -62,21 +63,31 @@ constructor(private val composeRuleHolder: ComposeRuleHolder) {
         // 而非手势竞态。用输出存在性做可观测门禁，大声失败。
         // 注意：cucumber 规则是 v2 createAndroidComposeRule，没有
         // activityRule 字段（那是 v1 API），直接用 activity 拿桥。
+        // 写一次探针后条件轮询重读终端文本：旧写法写后立刻读文本、固定睡
+        // 500ms 再查那份旧快照——睡多久都不会让快照出现回显，只能靠下一轮
+        // 重写时读到上一轮的回显，白等且多写一轮。
         var echoed = false
-        var bridgeText: String? = null
         val deadline = System.currentTimeMillis() + 15000
         while (!echoed && System.currentTimeMillis() < deadline) {
             val latch = java.util.concurrent.CountDownLatch(1)
             rule.activity.runOnUiThread {
-                val runtime = rule.activity.terminalViewModel.runtime
-                val bridge = runtime.bridge()
-                bridge?.writeToPty("echo CTRL_PROBE\n".toByteArray(Charsets.UTF_8))
-                bridgeText = bridge?.getTerminalText()
+                rule.activity.terminalViewModel.runtime.bridge()
+                    ?.writeToPty("echo CTRL_PROBE\n".toByteArray(Charsets.UTF_8))
                 latch.countDown()
             }
             latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
-            Thread.sleep(500)
-            echoed = bridgeText?.contains("CTRL_PROBE") == true
+            echoed =
+                UxTestUtils.pollUntilTrue(timeoutMs = 2_000, intervalMs = 50) {
+                    var bridgeText: String? = null
+                    val readLatch = java.util.concurrent.CountDownLatch(1)
+                    rule.activity.runOnUiThread {
+                        bridgeText =
+                            rule.activity.terminalViewModel.runtime.bridge()?.getTerminalText()
+                        readLatch.countDown()
+                    }
+                    readLatch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    bridgeText?.contains("CTRL_PROBE") == true
+                } != null
         }
         check(echoed) { "shell 无回显，桥未就绪" }
         rule.onNodeWithTag("Key_CTRL").performClick()

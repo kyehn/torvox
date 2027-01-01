@@ -860,3 +860,28 @@ fn scroll_viewport_delta_scrolls_cell_data() {
         "回到底部必须重新显示最后一行, got {bottom_again:?}"
     );
 }
+
+/// 帧行数校验的正常路径：发布帧的行数与网格一致、每行都有单元、
+/// 单元行号不越界（行迭代多/少于网格时整帧作废，见 build_cell_data）。
+#[test]
+fn build_cell_data_frame_rows_match_grid() {
+    for (rows, cols) in [(1u16, 10u16), (5, 40), (24, 80)] {
+        let mut terminal_under_test = GhosttyTerminal::new(rows, cols, 100).expect("terminal");
+        terminal_under_test.vt_write(b"hello\r\nworld");
+        terminal_under_test.flush();
+        let (cells, cursor) = terminal_under_test
+            .receive_cell_data()
+            .expect("flush must push a frame");
+        assert_eq!(cursor.rows, u32::from(rows), "帧行数必须与网格一致");
+        assert!(
+            cells.iter().all(|cell| cell.row < u32::from(rows)),
+            "单元行号不得越界"
+        );
+        for row in 0..u32::from(rows) {
+            assert!(
+                cells.iter().any(|cell| cell.row == row),
+                "第 {row} 行不得缺失"
+            );
+        }
+    }
+}

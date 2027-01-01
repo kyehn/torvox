@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
@@ -25,6 +26,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import terminal.emulator.R
 import terminal.emulator.settings.ShellEntry
@@ -104,6 +107,11 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
             onValueChange = { name = it },
             label = { Text(stringResource(R.string.shell_entry_name)) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Next,
+            ),
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryName"),
         )
         OutlinedTextField(
@@ -111,6 +119,12 @@ private fun ShellEntryInput(onSaved: (String, String) -> Unit) {
             onValueChange = { command = it },
             label = { Text(stringResource(R.string.shell_entry_command)) },
             singleLine = true,
+            // 命令行大小写与拼写都是语义：关自动纠错与首字母大写。
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.None,
+                autoCorrectEnabled = false,
+                imeAction = ImeAction.Done,
+            ),
             modifier = Modifier.fillMaxWidth().testTag("ShellEntryInput"),
         )
         Button(

@@ -2,9 +2,32 @@ use super::*;
 
 #[test]
 fn cell_instance_size() {
-    // 2+2+2+4+4+4+2+1+2 个 f32 = 23 × 4 = 92 字节。去掉从不参与运算的
-    // 字形前进宽度后少了 4 字节；顶点属性表随之少一项（见 `cell_instance_attribs_locations`）。
-    assert_eq!(std::mem::size_of::<CellInstance>(), 92);
+    // 几何 10 个 f32 + 三组打包色 + u32 标志 = 14 × 4 = 56 字节
+    // （颜色/标志打包前为 92 字节，见 `pack_color`）。
+    assert_eq!(std::mem::size_of::<CellInstance>(), 56);
+}
+
+/// 打包色往返：8 位源色精确还原；中间值量化误差不超过半个 1/255；
+/// 越界通道钳制。判红方式：字节序写反或不钳制即判红。
+#[test]
+fn pack_color_roundtrip_and_clamp() {
+    for byte in [0u8, 1, 127, 128, 254, 255] {
+        let value = f32::from(byte) / 255.0;
+        let packed = pack_color([value, value, value, 1.0]);
+        assert_eq!(unpack_color(packed), [value, value, value, 1.0]);
+    }
+    let blended = [0.5, 0.25, 0.1, 0.7];
+    let restored = unpack_color(pack_color(blended));
+    for (want, got) in blended.iter().zip(restored) {
+        assert!((want - got).abs() <= 0.5 / 255.0 + f32::EPSILON);
+    }
+    assert_eq!(
+        unpack_color(pack_color([-1.0, 2.0, 0.0, 1.0])),
+        [0.0, 1.0, 0.0, 1.0]
+    );
+    // R 在低字节（与 WGSL unpack4x8unorm 同序）。
+    assert_eq!(pack_color([1.0, 0.0, 0.0, 0.0]), 0x0000_00ff);
+    assert_eq!(pack_color([0.0, 0.0, 0.0, 1.0]), 0xff00_0000);
 }
 
 /// 交换链尺寸判定表：缩放、下限、上限钳制三个不变量各有用例。
@@ -162,17 +185,20 @@ fn cell_instance_pod_roundtrip() {
         quad_origin: [1.0, 2.0],
         atlas_offset: [0.5, 0.5],
         atlas_size: [0.1, 0.1],
-        foreground: [1.0, 1.0, 1.0, 1.0],
-        background: [0.0, 0.0, 0.0, 1.0],
-        underline_color: [1.0, 1.0, 1.0, 1.0],
+        foreground: pack_color([1.0, 1.0, 1.0, 1.0]),
+        background: pack_color([0.0, 0.0, 0.0, 1.0]),
+        underline_color: pack_color([1.0, 1.0, 1.0, 1.0]),
         quad_size: [3.0, 4.0],
-        flags: 5.0,
+        flags: 5,
         bearing: [8.0, 9.0],
     };
     let bytes = bytemuck::bytes_of(&instance);
     let back: &CellInstance = bytemuck::from_bytes(bytes);
     assert!(f32_arrays_equal(&back.quad_origin, &[1.0, 2.0]));
-    assert!(f32_eq(back.flags, 5.0));
+    assert_eq!(back.foreground, instance.foreground);
+    assert_eq!(back.background, instance.background);
+    assert_eq!(back.underline_color, instance.underline_color);
+    assert_eq!(back.flags, 5);
     assert!(f32_arrays_equal(&back.bearing, &[8.0, 9.0]));
 }
 
@@ -180,11 +206,10 @@ fn cell_instance_pod_roundtrip() {
 fn cell_instance_zeroable() {
     let instance: CellInstance = bytemuck::Zeroable::zeroed();
     assert!(f32_arrays_equal(&instance.quad_origin, &[0.0, 0.0]));
-    assert!(f32_arrays_equal(
-        &instance.foreground,
-        &[0.0, 0.0, 0.0, 0.0]
-    ));
-    assert!(f32_eq(instance.flags, 0.0));
+    assert_eq!(instance.foreground, 0);
+    assert_eq!(instance.background, 0);
+    assert_eq!(instance.underline_color, 0);
+    assert_eq!(instance.flags, 0);
     assert!(f32_arrays_equal(&instance.bearing, &[0.0, 0.0]));
 }
 
@@ -361,11 +386,11 @@ fn cursor_rendering_on_visible_cursor() {
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let cell_data = vec![
         CellData {
-            background: [0.0, 0.0, 0.0, 1.0],
+            background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
             ..test_cell_data('A' as u32, 0, 0)
         },
         CellData {
-            background: [0.0, 0.0, 0.0, 1.0],
+            background: crate::terminal::ghostty_terminal::pack_cell_color([0.0, 0.0, 0.0, 1.0]),
             ..test_cell_data(0, 0, 1)
         },
     ];
@@ -381,16 +406,16 @@ fn cursor_rendering_on_visible_cursor() {
     // 方块光标整格反色（termux `invertCursorTextColor`）：背景为不透明光标色，
     // 文字取原格背景色，二者不得同色。
     assert!(
-        f32_arrays_equal(&cursor_cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        cursor_cell.background == pack_color([1.0, 1.0, 1.0, 1.0]),
         "cursor cell background should be the opaque cursor color when cursor_visible=true"
     );
     assert!(
-        f32_arrays_equal(&cursor_cell.foreground, &[0.0, 0.0, 0.0, 1.0]),
+        cursor_cell.foreground == pack_color([0.0, 0.0, 0.0, 1.0]),
         "cursor cell text should take the cell background color (inverted)"
     );
     let non_cursor_cell = &instances[1];
     assert!(
-        !f32_arrays_equal(&non_cursor_cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        non_cursor_cell.background != pack_color([1.0, 1.0, 1.0, 1.0]),
         "non-cursor cell background should NOT be white"
     );
 }
@@ -403,7 +428,7 @@ fn cursor_not_rendered_when_invisible() {
     assert_eq!(instances.len(), 1);
     let cell = &instances[0];
     assert!(
-        !f32_arrays_equal(&cell.background, &[1.0, 1.0, 1.0, 1.0]),
+        cell.background != pack_color([1.0, 1.0, 1.0, 1.0]),
         "cursor cell should not have white background when cursor_visible=false"
     );
 }
@@ -428,11 +453,11 @@ fn reverse_video_applied_to_blank_cell() {
     // Reverse video swaps foreground/background: blank cell background must become the foreground,
     // foreground must become the background.
     assert!(
-        f32_arrays_equal(&cell.background, &foreground),
+        cell.background == pack_color(foreground),
         "reversed blank cell background must equal foreground"
     );
     assert!(
-        f32_arrays_equal(&cell.foreground, &background),
+        cell.foreground == pack_color(background),
         "reversed blank cell foreground must equal background"
     );
 }
@@ -865,14 +890,15 @@ fn search_highlight_contains_cell() {
         end_col_exclusive: 8,
         color: [0, 255, 0, 128],
     };
-    let mut by_row: HashMap<i32, Vec<&SearchHighlight>, foldhash::fast::RandomState> =
+    let highlights = [hl];
+    let mut by_row: HashMap<i32, Vec<usize>, foldhash::fast::RandomState> =
         HashMap::with_hasher(foldhash::fast::RandomState::default());
-    by_row.insert(5, vec![&hl]);
-    assert!(cell_highlight(5, 4, &by_row).is_some());
-    assert!(cell_highlight(5, 3, &by_row).is_some());
-    assert!(cell_highlight(5, 7, &by_row).is_some());
-    assert!(cell_highlight(5, 8, &by_row).is_none()); // exclusive end
-    assert!(cell_highlight(4, 4, &by_row).is_none()); // wrong row
+    by_row.insert(5, vec![0]);
+    assert!(cell_highlight(5, 4, &highlights, &by_row).is_some());
+    assert!(cell_highlight(5, 3, &highlights, &by_row).is_some());
+    assert!(cell_highlight(5, 7, &highlights, &by_row).is_some());
+    assert!(cell_highlight(5, 8, &highlights, &by_row).is_none()); // exclusive end
+    assert!(cell_highlight(4, 4, &highlights, &by_row).is_none()); // wrong row
 }
 
 #[test]

@@ -294,7 +294,7 @@ internal class SelectionHandles(private val surface: TerminalSurface) {
         try {
             popup.dismiss()
             return
-        } catch (exception: Exception) {
+        } catch (exception: IllegalArgumentException) {
             LogUtil.warn(
                 TerminalSurface.TAG,
                 "dismissPopupQuietly: dismiss failed; forcing remove",
@@ -310,7 +310,7 @@ internal class SelectionHandles(private val surface: TerminalSurface) {
                 surface.context.getSystemService(Context.WINDOW_SERVICE)
                     as WindowManager
             windowManager.removeViewImmediate(popup.contentView)
-        } catch (exception: Exception) {
+        } catch (exception: IllegalArgumentException) {
             LogUtil.warn(TerminalSurface.TAG, "dismissPopupQuietly: forced remove failed", exception)
         }
     }

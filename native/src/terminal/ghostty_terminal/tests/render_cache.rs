@@ -926,7 +926,8 @@ fn palette_256_cube_and_grayscale_match_xterm() {
             .find(|cell| cell.codepoint == marker as u32)
             .unwrap_or_else(|| panic!("{marker} 单元格缺席"))
     };
-    let rgb = |color: [f32; 4]| {
+    let rgb = |packed: u32| {
+        let color = super::super::unpack_cell_color(packed);
         [
             (color[0] * 255.0).round() as u8,
             (color[1] * 255.0).round() as u8,

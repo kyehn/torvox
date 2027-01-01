@@ -3,6 +3,7 @@
 
 use parking_lot::Mutex;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::slow_log::CountedLogThrottle;
 
@@ -148,6 +149,12 @@ impl Event {
 /// 再锁队列，反序会死锁。
 pub struct EventQueue {
     inner: Mutex<EventQueueInner>,
+    /// 队列非空的无锁镜像（脏标志）：`pollEvent` 每帧先看它——有事件待
+    /// 交付时直接交付，不再先推进全部会话并收割程序状态（排空循环里
+    /// 每取一条就全量推进一次是纯浪费，推进产生的事件本就排在现有
+    /// 事件之后）。只在持 `inner` 锁改动队列时同步，故与队列内容一致；
+    /// 读取方只把它当「是否值得先交付」的提示，交付本身仍走锁内 peek。
+    dirty: AtomicBool,
     /// 溢出告警的限频闸门（与渲染侧慢帧诊断、终端侧告警共用同一实现）。
     ///
     /// 带计数：窗口内丢弃了多少条事件 MUST 随那一行交出——限频吞掉的是条数，
@@ -181,6 +188,7 @@ impl EventQueue {
                 payload_bytes: 0,
                 next_seq: 0,
             }),
+            dirty: AtomicBool::new(false),
             overflow_warn: CountedLogThrottle::with_interval(OVERFLOW_WARN_INTERVAL_MS),
         }
     }
@@ -247,6 +255,13 @@ impl EventQueue {
         guard.next_seq = guard.next_seq.wrapping_add(1);
         guard.payload_bytes += event_bytes;
         guard.queue.push_back((seq, event));
+        self.dirty.store(true, Ordering::Release);
+    }
+
+    /// 队列是否有待交付事件（无锁读脏标志，不克隆队首事件）。
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty.load(Ordering::Acquire)
     }
 
     /// 队列溢出告警每秒至多一次。带事件种类与会话 ID：溢出日志若不指明丢的是哪种
@@ -279,6 +294,7 @@ impl EventQueue {
         let mut guard = self.inner.lock();
         let (_, event) = guard.queue.pop_front()?;
         guard.payload_bytes -= event.payload_bytes();
+        self.dirty.store(!guard.queue.is_empty(), Ordering::Release);
         Some(event)
     }
 
@@ -307,6 +323,7 @@ impl EventQueue {
         {
             let (_, event) = guard.queue.pop_front().expect("队首已确认存在");
             guard.payload_bytes -= event.payload_bytes();
+            self.dirty.store(!guard.queue.is_empty(), Ordering::Release);
             true
         } else {
             false
@@ -856,5 +873,24 @@ mod program_status_tests {
             session_id: 1,
             records: Vec::new(),
         }));
+    }
+
+    /// 脏标志与队列内容同步：推入置位、取空清零、peek 不清零。
+    #[test]
+    fn dirty_flag_tracks_queue_emptiness() {
+        let queue = EventQueue::new();
+        assert!(!queue.is_dirty());
+        queue.push(clip(1));
+        queue.push(clip(2));
+        assert!(queue.is_dirty());
+        assert!(queue.peek().is_some());
+        assert!(queue.is_dirty(), "peek 不交付，脏标志不得清零");
+        assert!(queue.pop().is_some());
+        assert!(queue.is_dirty(), "仍有一条待交付");
+        let (seq, _) = queue.peek().expect("队首存在");
+        assert!(queue.pop_front_if_seq(seq));
+        assert!(!queue.is_dirty(), "取空后脏标志清零");
+        assert!(queue.pop().is_none());
+        assert!(!queue.is_dirty());
     }
 }

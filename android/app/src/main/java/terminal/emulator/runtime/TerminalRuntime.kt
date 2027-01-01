@@ -37,6 +37,7 @@ import terminal.emulator.bridge.RenderContract
 import terminal.emulator.bridge.TerminalConfig
 import terminal.emulator.bridge.applyFontContract
 import terminal.emulator.bridge.applyRenderContract
+import terminal.emulator.bridge.applySessionContract
 import terminal.emulator.bridge.coerceSpToPxScale
 import terminal.emulator.bridge.rasterScaleRange
 import terminal.emulator.installer.BootstrapDownloader
@@ -69,124 +70,6 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
-
-// 渲染线程监管与节拍诊断的阈值常量（与 [RenderSupervisor] 共用，故置于文件层）。
-internal const val THREAD_JOIN_TIMEOUT_MS = 1000L
-
-internal const val RENDER_MONITOR_INTERVAL_MS = 500L
-
-internal const val RENDER_MAX_RESTART_ATTEMPTS = 5
-
-internal const val RENDER_MAX_CONSECUTIVE_ERRORS = 100
-
-internal const val NANOS_PER_MILLI = 1_000_000.0
-
-internal const val NANOS_PER_SECOND = 1_000_000_000.0
-
-internal const val RENDER_DIAGNOSTIC_FREQUENCY = 60
-
-internal const val RENDER_HANG_TIMEOUT_NANOS = 10_000_000_000L // 10 seconds
-
-internal const val RUNTIME_LOG_TAG = "Runtime"
-
-data class RuntimeState(
-    val isRunning: Boolean = false,
-    val title: String = "Terminal",
-    val rows: Int = DEFAULT_GRID_ROWS,
-    val cols: Int = DEFAULT_GRID_COLS,
-    val activeSessionId: Long = 0L,
-    /**
-     * 全部会话 id，**升序**。
-     *
-     * 顺序是契约而非实现细节：抽屉里的标签序号（「会话 2」）按它换算，顺序随
-     * 哈希表桶序漂移会让同一个会话在不同帧换序号。故运行期按序发布，消费方
-     * MUST NOT 再各自排一遍——两处排序正是「同一份数据两种口径」的同型缺陷。
-     */
-    val sessionIds: List<Long> = emptyList(),
-)
-
-/**
- * 把一帧事件里的进度更新按到达顺序应用到进度流，只保留仍在 [sessionIds] 的会话。
- *
- * 已关闭会话的进度更新直接忽略（关闭后不应复活进度条）；[Bridge.ProgressEvent.progress]
- * 为 null 表示清除该会话条目。内容未变的更新由 StateFlow 合并，不触发下游。
- */
-internal fun MutableStateFlow<Map<Long, SessionProgress>>.mergeProgressEvents(
-    events: List<Bridge.ProgressEvent>,
-    sessionIds: List<Long>,
-) {
-    if (events.isEmpty()) return
-    val known = sessionIds.toSet()
-    val relevant = events.filter { it.sessionId in known }
-    if (relevant.isEmpty()) return
-    update { current ->
-        val updated = current.toMutableMap()
-        for (event in relevant) {
-            if (event.progress == null) updated.remove(event.sessionId) else updated[event.sessionId] = event.progress
-        }
-        updated
-    }
-}
-
-/**
- * 会话状态的**同源快照**。
- *
- * [activeSessionId] 与 [sessionIds] MUST 来自同一次持锁读取：二者的增删都在
- * 会话总闸内完成，分两次锁外读会拼出「活动会话已关闭却仍留在列表里」的组合。
- */
-internal data class SessionStateSnapshot(val isRunning: Boolean, val activeSessionId: Long, val sessionIds: List<Long>)
-
-/**
- * 把会话状态快照发布到运行期状态流。
- *
- * 快照 MUST 在会话总闸的同一次持锁区间内取出（[snapshot] 在持锁时被调用）：
- * 活动会话与会话列表分两次锁外读会拼出「活动会话已关闭却仍在列表里」的组合，
- * 界面随后把序号算成 0、抽屉高亮指向不存在的条目，且该状态不会自愈——
- * 后续刷新只更新标题，不再改活动会话。
- *
- * 快照取在 CAS lambda 内：CAS 失败重试时重新取快照，慢线程不会用陈旧快照
- * 盖掉别处刚发布的状态。
- */
-internal fun publishSessionState(
-    state: MutableStateFlow<RuntimeState>,
-    sessionGate: Any,
-    snapshot: () -> SessionStateSnapshot,
-) {
-    state.update { current ->
-        val taken = synchronized(sessionGate) { snapshot() }
-        current.copy(
-            isRunning = taken.isRunning,
-            activeSessionId = taken.activeSessionId,
-            sessionIds = taken.sessionIds,
-            // 标题是**某个**会话的属性：活动会话换了（或一个都不剩）就清掉旧标题，
-            // 真实标题由随后的异步刷新填回（见 TerminalRuntime.scheduleActiveSessionTitleRefresh）。
-            title = if (taken.activeSessionId != current.activeSessionId || taken.activeSessionId == 0L) {
-                ""
-            } else {
-                current.title
-            },
-        )
-    }
-}
-
-/**
- * 冷启动度量（毫秒）：以**进程启动**为原点。
- *
- * - [startupToFirstFrameMs]：到第一帧真正上屏（用户看到的「app 打开了」）。
- * - [startupToFirstOutputMs]：到首个 PTY 输出（shell 的提示符落格，shell 真的可用了）。
- *
- * 两者都为 null 表示尚未发生（首帧未出 / shell 未说话）。
- */
-data class StartupMetrics(val startupToFirstFrameMs: Long? = null, val startupToFirstOutputMs: Long? = null)
-
-/**
- * spawn 的结果：原生会话 id，以及建 PTY 时实际使用的网格。
- *
- * 网格一并带出是因为它不再等于任何默认值（见 [initialSpawnGrid]）：调用方发布
- * [RuntimeState] 时必须用真实行列，否则 UI/选区会按 24×80 的陈旧网格算几何，
- * 与 PTY 的真实 winsize 不一致。
- */
-internal data class SpawnResult(val sessionId: Long, val rows: Int, val cols: Int)
 
 /**
  * 已建好且已接好渲染设置的会话：桥、启动配置与原生会话 id。
@@ -268,6 +151,10 @@ constructor(
     /** 上报应用前后台状态（由 Activity 生命周期回调驱动）。 */
     fun setAppForeground(foreground: Boolean) {
         appForeground = foreground
+        // mode 2033 可见性：切后台（onStop）全部会话确知不可见，回前台仅
+        // 活跃会话可见。只靠切会话/获焦两路时，后台期间程序仍以为自己
+        // 可能可见，动画/轮询照跑。原生侧记账，后台新建/切换会话也按此判。
+        NativeBridge.setAppForeground(foreground)
         if (foreground) {
             vsyncChain.ensureRunning()
         } else {
@@ -775,7 +662,7 @@ constructor(
     private fun rollbackFailedSpawn(spawnedBridge: Bridge?) {
         try {
             spawnedBridge?.close()
-        } catch (closeException: Exception) {
+        } catch (closeException: RuntimeException) {
             LogUtil.error("Runtime", "Failed to close bridge during session spawn rollback", closeException)
         }
     }
@@ -793,7 +680,7 @@ constructor(
         } else if (createdBridge != null && createdBridge !== sessionRegistry.entry(nextId)?.bridge) {
             try {
                 createdBridge.close()
-            } catch (closeException: Exception) {
+            } catch (closeException: RuntimeException) {
                 LogUtil.error(
                     "Runtime",
                     "Failed to close leaked bridge during createSession rollback",
@@ -885,7 +772,7 @@ constructor(
                 NativeBridge.clipboardResult(request.sessionId, request.requestId, text)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 LogUtil.error(
                     "Runtime",
                     "clipboard reply failed for request ${request.requestId} of session ${request.sessionId}",
@@ -905,7 +792,7 @@ constructor(
         val text = PROCESS_COMPLETED_PROMPT_PREFIX + rendered + PROCESS_COMPLETED_PROMPT_SUFFIX
         try {
             entry.bridge.feedTerminal(text.encodeToByteArray())
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             LogUtil.warn("Runtime", "feedTerminal failed for [Process completed] prompt", exception)
         }
         entry.notifyRender()
@@ -1705,7 +1592,7 @@ constructor(
                 // createSessionInner 的 abandonedByStart/abandonedByStop 回滚一致。
                 try {
                     bridge.close()
-                } catch (closeException: Exception) {
+                } catch (closeException: RuntimeException) {
                     LogUtil.error("Runtime", "start: failed to close $abandonedReason bridge", closeException)
                 }
                 return
@@ -1788,7 +1675,7 @@ constructor(
             // 留下巨大的垂直空隙（92px 行高对 36px 字形）。
             try {
                 syncGridDimensions(startedEntry.bridge)
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 LogUtil.error("Runtime", "initial grid recompute failed", exception)
             }
         } catch (cancelled: CancellationException) {
@@ -1939,7 +1826,7 @@ constructor(
                 // 使刚 spawn 的原生会话及其 shell 子进程不被泄漏。
                 try {
                     bridge.close()
-                } catch (closeException: Exception) {
+                } catch (closeException: RuntimeException) {
                     LogUtil.error("Runtime", "createSession: failed to close abandoned bridge", closeException)
                 }
                 return -1L
@@ -1973,7 +1860,7 @@ constructor(
                 } else {
                     try {
                         bridge.close()
-                    } catch (closeException: Exception) {
+                    } catch (closeException: RuntimeException) {
                         LogUtil.error(
                             "Runtime",
                             "Failed to close bridge during session $nextId rollback",
@@ -2143,7 +2030,7 @@ constructor(
             // 原生的亚行余量挂在**全局**渲染器上（渲染器只有一份）：上一会话留下的
             // 半行余量会让本会话的首帧按它平移（跳半行后才跳回）。先归零再渲染。
             target.bridge.setScrollYPx(0f)
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             LogUtil.warn(
                 "Runtime",
                 "switchSession: failed to reset scroll remainder for session $sessionId",
@@ -2452,12 +2339,28 @@ constructor(
                     fontSizeTenths = computeFontSizeTenths(),
                     fontFamily = resolveEffectiveFontFamily(),
                 )
-            sessionRegistry.values().forEach { entry ->
+            // 字体契约是全局量，只下发一次（任一 bridge 即可）；主题/光标按会话逐个下发。
+            val entries = sessionRegistry.values()
+            val fontBridge = (sessionRegistry.activeEntry() ?: entries.firstOrNull())?.bridge
+            if (fontBridge != null) {
                 try {
-                    entry.bridge.applyRenderContract(contract)
+                    fontBridge.applyFontContract(
+                        contract.fontFamily,
+                        contract.fontSizeTenths,
+                        contract.rasterScale,
+                    )
                 } catch (cancelled: CancellationException) {
                     throw cancelled
-                } catch (exception: Exception) {
+                } catch (exception: RuntimeException) {
+                    LogUtil.error("Runtime", "applySettings font contract failed", exception)
+                }
+            }
+            entries.forEach { entry ->
+                try {
+                    entry.bridge.applySessionContract(contract)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (exception: RuntimeException) {
                     // 会话可能正在拆除（bridge 已关闭）：失败只属于该会话。若让它抛出，
                     // 一个正在关闭的会话就会拦住其余会话拿到新设置——用户看到的是
                     // 「改主题没反应」，而真正的失败点连日志都没有。
@@ -2546,8 +2449,9 @@ constructor(
     }
 
     /**
-     * 应用字体设置，返回 native 应用结果：true 全会话成功，false 任一失败，
+     * 应用字体设置，返回 native 应用结果：true 成功，false 失败，
      * null 无会话可验证（调用方此时不得清除设置）。
+     * 字族与字号是全局量（原生唯一字体管线），只下发一次，不逐会话重复。
      */
     suspend fun applyFontSettings(): Boolean? = renderContractMutex.withLock {
         val fontSizeTenths = computeFontSizeTenths()
@@ -2559,18 +2463,20 @@ constructor(
             "applyFontSettings: fontFamily='$fontFamily' effective='$effectiveFontFamily' fontSizeTenths=$fontSizeTenths sessions=${sessionRegistry.size}",
         )
         var applied: Boolean? = null
-        sessionRegistry.values().forEach { entry ->
+        val fontBridge =
+            (sessionRegistry.activeEntry() ?: sessionRegistry.values().firstOrNull())?.bridge
+        if (fontBridge != null) {
             try {
-                val familyResult = entry.bridge.setFontFamily(effectiveFontFamily)
+                val familyResult = fontBridge.setFontFamily(effectiveFontFamily)
                 LogUtil.debug("Runtime", "setFontFamily result: $familyResult")
-                applied = (applied ?: true) && familyResult
-                entry.bridge.setFontSizeInPlace(fontSizeTenths)
+                applied = familyResult
+                fontBridge.setFontSizeInPlace(fontSizeTenths)
             } catch (cancelled: CancellationException) {
                 // 取消是协作式终止，必须照原样重抛：吞掉它会把一次取消报成
                 // 「字族无效」，调用方随即清掉用户的字体族设置。
                 throw cancelled
-            } catch (exception: Exception) {
-                LogUtil.error("Runtime", "applyFontSettings failed for session", exception)
+            } catch (exception: RuntimeException) {
+                LogUtil.error("Runtime", "applyFontSettings failed", exception)
                 applied = false
             }
         }
@@ -2697,7 +2603,7 @@ constructor(
                 bridge.focusEvent(focused)
             } catch (exception: CancellationException) {
                 throw exception
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 // 焦点上报丢失会让 vim 一类应用停在错误的焦点模式，必须出声：
                 // 作用域是 SupervisorJob，未捕获异常会直达默认处理器（进程崩溃）。
                 LogUtil.error("Runtime", "focus event dispatch failed (focused=$focused)", exception)
@@ -2798,7 +2704,7 @@ constructor(
                     }
                     try {
                         NativeBridge.pumpSessions()
-                    } catch (exception: Exception) {
+                    } catch (exception: RuntimeException) {
                         // 单次失败不终止泵：会话已销毁或原生桥异常时，下一拍自然收敛。
                         LogUtil.warn("Runtime", "session pump iteration failed: ${exception.javaClass.simpleName}")
                     }

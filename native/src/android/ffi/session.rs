@@ -1,8 +1,9 @@
-use super::registry::{session_handle, with_registry_mut};
+use super::registry::{session_handle, session_handles, with_registry_mut};
 use super::{
-    ACTIVE_SESSION_ID, Arc, Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JNIString, JString,
-    Mutex, RenderWake, Session, SessionEntry, ShellEnv, ThrowRuntimeExAndFailure, jboolean, jint,
-    jlong, jni_str, next_session_id, throw_session_missing,
+    ACTIVE_SESSION_ID, APP_FOREGROUND, Arc, Env, EnvUnowned, JClass, JNI_FALSE, JNI_TRUE,
+    JNIString, JString, Mutex, RenderWake, Session, SessionEntry, ShellEnv,
+    ThrowRuntimeExAndFailure, jboolean, jint, jlong, jni_str, next_session_id,
+    throw_session_missing,
 };
 
 // ── 会话生命周期 ──────────────────────────────────────────────────
@@ -229,6 +230,17 @@ pub(super) fn init_session_inner(
                     std::sync::atomic::Ordering::Relaxed,
                 );
             });
+            // mode 2033：新会话可见性初值是「可能可见」，但确知情形须立刻
+            // 纠正——应用在后台新建（远程控制）或已有活跃会话时它确知
+            // 不可见，不得等下一次切换才报对。
+            if let Some(session) = session_handle(id) {
+                let visible = session_visibility(
+                    APP_FOREGROUND.load(std::sync::atomic::Ordering::Acquire),
+                    id,
+                    ACTIVE_SESSION_ID.load(std::sync::atomic::Ordering::Acquire),
+                );
+                session.lock().set_visible(visible);
+            }
 
             log::info!("FFI: initSession -> id={id}");
             id as jlong
@@ -372,18 +384,85 @@ pub(super) fn switch_session_inner(_env: &mut Env<'_>, session_id: jlong) -> jbo
     // 在**写锁**下原子地检查并写入：先读锁检查再无锁写入会留下 TOCTOU 窗口——
     // 并发的 `destroySession` 可能在其间删除该 id，导致存入陈旧的活跃 id。
     // destroy/switch 都是低频操作，写锁争用不成问题。
+    let mut previous_active = None;
     let switched = with_registry_mut(|registry| {
         if !registry.contains_key(&id) {
             return false;
         }
-        ACTIVE_SESSION_ID.store(id, std::sync::atomic::Ordering::Release);
+        let previous = ACTIVE_SESSION_ID.swap(id, std::sync::atomic::Ordering::AcqRel);
+        previous_active = (previous != 0).then_some(previous);
         true
     });
     if !switched {
         log::warn!("FFI: switchSession id={id} not found");
         return JNI_FALSE;
     }
+    // mode 2033 可见性：切走的会话确知不可见；切入的仅在应用前台时
+    // 确知可见——后台切换（远程控制、通知）切入的会话同样看不见。
+    // 旧活跃 id 在写锁内已覆盖，这里按新旧 id 分别通知；同 id
+    // 重切时 set_visible 值未变不发命令。
+    if let Some(previous) = previous_active.filter(|previous| *previous != id)
+        && let Some(session) = session_handle(previous)
+    {
+        session.lock().set_visible(false);
+    }
+    if let Some(session) = session_handle(id) {
+        session
+            .lock()
+            .set_visible(APP_FOREGROUND.load(std::sync::atomic::Ordering::Acquire));
+    }
     JNI_TRUE
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// JNI 导出：setAppForeground
+// ══════════════════════════════════════════════════════════════════════════
+
+#[unsafe(no_mangle)]
+pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setAppForeground(
+    mut unowned_env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    foreground: jboolean,
+) {
+    jni_export_guard!(&mut unowned_env, (), |_env| {
+        set_app_foreground_inner(foreground == JNI_TRUE)
+    })
+}
+
+/// 应用前后台变化（mode 2033）：切后台（Activity onStop，分屏仍 onStart
+/// 不在此列）全部会话确知不可见；回前台仅活跃会话确知可见，其余会话
+/// 仍被抽屉挡住。失焦不走这里（分屏失焦仍可见）。
+pub(super) fn set_app_foreground_inner(foreground: bool) {
+    APP_FOREGROUND.store(foreground, std::sync::atomic::Ordering::Release);
+    let active = ACTIVE_SESSION_ID.load(std::sync::atomic::Ordering::Acquire);
+    for (id, session) in session_handles() {
+        session
+            .lock()
+            .set_visible(session_visibility(foreground, id, active));
+    }
+}
+
+/// 会话确知可见的判据（mode 2033）：应用在前台且该会话是活跃会话。
+/// 后台时全部不可见；前台时非活跃会话被抽屉挡住，同样不可见。
+fn session_visibility(foreground: bool, session_id: u64, active_session_id: u64) -> bool {
+    foreground && session_id == active_session_id
+}
+
+#[cfg(test)]
+mod visibility_tests {
+    use super::session_visibility;
+
+    #[test]
+    fn only_the_active_session_is_visible_in_the_foreground() {
+        assert!(session_visibility(true, 7, 7), "前台活跃会话确知可见");
+        assert!(!session_visibility(true, 8, 7), "前台非活跃会话被抽屉挡住");
+        assert!(!session_visibility(false, 7, 7), "切后台活跃会话也不可见");
+        assert!(!session_visibility(false, 8, 7), "切后台全部会话不可见");
+        assert!(
+            !session_visibility(true, 7, 0),
+            "无活跃会话时不得把任一会话报成可见"
+        );
+    }
 }
 
 // ══════════════════════════════════════════════════════════════════════════

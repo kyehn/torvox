@@ -7,7 +7,6 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -38,8 +37,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -62,6 +63,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -281,6 +283,17 @@ internal data class SystemGestureArea(val left: Int, val top: Int, val right: In
 internal data class PressFeedbackGeometry(val keyBoundsInRoot: Rect, val viewportWidth: Int, val viewportHeight: Int)
 
 /**
+ * [PressFeedbackGeometry] 的普通字段持有者。
+ *
+ * 几何的写入方是布局回调、读取方是手势协程，两者都不在组合期；用普通 var
+ * 存放，布局变化不触发重组（见 ExtraKeyButton 内的说明）。
+ */
+private class PressFeedbackGeometryHolder {
+    var geometry: PressFeedbackGeometry =
+        PressFeedbackGeometry(Rect.Zero, viewportWidth = 0, viewportHeight = 0)
+}
+
+/**
  * 触摸点是否落在系统手势区内。
  *
  * 落在区内说明系统手势随时可能接管这次触摸：应用先收到 `ACTION_DOWN`，随后被补发
@@ -369,7 +382,12 @@ private fun ModifierBarTextInputPage(
             // （一屏塞下 14 个键），输入框沿用它会让输入的文字细得看不清。
             fontSize = TEXT_INPUT_FONT_SIZE_SP.sp,
         ),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardOptions = KeyboardOptions(
+            // 终端文本大小写/拼写即语义，不得自动纠错或首字母大写。
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Done,
+        ),
         keyboardActions =
         KeyboardActions(
             onDone = {
@@ -463,38 +481,69 @@ fun ModifierBar(
             onTextInputPageLeft()
         }
     }
-    val actions =
-        ModifierBarActions(
-            onSubmit = onSubmit,
-            onDrawerClick = onDrawerClick,
-            onScrollClick = onScrollClick,
-            onToggleCtrl = onToggleCtrl,
-            onToggleAlt = onToggleAlt,
-            onLockCtrl = onLockCtrl,
-            onLockAlt = onLockAlt,
-            onPasteClick = onPasteClick,
-            onKeyboardClick = onKeyboardClick,
-            onMacro = onMacro,
-            onKey = onKey,
-            onConsumeModifiers = onConsumeModifiers,
-        )
-    val modifierStates =
-        ModifierBarStates(
-            ctrlState = ctrlState,
-            altState = altState,
-            scrollActive = scrollActive,
-        )
-    val presentation = { slot: ExtraKeySlot ->
-        toolbarKeyPresentation(
-            slot = slot,
-            actions = actions,
-            modifierStates = modifierStates,
-            drawerDescription = drawerDescription,
-        )
-    }
+    // presentation 整体 remember：此前每次重组都现造 actions/states 与每键的
+    // onClick/onRepeat lambda，ImmutableList 也是新实例，强跳过模式按实例比较，
+    // 两行按键永不跳过。键只列真正决定呈现的输入：布局、抽屉说明、粘滞/滚动状态
+    // 与全部回调（调用方已 remember 回调集合，实例跨重组稳定）；粘滞状态变化时
+    // 必须重算——onClick 闭包捕获的是当时的 modifierStates 快照。
+    val presentationRows =
+        remember(
+            rows,
+            drawerDescription,
+            ctrlState,
+            altState,
+            scrollActive,
+            onSubmit,
+            onDrawerClick,
+            onScrollClick,
+            onToggleCtrl,
+            onToggleAlt,
+            onLockCtrl,
+            onLockAlt,
+            onPasteClick,
+            onKeyboardClick,
+            onMacro,
+            onKey,
+            onConsumeModifiers,
+        ) {
+            val actions =
+                ModifierBarActions(
+                    onSubmit = onSubmit,
+                    onDrawerClick = onDrawerClick,
+                    onScrollClick = onScrollClick,
+                    onToggleCtrl = onToggleCtrl,
+                    onToggleAlt = onToggleAlt,
+                    onLockCtrl = onLockCtrl,
+                    onLockAlt = onLockAlt,
+                    onPasteClick = onPasteClick,
+                    onKeyboardClick = onKeyboardClick,
+                    onMacro = onMacro,
+                    onKey = onKey,
+                    onConsumeModifiers = onConsumeModifiers,
+                )
+            val modifierStates =
+                ModifierBarStates(
+                    ctrlState = ctrlState,
+                    altState = altState,
+                    scrollActive = scrollActive,
+                )
+            rows.map { row ->
+                row
+                    .map { slot ->
+                        toolbarKeyPresentation(
+                            slot = slot,
+                            actions = actions,
+                            modifierStates = modifierStates,
+                            drawerDescription = drawerDescription,
+                        )
+                    }.toImmutableList()
+            }
+        }
 
     Column(
-        modifier = modifier.fillMaxWidth().background(backgroundColor),
+        // 背景走 drawBehind 而非 background 修饰符：绘制只在 draw 阶段读色，
+        // 不为底色单独生成一层修饰符链节点参与组合期比较。
+        modifier = modifier.fillMaxWidth().drawBehind { drawRect(backgroundColor) },
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         // 末页为文本输入页（termux TerminalToolbarViewPager 行为）：滑过按键页
@@ -514,8 +563,8 @@ fun ModifierBar(
                 return@HorizontalPager
             }
             Column {
-                for (row in rows) {
-                    ModifierBarButtonRow(row.map(presentation).toImmutableList(), buttonHeight, textColor)
+                for (row in presentationRows) {
+                    ModifierBarButtonRow(row, buttonHeight, textColor)
                 }
             }
         }
@@ -747,7 +796,10 @@ private fun RowScope.ExtraKeyButton(
             isPressed -> textColor.copy(alpha = PRESSED_SCRIM_ALPHA)
             else -> Color.Transparent
         }
-    val animatedBg by
+    // 不用 by 委托在组合期读值：动画每帧改色，组合期读会让整个按键（含文本）
+    // 每帧重组。保留 State 本身，改在 drawBehind 的 draw 阶段读 .value，
+    // 动画只失效绘制、不失效组合（与下方 graphicsLayer 读 scale 同理）。
+    val animatedBg =
         animateColorAsState(
             targetValue = targetBg,
             // 与缩放同一口径：按下才插值，抬起与取消瞬时复位。
@@ -759,6 +811,7 @@ private fun RowScope.ExtraKeyButton(
             },
             label = "btnBg",
         )
+    val buttonShape = MaterialTheme.shapes.small
     val activeFg =
         when {
             isLocked -> if (textColor.luminance() > 0.5f) Color.Black else Color.White
@@ -775,12 +828,12 @@ private fun RowScope.ExtraKeyButton(
     val view = LocalView.current
     val gestureArea = rememberSystemGestureArea()
     // 按键在根坐标系里的位置：判定触摸点是否落在系统手势区要用。
-    var pressGeometry by remember {
-        mutableStateOf(PressFeedbackGeometry(Rect.Zero, viewportWidth = 0, viewportHeight = 0))
-    }
-    // 指针协程以 Unit 为 key 启动一次，捕获的是首次组合时的值；最新值必须经
-    // rememberUpdatedState 读取，否则按键位置与手势区变化后判定仍按旧值走。
-    val currentPressGeometry by rememberUpdatedState(pressGeometry)
+    // 普通字段而非 mutableStateOf：几何只被指针协程在手势开始时读、被布局回调写，
+    // 从不参与组合；用 State 时每次布局（旋转、输入法升降、分页）写几何都会
+    // 触发整键重组。持有者实例 remember 后稳定，指针协程捕获它即可读到最新值。
+    val pressGeometry = remember { PressFeedbackGeometryHolder() }
+    // 指针协程以 Unit 为 key 启动一次，捕获的是首次组合时的值；手势区最新值必须经
+    // rememberUpdatedState 读取，否则手势区变化后判定仍按旧值走。
     val currentGestureArea by rememberUpdatedState(gestureArea)
 
     // 旧的 pointerInput(onRepeat, secondaryAction) 以新分配的 lambda 实例为 key，
@@ -798,11 +851,12 @@ private fun RowScope.ExtraKeyButton(
                 // pressFeedbackStartsImmediately）。系统认领手势时先给 ACTION_DOWN、
                 // 再补发 ACTION_CANCEL，认领时机取决于手指移动快慢；区外系统不会
                 // 认领那里的触摸，立即给反馈。
+                val geometry = pressGeometry.geometry
                 val insideGestureArea =
                     isInsideSystemGestureArea(
-                        touchX = currentPressGeometry.keyBoundsInRoot.left + downPos.x,
-                        touchY = currentPressGeometry.keyBoundsInRoot.top + downPos.y,
-                        geometry = currentPressGeometry,
+                        touchX = geometry.keyBoundsInRoot.left + downPos.x,
+                        touchY = geometry.keyBoundsInRoot.top + downPos.y,
+                        geometry = geometry,
                         gestureArea = currentGestureArea,
                     )
                 // 长按阈值取手势事件时间（单调 uptime）而非墙钟：用户改系统时间
@@ -1041,10 +1095,15 @@ private fun RowScope.ExtraKeyButton(
             .height(height)
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier)
             .then(
-                Modifier.background(
-                    animatedBg,
-                    MaterialTheme.shapes.small,
-                ),
+                // 背景在 draw 阶段读动画色（见 animatedBg 说明）；形状与原
+                // background(color, shapes.small) 相同，位置仍在 graphicsLayer
+                // 之外——按下时底色不缩放、只有字形缩放，与改前一致。
+                Modifier.drawBehind {
+                    drawOutline(
+                        outline = buttonShape.createOutline(size, layoutDirection, this),
+                        color = animatedBg.value,
+                    )
+                },
             ).then(
                 Modifier.semantics(mergeDescendants = true) {
                     if (contentDescription != null) this.contentDescription = contentDescription
@@ -1064,15 +1123,13 @@ private fun RowScope.ExtraKeyButton(
                 scaleY = scale
             }.then(
                 Modifier.onGloballyPositioned { coordinates ->
-                    val geometry =
+                    // 普通字段写入：不触发重组（见 pressGeometry 说明）。
+                    pressGeometry.geometry =
                         PressFeedbackGeometry(
                             keyBoundsInRoot = coordinates.boundsInRoot(),
                             viewportWidth = view.width,
                             viewportHeight = view.height,
                         )
-                    if (geometry != pressGeometry) {
-                        pressGeometry = geometry
-                    }
                 },
             ).then(gestureModifier),
         contentAlignment = Alignment.Center,

@@ -7,6 +7,37 @@ use super::{
 
 // ── 选区与搜索 ───────────────────────────────────────────────
 
+/// 语义扩选缓存：提示行扫描、标记存在性、扩选边界与逐行 Input 判定。
+///
+/// 长按菜单打开期间同一落点会被反复查询（菜单定位、扩选按钮可见性、
+/// 点击扩选），而每次现扫的代价随回滚深度走（无标记时 `has_semantic_marks`
+/// 扫完全部行、输入区扩选逐行逐格 FFI）。缓存按内容代数失效：代数只在
+/// VT 写入/缩放/重置时推进，输出停顿时命中恒有效；新输出一到整表作废，
+/// 不存在陈旧行号。`row_has_input` 表封顶，超限整表清空（仍正确、只是重扫）。
+#[derive(Default)]
+pub(crate) struct SemanticCache {
+    generation: Option<u64>,
+    prompt_rows: Option<Vec<u32>>,
+    has_marks: Option<bool>,
+    bounds: Option<((u32, u32), Option<((u32, u32), (u32, u32))>)>,
+    row_has_input: std::collections::HashMap<u32, bool>,
+}
+
+/// `row_has_input` 缓存条目上限：输入区行数远小于此，超限说明在扫大片
+/// 历史，整表清空比无界增长好。
+const ROW_HAS_INPUT_CACHE_LIMIT: usize = 512;
+
+impl SemanticCache {
+    fn sync(&mut self, generation: u64) {
+        if self.generation != Some(generation) {
+            *self = Self {
+                generation: Some(generation),
+                ..Self::default()
+            };
+        }
+    }
+}
+
 impl super::GhosttyTerminal {
     /// 经 Ghostty 原生格式化器做换行感知的选区文本提取。
     ///
@@ -185,14 +216,29 @@ impl super::GhosttyTerminal {
         }
     }
 
-    /// 扫描整个网格（回滚 + 活动区），返回全部语义提示主行的绝对行号。
-    ///
-    /// 标记随行存在，被回滚淘汰后自然不再出现；每次查询现扫，不缓存陈旧行号。
-    /// 备用屏不记录语义提示，恒为空。
-    pub(crate) fn semantic_prompt_rows_impl(terminal: &Terminal<'_>) -> Vec<u32> {
+    /// 语义提示主行（缓存版）：同代数内复用扫描结果，见 [`SemanticCache`]。
+    pub(crate) fn semantic_prompt_rows_cached(
+        terminal: &Terminal<'_>,
+        query_context: &mut QueryContext<'_>,
+        generation: u64,
+    ) -> Vec<u32> {
+        query_context.semantic_cache.sync(generation);
+        if let Some(rows) = &query_context.semantic_cache.prompt_rows {
+            return rows.clone();
+        }
+        let (rows, has_marks) = Self::semantic_scan(terminal);
+        query_context.semantic_cache.has_marks = Some(has_marks);
+        query_context.semantic_cache.prompt_rows = Some(rows.clone());
+        rows
+    }
+
+    /// 扫描整个网格（回滚 + 活动区），返回全部语义提示主行的绝对行号，
+    /// 以及是否存在任何语义标记（Prompt 或 Continuation）。
+    /// 备用屏不记录语义提示，恒为空且无标记。
+    fn semantic_scan(terminal: &Terminal<'_>) -> (Vec<u32>, bool) {
         if !matches!(terminal.active_screen(), Ok(screen) if screen == libghostty_vt::screen::Screen::Primary)
         {
-            return Vec::new();
+            return (Vec::new(), false);
         }
         let total_rows = match terminal.total_rows() {
             Ok(rows) => rows as u32,
@@ -200,10 +246,11 @@ impl super::GhosttyTerminal {
                 log::warn!(
                     "ghostty_terminal: total_rows failed during semantic prompt scan: {error}"
                 );
-                return Vec::new();
+                return (Vec::new(), false);
             }
         };
         let mut rows = Vec::new();
+        let mut has_marks = false;
         // 逐行读取失败会随行数刷屏：按窗口汇总，行号只在首条示例里给出。
         static SEMANTIC_PROMPT_WARN: crate::slow_log::CountedLogThrottle =
             crate::slow_log::CountedLogThrottle::new();
@@ -212,7 +259,13 @@ impl super::GhosttyTerminal {
                 .and_then(|grid_ref| grid_ref.row().ok())
                 .and_then(|row| row.semantic_prompt().ok());
             match prompt {
-                Some(libghostty_vt::screen::RowSemanticPrompt::Prompt) => rows.push(row),
+                Some(libghostty_vt::screen::RowSemanticPrompt::Prompt) => {
+                    has_marks = true;
+                    rows.push(row);
+                }
+                Some(libghostty_vt::screen::RowSemanticPrompt::Continuation) => {
+                    has_marks = true;
+                }
                 Some(_) => {}
                 None => {
                     if let Some(count) = SEMANTIC_PROMPT_WARN.record() {
@@ -223,7 +276,7 @@ impl super::GhosttyTerminal {
                 }
             }
         }
-        rows
+        (rows, has_marks)
     }
 
     /// 单元格级语义角色：Prompt 优先于 Input，其余归 Output。
@@ -267,11 +320,27 @@ impl super::GhosttyTerminal {
     }
 
     /// 行内是否含有 Input 单元格（输入可落在无提示符标记的行上，只能逐格确认）。
-    fn row_has_input(terminal: &Terminal<'_>, row: u32) -> bool {
-        (0..grid_cols(terminal)).any(|col| {
+    /// 结果进语义缓存：扩选上下探行时相邻落点反复问同一行。
+    fn row_has_input(
+        terminal: &Terminal<'_>,
+        query_context: &mut QueryContext<'_>,
+        row: u32,
+    ) -> bool {
+        if let Some(has_input) = query_context.semantic_cache.row_has_input.get(&row) {
+            return *has_input;
+        }
+        let has_input = (0..grid_cols(terminal)).any(|col| {
             Self::semantic_role_at(terminal, row, col)
                 == Some(libghostty_vt::screen::CellSemanticContent::Input)
-        })
+        });
+        if query_context.semantic_cache.row_has_input.len() >= ROW_HAS_INPUT_CACHE_LIMIT {
+            query_context.semantic_cache.row_has_input.clear();
+        }
+        query_context
+            .semantic_cache
+            .row_has_input
+            .insert(row, has_input);
+        has_input
     }
 
     /// 上游 `select_output` 派生命令输出选区，返回有序绝对边界（不安装选区）。
@@ -295,8 +364,29 @@ impl super::GhosttyTerminal {
     /// 输入区覆盖落在 Input 上的行及相邻含 Input 的行（上游无跨硬换行输入区的派生接口，
     /// `select_line` 只含软换行当前行，不等价）。Prompt 单元格不在可扩选范围内，
     /// 备用屏恒无结果。
-    pub(crate) fn semantic_selection_bounds_impl(
+    /// 语义扩选边界（缓存版）：同代数同落点复用结果，标记存在性与
+    /// 逐行 Input 判定一并缓存，见 [`SemanticCache`]。
+    pub(crate) fn semantic_selection_bounds_cached(
         terminal: &Terminal<'_>,
+        query_context: &mut QueryContext<'_>,
+        generation: u64,
+        row: u32,
+        col: u32,
+    ) -> Option<((u32, u32), (u32, u32))> {
+        query_context.semantic_cache.sync(generation);
+        if let Some((cached_at, bounds)) = query_context.semantic_cache.bounds
+            && cached_at == (row, col)
+        {
+            return bounds;
+        }
+        let bounds = Self::semantic_selection_bounds_impl(terminal, query_context, row, col);
+        query_context.semantic_cache.bounds = Some(((row, col), bounds));
+        bounds
+    }
+
+    fn semantic_selection_bounds_impl(
+        terminal: &Terminal<'_>,
+        query_context: &mut QueryContext<'_>,
         row: u32,
         col: u32,
     ) -> Option<((u32, u32), (u32, u32))> {
@@ -304,7 +394,15 @@ impl super::GhosttyTerminal {
         if !matches!(terminal.active_screen(), Ok(screen) if screen == Screen::Primary) {
             return None;
         }
-        if !Self::has_semantic_marks(terminal) {
+        let has_marks = match query_context.semantic_cache.has_marks {
+            Some(has_marks) => has_marks,
+            None => {
+                let has_marks = Self::has_semantic_marks(terminal);
+                query_context.semantic_cache.has_marks = Some(has_marks);
+                has_marks
+            }
+        };
+        if !has_marks {
             return None;
         }
         let total_rows = terminal.total_rows().ok()? as u32;
@@ -317,18 +415,20 @@ impl super::GhosttyTerminal {
         }
         if role == CellSemanticContent::Output {
             // 同一提示行上输入后的空白仍按 Output 默认值存储，不能把整行提示误当输出区。
-            if Self::row_has_prompt(terminal, row) || Self::row_has_input(terminal, row) {
+            if Self::row_has_prompt(terminal, row)
+                || Self::row_has_input(terminal, query_context, row)
+            {
                 return None;
             }
             let grid_ref = Self::grid_ref_at(terminal, row, col)?;
             return Self::output_region_bounds(terminal, grid_ref);
         }
         let mut top = row;
-        while top > 0 && Self::row_has_input(terminal, top - 1) {
+        while top > 0 && Self::row_has_input(terminal, query_context, top - 1) {
             top -= 1;
         }
         let mut bottom = row;
-        while bottom + 1 < total_rows && Self::row_has_input(terminal, bottom + 1) {
+        while bottom + 1 < total_rows && Self::row_has_input(terminal, query_context, bottom + 1) {
             bottom += 1;
         }
         let cols = grid_cols(terminal);
@@ -481,7 +581,16 @@ impl super::GhosttyTerminal {
         }
     }
 
-    /// 设置 needle 并同步跑完搜索（`feed` + `tick` 至 `Complete`），返回命中总数。
+    /// 搜索单时间片预算：与命令批同量级（4ms），大回滚扫描分片
+    /// 推进，期间命令/查询/帧发布不被整趟扫描堵住。
+    pub(crate) const SEARCH_SLICE_BUDGET: std::time::Duration = std::time::Duration::from_millis(4);
+
+    /// 设置 needle 并推进一个时间片：完成返回 `Some(命中总数)`，
+    /// 未完返回 `None`（应答通道由调用方挂起，VT 循环继续分片）。
+    ///
+    /// 此前同步 `run()` 跑完：大回滚扫描超过调用方 500ms 查询期限时
+    /// 调用方超时回退 0 并重发，VT 线程再扫一遍且仍误报无命中。
+    /// 分片后调用方单发长期限等总数，VT 线程逐片推进不堵帧。
     ///
     /// 搜索对象随 VT 线程存活：首次调用时创建，之后复用同一份索引状态，故连续
     /// 查询不必重建。needle 超上限不截断而是判为无命中——截断会让用户搜到另一个
@@ -490,7 +599,7 @@ impl super::GhosttyTerminal {
         query_context: &mut QueryContext<'term>,
         terminal: &mut Terminal<'_>,
         needle: &str,
-    ) -> usize {
+    ) -> Option<usize> {
         let needle = if needle.chars().count() > Self::MAX_SEARCH_QUERY_CHARS {
             log::warn!(
                 "ghostty_terminal: search needle over {} chars ignored",
@@ -506,7 +615,7 @@ impl super::GhosttyTerminal {
         // 关闭搜索（空 needle）且从未建过搜索对象时无事可做：不为一次清空
         // 分配并运行一个 idle 搜索。
         if query_context.search.is_none() && needle.is_empty() {
-            return 0;
+            return Some(0);
         }
         if query_context.search.is_none() {
             match Search::new(&*terminal) {
@@ -523,28 +632,79 @@ impl super::GhosttyTerminal {
                 }
                 Err(error) => {
                     log::error!("ghostty_terminal: search::Search::new failed: {error}");
-                    return 0;
+                    return Some(0);
                 }
             }
         }
         let Some(active) = query_context.search.as_mut() else {
-            return 0;
+            return Some(0);
         };
         if let Err(error) = active.set_needle(terminal, needle.as_bytes()) {
             log::error!("ghostty_terminal: search set_needle failed: {error}");
-            return 0;
+            return Some(0);
         }
-        if let Err(error) = active.run(terminal) {
-            log::error!("ghostty_terminal: search run failed: {error}");
-            return 0;
-        }
-        match active.total_matches() {
-            Ok(total) => total,
-            Err(error) => {
-                log::error!("ghostty_terminal: search total_matches failed: {error}");
-                0
+        Self::drive_search_slice(query_context, terminal)
+    }
+
+    /// 推进搜索一个时间片（`feed`/`tick` 至 `Complete` 或预算耗尽）。
+    ///
+    /// 上游 `feed`/`tick` 本身有界：`FeedRequired` 时喂入终端当前
+    /// 状态，`Running` 时继续 tick。完成返回命中总数，未完 `None`。
+    pub(crate) fn drive_search_slice<'term>(
+        query_context: &mut QueryContext<'term>,
+        terminal: &mut Terminal<'_>,
+    ) -> Option<usize> {
+        let active = query_context.search.as_mut()?;
+        let started = std::time::Instant::now();
+        loop {
+            let status = match active.status() {
+                Ok(status) => status,
+                Err(error) => {
+                    log::error!("ghostty_terminal: search status failed: {error}");
+                    return Some(0);
+                }
+            };
+            match status {
+                super::SearchStatus::Complete => {
+                    return Some(match active.total_matches() {
+                        Ok(total) => total,
+                        Err(error) => {
+                            log::error!("ghostty_terminal: search total_matches failed: {error}");
+                            0
+                        }
+                    });
+                }
+                super::SearchStatus::FeedRequired => {
+                    if let Err(error) = active.feed(&*terminal) {
+                        log::error!("ghostty_terminal: search feed failed: {error}");
+                        return Some(0);
+                    }
+                }
+                super::SearchStatus::Running => {
+                    if let Err(error) = active.tick() {
+                        log::error!("ghostty_terminal: search tick failed: {error}");
+                        return Some(0);
+                    }
+                }
+            }
+            if started.elapsed() >= Self::SEARCH_SLICE_BUDGET {
+                // 预算耗尽前再确认一次完成态：恰好跑完时不挂起应答。
+                return match active.status() {
+                    Ok(super::SearchStatus::Complete) => Some(active.total_matches().unwrap_or(0)),
+                    _ => None,
+                };
             }
         }
+    }
+
+    /// 当前搜索命中总数（无搜索对象/读失败为 0）：分片搜索被
+    /// `SearchSelect` 的 catch-up 提前跑完时补应答挂起的总数。
+    pub(crate) fn search_total<'term>(query_context: &mut QueryContext<'term>) -> usize {
+        query_context
+            .search
+            .as_mut()
+            .and_then(|active| active.total_matches().ok())
+            .unwrap_or(0)
     }
 
     /// 选中下一个（`forward = true`，朝更旧内容）或上一个命中，返回选中态。

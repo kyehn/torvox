@@ -19,6 +19,7 @@ import terminal.emulator.settings.SettingsRepository
 import terminal.emulator.settings.SettingsWriteQueue
 import terminal.emulator.settings.availableFontFamilies
 import terminal.emulator.util.TerminalDispatchers
+import java.lang.ref.WeakReference
 
 /**
  * 字体加载、字号/家族设置与字体文件安装。
@@ -95,31 +96,77 @@ internal class FontManager(
         if (fontDirs.isNotEmpty()) bridge.setExtraFontPaths(fontDirs)
     }
 
+    /** 在途的已存字体重应用；非空表示合并循环正在跑（见 [applyStoredFontSettings]）。 */
+    private var storedFontApplyJob: Job? = null
+
+    /** 合并循环运行期间又收到请求：只记一个待办，循环末尾按最新设置再跑一轮。 */
+    private var storedFontApplyPending = false
+
+    /**
+     * 上次成功应用的 (bridge, 已存字族)：同一 bridge 上同字族重复应用是纯重复 JNI
+     * （含 font.ttf 探测），直接跳过。bridge 用弱引用持有，不延长已关闭会话的寿命；
+     * 换 bridge（新会话）或字族变化才真正重应用。失败不记账，下次触发重试。
+     */
+    private var lastAppliedBridge: WeakReference<Bridge>? = null
+    private var lastAppliedFamily: String? = null
+
     /**
      * 会话启动路径：把已存字族应用到本会话的 bridge（bridge 按会话持有，
      * 每个新会话都要应用一次）。只做应用，不列举——列表是 UI 的事。
+     *
+     * 调用方只在会话/bridge 变化时触发；此处再做两层合并防重复：
+     * 在途期间的多次请求 conflated 成一个待办（每轮都在锁内读最新设置，
+     * 故待办跑的恒是最新值，不积压一串过期应用）；同 bridge 同字族已成功
+     * 应用过则整轮跳过。
      */
+    @Synchronized
     fun applyStoredFontSettings() {
-        scope.launch(TerminalDispatchers.inputOutput) {
-            fontApplyMutex.withLock {
-                val bridge = runtime.bridge()
-                if (bridge == null) {
-                    // 会话已登记但 bridge 尚未就绪（spawn 前的瞬间）：跳过本轮，
-                    // 后续状态更新会再次触发本函数。
-                    return@withLock
+        if (storedFontApplyJob?.isActive == true) {
+            storedFontApplyPending = true
+            return
+        }
+        storedFontApplyJob = scope.launch(TerminalDispatchers.inputOutput) {
+            while (true) {
+                synchronized(this@FontManager) { storedFontApplyPending = false }
+                applyStoredFontSettingsOnce()
+                // 退出判定与清句柄必须同锁原子完成：请求若落在「判无待办」之后、
+                // 协程真正结束之前，只会置 pending 而无人再跑，本次会话变化就丢了。
+                val rerun = synchronized(this@FontManager) {
+                    if (storedFontApplyPending) {
+                        true
+                    } else {
+                        storedFontApplyJob = null
+                        false
+                    }
                 }
-                // 先注册用户投放目录再应用。
-                registerUserFontDirs(bridge)
-                // 在锁内读取最新设置：状态发射可能积压多个重应用，锁外读到的旧值
-                // 会覆盖刚提交的新字族。
-                val storedFamily = settingsRepository.fontFamily.first()
-                clearUnknownFontFamily(
-                    storedFamily,
-                    bridge.setFontFamily(
-                        resolveEffectiveFontFamily(storedFamily),
-                    ),
-                )
+                if (!rerun) break
             }
+        }
+    }
+
+    private suspend fun applyStoredFontSettingsOnce() {
+        fontApplyMutex.withLock {
+            val bridge = runtime.bridge()
+            if (bridge == null) {
+                // 无活动会话：跳过本轮且不记账，下一会话出现时触发方会再请求。
+                return@withLock
+            }
+            // 在锁内读取最新设置：合并待办与设置提交都可能改字族，
+            // 锁外读到的旧值会覆盖刚提交的新字族。
+            val storedFamily = settingsRepository.fontFamily.first()
+            if (lastAppliedBridge?.get() === bridge && lastAppliedFamily == storedFamily) {
+                return@withLock
+            }
+            // 先注册用户投放目录再应用（同 bridge 重复注册在 bridge 内已去重）。
+            registerUserFontDirs(bridge)
+            val applied = bridge.setFontFamily(resolveEffectiveFontFamily(storedFamily))
+            if (applied) {
+                lastAppliedBridge = WeakReference(bridge)
+                lastAppliedFamily = storedFamily
+            }
+            clearUnknownFontFamily(storedFamily, applied)
+            // 应用后发布实际字体状态：触发方不再另起协程与本轮赛跑读旧值。
+            publishFontState(bridge)
         }
     }
 

@@ -215,7 +215,7 @@ pub(super) fn ensure_cell_pipeline(render_state: &mut RenderState) -> bool {
     // initialize_pipeline_and_bind_group 重建了**空的**图集纹理，而 CPU 侧的
     // 字形缓存仍全部命中 → 没有任何字形会被重新 blit，终端只剩背景、无文字，
     // 且不会自愈（重建路径只在 surface 格式变化时触发）。故标脏重传——只传缓存
-    // 字形的包围盒（整幅图集是 16MB，而实际用到的是几十 KB）。
+    // 字形的矩形（整幅图集是 16MB，而实际用到的是几十 KB）。
     render_state
         .font_pipeline
         .reset_dirty_rect_to_cached_glyphs();
@@ -292,13 +292,14 @@ fn prepare_render_locked(render_state: &mut RenderState, session_id: u64) -> boo
         return false;
     }
     // 上传字形图集的脏区（即便在空闲帧：新光栅化的字形必须在下次绘制前抵达 GPU 纹理）。
-    if let Some(rect) = render_state.font_pipeline.take_dirty_rect() {
+    let dirty_rects = render_state.font_pipeline.take_dirty_rects();
+    if !dirty_rects.is_empty() {
         let (atlas_width, atlas_height) = render_state.font_pipeline.atlas_dimensions();
-        render_state.renderer.upload_atlas(
+        render_state.renderer.upload_atlas_rects(
             render_state.font_pipeline.atlas_bitmap(),
             atlas_width,
             atlas_height,
-            Some(rect),
+            &dirty_rects,
         );
     }
     true
@@ -329,7 +330,7 @@ pub(crate) fn scroll_bookkeeping_offset(
 /// 阶段 2：收集单元数据（仅持会话锁）。
 ///
 /// 有新数据时从通道接收自有的 `CellData`（零拷贝移动）；空闲时只记录事实——
-/// 阶段 3 将直接引用 `last_frame`，省去此处原有的整帧克隆（CellData 96B×行列数）。
+/// 阶段 3 将直接引用 `last_frame`，省去此处原有的整帧克隆（CellData 60B×行列数）。
 /// 暂停期不消费通道：receive 是破坏性取数，暂停帧取走后永不呈现
 ///（`render_frame` 直接丢弃），恢复后 VT 去重也不再重推——“IME 弹出
 /// 时输入不可见”的主因。帧留在通道里，恢复后第一帧即最新。
@@ -452,7 +453,7 @@ pub(super) fn render_inner(session_id: u64) -> jint {
     // 其余入口取 RENDER_STATE 前必已释放前两级锁，故不构成环形等待。新增反向取锁的
     // 代码必须先释放注册表与会话锁（`setSelection`/`setTheme` 同款作用域写法）。
     // 按新数据/空闲分支——空闲路径引用 `last_frame` 而不克隆，省去整帧克隆
-    // （CellData 96B×行列数）。
+    // （CellData 60B×行列数）。
     let is_new_frame = matches!(&frame_data, FrameData::New(_));
     let outcome = match frame_data {
         FrameData::New(new_frame) => render_new_frame(session_id, new_frame),

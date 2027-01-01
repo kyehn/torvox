@@ -4,9 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use super::pty_master::PtyMaster;
 use super::{ExitCodeSlot, OUTPUT_CHANNEL_BOUND, ReportedExit, Session};
+use crate::terminal::reaper::{reap_join, reap_task};
 
-/// 拆卸会话时 SIGHUP 与 SIGKILL 之间的宽限期，同时作为读/等待线程的 join 超时。
+/// 拆卸会话时 SIGHUP 与 SIGKILL 之间的宽限期。宽限等待在回收器任务里做，
+/// 不阻塞 `request_exit`/`Drop` 的调用线程。
 const TRAILING_EXIT_GRACE: Duration = Duration::from_millis(50);
 /// 选择收尾信号的目标：`kill(-pgid)` 覆盖整个前台进程组，使 shell 的子进程一并退出。
 /// 组号下界 MUST 大于 1——`-1` 会把信号发给本进程有权发信号的所有进程；组号也 MUST NOT
@@ -46,45 +49,136 @@ pub(super) fn termination_groups(
     groups
 }
 
-pub(crate) fn join_with_timeout(
-    handle: &mut Option<std::thread::JoinHandle<()>>,
-    timeout: Duration,
-) {
-    let Some(handle) = handle.take() else {
-        return;
-    };
-    if wait_finished(&handle, timeout) {
-        join_finished(handle);
-        return;
-    }
-    log::warn!("session: thread did not exit within {timeout:?}, retrying up to 3×");
-    for _attempt in 0..3 {
-        if wait_finished(&handle, Duration::from_millis(100)) {
-            join_finished(handle);
-            return;
-        }
-    }
-    log::error!("session: thread failed to exit after retries — DETACHING (resource leak)");
-    // 句柄在此被丢弃 → 分离
+/// 终止目标的可克隆状态：PTY 主端、回收标志与回收锁。
+///
+/// SIGKILL 阶段在回收器任务里延迟执行，届时 `Session` 可能已析构，
+/// 故终止逻辑只依赖这份克隆状态，不借用会话对象。
+#[derive(Clone)]
+struct TerminationTarget {
+    pty: PtyMaster,
+    child_reaped: Arc<AtomicBool>,
+    reap_lock: Arc<parking_lot::Mutex<()>>,
 }
 
-/// 在截止前轮询句柄完成，完成返回 true（不消费句柄，join 留给调用方）。
-fn wait_finished(handle: &std::thread::JoinHandle<()>, timeout: Duration) -> bool {
-    const POLL_STEP: Duration = Duration::from_millis(10);
-    let deadline = std::time::Instant::now() + timeout;
-    while std::time::Instant::now() < deadline {
-        if handle.is_finished() {
-            return true;
-        }
-        std::thread::sleep(POLL_STEP);
+impl TerminationTarget {
+    /// 按 `SIGHUP → SIGCONT →（回收器宽限）→ SIGKILL` 收掉全部目标组与子进程：
+    /// 先给一次体面退出机会，宽限期后仍存活即强杀。子进程经 pidfd 定向，
+    /// 无 pidfd 时以回收锁下的 `child_reaped` 守卫直杀回退。
+    /// 回收锁内现取终止目标组：组号快照在锁外取会过期——子进程回收后
+    /// pgid 可被复用，宽限期后按旧快照 SIGKILL 会误伤无关进程组。
+    /// 子进程已回收时不再按其旧组杀，只杀当前前台组（残留作业）。
+    fn current_termination_groups(
+        &self,
+        pid: nix::unistd::Pid,
+    ) -> (Vec<nix::unistd::Pid>, Option<nix::unistd::Pid>) {
+        let own_pgid = nix::unistd::getpgid(None).ok();
+        let reaped = self.child_reaped.load(Ordering::Acquire);
+        let child_pgid = if reaped {
+            None
+        } else {
+            nix::unistd::getpgid(Some(pid)).ok()
+        };
+        let foreground_pgid = self
+            .foreground_process_group_excluding(own_pgid)
+            .map(nix::unistd::Pid::from_raw);
+        let groups = termination_groups(child_pgid, foreground_pgid, own_pgid);
+        let child_group = child_pgid.filter(|pgid| groups.contains(pgid));
+        (groups, child_group)
     }
-    false
-}
 
-/// join 已完成的句柄并报告 panic。
-fn join_finished(handle: std::thread::JoinHandle<()>) {
-    if let Err(error) = handle.join() {
-        log::error!("session: thread panicked: {error:?}");
+    fn terminate_groups(&self, pid: nix::unistd::Pid) {
+        self.signal_groups(pid, nix::sys::signal::Signal::SIGHUP, true);
+        // 宽限等待 + SIGKILL 交全局回收器：request_exit 经 destroySession
+        // 跑在 UI 线程、Drop 可能跑在任意线程，两者都不得为宽限期睡眠。
+        // 目标状态全部克隆进任务，会话对象先析构也不影响强杀阶段；
+        // 组号在强杀时于回收锁内现取（见 signal_groups），不沿用旧快照。
+        let target = self.clone();
+        reap_task(move || {
+            std::thread::sleep(TRAILING_EXIT_GRACE);
+            target.signal_groups(pid, nix::sys::signal::Signal::SIGKILL, false);
+        });
+    }
+
+    /// 向全部目标组发一轮信号（第一阶段 HUP+CONT，第二阶段 KILL）。
+    /// `with_cont` 时每组信号后紧跟 CONT 唤醒被停住的作业。
+    fn signal_groups(
+        &self,
+        pid: nix::unistd::Pid,
+        signal: nix::sys::signal::Signal,
+        with_cont: bool,
+    ) {
+        let _reap_guard = self.reap_lock.lock();
+        let (groups, child_group) = self.current_termination_groups(pid);
+        let mut child_group_delivered = false;
+        for &pgid in &groups {
+            if Some(pgid) == child_group && self.child_reaped.load(Ordering::Acquire) {
+                continue;
+            }
+            let target = nix::unistd::Pid::from_raw(-pgid.as_raw());
+            let description = format!("pgid {}", pgid.as_raw());
+            log::debug!("session exit: signalling {description} with {signal:?}");
+            let delivered = deliver_signal(target, signal, &format!("{signal:?} to {description}"));
+            if with_cont {
+                deliver_signal(
+                    target,
+                    nix::sys::signal::Signal::SIGCONT,
+                    &format!("SIGCONT to {description}"),
+                );
+            }
+            if Some(pgid) == child_group && delivered {
+                child_group_delivered = true;
+            }
+        }
+        if !child_group_delivered {
+            self.signal_child_identity_locked(signal, "signal to child");
+            if with_cont {
+                self.signal_child_identity_locked(
+                    nix::sys::signal::Signal::SIGCONT,
+                    "SIGCONT to child",
+                );
+            }
+        }
+    }
+
+    /// 直接向子进程发信号：优先 pidfd（PID 复用不会误伤新进程），无 pidfd 时退化为
+    /// `kill(pid)`。调用方 MUST 持有回收锁，保证 `child_reaped` 复查与发信号原子。
+    fn signal_child_identity_locked(
+        &self,
+        signal: nix::sys::signal::Signal,
+        description: &str,
+    ) -> bool {
+        let pid = self.pty.child_pid();
+        if pid.as_raw() <= 0 {
+            return false;
+        }
+        if self.child_reaped.load(Ordering::Acquire) {
+            log::debug!(
+                "session: {description} {} skipped: child already reaped",
+                pid.as_raw()
+            );
+            return false;
+        }
+        if let Some(pidfd) = self.pty.child_pidfd() {
+            return match pidfd_send_signal(pidfd, signal) {
+                Ok(()) => true,
+                Err(nix::errno::Errno::ESRCH) => false,
+                Err(error) => {
+                    log::warn!("session: {description} {}: {error}", pid.as_raw());
+                    false
+                }
+            };
+        }
+        deliver_signal(pid, signal, description)
+    }
+    fn foreground_process_group_excluding(
+        &self,
+        own_pgid: Option<nix::unistd::Pid>,
+    ) -> Option<i32> {
+        self.pty
+            .master_borrowed_fd()
+            .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
+            .filter(|pgid| pgid.as_raw() > 1 && Some(*pgid) != own_pgid)
+            .map(|pgid| pgid.as_raw())
     }
 }
 
@@ -94,11 +188,6 @@ impl Session {
     pub fn is_exited(&self) -> bool {
         self.child_reaped.load(Ordering::Acquire)
             || self.termination_requested.load(Ordering::Acquire)
-    }
-
-    /// PTY 输出 EOF 标志的共享句柄（读取线程置位）。
-    pub fn output_eof_flag(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.output_eof)
     }
 
     /// 子进程是否已被回收（进程真退出）。
@@ -139,10 +228,13 @@ impl Session {
     }
     /// 请求终止会话：置退出标志、断开输出通道并向子进程发信号。
     pub fn request_exit(&mut self) {
-        // 等待线程已回收子进程时不再按 PID/PGID 发信号：可能已被复用，误伤无关进程。
-        // 只看「是否回收」：PTY EOF（子进程关掉 tty 后继续运行）不等于退出，
-        // 此时关闭会话仍必须把进程组杀掉，否则它永远留在后台。
-        let already_reaped = self.child_reaped.load(Ordering::Acquire);
+        // shell 已回收不等于会话已收尾：前台作业可能仍在运行（忽略
+        // SIGHUP 的程序、shell 先退而作业留存），关闭会话仍须收掉
+        // 前台组。已回收的 shell 本身不再按 PID/PGID 发信号（可能
+        // 已被复用）——`TerminationTarget` 在回收锁内复查回收标志，
+        // 已回收时只取当前前台组、跳过子进程直杀，故此处不得因
+        // 已回收而整体短路。PTY EOF（子进程关掉 tty 后继续运行）
+        // 同理不等于退出。
         let already_requested = self.termination_requested.swap(true, Ordering::AcqRel);
         // 先断开输出通道：flume 旧接收端一析构，阻塞的 `output_tx.send` 即返回
         // Err 走到「output channel closed」退出分支，读取线程也随终止标志退出。
@@ -150,138 +242,20 @@ impl Session {
         // 也要断开：读取线程可能正卡在满通道的 send 上。
         self.output_rx = flume::bounded::<Vec<u8>>(OUTPUT_CHANNEL_BOUND).1;
         let pid = self.pty.child_pid();
-        if already_reaped || already_requested || pid.as_raw() <= 0 {
+        if already_requested || pid.as_raw() <= 0 {
             return;
         }
-        self.terminate_groups(pid);
+        self.termination_target().terminate_groups(pid);
     }
 
-    /// 按 `SIGHUP → SIGCONT → 让步 → SIGKILL` 收掉全部目标组与子进程：
-    /// 先给一次体面退出机会，宽限期后仍存活即强杀。子进程经 pidfd 定向，
-    /// 无 pidfd 时以回收锁下的 `child_reaped` 守卫直杀回退。
-    /// 回收锁内现取终止目标组：组号快照在锁外取会过期——子进程回收后
-    /// pgid 可被复用，宽限期后按旧快照 SIGKILL 会误伤无关进程组。
-    /// 子进程已回收时不再按其旧组杀，只杀当前前台组（残留作业）。
-    fn current_termination_groups(
-        &self,
-        pid: nix::unistd::Pid,
-    ) -> (Vec<nix::unistd::Pid>, Option<nix::unistd::Pid>) {
-        let own_pgid = nix::unistd::getpgid(None).ok();
-        let reaped = self.child_reaped.load(Ordering::Acquire);
-        let child_pgid = if reaped {
-            None
-        } else {
-            nix::unistd::getpgid(Some(pid)).ok()
-        };
-        let foreground_pgid = self
-            .foreground_process_group_excluding(own_pgid)
-            .map(nix::unistd::Pid::from_raw);
-        let groups = termination_groups(child_pgid, foreground_pgid, own_pgid);
-        let child_group = child_pgid.filter(|pgid| groups.contains(pgid));
-        (groups, child_group)
-    }
-
-    fn terminate_groups(&self, pid: nix::unistd::Pid) {
-        {
-            let _reap_guard = self.reap_lock.lock();
-            let (groups, child_group) = self.current_termination_groups(pid);
-            for pgid in &groups {
-                log::debug!("session exit: signalling process group {}", pgid.as_raw());
-            }
-            let mut child_group_delivered = false;
-            for &pgid in &groups {
-                if Some(pgid) == child_group && self.child_reaped.load(Ordering::Acquire) {
-                    continue;
-                }
-                let target = nix::unistd::Pid::from_raw(-pgid.as_raw());
-                let description = format!("pgid {}", pgid.as_raw());
-                let delivered = deliver_signal(
-                    target,
-                    nix::sys::signal::Signal::SIGHUP,
-                    &format!("SIGHUP to {description}"),
-                );
-                deliver_signal(
-                    target,
-                    nix::sys::signal::Signal::SIGCONT,
-                    &format!("SIGCONT to {description}"),
-                );
-                if Some(pgid) == child_group && delivered {
-                    child_group_delivered = true;
-                }
-            }
-            if !child_group_delivered {
-                self.signal_child_identity_locked(
-                    nix::sys::signal::Signal::SIGHUP,
-                    "SIGHUP to child",
-                );
-                self.signal_child_identity_locked(
-                    nix::sys::signal::Signal::SIGCONT,
-                    "SIGCONT to child",
-                );
-            }
-        }
-        std::thread::sleep(TRAILING_EXIT_GRACE);
-        let _reap_guard = self.reap_lock.lock();
-        // 宽限后锁内重取组：第一阶段快照可能已过期/被复用。
-        let (groups, child_group) = self.current_termination_groups(pid);
-        let mut child_group_killed = false;
-        for &pgid in &groups {
-            if Some(pgid) == child_group && self.child_reaped.load(Ordering::Acquire) {
-                log::debug!(
-                    "session exit: child {} reaped during grace; skipping SIGKILL to pgid {}",
-                    pid.as_raw(),
-                    pgid.as_raw()
-                );
-                continue;
-            }
-            let target = nix::unistd::Pid::from_raw(-pgid.as_raw());
-            let delivered = deliver_signal(
-                target,
-                nix::sys::signal::Signal::SIGKILL,
-                &format!("SIGKILL to pgid {}", pgid.as_raw()),
-            );
-            if Some(pgid) == child_group && delivered {
-                child_group_killed = true;
-            }
-        }
-        if !child_group_killed {
-            self.signal_child_identity_locked(
-                nix::sys::signal::Signal::SIGKILL,
-                "SIGKILL to child",
-            );
+    fn termination_target(&self) -> TerminationTarget {
+        TerminationTarget {
+            pty: self.pty.clone(),
+            child_reaped: Arc::clone(&self.child_reaped),
+            reap_lock: Arc::clone(&self.reap_lock),
         }
     }
 
-    /// 直接向子进程发信号：优先 pidfd（PID 复用不会误伤新进程），无 pidfd 时退化为
-    /// `kill(pid)`。调用方 MUST 持有回收锁，保证 `child_reaped` 复查与发信号原子。
-    fn signal_child_identity_locked(
-        &self,
-        signal: nix::sys::signal::Signal,
-        description: &str,
-    ) -> bool {
-        let pid = self.pty.child_pid();
-        if pid.as_raw() <= 0 {
-            return false;
-        }
-        if self.child_reaped.load(Ordering::Acquire) {
-            log::debug!(
-                "session: {description} {} skipped: child already reaped",
-                pid.as_raw()
-            );
-            return false;
-        }
-        if let Some(pidfd) = self.pty.child_pidfd() {
-            return match pidfd_send_signal(pidfd, signal) {
-                Ok(()) => true,
-                Err(nix::errno::Errno::ESRCH) => false,
-                Err(error) => {
-                    log::warn!("session: {description} {}: {error}", pid.as_raw());
-                    false
-                }
-            };
-        }
-        deliver_signal(pid, signal, description)
-    }
     /// 向会话的前台进程组发送信号（`signal-child` 用）。
     ///
     /// kitty 把信号交给窗口里正在运行的程序（`window.signal_child` 对
@@ -308,12 +282,13 @@ impl Session {
             return false;
         }
         let own_pgid = nix::unistd::getpgid(None).ok();
-        let target = match self.foreground_process_group_excluding(own_pgid) {
+        let termination = self.termination_target();
+        let target = match termination.foreground_process_group_excluding(own_pgid) {
             Some(pgid) => nix::unistd::Pid::from_raw(-pgid),
             None => exit_signal_target(pid, nix::unistd::getpgid(Some(pid)).ok(), own_pgid),
         };
         if target == pid {
-            self.signal_child_identity_locked(signal, "signal-child")
+            termination.signal_child_identity_locked(signal, "signal-child")
         } else {
             deliver_signal(target, signal, "signal-child")
         }
@@ -328,26 +303,23 @@ impl Session {
         if self.child_reaped.load(Ordering::Acquire) {
             return None;
         }
-        self.foreground_process_group_excluding(nix::unistd::getpgid(None).ok())
-    }
-
-    fn foreground_process_group_excluding(
-        &self,
-        own_pgid: Option<nix::unistd::Pid>,
-    ) -> Option<i32> {
-        self.pty
-            .master_borrowed_fd()
-            .and_then(|fd| nix::unistd::tcgetpgrp(fd).ok())
-            .filter(|pgid| pgid.as_raw() > 1 && Some(*pgid) != own_pgid)
-            .map(|pgid| pgid.as_raw())
+        self.termination_target()
+            .foreground_process_group_excluding(nix::unistd::getpgid(None).ok())
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
+        // 不阻塞：信号第一阶段当场投递，宽限后的 SIGKILL 与读/等待线程
+        // 的 join 都交全局回收器（旧实现在此限时 join，超时即 detach
+        // 泄漏句柄，且每次关会话都要付数十至数百毫秒）。
         self.request_exit();
-        join_with_timeout(&mut self.reader_handle, TRAILING_EXIT_GRACE);
-        join_with_timeout(&mut self.wait_handle, TRAILING_EXIT_GRACE);
+        if let Some(handle) = self.reader_handle.take() {
+            reap_join("session-reader", handle);
+        }
+        if let Some(handle) = self.wait_handle.take() {
+            reap_join("session-wait", handle);
+        }
     }
 }
 /// 向进程或进程组发信号并记录失败原因（`Drop` 无法返回错误）。

@@ -123,13 +123,27 @@ pub struct Renderer {
     pub(crate) kgp_uniform_buffer: Option<wgpu::Buffer>,
     pub(crate) kgp_sampler: Option<wgpu::Sampler>,
     pub(crate) kgp_instance_buffer: Option<wgpu::Buffer>,
+    /// 上次上传到 `kgp_instance_buffer` 的实例副本与脏标志：实例未变时
+    /// 跳过逐帧整段 `write_buffer`。缓冲被丢弃/容量不足时由上传判定
+    /// 强制重传，不依赖各丢弃点逐个置脏。
+    pub(crate) kgp_uploaded_instances: Vec<crate::render::KittyGraphicsInstance>,
+    pub(crate) kgp_instances_dirty: bool,
     pub(crate) kgp_texture: Option<wgpu::Texture>,
     pub(crate) kgp_atlas_width: u32,
     pub(crate) kgp_atlas_height: u32,
     pub(crate) render_paused: bool,
     /// 持久离屏帧累加器：权威帧内容跨帧存活，使部分（脏带）帧可合成到上次输出上，
-    /// 每帧一次 `copy_texture_to_texture` 呈现到交换链。
+    /// 呈现时按脏带行区间 `copy_texture_to_texture` 到交换链（全量帧整幅）。
     pub(crate) frame_texture: Option<wgpu::Texture>,
+    /// 最近已呈现帧的损伤行区间（旧→新）：部分帧拷贝取本帧与历史的并集，
+    /// 覆盖交换链图像轮换的年龄（见
+    /// `pass::bands::MAX_ASSUMED_SWAPCHAIN_AGE_FRAMES`）。
+    pub(crate) presented_damage_history: Vec<Vec<(u32, u32)>>,
+    /// 交换链图像年龄是否未知：为真时部分帧整幅拷贝，直到重新攒满
+    /// 年龄上限次已呈现帧。失效事件（切后台、重挂/重配、取纹理失败、
+    /// 额外呈现、提交失败、滚动大跳变）经
+    /// `Renderer::invalidate_swapchain_age` 置位并清空历史。
+    pub(crate) swapchain_age_unknown: bool,
     /// `frame_texture` 的 view：只在纹理重建时换。view 的默认描述符不依赖任何
     /// 可变状态，纹理不变则内容同一，每帧重建等于每帧一次 image view 对象分配
     /// 与驱动侧对象表增长（同 `kgp_bind_group` 惰性化的理由）。

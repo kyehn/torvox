@@ -60,8 +60,12 @@ class TerminalForegroundService : Service() {
             return try {
                 context.startForegroundService(intent)
                 true
-            } catch (exception: Exception) {
+            } catch (exception: IllegalStateException) {
+                // 后台启动前台服务被拒（含 ForegroundServiceStartNotAllowedException）。
                 // 这绝不能使渲染线程崩溃；但失败必须如实报回，不得伪装成已启动。
+                LogUtil.warn("TerminalForegroundService", "startForegroundService failed", exception)
+                false
+            } catch (exception: SecurityException) {
                 LogUtil.warn("TerminalForegroundService", "startForegroundService failed", exception)
                 false
             }

@@ -107,13 +107,7 @@ impl Renderer {
             0,
             "Instance Buffer (readback)",
         );
-        Self::upload_kgp_instances(
-            &self.device,
-            &self.queue,
-            &mut self.kgp_instance_buffer,
-            kgp_instances,
-            "KGP Instance Buffer (readback)",
-        );
+        self.upload_kgp_instances(kgp_instances, "KGP Instance Buffer (readback)");
 
         {
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

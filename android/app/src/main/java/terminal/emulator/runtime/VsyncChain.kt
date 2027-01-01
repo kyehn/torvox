@@ -217,7 +217,7 @@ internal class VsyncChain(
             try {
                 frameClock.post(frameCallback)
                 LogUtil.debug("Runtime", "vsync frame callback chain started")
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 // 允许后续会话启动时重试注册。
                 running.set(false)
                 LogUtil.error("Runtime", "vsync frame callback registration failed", exception)

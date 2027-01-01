@@ -228,3 +228,40 @@ fn a_multiline_input_continuation_is_not_mixed_into_output() {
         "续行属于输入区，不得混入输出: {output:?}"
     );
 }
+
+/// 语义缓存：同代数重复查询结果一致，新输出推进代数后缓存失效、结果更新。
+#[test]
+fn semantic_cache_repeats_within_generation_and_invalidates_on_write() {
+    let mut terminal_under_test = GhosttyTerminal::new(10, 20, 100).expect("terminal");
+    terminal_under_test.vt_write(SEMANTIC_TRANSCRIPT);
+    terminal_under_test.flush();
+
+    let top = terminal_under_test.scrollback_length();
+    let first_bounds = terminal_under_test.semantic_selection_bounds(top, 3);
+    let first_rows = terminal_under_test.semantic_prompt_rows();
+    // 无新输出时重复查询（长按菜单反复问同一落点）必须恒定。
+    for _ in 0..3 {
+        assert_eq!(
+            terminal_under_test.semantic_selection_bounds(top, 3),
+            first_bounds
+        );
+        assert_eq!(terminal_under_test.semantic_prompt_rows(), first_rows);
+    }
+
+    // 新一轮提示+输入写入后，旧缓存不得遮住新行。
+    terminal_under_test.vt_write(b"\x1b]133;A\x07$ \x1b]133;B\x07pwd\r\n\x1b]133;C\x07/home\r\n");
+    terminal_under_test.flush();
+    let rows = terminal_under_test.semantic_prompt_rows();
+    assert_eq!(rows.len(), first_rows.len() + 1, "新提示行须可见: {rows:?}");
+    let last = *rows.last().expect("prompt row");
+    assert_eq!(
+        terminal_under_test.read_line_text(last).as_deref(),
+        Some("$ pwd")
+    );
+    assert!(
+        terminal_under_test
+            .semantic_selection_bounds(last, 3)
+            .is_some(),
+        "新输入区须可扩选"
+    );
+}

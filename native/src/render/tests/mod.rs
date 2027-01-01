@@ -33,7 +33,7 @@ fn f32_arrays_equal(first: &[f32], second: &[f32]) -> bool {
 fn main_instances(instances: &[crate::render::CellInstance]) -> Vec<crate::render::CellInstance> {
     instances
         .iter()
-        .filter(|instance| (instance.flags as u32) & crate::render::INSTANCE_INK_ONLY == 0)
+        .filter(|instance| instance.flags & crate::render::INSTANCE_INK_ONLY == 0)
         .copied()
         .collect()
 }
@@ -55,9 +55,9 @@ fn test_cell_data(
         codepoint,
         width: 1,
         grapheme_extra: [0; 7],
-        foreground: [1.0; 4],
-        background: [0.0; 4],
-        underline_color: [1.0; 4],
+        foreground: crate::terminal::ghostty_terminal::pack_cell_color([1.0; 4]),
+        background: crate::terminal::ghostty_terminal::pack_cell_color([0.0; 4]),
+        underline_color: crate::terminal::ghostty_terminal::pack_cell_color([1.0; 4]),
         flags: 0,
         row,
         col,
@@ -299,9 +299,15 @@ fn non_default_grid(rows: u32, cols: u32) -> Vec<crate::terminal::ghostty_termin
     (0..rows)
         .flat_map(|row| {
             (0..cols).map(move |col| CellData {
-                foreground: [0.5, 0.5, 0.5, 1.0],
-                background: [0.1, 0.1, 0.1, 1.0],
-                underline_color: [0.5, 0.5, 0.5, 1.0],
+                foreground: crate::terminal::ghostty_terminal::pack_cell_color([
+                    0.5, 0.5, 0.5, 1.0,
+                ]),
+                background: crate::terminal::ghostty_terminal::pack_cell_color([
+                    0.1, 0.1, 0.1, 1.0,
+                ]),
+                underline_color: crate::terminal::ghostty_terminal::pack_cell_color([
+                    0.5, 0.5, 0.5, 1.0,
+                ]),
                 ..test_cell_data(u32::from(b'a') + col, row, col)
             })
         })
@@ -330,8 +336,8 @@ fn build_hidden_cursor_probe_instance(
 // 测试辅助构造器：单元尺寸取自字体流水线，故不作为参数传入。
 fn build_cursor_probe_instance(
     codepoint: u32,
-    foreground: [f32; 4],
-    background: [f32; 4],
+    foreground: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
+    background: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
     flags: u32,
     cursor_visible: bool,
     font_pipeline: &mut crate::render::font::FontPipeline,
@@ -340,9 +346,9 @@ fn build_cursor_probe_instance(
     use crate::terminal::ghostty_terminal::CellData;
     let (cell_width, cell_height) = font_pipeline.cell_metrics();
     let cell_data = vec![CellData {
-        foreground,
-        background,
-        underline_color: foreground,
+        foreground: crate::terminal::ghostty_terminal::pack_cell_color(foreground),
+        background: crate::terminal::ghostty_terminal::pack_cell_color(background),
+        underline_color: crate::terminal::ghostty_terminal::pack_cell_color(foreground),
         flags,
         ..test_cell_data(codepoint, 0, 0)
     }];
@@ -411,11 +417,11 @@ fn setup_test_gpu_context(device: wgpu::Device, queue: wgpu::Queue) -> Renderer 
 /// `append_row_instances` does inline.
 fn group_highlights_by_row(
     highlights: &[SearchHighlight],
-) -> HashMap<i32, Vec<&SearchHighlight>, foldhash::fast::RandomState> {
-    let mut by_row: HashMap<i32, Vec<&SearchHighlight>, foldhash::fast::RandomState> =
+) -> HashMap<i32, Vec<usize>, foldhash::fast::RandomState> {
+    let mut by_row: HashMap<i32, Vec<usize>, foldhash::fast::RandomState> =
         HashMap::with_hasher(foldhash::fast::RandomState::default());
-    for highlight in highlights {
-        by_row.entry(highlight.row).or_default().push(highlight);
+    for (index, highlight) in highlights.iter().enumerate() {
+        by_row.entry(highlight.row).or_default().push(index);
     }
     by_row
 }

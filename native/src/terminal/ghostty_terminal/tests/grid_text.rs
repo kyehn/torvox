@@ -189,7 +189,8 @@ fn reset_clears_selection() {
         .expect("row 0 col 0 present");
     let theme_foreground = default_foreground();
     assert_eq!(
-        picked.foreground, theme_foreground,
+        super::super::unpack_cell_color(picked.foreground),
+        theme_foreground,
         "重置后选区反白必须清除"
     );
 }
@@ -536,7 +537,7 @@ fn idle_vt_thread_answers_queries_without_waiting_for_tick() {
 
 // ── DECSET/DECRST ──────────────────────────────────────────────────────
 
-/// `EncodeMouseEvent` with no tracking mode enabled must return empty (the
+/// Mouse encoding with no tracking mode enabled must return empty (the
 /// application never asked for mouse reporting) — zelland renderer/mod.rs
 /// drops mouse events when `get_mouse_mode()` is false.
 #[test]

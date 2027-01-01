@@ -9,6 +9,7 @@
 
 use parking_lot::Mutex;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::event::ProgramStatusRecord;
 
@@ -23,6 +24,26 @@ const MAX_APP_BYTES: usize = 128;
 const MAX_TITLE_BYTES: usize = 512;
 /// message 字节上限（按字符边界截断）。
 const MAX_MESSAGE_BYTES: usize = 1024;
+
+/// 任一会话的程序状态自上次收割后是否变化（全局脏标志）。
+///
+/// 收割方（`pollEvent`/`pollNotificationEvent`）每帧每取一条事件都会
+/// 收割一次：无变化时仍要克隆全部会话句柄并逐个 try_lock。脏标志为假
+/// 时整段跳过。置位点是本模块内全部 `dirty` 置位处与会话退出（退出使
+/// working/blocked 失效的判定在收割时才做，须先置位才不会漏，见
+/// `mark_program_status_dirty` 的调用方）。
+static PROGRAM_STATUS_DIRTY: AtomicBool = AtomicBool::new(false);
+
+/// 标记程序状态可能已变化，下次收割不得跳过。
+pub(crate) fn mark_program_status_dirty() {
+    PROGRAM_STATUS_DIRTY.store(true, Ordering::Release);
+}
+
+/// 取走脏标志：为真表示本轮必须收割。收割未完成（会话锁忙）时调用方
+/// 须重新 [`mark_program_status_dirty`]，否则快照会被跳过且无下次触发。
+pub(crate) fn take_program_status_dirty() -> bool {
+    PROGRAM_STATUS_DIRTY.swap(false, Ordering::AcqRel)
+}
 
 /// 一条上游报告（已从回调借用字节复制并校验状态名）。
 pub(crate) struct ProgramStatusReport {
@@ -96,15 +117,24 @@ impl ProgramStatusState {
                     state,
                     kind: report.kind,
                     progress: report.progress.filter(|progress| *progress <= 100),
-                    app: non_empty_truncated(&report.app, MAX_APP_BYTES),
-                    title: non_empty_truncated(&report.title, MAX_TITLE_BYTES),
-                    message: non_empty_truncated(&report.message, MAX_MESSAGE_BYTES),
+                    app: non_empty_truncated(&sanitize_status_text(&report.app), MAX_APP_BYTES),
+                    title: non_empty_truncated(
+                        &scrub_secrets(&sanitize_status_text(&report.title)),
+                        MAX_TITLE_BYTES,
+                    ),
+                    message: non_empty_truncated(
+                        &scrub_secrets(&sanitize_status_text(&report.message)),
+                        MAX_MESSAGE_BYTES,
+                    ),
                 });
                 while guard.records.len() > MAX_PROGRAM_STATUS_RECORDS {
                     guard.records.pop_front();
                 }
                 guard.dirty = true;
             }
+        }
+        if guard.dirty {
+            mark_program_status_dirty();
         }
     }
 
@@ -114,6 +144,7 @@ impl ProgramStatusState {
         if !guard.records.is_empty() {
             guard.records.clear();
             guard.dirty = true;
+            mark_program_status_dirty();
         }
     }
 
@@ -125,6 +156,9 @@ impl ProgramStatusState {
             .records
             .retain(|record| !matches!(record.state, "working" | "blocked"));
         guard.dirty |= guard.records.len() != before;
+        if guard.dirty {
+            mark_program_status_dirty();
+        }
     }
 
     /// 取走待上报的全量快照；无变化时 `None`。空表是有效快照（清除），
@@ -163,6 +197,139 @@ fn inherited_app(records: &[ProgramStatusRecord], id: &str) -> Option<String> {
             return None;
         }
     }
+}
+
+/// 去武装程序给出的状态文本：剥离双向控制、不可见与控制字符。
+///
+/// title/msg 会进会话列表胶囊与信息弹窗，也可能被通知/日志转述。
+/// BiDi 覆盖/隔离（U+202A–202E、U+2066–2069）、方向标记
+/// （U+200E/200F/061C）能把显示顺序与逻辑顺序拆开，伪造状态文案；
+/// 零宽与不可见字符（U+200B/200C、U+2060、U+FEFF、软连字符）能藏
+/// 内容、绕过肉眼核对；C0/C1 控制字符（保留换行/制表）能污染日志与
+/// 通知。ZWJ（U+200D）保留：emoji 组合序列靠它成形，且它单独不改变
+/// 方向。规范的「信息保持原始格式」让位于不被伪造——剥离只动这些
+/// 无可见字形的字符，可见内容原样保留。
+fn sanitize_status_text(text: &str) -> String {
+    text.chars()
+        .filter(|ch| {
+            !matches!(
+                ch,
+                '\u{202a}'..='\u{202e}'
+                    | '\u{2066}'..='\u{2069}'
+                    | '\u{200e}' | '\u{200f}' | '\u{061c}'
+                    | '\u{200b}' | '\u{200c}' | '\u{2060}' | '\u{feff}' | '\u{00ad}'
+            ) && (!ch.is_control() || matches!(ch, '\n' | '\t'))
+        })
+        .collect()
+}
+
+/// 擦洗状态文本里的疑似密钥：`key=value` 形态、Bearer 令牌与常见
+/// 令牌前缀（`sk-`、`ghp_` 等）的值换成 `***`。
+///
+/// 程序状态常由 agent/脚本上报，title/msg 里带上 API key、令牌并不
+/// 罕见；它会进通知、会话列表与可能的日志/截图。擦洗只认高置信形态，
+/// 普通文案（`token count: 42` 一类无 `=`/`:` 紧贴值的）不动。
+fn scrub_secrets(text: &str) -> String {
+    const SECRET_KEYS: &[&str] = &[
+        "api_key",
+        "apikey",
+        "api-key",
+        "access_token",
+        "auth_token",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "private_key",
+        "client_secret",
+        "authorization",
+    ];
+    const TOKEN_PREFIXES: &[&str] = &[
+        "sk-",
+        "ghp_",
+        "gho_",
+        "github_pat_",
+        "xoxb-",
+        "xoxp-",
+        "AKIA",
+        "AIza",
+        "glpat-",
+    ];
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    'outer: while !rest.is_empty() {
+        // Bearer <令牌>
+        if let Some(tail) = strip_prefix_ignore_case(rest, "bearer ") {
+            let token_len = tail
+                .find(|ch: char| ch.is_whitespace() || matches!(ch, '"' | '\'' | ',' | ';'))
+                .unwrap_or(tail.len());
+            if token_len >= 8 {
+                out.push_str("Bearer ***");
+                rest = &tail[token_len..];
+                continue 'outer;
+            }
+        }
+        // key=value / key: value
+        for key in SECRET_KEYS {
+            if let Some(tail) = strip_prefix_ignore_case(rest, key) {
+                let tail = tail.trim_start_matches([' ', '\t']);
+                if let Some(value) = tail.strip_prefix(['=', ':']) {
+                    let value = value.trim_start_matches([' ', '\t', '"', '\'']);
+                    // `Authorization: Bearer <令牌>`：值含空格，只擦到
+                    // Bearer 会把令牌本身留下，须整段一起擦。
+                    let value_len = match strip_prefix_ignore_case(value, "bearer ") {
+                        Some(token) => {
+                            value.len() - token.len()
+                                + token
+                                    .find(|ch: char| {
+                                        ch.is_whitespace()
+                                            || matches!(ch, '"' | '\'' | ',' | ';' | ')' | ']')
+                                    })
+                                    .unwrap_or(token.len())
+                        }
+                        None => value
+                            .find(|ch: char| {
+                                ch.is_whitespace()
+                                    || matches!(ch, '"' | '\'' | ',' | ';' | ')' | ']')
+                            })
+                            .unwrap_or(value.len()),
+                    };
+                    if value_len >= 4 {
+                        out.push_str(&rest[..rest.len() - value.len()]);
+                        out.push_str("***");
+                        rest = &value[value_len..];
+                        continue 'outer;
+                    }
+                }
+            }
+        }
+        // 已知令牌前缀 + 足够长的令牌体
+        for prefix in TOKEN_PREFIXES {
+            if rest.starts_with(prefix) {
+                let token_len = rest
+                    .find(|ch: char| !(ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.')))
+                    .unwrap_or(rest.len());
+                if token_len >= prefix.len() + 8 {
+                    out.push_str(prefix);
+                    out.push_str("***");
+                    rest = &rest[token_len..];
+                    continue 'outer;
+                }
+            }
+        }
+        let mut chars = rest.chars();
+        let ch = chars.next().expect("rest 非空");
+        out.push(ch);
+        rest = chars.as_str();
+    }
+    out
+}
+
+/// 大小写不敏感地剥离 ASCII 前缀；不匹配返回 `None`。
+fn strip_prefix_ignore_case<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
+    let head = text.get(..prefix.len())?;
+    head.eq_ignore_ascii_case(prefix)
+        .then(|| &text[prefix.len()..])
 }
 
 /// 空串视为未报告；超限按字符边界截断。
@@ -283,5 +450,57 @@ mod tests {
         assert_eq!(snapshot[0].title.as_deref().map(str::len), Some(510));
         assert_eq!(snapshot[0].app, None);
         assert_eq!(snapshot[0].progress, Some(40));
+    }
+
+    /// BiDi/不可见/控制字符被剥离，可见内容与换行保留；ZWJ 不动。
+    #[test]
+    fn title_and_message_are_disarmed() {
+        let state = ProgramStatusState::default();
+        let mut report = report("blocked", "a");
+        report.title = "ok\u{202e}evil\u{2066}x\u{200b}y\u{0007}z".to_string();
+        report.message = "line1\nline2\u{feff}\u{061c}end".to_string();
+        state.record(report);
+        let snapshot = state.take_snapshot().expect("快照");
+        assert_eq!(snapshot[0].title.as_deref(), Some("okevilxyz"));
+        assert_eq!(snapshot[0].message.as_deref(), Some("line1\nline2end"));
+    }
+
+    /// 疑似密钥被擦洗，普通文案不动。
+    #[test]
+    fn secrets_in_title_and_message_are_scrubbed() {
+        let state = ProgramStatusState::default();
+        let mut report = report("error", "a");
+        report.title = "failed api_key=sk-1234567890abcdef retry".to_string();
+        report.message =
+            "Authorization: Bearer abcdefgh12345678 token count: 42 ghp_1234567890abcd".to_string();
+        state.record(report);
+        let snapshot = state.take_snapshot().expect("快照");
+        let title = snapshot[0].title.as_deref().expect("title");
+        assert!(!title.contains("1234567890"), "密钥不得残留: {title}");
+        assert!(title.contains("api_key=***"), "擦洗形态: {title}");
+        let message = snapshot[0].message.as_deref().expect("message");
+        assert!(
+            !message.contains("abcdefgh12345678"),
+            "Bearer 令牌不得残留: {message}"
+        );
+        assert!(
+            !message.contains("ghp_1234567890"),
+            "ghp 令牌不得残留: {message}"
+        );
+        assert!(
+            message.contains("token count: 42"),
+            "普通文案不动: {message}"
+        );
+    }
+
+    /// 全局脏标志：记录变化后收割门控必须放行，取走后复位。
+    /// 先取走一次清掉其他用例可能留下的置位；本用例的记录必然重新置位，
+    /// 故断言不依赖用例执行顺序。
+    #[test]
+    fn record_marks_global_dirty_for_harvest_gate() {
+        let _ = take_program_status_dirty();
+        let state = ProgramStatusState::default();
+        state.record(report("working", "build"));
+        assert!(take_program_status_dirty(), "记录变化后收割门控必须放行");
     }
 }

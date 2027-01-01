@@ -1,16 +1,21 @@
 package terminal.emulator
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
  * OSC 7501 程序状态。
  *
- * [Idle] 视为无状态：记录在进入存储前即被滤除，抽屉不显示指示点，也不通知。
+ * [Idle] 视为无状态：记录在进入存储前即被滤除，抽屉不显示状态符号，也不通知。
  * 其余状态的聚合紧急度见 [SessionProgramStatus.aggregateRecord]。
  */
 @Serializable
@@ -70,7 +75,7 @@ data class SessionProgramStatus(val records: List<ProgramStatusRecord>) {
 
     /**
      * 是否需要信息弹窗：任一记录带 title / message / kind，或同一会话有多条记录。
-     * 仅带 app / progress 不触发，指示点保持圆点。
+     * 仅带 app / progress 不触发，状态符号不可点击。
      */
     val hasInformation: Boolean
         get() = records.size > 1 || records.any { it.title != null || it.message != null || it.kind != null }
@@ -83,6 +88,62 @@ data class SessionProgramStatus(val records: List<ProgramStatusRecord>) {
         get() =
             aggregateRecord.progress
                 ?: records.sortedBy { urgency(it.state) }.firstNotNullOfOrNull { it.progress }
+
+    /**
+     * 条目胶囊文本：聚合记录有 msg 时用 msg；无 msg 但有 title 且与会话标题
+     * 不同时用 title（与会话标题相同则重复显示无意义）；其余为 null 不显示。
+     * 只看聚合记录，与状态符号表示同一条记录，不混入次级记录的文本。
+     */
+    fun capsuleText(sessionTitle: String): String? =
+        aggregateRecord.message
+            ?: aggregateRecord.title?.takeIf { it != sessionTitle }
+}
+
+/** 状态的原始协议名（信息弹窗原样列出，不翻译）。 */
+internal val ProgramState.rawName: String
+    get() = when (this) {
+        ProgramState.Working -> "working"
+        ProgramState.Blocked -> "blocked"
+        ProgramState.Done -> "done"
+        ProgramState.Error -> "error"
+        ProgramState.Idle -> "idle"
+    }
+
+/**
+ * 一条记录的原始信息行：字段名用协议原名（msg / app），值原样保留，
+ * 不翻译、不转换（progress 不加 %、状态不译名）；缺失字段不占行。
+ * id 不列：无 id 记录的身份键是本地补齐的位置号，不是上报内容。
+ */
+internal fun programStatusRawLines(record: ProgramStatusRecord): List<String> = buildList {
+    add("state=${record.state.rawName}")
+    record.kind?.let { add("kind=$it") }
+    record.progress?.let { add("progress=$it") }
+    record.applicationName?.let { add("app=$it") }
+    record.title?.let { add("title=$it") }
+    record.message?.let { add("msg=$it") }
+}
+
+/**
+ * 限频转发：首个值立即发出，其后每个值发出后至少间隔 [intervalMillis]，
+ * 间隔内到达的多个值只保留最新一个（状态快照本就是全量，旧值无保留价值）。
+ * 供抽屉响应式更新限频；通知判据在存储层同步完成，不经此流、不被延迟。
+ */
+internal fun <T> Flow<T>.throttleLatest(intervalMillis: Long): Flow<T> {
+    if (intervalMillis <= 0) return this
+    return channelFlow {
+        val pending = Channel<T>(Channel.CONFLATED)
+        launch {
+            try {
+                collect { pending.send(it) }
+            } finally {
+                pending.close()
+            }
+        }
+        for (value in pending) {
+            send(value)
+            delay(intervalMillis)
+        }
+    }
 }
 
 /** 状态紧急度序：数值越小越紧急。idle 已在入存储前滤除，排在最后只为穷尽。 */

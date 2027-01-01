@@ -42,7 +42,7 @@ internal class ForegroundServiceController(
             updateSessionCount(sessionCount)
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             LogUtil.error(TAG, "Failed to start foreground service for session $sessionId", exception)
         }
     }
@@ -62,7 +62,7 @@ internal class ForegroundServiceController(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             // 启动没成功就不能让标志停在真，否则后续 startForSession 跳过重启，
             // 存活会话没有常驻通知。
             running = false
@@ -89,7 +89,7 @@ internal class ForegroundServiceController(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (exception: Exception) {
+        } catch (exception: RuntimeException) {
             // stopService 的 binder 失败（罕见）不得让标志残留为真：陈旧标志会使
             // 下次 startForSession 跳过启动，存活会话因此没有常驻通知。
             // 无论如何都重置标志——服务要么已停止，要么即将被系统杀死。

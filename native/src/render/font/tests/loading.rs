@@ -276,6 +276,45 @@ fn rebuild_atlas_preserves_synthesis_keyed_entries() {
     let _ = regular;
 }
 
+/// 图集重建复制位图矩形而非重光栅：把哨兵像素写进字形矩形后重建，
+/// 哨兵必须随字形搬到新位置；重光栅会把它覆盖回真实像素。
+#[test]
+fn rebuild_atlas_copies_bitmap_rectangles() {
+    let (mut pipeline, _) = styled_test_pipeline();
+    let info = pipeline.glyph_information('A').expect("regular A");
+    let atlas_width = pipeline.atlas_width as usize;
+    let sentinel_offset =
+        ((info.atlas_y as usize) * atlas_width + info.atlas_x as usize) * ATLAS_BYTES_PER_PIXEL;
+    pipeline.atlas_bitmap[sentinel_offset..sentinel_offset + ATLAS_BYTES_PER_PIXEL]
+        .copy_from_slice(&[0xAB, 0xCD, 0xEF, 0x12]);
+    let _ = pipeline.take_dirty_rects();
+
+    pipeline.rebuild_atlas();
+
+    let info_after = pipeline
+        .glyph_information('A')
+        .expect("regular A after rebuild");
+    let offset_after = ((info_after.atlas_y as usize) * atlas_width + info_after.atlas_x as usize)
+        * ATLAS_BYTES_PER_PIXEL;
+    assert_eq!(
+        &pipeline.atlas_bitmap()[offset_after..offset_after + ATLAS_BYTES_PER_PIXEL],
+        &[0xAB, 0xCD, 0xEF, 0x12],
+        "哨兵像素必须随位图矩形复制到新位置"
+    );
+    assert!(
+        pipeline
+            .take_dirty_rects()
+            .iter()
+            .any(|&(rect_x, rect_y, rect_w, rect_h)| {
+                info_after.atlas_x as u32 >= rect_x
+                    && info_after.atlas_y as u32 >= rect_y
+                    && (info_after.atlas_x as u32 + info_after.width as u32) <= rect_x + rect_w
+                    && (info_after.atlas_y as u32 + info_after.height as u32) <= rect_y + rect_h
+            }),
+        "复制落位的矩形必须登记脏区供上传"
+    );
+}
+
 /// 回应对“d 有些区域像 a”：相邻小写字母必须命中不同缓存条目与不同位图。
 #[test]
 fn distinct_lowercase_glyphs_do_not_collide() {

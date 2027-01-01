@@ -168,6 +168,100 @@ class FontManagerTest {
         }
     }
 
+    /** 同一 bridge 上同字族重复请求只真正应用一次；换 bridge（新会话）才重应用。 */
+    @Test
+    fun `stored font application is deduplicated per bridge and family`() = runBlocking {
+        val applied = CopyOnWriteArrayList<String>()
+        val firstBridge = mockk<Bridge>(relaxed = true)
+        val secondBridge = mockk<Bridge>(relaxed = true)
+        every { firstBridge.setFontFamily(any()) } answers { applied += "first:" + firstArg<String>(); true }
+        every { secondBridge.setFontFamily(any()) } answers { applied += "second:" + firstArg<String>(); true }
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.bridge() } returns firstBridge
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        every { settingsRepository.fontFamily } returns MutableStateFlow("Family")
+        val context = mockk<Context>(relaxed = true)
+        every { context.filesDir } returns File("/nonexistent-font-test")
+        val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
+        val manager = FontManager(
+            runtime = runtime,
+            settingsRepository = settingsRepository,
+            context = context,
+            scope = scope,
+            messages = TransientMessageChannel(),
+            writeQueue = SettingsWriteQueue(),
+        )
+        try {
+            repeat(5) { manager.applyStoredFontSettings() }
+            awaitApplied(applied, 1)
+            Thread.sleep(200)
+            assertEquals(listOf("first:Family"), applied.toList())
+
+            every { runtime.bridge() } returns secondBridge
+            manager.applyStoredFontSettings()
+            awaitApplied(applied, 2)
+            assertEquals(listOf("first:Family", "second:Family"), applied.toList())
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    /** 在途期间的多次请求 conflated：只补跑一轮，且跑的是最新字族，中间值不逐个应用。 */
+    @Test
+    fun `stored font requests conflate to the latest family`() = runBlocking {
+        val firstStarted = CountDownLatch(1)
+        val releaseFirst = CountDownLatch(1)
+        val applied = CopyOnWriteArrayList<String>()
+        val family = MutableStateFlow("First")
+        val bridge = mockk<Bridge>(relaxed = true)
+        every { bridge.setFontFamily(any()) } answers {
+            val requested = firstArg<String>()
+            applied += requested
+            if (requested == "First") {
+                firstStarted.countDown()
+                releaseFirst.await(5, TimeUnit.SECONDS)
+            }
+            true
+        }
+        val runtime = mockk<TerminalRuntime>(relaxed = true)
+        every { runtime.bridge() } returns bridge
+        val settingsRepository = mockk<SettingsRepository>(relaxed = true)
+        every { settingsRepository.fontFamily } returns family
+        val context = mockk<Context>(relaxed = true)
+        every { context.filesDir } returns File("/nonexistent-font-test")
+        val scope = CoroutineScope(SupervisorJob() + TerminalDispatchers.inputOutput)
+        val manager = FontManager(
+            runtime = runtime,
+            settingsRepository = settingsRepository,
+            context = context,
+            scope = scope,
+            messages = TransientMessageChannel(),
+            writeQueue = SettingsWriteQueue(),
+        )
+        try {
+            manager.applyStoredFontSettings()
+            assertTrue("首次应用未开始", firstStarted.await(5, TimeUnit.SECONDS))
+            family.value = "Middle"
+            manager.applyStoredFontSettings()
+            family.value = "Latest"
+            manager.applyStoredFontSettings()
+            manager.applyStoredFontSettings()
+            releaseFirst.countDown()
+            awaitApplied(applied, 2)
+            Thread.sleep(200)
+            assertEquals(listOf("First", "Latest"), applied.toList())
+        } finally {
+            releaseFirst.countDown()
+            scope.cancel()
+        }
+    }
+
+    private fun awaitApplied(applied: List<String>, count: Int) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (applied.size < count && System.nanoTime() < deadline) Thread.sleep(10)
+        assertTrue("字体应用未在 5 秒内达到 $count 次，实际 $applied", applied.size >= count)
+    }
+
     private companion object {
         const val FIRST_SIZE = 20f
         const val SECOND_SIZE = 30f

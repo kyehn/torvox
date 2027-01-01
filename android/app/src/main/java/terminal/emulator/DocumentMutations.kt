@@ -40,7 +40,8 @@ internal class DocumentMutations(
          * 按 `canonicalFile` 判断会把它误认成根，导致链接无法改名、移动或复制。
          */
         fun isHomeRootItself(file: File, rootCanonical: File): Boolean =
-            !Files.isSymbolicLink(file.toPath()) && file.canonicalFile == rootCanonical
+            !Files.isSymbolicLink(file.toPath()) &&
+                TerminalDocumentsProvider.canonicalFile(file) == rootCanonical
     }
 
     /**
@@ -67,16 +68,21 @@ internal class DocumentMutations(
         val safeName = createName(displayName, mimeType)
         val child = uniqueChild(parent, safeName)
         if (isDir) {
-            ensureDirectory(child, "directory '${child.name}'")
+            ensureDocumentDirectory(child)
         } else {
-            if (!child.createNewFile()) {
-                throw IOException("Failed to create file '${child.name}'")
+            val created = try {
+                child.createNewFile()
+            } catch (error: IOException) {
+                throw IOException("Failed to create file")
+            }
+            if (!created) {
+                throw IOException("Failed to create file")
             }
         }
         applyReplacedPermissions(parent, child)
         val docId =
             TerminalDocumentsProvider.encodeDocId(child, root)
-                ?: throw IOException("Failed to encode docId for '${child.name}'")
+                ?: throw IOException("Failed to encode docId")
         notifyChildren(parent, root)
         notifyDocument(child, root)
         return docId
@@ -85,7 +91,7 @@ internal class DocumentMutations(
     fun renameDocument(documentId: String, displayName: String): String? {
         val root = rootDir()
         TerminalDocumentsProvider.requireEntryInsideRoot(documentId, root)
-        val rootCanonical = root.canonicalFile
+        val rootCanonical = TerminalDocumentsProvider.canonicalFile(root)
         if (documentId == TerminalDocumentsProvider.ROOT_ID) {
             throw FileNotFoundException("Refusing to rename the root document")
         }
@@ -100,7 +106,7 @@ internal class DocumentMutations(
                 TerminalDocumentsProvider.decodeDocId(documentId, root)
             }
         val parent =
-            source.parentFile ?: throw FileNotFoundException("Invalid document id: $documentId")
+            source.parentFile ?: throw FileNotFoundException("Invalid document id")
         if (isHomeRootItself(source, rootCanonical)) {
             throw FileNotFoundException("Refusing to rename the root document")
         }
@@ -120,14 +126,14 @@ internal class DocumentMutations(
         try {
             Files.move(source.toPath(), target.toPath())
         } catch (error: IOException) {
-            throw IOException("Failed to rename '$displayName'", error)
+            throw IOException("Failed to rename document")
         }
         if (replacedMode != null) {
             rememberReplacedPermissions(parent, replacedName, replacedMode)
         }
         val newId =
             TerminalDocumentsProvider.encodeDocId(target, root)
-                ?: throw IOException("Failed to encode docId for '$safeName'")
+                ?: throw IOException("Failed to encode docId")
         notifyChildren(parent, root)
         notifyDocument(target, root)
         notifyDocument(source, root)
@@ -143,16 +149,27 @@ internal class DocumentMutations(
         val rawFile = File(root, documentId)
         if (TerminalDocumentsProvider.isHomeLink(rawFile, root)) {
             // docId 指向链接自身：只删链接 inode，不断其目标整棵树。
-            deleteEntryOrFail(rawFile, "Failed to delete symlink")
+            try {
+                deleteEntryOrFail(rawFile, "Failed to delete symlink")
+            } catch (error: FileNotFoundException) {
+                // 删除器诊断带完整路径，跨 Binder 前换通用消息。
+                throw FileNotFoundException("Failed to delete document")
+            }
             notifyParentOf(rawFile, root)
             return
         }
         val file = TerminalDocumentsProvider.decodeDocId(documentId, root)
-        if (file.canonicalFile == root.canonicalFile) {
+        if (TerminalDocumentsProvider.canonicalFile(file) ==
+                TerminalDocumentsProvider.canonicalFile(root)
+            ) {
             // "" 或 "." 解码回根目录自身：拒绝，否则一次调用清空整个家目录。
             throw FileNotFoundException("Refusing to delete the root document")
         }
-        deleteTreeWithoutFollowingSymlinks(file)
+        try {
+            deleteTreeWithoutFollowingSymlinks(file)
+        } catch (error: FileNotFoundException) {
+            throw FileNotFoundException("Failed to delete document")
+        }
         notifyParentOf(file, root)
         notifyDocument(file, root)
     }
@@ -160,13 +177,13 @@ internal class DocumentMutations(
     fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String {
         val root = rootDir()
         TerminalDocumentsProvider.requireEntryInsideRoot(sourceDocumentId, root)
-        val rootCanonical = root.canonicalFile
+        val rootCanonical = TerminalDocumentsProvider.canonicalFile(root)
         if (sourceDocumentId == TerminalDocumentsProvider.ROOT_ID) {
             throw FileNotFoundException("Refusing to copy the root document")
         }
         val source = TerminalDocumentsProvider.decodeDocId(sourceDocumentId, root)
         if (!Files.exists(source.toPath(), LinkOption.NOFOLLOW_LINKS)) {
-            throw FileNotFoundException("Source document does not exist: '$sourceDocumentId'")
+            throw FileNotFoundException("Source document does not exist")
         }
         // 读源用跟随语义（复制链接目标内容）还是链接自身？与浏览一致：
         // 行地址是链接自身时复制链接 inode，避免把站外目标整棵树吸入家目录。
@@ -203,7 +220,7 @@ internal class DocumentMutations(
             } else {
                 TerminalDocumentsProvider.decodeDocId(sourceDocumentId, root)
             }
-        if (isHomeRootItself(source, root.canonicalFile)) {
+        if (isHomeRootItself(source, TerminalDocumentsProvider.canonicalFile(root))) {
             throw FileNotFoundException("Refusing to move the root document")
         }
         // AOSP 契约：sourceParentDocumentId 是客户端声称的源父目录。忽略它，
@@ -212,10 +229,10 @@ internal class DocumentMutations(
         if (!sourceParentDocumentId.isNullOrEmpty()) {
             val claimedParent = TerminalDocumentsProvider.decodeDocId(sourceParentDocumentId, root)
             val actualParent = source.parentFile ?: root
-            if (claimedParent.canonicalFile != actualParent.canonicalFile) {
-                throw FileNotFoundException(
-                    "sourceParentDocumentId '$sourceParentDocumentId' is not the parent of '$sourceDocumentId'",
-                )
+            if (TerminalDocumentsProvider.canonicalFile(claimedParent) !=
+                    TerminalDocumentsProvider.canonicalFile(actualParent)
+                ) {
+                throw FileNotFoundException("sourceParentDocumentId is not the parent of the source document")
             }
         }
         val targetParent = TerminalDocumentsProvider.decodeDocId(targetParentDocumentId, root)
@@ -225,7 +242,9 @@ internal class DocumentMutations(
         // 移到同一目录：语义上就是「不动」。AOSP 的 moveDocument 在源父目录与目标父目录
         // 相同时原样返回源 docId——用户没要求改名，就不该被 uniqueChild 改成「name (1)」
         // （源文件自身与目标同名，会被当成冲突）。
-        if (sourceParentFile.canonicalFile == targetParent.canonicalFile) {
+        if (TerminalDocumentsProvider.canonicalFile(sourceParentFile) ==
+                    TerminalDocumentsProvider.canonicalFile(targetParent)
+                ) {
             return requireDocId(source, root)
         }
         val target = uniqueChild(targetParent, source.name)
@@ -236,12 +255,19 @@ internal class DocumentMutations(
             } catch (error: IOException) {
                 // 同文件系统 rename 极少失败：目标已占位已在上一步排除，
                 // 剩下的是 IO 错误；退化为复制加删除，保证语义完整。
-                LogUtil.warn("DocumentMutations", "moveDocument: rename failed, falling back to copy", error)
+                LogUtil.warn(
+                    "DocumentMutations",
+                    "moveDocument: rename failed, falling back to copy: ${error.javaClass.simpleName}",
+                )
                 false
             }
         if (!moved) {
             val copied = copyTree(source, targetParent, source.name)
-            deleteTreeWithoutFollowingSymlinks(source)
+            try {
+                deleteTreeWithoutFollowingSymlinks(source)
+            } catch (error: FileNotFoundException) {
+                throw FileNotFoundException("Failed to delete document after move")
+            }
             notifyChildren(sourceParentFile, root)
             notifyChildren(targetParent, root)
             val copiedId = requireDocId(copied, root)
@@ -321,14 +347,18 @@ internal class DocumentMutations(
     private fun copyTreeInto(source: File, target: File, sourceRoot: File, destRoot: File) {
         if (Files.isSymbolicLink(source.toPath())) {
             // 只复制链接 inode：跟随会把站外目标整棵树吸入家目录。
-            copySymbolicLink(source, target, sourceRoot, destRoot)
+            try {
+                copySymbolicLink(source, target, sourceRoot, destRoot)
+            } catch (error: IOException) {
+                throw IOException("Failed to copy symbolic link")
+            }
             return
         }
         if (!source.isDirectory) {
             copyRegularFile(source, target)
             return
         }
-        ensureDirectory(target, "directory '${target.path}'")
+        ensureDocumentDirectory(target)
         // 目录权限最后再搬：源目录若是只读（如 0555），先设权限会让随后创建子项
         // 立刻 EACCES，复制一棵只读目录树必然失败。
         val pendingDirectoryPermissions = mutableListOf(source to target)
@@ -336,18 +366,22 @@ internal class DocumentMutations(
         // 列举失败不是「空目录」：按空目录收尾会交出一棵缺内容的副本树，
         // 而客户端收到的是「复制成功」——用户据此删掉原件即丢数据。
         val rootChildren = listDirectoryEntries(source)
-            ?: throw IOException("Failed to list directory '${source.path}'")
+            ?: throw IOException("Failed to list directory")
         rootChildren.forEach { stack.addLast(it to target) }
         while (stack.isNotEmpty()) {
             val (source, destinationParent) = stack.removeLast()
             if (Files.isSymbolicLink(source.toPath())) {
-                copySymbolicLink(source, File(destinationParent, source.name), sourceRoot, destRoot)
+                try {
+                    copySymbolicLink(source, File(destinationParent, source.name), sourceRoot, destRoot)
+                } catch (error: IOException) {
+                    throw IOException("Failed to copy symbolic link")
+                }
             } else if (source.isDirectory) {
                 val destination = File(destinationParent, source.name)
-                ensureDirectory(destination, "directory '${destination.path}'")
+                ensureDocumentDirectory(destination)
                 pendingDirectoryPermissions += source to destination
                 val children = listDirectoryEntries(source)
-                    ?: throw IOException("Failed to list directory '${source.path}'")
+                    ?: throw IOException("Failed to list directory")
                 children.forEach { stack.addLast(it to destination) }
             } else {
                 copyRegularFile(source, File(destinationParent, source.name))
@@ -368,8 +402,12 @@ internal class DocumentMutations(
     private fun copyRegularFile(source: File, target: File) {
         // 只复制普通文件：FIFO/设备/套接字一打开就阻塞（FIFO 读要等写端），
         // SAF 复制会永久挂住一个 Binder 线程。符号链接在上层单独处理。
-        if (!source.isFile) throw IOException("Not a regular file: '${source.path}'")
-        source.copyTo(target)
+        if (!source.isFile) throw IOException("Not a regular file")
+        try {
+            source.copyTo(target)
+        } catch (error: IOException) {
+            throw IOException("Failed to copy file")
+        }
         copyPermissions(source, target)
     }
 
@@ -416,7 +454,8 @@ internal class DocumentMutations(
         }
     }
 
-    private fun replacedPermissionKey(parent: File, name: String): String = "${parent.canonicalFile.path}\u0000$name"
+    private fun replacedPermissionKey(parent: File, name: String): String =
+        "${TerminalDocumentsProvider.canonicalPath(parent)}\u0000$name"
 
     private fun uniqueChild(parent: File, baseName: String): File {
         // 与 Termux/桌面/AOSP 一致的冲突策略：已存在则追加序号而非报错。
@@ -458,12 +497,10 @@ internal class DocumentMutations(
     private fun sanitize(displayName: String): String {
         val safeName = displayName.trim()
         if (safeName.isEmpty() || safeName == "." || safeName == "..") {
-            throw FileNotFoundException("Invalid document name: '$displayName'")
+            throw FileNotFoundException("Invalid document name")
         }
         if (safeName.contains('/') || safeName.contains('\\')) {
-            throw FileNotFoundException(
-                "Document name must not contain a path separator: '$displayName'",
-            )
+            throw FileNotFoundException("Document name must not contain a path separator")
         }
         return safeName
     }
@@ -488,11 +525,20 @@ internal class DocumentMutations(
         return if (extension.isNullOrEmpty()) DEFAULT_FILE_NAME else "$DEFAULT_FILE_NAME.$extension"
     }
 
+    /** 建目录失败换通用消息：底层异常与 cause 都带完整路径，不得跨 Binder/进日志。 */
+    private fun ensureDocumentDirectory(directory: File) {
+        try {
+            ensureDirectory(directory, "directory")
+        } catch (error: IOException) {
+            throw IOException("Failed to create directory")
+        }
+    }
+
     private fun requireDirectory(candidate: File) {
         // 抛 FileNotFoundException 而非 require() 的 IllegalArgumentException：
         // 后者跨 Binder 会让调用方（DocumentsUI / 编辑器）崩溃而非得到可处理的失败。
         if (!candidate.isDirectory) {
-            throw FileNotFoundException("Not a directory: ${candidate.path}")
+            throw FileNotFoundException("Not a directory")
         }
     }
 
@@ -506,8 +552,8 @@ internal class DocumentMutations(
      */
     private fun requireNotDescendant(source: File, targetParent: File, operation: String) {
         if (!source.isDirectory || Files.isSymbolicLink(source.toPath())) return
-        val sourceCanonical = source.canonicalFile.path
-        val targetParentCanonical = targetParent.canonicalFile.path
+        val sourceCanonical = TerminalDocumentsProvider.canonicalPath(source)
+        val targetParentCanonical = TerminalDocumentsProvider.canonicalPath(targetParent)
         if (
             targetParentCanonical == sourceCanonical ||
             targetParentCanonical.startsWith(sourceCanonical + File.separator)
@@ -518,7 +564,7 @@ internal class DocumentMutations(
 
     /** docId 编码失败是内部不变量破坏，按 IO 失败上报。 */
     private fun requireDocId(file: File, root: File): String = TerminalDocumentsProvider.encodeDocId(file, root)
-        ?: throw IOException("Failed to encode docId for '${file.name}'")
+        ?: throw IOException("Failed to encode docId")
 
     /**
      * 外部应用经 SAF 句柄写回后广播：文档本身与其父目录的子文档列表。

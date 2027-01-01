@@ -818,11 +818,19 @@ impl Drop for PtyPair {
         if !killed {
             let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
         }
-        if let Err(error) = nix::sys::wait::waitpid(pid, None)
-            && error != nix::errno::Errno::ECHILD
-        {
-            log::warn!("pty drop: waitpid({}) failed: {error}", pid.as_raw());
-        }
+        // waitpid 交全局回收器：SIGKILL 后子进程通常立即退出，但 D 状态
+        // （不可中断睡眠）时 waitpid 无界阻塞，Drop 不得陪等。pidfd 一并
+        // 移交任务持有，避免等待期间 pid 被复用后误回收无关进程——
+        // waitpid 本身只回收自己的子进程，pidfd 在此只作身份锚定。
+        let pidfd = self.pidfd.take();
+        crate::terminal::reaper::reap_task(move || {
+            let _pidfd_anchor = pidfd;
+            if let Err(error) = nix::sys::wait::waitpid(pid, None)
+                && error != nix::errno::Errno::ECHILD
+            {
+                log::warn!("pty drop: waitpid({}) failed: {error}", pid.as_raw());
+            }
+        });
     }
 }
 

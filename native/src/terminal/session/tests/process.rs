@@ -196,6 +196,61 @@ fn request_exit_still_signals_when_the_exit_flag_is_already_set() {
 }
 
 #[test]
+#[test]
+fn request_exit_still_terminates_foreground_group_after_shell_reaped() {
+    // shell 先退、前台作业留存（忽略 SIGHUP，session leader 退出时
+    // 内核对前台组的 HUP 杀不掉它）：request_exit 不得因 shell 已
+    // 回收而短路，否则作业永远留在后台。收尾靠 HUP 后的宽限
+    // SIGKILL 落到前台组。
+    let mut session = spawn_test_session();
+    let shell_pid = session.pty.child_pid();
+    session
+        .write(b"sh -c 'trap \"\" HUP; exec sleep 30'\n")
+        .expect("write failed");
+    // 等前台组切到作业组（作业控制下 pgid != shell pid）；无作业
+    // 控制时前台组就是 shell 组，同样是收尾目标，不强求切换。
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    let foreground_pgid = loop {
+        if let Some(pgid) = session.foreground_process_group()
+            && pgid != shell_pid.as_raw()
+        {
+            break pgid;
+        }
+        if std::time::Instant::now() >= deadline {
+            break session
+                .foreground_process_group()
+                .expect("foreground group must exist");
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    // 按组探测存活：无作业控制时组长就是 shell，shell 死后组内
+    // 仍有作业成员，组探测才不误判。
+    let foreground_group = nix::unistd::Pid::from_raw(-foreground_pgid);
+
+    // 只杀 shell 本身并等等待线程回收它。
+    nix::sys::signal::kill(shell_pid, nix::sys::signal::Signal::SIGKILL).expect("kill shell");
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !session.child_reaped() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "shell must be reaped within 3s"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        nix::sys::signal::kill(foreground_group, None).is_ok(),
+        "忽略 HUP 的前台作业在 shell 回收后应仍存活，否则本用例无判别力"
+    );
+
+    session.request_exit();
+
+    if !child_process_exited(foreground_group) {
+        // 清理残留作业再判红，避免 sleep 30 泄漏到后续用例。
+        let _ = nix::sys::signal::kill(foreground_group, nix::sys::signal::Signal::SIGKILL);
+        panic!("shell 已回收时 request_exit 仍必须收掉前台组 {foreground_pgid}");
+    }
+}
+
 fn read_error_action_classifies_errno() {
     // EINTR/EAGAIN 是瞬时错误，必须保持读取循环存活。
     assert_eq!(
@@ -256,6 +311,11 @@ fn termination_groups_cover_foreground_and_shell_without_self_or_invalid_ids() {
     assert_eq!(
         termination_groups(Some(child), Some(child), Some(own)),
         vec![child]
+    );
+    // shell 已回收（child 组为 None）时前台组仍是收尾目标。
+    assert_eq!(
+        termination_groups(None, Some(foreground), Some(own)),
+        vec![foreground]
     );
     // 组号 ≤ 1、本进程组或无法取得自身组号时都不组杀。
     assert!(termination_groups(Some(own), Some(Pid::from_raw(1)), Some(own)).is_empty());

@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -62,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -75,6 +75,7 @@ import terminal.emulator.R
 import terminal.emulator.SessionInfo
 import terminal.emulator.SessionProgramStatus
 import terminal.emulator.SessionProgress
+import terminal.emulator.programStatusRawLines
 import terminal.emulator.settings.ShellEntry
 import terminal.emulator.ui.theme.successColor
 import terminal.emulator.ui.theme.warningColor
@@ -82,8 +83,11 @@ import terminal.emulator.ui.theme.warningColor
 /** 抽屉里每个会话的关闭按钮 testTag 前缀：测试据此关闭指定会话，无需按位置猜节点。 */
 const val CLOSE_SESSION_TAG_PREFIX = "CloseSession-"
 
-/** 程序状态信息图标 testTag 前缀：点击只开弹窗、不切换会话。 */
+/** 程序状态符号 testTag 前缀：可点击时点击只开弹窗、不切换会话。 */
 const val PROGRAM_STATUS_INFO_TAG_PREFIX = "ProgramStatusInfo-"
+
+/** 程序状态胶囊文本 testTag 前缀。 */
+const val PROGRAM_STATUS_CAPSULE_TAG_PREFIX = "ProgramStatusCapsule-"
 
 @Composable
 fun SessionDrawer(
@@ -164,11 +168,14 @@ fun SessionDrawer(
                         )
                     SessionItem(
                         label = label,
+                        sessionTitle = session.title,
                         progress = session.effectiveProgress,
                         programStatus = session.programStatus,
                         isActive = session.sessionId == activeSessionId,
                         closeTestTag = "$CLOSE_SESSION_TAG_PREFIX${session.sessionId}",
                         programStatusInfoTestTag = "$PROGRAM_STATUS_INFO_TAG_PREFIX${session.sessionId}",
+                        programStatusCapsuleTestTag =
+                        "$PROGRAM_STATUS_CAPSULE_TAG_PREFIX${session.sessionId}",
                         minHeight =
                         itemMinHeight +
                             if (session.effectiveProgress != null) {
@@ -402,11 +409,13 @@ internal fun sessionItemLabel(indexLabel: String, title: String): AnnotatedStrin
 @Composable
 private fun SessionItem(
     label: AnnotatedString,
+    sessionTitle: String,
     progress: SessionProgress?,
     programStatus: SessionProgramStatus?,
     isActive: Boolean,
     closeTestTag: String,
     programStatusInfoTestTag: String,
+    programStatusCapsuleTestTag: String,
     minHeight: Dp,
     onClick: () -> Unit,
     onClose: () -> Unit,
@@ -452,6 +461,27 @@ private fun SessionItem(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            programStatus?.capsuleText(sessionTitle)?.let { capsuleText ->
+                Spacer(modifier = Modifier.height(4.dp))
+                // 胶囊文本原样显示（msg，或与会话标题不同的 title），单行截断；
+                // 底色取状态色低透明度，与状态符号同色系但不只靠颜色传意。
+                Text(
+                    text = capsuleText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = labelColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier =
+                    Modifier
+                        .widthIn(max = 160.dp)
+                        .clip(CircleShape)
+                        .background(
+                            programStateColor(programStatus.aggregateState).copy(alpha = 0.18f),
+                        )
+                        .testTag(programStatusCapsuleTestTag)
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
             if (progress != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 SessionItemProgress(
@@ -481,10 +511,11 @@ private fun SessionItem(
 /**
  * 会话条目的状态指示槽（固定宽度，各条目标题左缘对齐）。
  *
- * 有 OSC 7501 程序状态时显示比当前会话指示点稍大的指示点，颜色表示聚合状态，
- * 当前会话也以它取代当前会话指示点；非当前会话且无程序状态时不显示。
- * 记录带 title / message / kind 或多条记录时指示点换成可点击的信息图标，
- * 点击只开信息弹窗、不切换会话（内层 clickable 消费点击，不落到条目本身）。
+ * 有 OSC 7501 程序状态时显示状态符号（形状与颜色共同表示聚合状态，无动画），
+ * 当前会话也以它取代当前会话指示点的位置；非当前会话且无程序状态时不显示。
+ * 记录带 title / msg / kind 或多条记录时符号可点击，点击只开信息弹窗、
+ * 不切换会话（内层 clickable 消费点击，不落到条目本身）；不可点击时
+ * 点击穿透到条目照常切换。
  */
 @Composable
 private fun SessionStatusIndicator(
@@ -493,35 +524,33 @@ private fun SessionStatusIndicator(
     infoTestTag: String,
     onProgramStatusInfo: () -> Unit,
 ) {
-    Box(modifier = Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+    Box(modifier = Modifier.size(28.dp), contentAlignment = Alignment.Center) {
         when {
-            programStatus != null && programStatus.hasInformation -> {
-                val description = stringResource(R.string.cd_program_status_info)
+            programStatus != null -> {
+                val description =
+                    if (programStatus.hasInformation) {
+                        stringResource(R.string.cd_program_status_info)
+                    } else {
+                        programStateLabel(programStatus.aggregateState)
+                    }
                 Icon(
-                    imageVector = Icons.Default.Info,
+                    imageVector = programStateIcon(programStatus.aggregateState),
                     contentDescription = null,
                     tint = programStateColor(programStatus.aggregateState),
                     modifier =
                     Modifier
-                        .size(24.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .testTag(infoTestTag)
-                        .clickable(onClick = onProgramStatusInfo)
+                        .then(
+                            if (programStatus.hasInformation) {
+                                Modifier.clickable(onClick = onProgramStatusInfo)
+                            } else {
+                                Modifier
+                            },
+                        )
                         .semantics { contentDescription = description }
-                        .padding(3.dp),
-                )
-            }
-
-            programStatus != null -> {
-                val description = programStateLabel(programStatus.aggregateState)
-                Box(
-                    modifier =
-                    Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(programStateColor(programStatus.aggregateState))
-                        .testTag("SessionProgramStatusIndicator")
-                        .semantics { contentDescription = description },
+                        .padding(5.dp),
                 )
             }
 
@@ -539,6 +568,19 @@ private fun SessionStatusIndicator(
     }
 }
 
+/**
+ * 程序状态符号：working 刷新箭头（静态，不旋转）、blocked 警告三角、
+ * done 勾选圆、error 感叹圆。形状互不相同，不只靠颜色区分。
+ */
+private fun programStateIcon(state: ProgramState): ImageVector = when (state) {
+    ProgramState.Working -> Icons.Default.Refresh
+    ProgramState.Blocked -> LocalMaterialIcons.Warning
+    ProgramState.Done -> LocalMaterialIcons.CheckCircle
+    ProgramState.Error -> LocalMaterialIcons.Error
+    // idle 不进入存储，符号不会以它渲染；此处只为穷尽。
+    ProgramState.Idle -> Icons.Default.Refresh
+}
+
 /** 程序状态颜色：working 强调色、blocked 警告色、done 成功色、error 错误色。 */
 @Composable
 private fun programStateColor(state: ProgramState): Color = when (state) {
@@ -546,11 +588,11 @@ private fun programStateColor(state: ProgramState): Color = when (state) {
     ProgramState.Blocked -> warningColor()
     ProgramState.Done -> successColor()
     ProgramState.Error -> MaterialTheme.colorScheme.error
-    // idle 不进入存储，指示点不会以它渲染；此处只为穷尽。
+    // idle 不进入存储，符号不会以它渲染；此处只为穷尽。
     ProgramState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
-/** 程序状态文案（指示点语义描述与信息弹窗共用）。 */
+/** 程序状态文案（状态符号语义描述用；信息弹窗列原始状态名，不用此文案）。 */
 @Composable
 private fun programStateLabel(state: ProgramState): String = stringResource(
     when (state) {
@@ -565,8 +607,9 @@ private fun programStateLabel(state: ProgramState): String = stringResource(
 /**
  * 程序状态信息弹窗：列出该会话全部记录的状态与信息，不切换会话。
  *
- * 每条记录一行状态（色点 + 状态文案 + 百分比），其下依次是 title、message、
- * kind、app 中存在的字段；字段缺失不占行。
+ * 信息保持原始格式：字段名用协议原名、值原样、状态用原始协议名，
+ * 不翻译、不转换（见 [programStatusRawLines]）；等宽字体呈现。
+ * 弹窗标题与关闭按钮是应用界面文案，照常本地化。
  */
 @Composable
 private fun ProgramStatusInfoDialog(programStatus: SessionProgramStatus, onDismiss: () -> Unit) {
@@ -597,34 +640,20 @@ private fun ProgramStatusInfoDialog(programStatus: SessionProgramStatus, onDismi
 
 @Composable
 private fun ProgramStatusRecordText(record: ProgramStatusRecord) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier =
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(programStateColor(record.state)),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text =
-                if (record.progress != null) {
-                    "${programStateLabel(record.state)} ${record.progress}%"
-                } else {
-                    programStateLabel(record.state)
-                },
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        listOfNotNull(record.title, record.message, record.kind, record.applicationName).forEach { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    Row(verticalAlignment = Alignment.Top) {
+        Icon(
+            imageVector = programStateIcon(record.state),
+            contentDescription = null,
+            tint = programStateColor(record.state),
+            modifier = Modifier.size(16.dp).padding(top = 2.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = programStatusRawLines(record).joinToString("\n"),
+            style = MaterialTheme.typography.bodyMedium,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

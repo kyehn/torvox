@@ -1,7 +1,6 @@
 //! 构造与生命周期：启动 VT 线程、排空写入、判定线程存活。
 
 use parking_lot::Mutex;
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 use std::thread;
@@ -90,12 +89,27 @@ impl GhosttyTerminal {
             bounded::<String>(CLIPBOARD_READ_CHANNEL_CAPACITY);
         let notification_queue = Arc::new(NotificationQueue::new());
         let notification_queue_for_run = Arc::clone(&notification_queue);
-        let pty_write_responses = Arc::new(Mutex::new(VecDeque::<Vec<u8>>::new()));
+        let pty_write_responses = Arc::new(Mutex::new(
+            super::super::internal::VtResponseBuffer::default(),
+        ));
         let pty_for_run = Arc::clone(&pty_write_responses);
+        let title_pwd: super::super::TitlePwdCache =
+            Arc::new(Mutex::new((String::new(), String::new())));
+        let title_pwd_for_run = Arc::clone(&title_pwd);
         let alt_screen_active = Arc::new(AtomicBool::new(false));
         let alt_screen_active_for_run = Arc::clone(&alt_screen_active);
         let mouse_tracking_active = Arc::new(AtomicBool::new(false));
         let mouse_tracking_active_for_run = Arc::clone(&mouse_tracking_active);
+        let input_snapshot = Arc::new(AtomicU64::new(0));
+        let input_snapshot_for_run = Arc::clone(&input_snapshot);
+        // 本地输入编码器在构造期建好：键编码器分配失败即构造失败，
+        // 不交出「能显示但收不到按键」的降级句柄。
+        let input_encoder = Arc::new(Mutex::new(
+            super::super::input_encoding::LocalInputEncoder::new(Arc::clone(&input_snapshot))
+                .map_err(|error| {
+                    TerminalError::Setup(format!("key encoder unavailable: {error}"))
+                })?,
+        ));
         let bell_flag = Arc::new(AtomicBool::new(false));
         let bell_flag_for_run = Arc::clone(&bell_flag);
         let progress_report = Arc::new(super::super::progress::ProgressReportState::default());
@@ -110,6 +124,8 @@ impl GhosttyTerminal {
         let vt_busy_since_nanos_for_run = Arc::clone(&vt_busy_since_nanos);
         let color_scheme_dark = Arc::new(AtomicBool::new(theme.palette.is_dark()));
         let render_hold = Arc::new(AtomicBool::new(false));
+        let visible = Arc::new(AtomicBool::new(true));
+        let visible_for_run = Arc::clone(&visible);
         let sync_clipboard_read: Arc<
             parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>,
         > = Arc::new(parking_lot::Mutex::new(None));
@@ -148,8 +164,10 @@ impl GhosttyTerminal {
                         theme,
                         kitty_temp_dir,
                         response_buffer: pty_for_run,
+                        title_pwd: title_pwd_for_run,
                         alt_screen_active: alt_screen_active_for_run,
                         mouse_tracking_active: mouse_tracking_active_for_run,
+                        input_snapshot: input_snapshot_for_run,
                         bell_flag: bell_flag_for_run,
                         progress_report: progress_report_for_run,
                         program_status: program_status_for_run,
@@ -159,6 +177,7 @@ impl GhosttyTerminal {
                         cell_size_px: cell_size_px_for_run,
                         color_scheme_dark,
                         render_hold,
+                        visible: visible_for_run,
                         sync_clipboard_read: sync_clipboard_read_for_run,
                         cell_data_mailbox: Arc::clone(&cell_data_mailbox_for_run),
                         frame_wake,
@@ -192,6 +211,8 @@ impl GhosttyTerminal {
         Ok(Self {
             cmd_tx,
             query_tx,
+            input_snapshot,
+            input_encoder,
             cell_data_mailbox,
             clipboard_rx,
             clipboard_read_rx,
@@ -199,8 +220,10 @@ impl GhosttyTerminal {
             notification_queue,
             handle: Some(handle),
             pty_write_responses,
+            title_pwd,
             alt_screen_active,
             mouse_tracking_active,
+            visible,
             bell_flag,
             progress_report,
             program_status,

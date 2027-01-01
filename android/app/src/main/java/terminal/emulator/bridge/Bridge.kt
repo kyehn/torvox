@@ -199,7 +199,7 @@ class Bridge(private val config: TerminalConfig) {
             } catch (exception: CancellationException) {
                 // 作用域取消不是预热失败。
                 throw exception
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 LogUtil.warn("Bridge", "prefetchRenderState failed", exception)
             }
         }
@@ -230,7 +230,7 @@ class Bridge(private val config: TerminalConfig) {
      */
     fun activateNativeSession(caller: String): Boolean = try {
         NativeBridge.switchSession(sessionId)
-    } catch (exception: Exception) {
+    } catch (exception: RuntimeException) {
         LogUtil.error(TAG, "$caller: native switchSession failed for session $sessionId", exception)
         try {
             val retried = NativeBridge.switchSession(sessionId)
@@ -238,7 +238,7 @@ class Bridge(private val config: TerminalConfig) {
                 LogUtil.warn(TAG, "$caller: native switchSession recovered on retry")
             }
             retried
-        } catch (retryException: Exception) {
+        } catch (retryException: RuntimeException) {
             LogUtil.error(TAG, "$caller: native switchSession retry failed", retryException)
             false
         }

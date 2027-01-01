@@ -270,7 +270,7 @@ fn requeued_clipboard_reads_keep_their_order() {
 /// `PtyMaster::write` 持互斥量跑完整个 `write_all`，而它每有部分写入就重置期限，
 /// 故持锁时间无上界。`request_exit` 经 `destroySession` 跑在 UI 线程上，若它也去
 /// 取这把锁，子进程不读 stdin 时销毁会阻塞主线程，`Session::drop` 的
-/// `join_with_timeout` 随之超时并分离等待线程。
+/// 回收 join 随之被拖住。
 ///
 /// 用 gate 确定性地停写入在临界区内（不是 sleep，无竞态）；读取放在**另一个线程**
 /// 里经超时收取：若读取要取锁就会一直等下去，直接在主线程调用会把用例挂死而不是
@@ -611,11 +611,29 @@ fn write_back_failures_are_aggregated_per_window() {
         "失败的应答必须留在队首续写，不得丢弃"
     );
 
+    // 退避期内不再试写：失败计数不增，应答仍留队。
+    assert!(
+        session.pty_write_back_retry_at.is_some(),
+        "试写失败后必须进入退避"
+    );
+    session.drain_pty_write_back();
+    assert_eq!(
+        session.pty_write_back_fail_log.pending_count(),
+        0,
+        "退避期内不得再试写（旧实现逐帧等满期限重试）"
+    );
+    // 退避到期后重试：窗口内的再次失败不输出新行，但次数攒着下次交出。
+    session.pty_write_back_retry_at = None;
     session.drain_pty_write_back();
     assert_eq!(
         session.pty_write_back_fail_log.pending_count(),
         1,
         "窗口内的再次失败不得再输出一行，但次数须攒着下次交出"
+    );
+    assert_eq!(
+        session.pty_write_back_backoff,
+        std::time::Duration::from_millis(32),
+        "连续失败退避翻倍（16ms → 32ms）"
     );
 }
 

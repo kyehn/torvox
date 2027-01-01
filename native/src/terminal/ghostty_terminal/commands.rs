@@ -1,10 +1,8 @@
 use parking_lot::Mutex;
-use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64};
 
 use flume::{Receiver, Sender};
-use libghostty_vt::key;
 
 use super::frame_mailbox::FrameMailbox;
 use super::notification_queue::NotificationQueue;
@@ -92,6 +90,13 @@ pub enum Command {
     ClearSelection,
     /// RIS 全重置：恢复终端初始状态并清空回滚（侧边面板“重置终端”按钮）。
     Reset,
+    /// 剪贴板粘贴（mode 5522 粘贴事件路径）：VT 线程调上游
+    /// `Terminal::paste`，5522 开时发 paste event 并登记一次性读
+    /// 授权，关时按 2004 文本粘贴；输出经应答缓冲回写 PTY。
+    PasteClipboard(Vec<u8>),
+    /// 会话可见性变化（mode 2033 报告）：状态在共享原子量里，
+    /// 本命令只负责唤醒 VT 线程去发报告。
+    VisibilityChanged,
     /// 请求按当前状态重推一帧 CellData（不改变终端状态）。
     ///
     /// 用于累加器里的像素属于别人而本会话又没有新输出的场合（切会话、换 surface）：
@@ -130,13 +135,6 @@ pub enum Query {
     CursorY(Sender<u32>),
     /// 查询光标是否可见。
     CursorVisible(Sender<bool>),
-    /// 查询终端标题与 pwd：`(title, pwd)`，分别是 OSC 0/2 与 OSC 7 原文
-    /// （pwd 不解析，可能携带非 `file://` 的其他 OSC 负载）。
-    ///
-    /// 同次取回两项而非只取 title：会话标题在 title 缺失时用 pwd 的 `file://`
-    /// URI 回退，拆成两次查询会让每个无标题会话每次刷新都多一次 VT 往返，
-    /// 也无法区分「标题是 `file://...`」与「标题缺失、pwd 是 `file://...`」。
-    Title(Sender<(String, String)>),
     /// 查询某个终端模式是否开启。
     ModeGet(libghostty_vt::mode::Mode, Sender<bool>),
     /// 查询回滚区行数。
@@ -171,7 +169,7 @@ pub enum Query {
     /// 配置调色板（忽略运行期 OSC 4/10/11 覆写），格式同 [`Query::GetColors`]。
     GetConfiguredColors(Sender<Option<String>>),
     /// 读取视口内的全部文本。
-    ReadVisibleText(Sender<String>),
+    ReadVisibleText(Sender<Option<String>>),
     /// 备用屏文本：`scrollback_only` 为假取可见视口、为真取回滚区。
     ///
     /// 上游只寻址活动屏，备用屏未激活时无法读取非活动屏，应答为 None
@@ -189,7 +187,7 @@ pub enum Query {
     ReadLastCommandOutput(Sender<Option<String>>),
     /// 视口 + 回滚区以换行拼接的全量文本。仅读 codepoint，不构建前景/背景/下划线
     /// 等样式，故与 [`Query::DumpGrid`] 相比每格少三次跨语言调用。
-    ReadAllText(Sender<String>),
+    ReadAllText(Sender<Option<String>>),
     /// 用 Ghostty 原生格式化器提取选中文本：软换行行被合并（不加 '\n'）并去尾随空白。
     /// 列端点是网格列，格式化器内部自行映射到字符下标（宽字符安全）。
     SelectionText {
@@ -277,85 +275,6 @@ pub enum Query {
         /// 放置列表回传通道。
         tx: Sender<Vec<KittyPlacementFrame>>,
     },
-    /// 用 Ghostty 鼠标编码器把鼠标事件编码为终端转义序列（按终端状态选 SGR/X10/UTF-8）。
-    /// `position` 为表面像素，`cell_width`/`cell_height` 为实时单元格像素尺寸以便像素→单元映射。
-    /// 鼠标上报关闭或编码失败时返回空 Vec。
-    EncodeMouseEvent {
-        /// 事件位置（表面像素坐标）。
-        position: (f32, f32),
-        /// 上游 `key::Action` 的原始值。
-        action: u8,
-        /// 上游鼠标按钮号。
-        button: u8,
-        /// 上游 `key.Mods` 原始位（`Mods::from_bits_retain` 直接消费）：
-        /// Shift/Ctrl 点击到达 vim/tmux 时必须与普通左键可区分。
-        modifiers: u16,
-        /// 实时单元格像素宽（用于像素→单元映射）。
-        cell_width: f32,
-        /// 实时单元格像素高（用于像素→单元映射）。
-        cell_height: f32,
-        /// 编码结果回传通道；未启用鼠标上报时为空。
-        tx: Sender<Vec<u8>>,
-    },
-    /// 一次往返编码多档滚轮：`repeat` 个 press+release 对拼进同一个缓冲区。
-    /// 触摸拖动一个事件可能滚过数行，逐行发查询会把 UI 线程按在 VT 线程上
-    /// （每行两次应答，且每次都可能排在整个 `QUERY_TIMEOUT_MS` 之后）；
-    /// 合并成一次往返后，每次手势事件只阻塞一次，PTY 也只写一次。
-    EncodeMouseWheel {
-        /// 事件位置（表面像素坐标）。
-        position: (f32, f32),
-        /// 3 = 滚轮上（更旧），4 = 滚轮下（更新），与 [`Self::EncodeMouseEvent`] 同号。
-        button: u8,
-        /// 上游 `key::Mods` 的原始位。
-        modifiers: u16,
-        /// 实时单元格像素宽（用于像素→单元映射）。
-        cell_width: f32,
-        /// 实时单元格像素高（用于像素→单元映射）。
-        cell_height: f32,
-        /// 编码几档，调用方保证 ≥1。
-        repeat: u32,
-        /// 编码结果回传通道。
-        tx: Sender<Vec<u8>>,
-    },
-    /// 用上游 `key::Encoder` 把按键事件编码为终端转义序列。DECCKM、keypad 应用
-    /// 模式、modifyOtherKeys、kitty 键盘协议与 backarrow key mode 全部由
-    /// `set_options_from_terminal` 从终端状态接管，调用方无需查询任何模式。
-    ///
-    /// 编码必须在 VT 线程完成：`set_options_from_terminal` 需要 `&Terminal`，
-    /// 而 `Terminal` 只存在于该线程。
-    EncodeKeyEvent {
-        /// 逻辑键位。
-        key: key::Key,
-        /// 按下或释放动作。
-        action: key::Action,
-        /// 上游 `key::Mods` 原始位（`Mods::from_bits_retain` 直接消费）。
-        modifiers: u16,
-        /// 平台按当前布局与修饰状态生成的文本（如 Shift+A 的 `A`）。无文本的键
-        /// （方向键、回车、单独的修饰键）传 `None`——上游文档要求 C0 控制字符与
-        /// U+007F 一律以 `None` 表达，由编码器按逻辑键推导。
-        text: Option<char>,
-        /// 该键无修饰时的码点；kitty 键盘协议据此区分 Shift 前后的大小写档位。
-        unshifted: Option<char>,
-        /// 编码结果回传通道。
-        tx: Sender<Vec<u8>>,
-    },
-    /// 用上游 `paste::encode` 把剪贴板文本编码为 PTY 写入字节。
-    ///
-    /// [PasteMode] 决定 bracketed 包裹：
-    ///
-    /// - `Live` 取终端模式 2004 的活体状态（剪贴板粘贴路径）；
-    /// - `Bracketed` 无条件包裹（`send-text --bracketed-paste=enable`）；
-    /// - `TextAuto` 仅在模式 2004 启用时包裹，否则原样透传（`send-text --bracketed-paste=auto`）。
-    ///
-    /// 控制字节由上游中化。不取 `Terminal::paste`（拒绝流程要求确认对话框，PROHIBITED 明禁）。
-    EncodePaste {
-        /// 剪贴板 UTF-8 字节（调用方已截断）。
-        data: Vec<u8>,
-        /// 包裹模式。
-        mode: PasteMode,
-        /// 编码结果回传通道。
-        tx: Sender<Vec<u8>>,
-    },
 }
 
 impl Query {
@@ -367,7 +286,6 @@ impl Query {
             Query::CursorX(.., tx) => tx.is_disconnected(),
             Query::CursorY(.., tx) => tx.is_disconnected(),
             Query::CursorVisible(.., tx) => tx.is_disconnected(),
-            Query::Title(.., tx) => tx.is_disconnected(),
             Query::ModeGet(.., tx) => tx.is_disconnected(),
             Query::ScrollbackLength(.., tx) => tx.is_disconnected(),
             Query::RenderCursor(.., tx) => tx.is_disconnected(),
@@ -391,10 +309,6 @@ impl Query {
             Query::DumpGrid { tx, .. } => tx.is_disconnected(),
             Query::TakeKittyGraphicsImage { tx, .. } => tx.is_disconnected(),
             Query::TakeKittyPlacements { tx, .. } => tx.is_disconnected(),
-            Query::EncodeMouseEvent { tx, .. } => tx.is_disconnected(),
-            Query::EncodeMouseWheel { tx, .. } => tx.is_disconnected(),
-            Query::EncodeKeyEvent { tx, .. } => tx.is_disconnected(),
-            Query::EncodePaste { tx, .. } => tx.is_disconnected(),
         }
     }
 }
@@ -423,13 +337,17 @@ pub(crate) struct RunConfig {
     /// 与子进程 `TMPDIR` 同源；`None` 时上游拒绝全部临时文件传输。
     pub(crate) kitty_temp_dir: Option<std::path::PathBuf>,
     /// 待回写的 VT 应答队列，源头封顶（见 [`super::internal::run::push_vt_response`]）。
-    pub(crate) response_buffer: Arc<Mutex<VecDeque<Vec<u8>>>>,
+    pub(crate) response_buffer: Arc<Mutex<super::internal::VtResponseBuffer>>,
+    /// 标题/pwd 共享缓存：VT 回调写入，宿主读缓存替代轮询查询。
+    pub(crate) title_pwd: super::TitlePwdCache,
     /// 备用屏状态的无锁镜像，由 VT 线程每帧更新，供输入路径免阻塞 RPC 检出。
     pub(crate) alt_screen_active: Arc<AtomicBool>,
     /// 鼠标上报（DECSET 1000/1002/1003）是否启用的无锁镜像，同样每帧刷新。
     /// 触摸拖动每个事件都要判一次「远端要不要滚轮」，走查询通道会把 UI 线程
     /// 钉在 VT 线程的一次应答上；读原子量则是纯本地判断。
     pub(crate) mouse_tracking_active: Arc<AtomicBool>,
+    /// 输入编码模式快照：VT 线程每批命令后打包发布（见 input_encoding）。
+    pub(crate) input_snapshot: Arc<AtomicU64>,
     /// 终端响铃（BEL）的无锁镜像：上游 `on_bell` 回调置位，收割方取走复位。
     /// 响铃是「发生过」语义——帧内连响多次只报一次，单原子量即足够，
     /// 不需要像剪贴板那样保序保量的通道。
@@ -462,6 +380,10 @@ pub(crate) struct RunConfig {
     pub(crate) color_scheme_dark: Arc<AtomicBool>,
     /// 同步输出保持（mode 2026）镜像：OnRenderHold 回调写入，发布路径读取。
     pub(crate) render_hold: Arc<AtomicBool>,
+    /// 会话当前是否可见（mode 2033 报告数据源）：宿主切会话/获焦时
+    /// 写，VT 线程在报告启用时读。默认可见——未知时报「可能可见」
+    /// 是协议的保守语义，只有确知不可见才报不可见。
+    pub(crate) visible: Arc<AtomicBool>,
     /// OSC 5522 同步读槽位：回调登记等待，宿主答复经此交付（单槽，忙则 Busy）。
     pub(crate) sync_clipboard_read:
         Arc<parking_lot::Mutex<Option<std::sync::mpsc::SyncSender<Option<String>>>>>,

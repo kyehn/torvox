@@ -17,7 +17,6 @@ use crate::terminal::ghostty_terminal::GhosttyTerminal;
 use crate::terminal::pty::Pty;
 use crate::terminal::pty::PtyError;
 
-pub(crate) use lifecycle::join_with_timeout;
 pub use pty_master::PtyMaster;
 
 /// 读线程每读到一块新输出后调用一次的唤醒钩子。
@@ -248,6 +247,14 @@ pub struct Session {
     /// 逐帧记一行会把 logcat 刷成 error 级洪水。与队列溢出告警是不同的事，故各用
     /// 一把闸门（见 `logcat-hygiene`）。
     pty_write_back_fail_log: crate::slow_log::CountedLogThrottle,
+
+    /// VT 应答写回的退避截止时刻：试写失败（主端满/写入锁忙）后
+    /// 在此之前不再试写，只收割入队。子进程不读 stdin 时逐帧试写
+    /// 只是逐帧付一次失败的系统调用与日志闸门，退避把频率压到
+    /// 指数间隔（16ms 起、500ms 封顶，见 `drain_pty_write_back`）。
+    pty_write_back_retry_at: Option<std::time::Instant>,
+    /// 当前退避间隔；写回成功（队列排空）后清零。
+    pty_write_back_backoff: std::time::Duration,
 
     // ── 线程生命周期 ─────────────────────────────────────────────────
     reader_handle: Option<std::thread::JoinHandle<()>>,

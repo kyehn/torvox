@@ -1186,11 +1186,13 @@ fn terminal_owned_selection_inverts_cell_data() {
     let theme_foreground = default_foreground();
     let theme_background = default_background();
     assert_eq!(
-        picked.foreground, theme_background,
+        super::super::unpack_cell_color(picked.foreground),
+        theme_background,
         "selected foreground must be theme background"
     );
     assert_eq!(
-        picked.background, theme_foreground,
+        super::super::unpack_cell_color(picked.background),
+        theme_foreground,
         "selected background must be theme foreground"
     );
     // 选区外单元格不受影响。
@@ -1198,8 +1200,14 @@ fn terminal_owned_selection_inverts_cell_data() {
         .iter()
         .find(|cell| cell.row == 0 && cell.col == 10)
         .expect("row 0 col 10 present");
-    assert_eq!(outside.foreground, theme_foreground);
-    assert_eq!(outside.background, theme_background);
+    assert_eq!(
+        super::super::unpack_cell_color(outside.foreground),
+        theme_foreground
+    );
+    assert_eq!(
+        super::super::unpack_cell_color(outside.background),
+        theme_background
+    );
     // 清除后恢复基线。
     terminal_under_test.clear_selection();
     terminal_under_test.flush();
@@ -1210,8 +1218,14 @@ fn terminal_owned_selection_inverts_cell_data() {
         .iter()
         .find(|cell| cell.row == 0 && cell.col == 0)
         .expect("row 0 col 0 present");
-    assert_eq!(restored.foreground, theme_foreground);
-    assert_eq!(restored.background, theme_background);
+    assert_eq!(
+        super::super::unpack_cell_color(restored.foreground),
+        theme_foreground
+    );
+    assert_eq!(
+        super::super::unpack_cell_color(restored.background),
+        theme_background
+    );
 }
 
 /// 滚动请求序号必须随帧回传：渲染侧据此识别「早于在途滚动命令」的陈旧帧。

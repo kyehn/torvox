@@ -110,11 +110,96 @@ pub(crate) struct Clear {
     pub(crate) kind: ClearKind,
 }
 
-/// 跨块字符串状态：长字符串透传后过滤器仍须知道下一块在字符串内，
-/// 否则字符串内部的伪清屏/伪 OSC 52 读取会被当作真序列。
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// 跨块状态：字符串续扫 + mode 2033 可见性报告。
+///
+/// 字符串：长字符串透传后过滤器仍须知道下一块在字符串内，否则
+/// 字符串内部的伪清屏/伪 OSC 52 读取会被当作真序列。
+///
+/// 可见性报告（DECSET 2033，kitty visibility reports）：上游实现
+/// 了报告但绑定无可见性 setter，其内部标志恒为可见——DECSET/查询
+/// 恒答「可能可见」，切走会话也永不报不可见。故单参数形式的
+/// `CSI ?2033 h/l`、`CSI ?2033 $p`（DECRQM）、`CSI ?998 n`（单次
+/// 查询）由本层接管、不透传上游（透传会让上游再答一份恒可见的
+/// 报告，与本层应答打架）。多参数形式（如 `?2033;1004h`）透传
+/// 上游：拆开重组会改变其余模式的生效时机，且上游对 2033 的
+/// 恒可见应答至多多一份「可能可见」，不误报不可见。
+#[derive(Clone, Debug, Default)]
 pub(crate) struct FilterState {
     string: Option<StringKind>,
+    /// mode 2033 是否已启用（应用 DECSET 后、DECRST/RIS 前）。
+    visibility_report_enabled: bool,
+    /// 上次已报告的可见性；启用时立即报告当前值并记下，
+    /// 此后只在变化时报告（协议语义）。
+    last_reported_visible: Option<bool>,
+    /// 会话可见性共享标志（宿主写、VT 线程读）；未注入时恒可见。
+    visible_flag: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+}
+
+impl FilterState {
+    /// 注入会话可见性共享标志（VT 线程启动时调用一次）。
+    pub(crate) fn set_visible_flag(&mut self, flag: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        self.visible_flag = Some(flag);
+    }
+
+    /// 当前可见性：未注入标志时恒为可见（保守语义：未知报可能可见）。
+    fn visible_now(&self) -> bool {
+        self.visible_flag
+            .as_ref()
+            .is_none_or(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    /// 可见性报告字节：`CSI ?999;1n` 可能可见 / `CSI ?999;2n` 确定不可见。
+    fn visibility_report(visible: bool) -> Vec<u8> {
+        if visible {
+            b"\x1b[?999;1n".to_vec()
+        } else {
+            b"\x1b[?999;2n".to_vec()
+        }
+    }
+
+    /// 启用报告并立即报告当前可见性（DECSET 2033 语义）。
+    fn enable_visibility_report(&mut self) -> Vec<u8> {
+        self.visibility_report_enabled = true;
+        let visible = self.visible_now();
+        self.last_reported_visible = Some(visible);
+        Self::visibility_report(visible)
+    }
+
+    /// 停用报告（DECRST 2033 / RIS）：此后变化不再报告。
+    pub(crate) fn disable_visibility_report(&mut self) {
+        self.visibility_report_enabled = false;
+        self.last_reported_visible = None;
+    }
+
+    /// DECRQM 应答：`CSI ?2033;1$y` 已启用 / `;2$y` 未启用。
+    fn visibility_decrqm(&self) -> Vec<u8> {
+        if self.visibility_report_enabled {
+            b"\x1b[?2033;1$y".to_vec()
+        } else {
+            b"\x1b[?2033;2$y".to_vec()
+        }
+    }
+
+    /// 可见性变化时取走待发报告：已启用且与上次报告不同才有。
+    /// VT 线程在可见性变化命令/批尾调用，应答经应答缓冲回写。
+    pub(crate) fn take_visibility_change_report(&mut self) -> Option<Vec<u8>> {
+        if !self.visibility_report_enabled {
+            return None;
+        }
+        let visible = self.visible_now();
+        if self.last_reported_visible == Some(visible) {
+            return None;
+        }
+        self.last_reported_visible = Some(visible);
+        Some(Self::visibility_report(visible))
+    }
+
+    /// RIS/会话重置：清字符串与报告启用态，保留可见性标志句柄
+    /// （标志是会话级事实，不随终端重置消失）。
+    pub(crate) fn reset(&mut self) {
+        self.string = None;
+        self.disable_visibility_report();
+    }
 }
 
 /// 字符串序列种类（终止符口径与上游解析表一致）。
@@ -194,6 +279,73 @@ fn is_c1_introducer(byte: u8) -> bool {
     matches!(byte, 0x90 | 0x98 | 0x9b | 0x9d | 0x9e | 0x9f)
 }
 
+/// 透传载荷的惰性构建器：无序列被丢弃/扣留时整块借用输入，零拷贝。
+///
+/// 扫描产出的每段透传字节都是输入的连续区间，且按序到达。只要区间与
+/// 已确认前缀相接，就只需推进 `flushed` 游标；出现缺口（DECSACE/OSC 52
+/// 读取/Kitty 代答被丢弃）时才物化为 `Vec`，把已确认前缀与后续区间
+/// `extend_from_slice` 拼入。此前只要块内含 ESC 就整块逐字节拷贝——
+/// SGR 密集的输出（语法高亮、进度条）每块都付一整份拷贝。
+struct PayloadBuilder<'a> {
+    data: &'a [u8],
+    /// 已确认透传的输入前缀长度（`owned` 为 `None` 时载荷即 `data[..flushed]`）。
+    flushed: usize,
+    owned: Option<Vec<u8>>,
+}
+
+impl<'a> PayloadBuilder<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self {
+            data,
+            flushed: 0,
+            owned: None,
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.owned.as_ref().map_or(self.flushed, Vec::len)
+    }
+
+    /// 追加输入区间 `data[start..end]` 到载荷。
+    fn append(&mut self, start: usize, end: usize) {
+        debug_assert!(start <= end && end <= self.data.len());
+        if let Some(owned) = &mut self.owned {
+            owned.extend_from_slice(&self.data[start..end]);
+        } else if start == self.flushed {
+            self.flushed = end;
+        } else {
+            // 缺口 = 有序列被丢弃：物化已确认前缀，此后走 Vec 拼接。
+            let mut owned = Vec::with_capacity(self.data.len());
+            owned.extend_from_slice(&self.data[..self.flushed]);
+            owned.extend_from_slice(&self.data[start..end]);
+            self.owned = Some(owned);
+        }
+    }
+
+    fn last(&self) -> Option<u8> {
+        match &self.owned {
+            Some(owned) => owned.last().copied(),
+            None => self.flushed.checked_sub(1).map(|index| self.data[index]),
+        }
+    }
+
+    fn pop(&mut self) -> Option<u8> {
+        if let Some(owned) = &mut self.owned {
+            return owned.pop();
+        }
+        let index = self.flushed.checked_sub(1)?;
+        self.flushed = index;
+        Some(self.data[index])
+    }
+
+    fn finish(self) -> Cow<'a, [u8]> {
+        match self.owned {
+            Some(owned) => Cow::Owned(owned),
+            None => Cow::Borrowed(&self.data[..self.flushed]),
+        }
+    }
+}
+
 /// 过滤一帧 VT 输入字节（无跨块状态版，仅测试用）。
 #[cfg(test)]
 pub(crate) fn filter_input<'a>(
@@ -224,7 +376,7 @@ pub(crate) fn filter_input_stateful<'a>(
             clipboard_reads: Vec::new(),
         };
     }
-    let mut payload: Vec<u8> = Vec::with_capacity(data.len());
+    let mut payload = PayloadBuilder::new(data);
     let mut responses: Vec<Vec<u8>> = Vec::new();
     let mut clears: Vec<Clear> = Vec::new();
     let mut clipboard_reads: Vec<String> = Vec::new();
@@ -238,16 +390,16 @@ pub(crate) fn filter_input_stateful<'a>(
     if let Some(kind) = state.string.take() {
         match scan_string(data, 0, kind) {
             StringScan::Complete(end) => {
-                payload.extend_from_slice(&data[..end]);
+                payload.append(0, end);
                 index = end;
             }
             StringScan::Aborted(abort, is_c1) => {
-                payload.extend_from_slice(&data[..abort]);
+                payload.append(0, abort);
                 index = abort;
                 c1_active = is_c1;
             }
             StringScan::Unterminated(kind) => {
-                payload.extend_from_slice(data);
+                payload.append(0, data.len());
                 state.string = Some(kind);
                 index = data.len();
             }
@@ -274,8 +426,14 @@ pub(crate) fn filter_input_stateful<'a>(
         }
         c1_active = false;
         if byte != 0x1b {
-            payload.push(byte);
-            index += 1;
+            // 普通字节整段 span 追加：逐字节 push 在长文本块上是逐字节
+            // 边界检查与长度更新，span 只推进游标（或一次 memcpy）。
+            let run_end = data[index..]
+                .iter()
+                .position(|&candidate| candidate == 0x1b)
+                .map_or(data.len(), |offset| index + offset);
+            payload.append(index, run_end);
+            index = run_end;
             continue;
         }
         match data.get(index + 1).copied() {
@@ -288,7 +446,9 @@ pub(crate) fn filter_input_stateful<'a>(
                     data,
                     index,
                     2,
+                    state,
                     &mut payload,
+                    &mut responses,
                     &mut clears,
                     &mut carry,
                     &mut c1_active,
@@ -336,23 +496,30 @@ pub(crate) fn filter_input_stateful<'a>(
                 );
             }
             Some(0x1b) => {
-                payload.push(0x1b);
+                payload.append(index, index + 1);
                 index += 1;
             }
             Some(next) if is_c1_introducer(next) => {
                 // escape 态的 C1 引入符开启新序列（上游 anywhere 转移）。
-                payload.push(0x1b);
+                payload.append(index, index + 1);
                 index += 1;
                 c1_active = true;
             }
+            Some(b'c') => {
+                // RIS 全重置：上游重置全部模式，本层的 2033 启用态
+                // 同步停用，否则重置后仍报可见性变化。
+                state.disable_visibility_report();
+                payload.append(index, index + 2);
+                index += 2;
+            }
             Some(_) => {
-                payload.extend_from_slice(&data[index..index + 2]);
+                payload.append(index, index + 2);
                 index += 2;
             }
         }
     }
     FilteredInput {
-        payload: Cow::Owned(payload),
+        payload: payload.finish(),
         responses,
         clears,
         carry,
@@ -367,7 +534,7 @@ fn handle_c1_sequence<'a>(
     index: usize,
     capabilities: MediaCapabilities<'_>,
     state: &mut FilterState,
-    payload: &mut Vec<u8>,
+    payload: &mut PayloadBuilder<'a>,
     responses: &mut Vec<Vec<u8>>,
     clears: &mut Vec<Clear>,
     clipboard_reads: &mut Vec<String>,
@@ -375,7 +542,9 @@ fn handle_c1_sequence<'a>(
     c1_active: &mut bool,
 ) -> usize {
     match data[index] {
-        0x9b => handle_csi(data, index, 1, payload, clears, carry, c1_active),
+        0x9b => handle_csi(
+            data, index, 1, state, payload, responses, clears, carry, c1_active,
+        ),
         0x9d => handle_osc(data, index, 1, state, payload, clipboard_reads, carry),
         0x9f if data.get(index + 1).copied() == Some(b'G') => handle_kitty_apc(
             data,
@@ -412,18 +581,38 @@ fn handle_c1_sequence<'a>(
 }
 
 /// 处理 CSI（`prefix_len` 为引入符长度：ESC [ 为 2，C1 为 1）。
+#[allow(clippy::too_many_arguments)]
 fn handle_csi<'a>(
     data: &'a [u8],
     index: usize,
     prefix_len: usize,
-    payload: &mut Vec<u8>,
+    state: &mut FilterState,
+    payload: &mut PayloadBuilder<'a>,
+    responses: &mut Vec<Vec<u8>>,
     clears: &mut Vec<Clear>,
     carry: &mut Cow<'a, [u8]>,
     c1_active: &mut bool,
 ) -> usize {
     match parse_csi(data, index, prefix_len) {
         CsiParse::Complete(end, kind) => {
+            // mode 2033 三种形式由本层接管、不透传（见 FilterState）。
             match kind {
+                CsiKind::VisibilityEnable => {
+                    responses.push(state.enable_visibility_report());
+                    return end;
+                }
+                CsiKind::VisibilityDisable => {
+                    state.disable_visibility_report();
+                    return end;
+                }
+                CsiKind::VisibilityDecrqm => {
+                    responses.push(state.visibility_decrqm());
+                    return end;
+                }
+                CsiKind::VisibilityQuery => {
+                    responses.push(FilterState::visibility_report(state.visible_now()));
+                    return end;
+                }
                 CsiKind::EraseDisplay => clears.push(Clear {
                     offset: payload.len(),
                     kind: ClearKind::Display,
@@ -435,7 +624,7 @@ fn handle_csi<'a>(
                 CsiKind::Pass | CsiKind::Decsace => {}
             }
             if kind != CsiKind::Decsace {
-                payload.extend_from_slice(&data[index..end]);
+                payload.append(index, end);
             }
             end
         }
@@ -444,12 +633,12 @@ fn handle_csi<'a>(
                 *carry = Cow::Borrowed(&data[index..]);
                 data.len()
             } else {
-                payload.extend_from_slice(&data[index..]);
+                payload.append(index, data.len());
                 data.len()
             }
         }
         CsiParse::Aborted(abort) => {
-            payload.extend_from_slice(&data[index..abort]);
+            payload.append(index, abort);
             *c1_active = is_c1_introducer(data[abort]);
             abort
         }
@@ -462,7 +651,7 @@ fn handle_osc<'a>(
     index: usize,
     prefix_len: usize,
     state: &mut FilterState,
-    payload: &mut Vec<u8>,
+    payload: &mut PayloadBuilder<'a>,
     clipboard_reads: &mut Vec<String>,
     carry: &mut Cow<'a, [u8]>,
 ) -> usize {
@@ -472,29 +661,35 @@ fn handle_osc<'a>(
             match osc52_read_selection(&data[content_start..content_end]) {
                 Some(selection) => {
                     clipboard_reads.push(String::from_utf8_lossy(selection).into_owned());
-                    while payload.last() == Some(&0x1b) {
+                    while payload.last() == Some(0x1b) {
                         payload.pop();
                     }
                 }
-                None => payload.extend_from_slice(&data[index..end]),
+                None => payload.append(index, end),
             }
             end
         }
         OscEnd::Aborted(abort) => {
-            payload.extend_from_slice(&data[index..abort]);
+            payload.append(index, abort);
             abort
         }
         OscEnd::Unterminated => {
             if is_osc52_read_prefix(&data[content_start..]) {
+                // 前置连续 ESC 只留最后一个参与判定（理由见
+                // `carry_trailing_escapes`）：其余折叠掉，carry 不随
+                // ESC 连发长度增长；若最终判为读取请求并被吞，前置
+                // ESC 也不会残留在载荷里把后续字节变成转义序列。
                 let mut delayed = Vec::new();
-                while payload.last() == Some(&0x1b) {
-                    delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
+                if payload.last() == Some(0x1b) {
+                    while payload.last() == Some(0x1b) {
+                        payload.pop();
+                    }
+                    delayed.push(0x1b);
                 }
-                delayed.reverse();
                 delayed.extend_from_slice(&data[index..]);
                 *carry = Cow::Owned(delayed);
             } else {
-                payload.extend_from_slice(&data[index..]);
+                payload.append(index, data.len());
                 state.string = Some(StringKind::Osc);
             }
             data.len()
@@ -510,7 +705,7 @@ fn handle_kitty_apc<'a>(
     prefix_len: usize,
     capabilities: MediaCapabilities<'_>,
     state: &mut FilterState,
-    payload: &mut Vec<u8>,
+    payload: &mut PayloadBuilder<'a>,
     responses: &mut Vec<Vec<u8>>,
     carry: &mut Cow<'a, [u8]>,
     c1_active: &mut bool,
@@ -518,7 +713,7 @@ fn handle_kitty_apc<'a>(
     match find_kitty_apc(data, index, prefix_len) {
         KittyApc::Complete(content, end) => {
             match kitty_probe(&data[content.0..content.1], capabilities) {
-                KittyProbe::Pass => payload.extend_from_slice(&data[index..end]),
+                KittyProbe::Pass => payload.append(index, end),
                 KittyProbe::Answer(response) => {
                     if let Some(response) = response {
                         responses.push(response);
@@ -528,7 +723,7 @@ fn handle_kitty_apc<'a>(
             end
         }
         KittyApc::Aborted(abort) => {
-            payload.extend_from_slice(&data[index..abort]);
+            payload.append(index, abort);
             *c1_active = is_c1_introducer(data[abort]);
             abort
         }
@@ -536,7 +731,7 @@ fn handle_kitty_apc<'a>(
             if data.len() - index <= KITTY_CARRY_LIMIT {
                 *carry = Cow::Borrowed(&data[index..]);
             } else {
-                payload.extend_from_slice(&data[index..]);
+                payload.append(index, data.len());
                 state.string = Some(StringKind::ApcSosPm);
             }
             data.len()
@@ -552,17 +747,17 @@ fn handle_string<'a>(
     prefix_len: usize,
     kind: StringKind,
     state: &mut FilterState,
-    payload: &mut Vec<u8>,
+    payload: &mut PayloadBuilder<'a>,
     carry: &mut Cow<'a, [u8]>,
     c1_active: &mut bool,
 ) -> usize {
     match scan_string(data, index + prefix_len, kind) {
         StringScan::Complete(end) => {
-            payload.extend_from_slice(&data[index..end]);
+            payload.append(index, end);
             end
         }
         StringScan::Aborted(abort, is_c1) => {
-            payload.extend_from_slice(&data[index..abort]);
+            payload.append(index, abort);
             *c1_active = is_c1;
             abort
         }
@@ -571,7 +766,7 @@ fn handle_string<'a>(
                 // 只剩引入符：下一块可能正是后半，一并扣留。
                 *carry = Cow::Borrowed(&data[index..]);
             } else {
-                payload.extend_from_slice(&data[index..]);
+                payload.append(index, data.len());
                 state.string = Some(kind);
             }
             data.len()
@@ -579,19 +774,23 @@ fn handle_string<'a>(
     }
 }
 
-/// 块尾的 ESC 连发：把已入载荷的连续 ESC 退回并连同最后一个 ESC 一起扣留。
+/// 块尾的 ESC 连发：只扣留最后一个 ESC 参与下一块的判定。
+///
+/// 上游解析器里连续 ESC 逐个重启 escape 状态，只有最后一个能与下一块
+/// 的首字节拼成序列；前面的 ESC 是已被中止的空转义，折叠掉与原样
+/// 透传语义等价。全部扣留则 carry 随连发长度无界增长（每块全是 ESC
+/// 时跨块累积）；把前面的 ESC 先发进载荷也不行——下一块若是被本层
+/// 吞掉的序列（OSC 52 读取、DECSACE），已发出的 ESC 会把其后字节
+/// 变成转义序列。故只保留最后一个，其余折叠。
 fn carry_trailing_escapes<'a>(
-    payload: &mut Vec<u8>,
+    payload: &mut PayloadBuilder<'a>,
     data: &'a [u8],
     index: usize,
 ) -> Cow<'a, [u8]> {
-    let mut delayed = Vec::new();
-    while payload.last() == Some(&0x1b) {
-        delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
+    while payload.last() == Some(0x1b) {
+        payload.pop();
     }
-    delayed.reverse();
-    delayed.extend_from_slice(&data[index..]);
-    Cow::Owned(delayed)
+    Cow::Borrowed(&data[index..])
 }
 
 /// CSI 序列的种类。
@@ -605,6 +804,14 @@ enum CsiKind {
     EraseDisplay,
     /// ED3：清回滚区。
     EraseScrollback,
+    /// `CSI ?2033h`：启用可见性报告（本层接管）。
+    VisibilityEnable,
+    /// `CSI ?2033l`：停用可见性报告（本层接管）。
+    VisibilityDisable,
+    /// `CSI ?2033$p`：DECRQM 查询 2033（本层接管）。
+    VisibilityDecrqm,
+    /// `CSI ?998n`：单次可见性查询（本层接管）。
+    VisibilityQuery,
 }
 
 /// 解析一帧内的 CSI 序列：`ESC [` + 参数字节 + 中间字节 + 终字节。
@@ -636,6 +843,7 @@ fn parse_csi(data: &[u8], start: usize, prefix_len: usize) -> CsiParse {
     let mut intermediate_count = 0usize;
     let mut only_star = true;
     let mut has_question = false;
+    let mut has_dollar = false;
     // 上游在中间字节之后只收中间字节，出现数字或分隔符即整条忽略。
     let mut after_intermediate = false;
     let mut ignored_by_upstream = false;
@@ -680,6 +888,9 @@ fn parse_csi(data: &[u8], start: usize, prefix_len: usize) -> CsiParse {
                 if byte != b'*' {
                     only_star = false;
                 }
+                if byte == b'$' {
+                    has_dollar = true;
+                }
                 after_intermediate = true;
             }
             _ => break,
@@ -713,6 +924,25 @@ fn parse_csi(data: &[u8], start: usize, prefix_len: usize) -> CsiParse {
                 3 => return CsiParse::Complete(index + 1, CsiKind::EraseScrollback),
                 _ => {}
             }
+        }
+    }
+    // mode 2033 单参数形式（本层接管，见 FilterState）：私有前缀
+    // 只有 `?`（DECRQM 另带 `$` 中间字节），参数恰为 2033 / 998。
+    if separators == 0 && has_param_bytes && has_question {
+        match (param_value, final_byte) {
+            (2033, b'h') if intermediate_count == 1 => {
+                return CsiParse::Complete(index + 1, CsiKind::VisibilityEnable);
+            }
+            (2033, b'l') if intermediate_count == 1 => {
+                return CsiParse::Complete(index + 1, CsiKind::VisibilityDisable);
+            }
+            (2033, b'p') if intermediate_count == 2 && has_dollar => {
+                return CsiParse::Complete(index + 1, CsiKind::VisibilityDecrqm);
+            }
+            (998, b'n') if intermediate_count == 1 => {
+                return CsiParse::Complete(index + 1, CsiKind::VisibilityQuery);
+            }
+            _ => {}
         }
     }
     CsiParse::Complete(index + 1, CsiKind::Pass)

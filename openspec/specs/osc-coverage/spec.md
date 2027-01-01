@@ -57,3 +57,31 @@ OSC 段的处理归属与核对表：每个常见 OSC 段在本仓的行为归�
 - **WHEN** 拟为某个 OSC 段新增本仓消费者（如 cwd 展示、桌面通知）
 - **THEN** MUST 先在 `docs/specification/DESIGN.md` 声明该功能再接线，
       MUST NOT 以「上游已解析」为由直接消费
+
+### Requirement: mode 2033 可见性报告由本层接管
+
+上游对 DECSET 2033 恒答「可能可见」（绑定无可见性 setter），单参数形式
+`CSI ?2033 h/l`、`CSI ?2033 $p`（DECRQM）、`CSI ?998 n`（单次查询）
+MUST 由输入过滤层接管、不透传上游：启用时立即报告当前可见性
+（`CSI ?999;1n` 可能可见 / `999;2n` 确定不可见），此后只在变化时报告；
+DECRQM 如实应答启用态。可见性来源 MUST 只用确知信号：切走会话为不可见，
+切入/获焦为可见；失焦 MUST NOT 报不可见（分屏仍可见，未知报可能可见）。
+多参数形式透传上游。RIS 与会话重置 MUST 停用报告。
+
+#### Scenario: 切走会话报告不可见
+
+- **WHEN** 程序启用 2033 后用户切换到其他会话
+- **THEN** 该会话 PTY 收到 `CSI ?999;2n`，切回时收到 `CSI ?999;1n`
+
+### Requirement: OSC 7501 状态文本去武装与密钥擦洗
+
+程序状态（OSC 7501）的 app/title/message 入库前 MUST 剥离 BiDi 控制、
+方向标记、零宽/不可见字符与 C0/C1 控制字符（保留换行、制表与 ZWJ），
+title/message 中的疑似密钥（`key=value` 形态、Bearer 令牌、已知令牌
+前缀）MUST 擦洗为 `***` 后再进会话列表、弹窗与通知。可见内容原样保留；
+普通文案（如 `token count: 42`）MUST NOT 被误伤。
+
+#### Scenario: 状态文本带令牌
+
+- **WHEN** 程序上报 title 含 `api_key=sk-...`
+- **THEN** 会话列表与通知里只见 `api_key=***`，令牌本体不出现

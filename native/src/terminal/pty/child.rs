@@ -81,9 +81,35 @@ pub(super) fn child_exit_with_reason(slave_fd: RawFd, reason: &str, code: i32) -
     unsafe { libc::_exit(code) };
 }
 
-/// `close_stray_fds` 扫描的最大 fd 号；取保守上界，避免在 `sysconf(_SC_OPEN_MAX)`
-/// 报出极大值（如 100 万以上）的系统上出现病态扫描时长。
+/// `close_stray_fds` 回退扫描的最大 fd 号；取保守上界，避免在
+/// `sysconf(_SC_OPEN_MAX)` 报出极大值（如 100 万以上）的系统上出现
+/// 病态扫描时长。`close_range` 可用时不走扫描，此上限不约束它。
 const STRAY_FD_SCAN_LIMIT: libc::c_int = 65536;
+
+/// 需要关闭的 fd 区间：标准流（0、1、2）与 `keep_fd` 之外的一切。
+/// 返回至多两段 `[first, last]`（含端点）；第二段为空时以
+/// `first > last` 表示。纯函数，使区间划分无需真实 fd 即可测试。
+fn stray_fd_ranges(keep_fd: RawFd) -> [(u32, u32); 2] {
+    if keep_fd > 3 {
+        [(3, (keep_fd - 1) as u32), ((keep_fd + 1) as u32, u32::MAX)]
+    } else if keep_fd == 3 {
+        [(4, u32::MAX), (1, 0)]
+    } else {
+        [(3, u32::MAX), (1, 0)]
+    }
+}
+
+/// 经 `close_range(2)` 关闭一段 fd；成功返回 true。
+///
+/// 直接发系统调用而非 libc 包装：bionic 的 `close_range` 包装引入
+/// 较晚（minSdk 31 的设备上未必有符号），内核支持则自 5.9 起；
+/// 老内核返回 ENOSYS，由调用方回退逐个 `close`。异步信号安全：
+/// 系统调用本身不分配、不记日志。
+fn close_range_syscall(first: u32, last: u32) -> bool {
+    // SAFETY: `close_range(2)` 只关闭本进程 fd 区间，flags 为 0 是
+    // 其契约；区间由 `stray_fd_ranges` 保证不含标准流与 keep_fd。
+    unsafe { libc::syscall(libc::SYS_close_range, first, last, 0u32) == 0 }
+}
 
 /// 关闭子进程中除标准流（0、1、2，即 `dup2` 后的 PTY 从端）与 [`keep_fd`] 外的
 /// 所有已打开 fd，避免启动的 shell 继承父进程的无关 fd（它们会占用资源或泄漏能力）。
@@ -95,6 +121,17 @@ const STRAY_FD_SCAN_LIMIT: libc::c_int = 65536;
 /// ——不支持白名单。调用进程持有的库 fd（如日志转发）也会被关闭，但子进程随即
 /// exec 成 shell，故可接受。`close()` 失败一律忽略（不致命）。
 pub(super) fn close_stray_fds(keep_fd: RawFd) {
+    // 首选 close_range：两段区间两次系统调用关掉全部杂散 fd，
+    // 高 fd（> 回退扫描上限）也不泄漏。任一段失败（老内核 ENOSYS、
+    // seccomp 拦截等）即回退逐个 close；已关掉的 fd 再 close 只得
+    // EBADF，无害。
+    let ranges = stray_fd_ranges(keep_fd);
+    if ranges
+        .iter()
+        .all(|&(first, last)| first > last || close_range_syscall(first, last))
+    {
+        return;
+    }
     let mut rlim = libc::rlimit {
         rlim_cur: 0,
         rlim_max: 0,
@@ -129,5 +166,22 @@ pub(super) fn close_stray_fds(keep_fd: RawFd) {
         unsafe {
             libc::close(fd);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stray_fd_ranges;
+
+    /// 区间划分：标准流与 keep_fd 永不在关闭区间内，其余全覆盖。
+    #[test]
+    fn stray_fd_ranges_exclude_stdio_and_keep_fd() {
+        assert_eq!(stray_fd_ranges(10), [(3, 9), (11, u32::MAX)]);
+        assert_eq!(stray_fd_ranges(4), [(3, 3), (5, u32::MAX)]);
+        assert_eq!(stray_fd_ranges(3), [(4, u32::MAX), (1, 0)]);
+        // keep_fd 落在标准流内（调用方已提升到 ≥3，此为防御口径）：
+        // 3 起全关。
+        assert_eq!(stray_fd_ranges(2), [(3, u32::MAX), (1, 0)]);
+        assert_eq!(stray_fd_ranges(-1), [(3, u32::MAX), (1, 0)]);
     }
 }

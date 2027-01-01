@@ -125,7 +125,7 @@ class DesktopNotificationPlayer internal constructor(
                     .build()
             try {
                 manager.notify(notificationId, built)
-            } catch (exception: Exception) {
+            } catch (exception: RuntimeException) {
                 // 通知进不来不该带崩运行期（渠道被删、通知对象失效等）。
                 LogUtil.warn(TAG, "notification post failed: ${exception.javaClass.simpleName}", exception)
             }

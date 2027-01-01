@@ -46,8 +46,113 @@ static COLOR_DATA_TRUNCATED_LOG: CountedLogThrottle = CountedLogThrottle::new();
 /// 图集每个像素的字节数（RGBA）。
 pub(crate) const ATLAS_BYTES_PER_PIXEL: usize = 4;
 
-/// 图集像素内透明通道偏移。
-const ATLAS_ALPHA_OFFSET: usize = 3;
+/// 把一幅字形位图逐行写入图集位图，返回数据是否完整。
+///
+/// 彩色位图整行 `copy_from_slice`（源与目标同为 RGBA 行）；遮罩位图每像素
+/// 只有一个覆盖率字节，须展开成四通道同值，只能逐像素写，但按行切片后
+/// 用 `chunks_exact_mut` 走，省掉逐像素的下标乘法与边界检查。
+/// 超出图集右/下缘的部分钳掉（分配器保证放得下，钳制只防畸形尺寸）。
+/// 遮罩源数据不足时缺失像素按 0 写；彩色源数据不足整幅拒绝（调用方已
+/// 预检，此处返回 `false` 只是保留旧逐像素路径的失败语义）。
+fn write_glyph_rows(
+    bitmap: &mut [u8],
+    atlas_width: usize,
+    atlas_height: usize,
+    origin_x: usize,
+    origin_y: usize,
+    width: usize,
+    height: usize,
+    data: &[u8],
+    is_mask: bool,
+) -> bool {
+    let copy_width = width.min(atlas_width.saturating_sub(origin_x));
+    let copy_height = height.min(atlas_height.saturating_sub(origin_y));
+    if copy_width == 0 || copy_height == 0 {
+        return true;
+    }
+    if !is_mask {
+        // 最后一行实际读到的末尾：钳掉的列不读，源数据只需覆盖到此处。
+        let needed = ((copy_height - 1) * width + copy_width) * ATLAS_BYTES_PER_PIXEL;
+        if data.len() < needed {
+            return false;
+        }
+    }
+    for row in 0..copy_height {
+        let destination_start = ((origin_y + row) * atlas_width + origin_x) * ATLAS_BYTES_PER_PIXEL;
+        let destination_end = destination_start + copy_width * ATLAS_BYTES_PER_PIXEL;
+        let Some(destination) = bitmap.get_mut(destination_start..destination_end) else {
+            return true;
+        };
+        if is_mask {
+            let source_start = row * width;
+            let source = data.get(source_start..).unwrap_or(&[]);
+            let source = &source[..copy_width.min(source.len())];
+            for (pixel, alpha) in destination
+                .chunks_exact_mut(ATLAS_BYTES_PER_PIXEL)
+                .zip(source.iter().copied().chain(std::iter::repeat(0)))
+            {
+                pixel.fill(alpha);
+            }
+        } else {
+            let source_start = row * width * ATLAS_BYTES_PER_PIXEL;
+            destination.copy_from_slice(
+                &data[source_start..source_start + copy_width * ATLAS_BYTES_PER_PIXEL],
+            );
+        }
+    }
+    true
+}
+
+/// 待上传脏矩形的数量上限：超过后折叠成单个包围盒。
+///
+/// 每个矩形一次 `write_texture`：矩形太碎时逐个上传的固定开销反超省下的
+/// 字节。32 远超一帧新字形的通常数量（整行新字形在登记时已按相邻合并），
+/// 折叠只发生在图集重建/管线重建这类整批落位的场合。
+const MAX_DIRTY_RECTS: usize = 32;
+
+/// 两个脏矩形的包围盒。
+fn dirty_rect_bounds(
+    first: (u32, u32, u32, u32),
+    second: (u32, u32, u32, u32),
+) -> (u32, u32, u32, u32) {
+    let min_x = first.0.min(second.0);
+    let min_y = first.1.min(second.1);
+    let max_x = (first.0 + first.2).max(second.0 + second.2);
+    let max_y = (first.1 + first.3).max(second.1 + second.3);
+    (min_x, min_y, max_x - min_x, max_y - min_y)
+}
+
+/// 两矩形是否相交或仅隔一像素间隙（字形分配的固定间隙）：此时合并上传
+/// 不多传像素（间隙列本就是位图内容），却省一次 `write_texture`。
+fn dirty_rects_touch(first: (u32, u32, u32, u32), second: (u32, u32, u32, u32)) -> bool {
+    first.0 <= second.0 + second.2 + 1
+        && second.0 <= first.0 + first.2 + 1
+        && first.1 <= second.1 + second.3 + 1
+        && second.1 <= first.1 + first.3 + 1
+}
+
+/// 把一个脏矩形并入列表：与相触的已有矩形合并（合并后可能再与别的相触，
+/// 须迭代到稳定）；无相触且未达上限时追加；达上限则全部折叠为包围盒。
+fn merge_dirty_rect(rects: &mut Vec<(u32, u32, u32, u32)>, mut rect: (u32, u32, u32, u32)) {
+    if rect.2 == 0 || rect.3 == 0 {
+        return;
+    }
+    let mut index = 0;
+    while index < rects.len() {
+        if dirty_rects_touch(rects[index], rect) {
+            rect = dirty_rect_bounds(rects.swap_remove(index), rect);
+            index = 0;
+        } else {
+            index += 1;
+        }
+    }
+    if rects.len() >= MAX_DIRTY_RECTS {
+        for existing in rects.drain(..) {
+            rect = dirty_rect_bounds(existing, rect);
+        }
+    }
+    rects.push(rect);
+}
 
 /// 斜体剪切斜率：tan(12°)，合成斜体的经典角度。
 const ITALIC_SHEAR: f32 = 0.2126;
@@ -307,21 +412,10 @@ impl FontPipeline {
         }
 
         if width > 0 && height > 0 {
-            let glyph_width = width as u32;
-            let glyph_height = height as u32;
-            match &mut self.dirty_rect {
-                Some((dirty_x, dirty_y, dirty_width, dirty_height)) => {
-                    let combined_max_x = (*dirty_x + *dirty_width).max(origin_x + glyph_width);
-                    let combined_max_y = (*dirty_y + *dirty_height).max(origin_y + glyph_height);
-                    *dirty_x = (*dirty_x).min(origin_x);
-                    *dirty_y = (*dirty_y).min(origin_y);
-                    *dirty_width = combined_max_x - *dirty_x;
-                    *dirty_height = combined_max_y - *dirty_y;
-                }
-                None => {
-                    self.dirty_rect = Some((origin_x, origin_y, glyph_width, glyph_height));
-                }
-            }
+            merge_dirty_rect(
+                &mut self.dirty_rects,
+                (origin_x, origin_y, width as u32, height as u32),
+            );
         }
 
         // 普通字形写覆盖率遮罩；彩色位图保留完整 RGBA。着色器据 GlyphInfo.is_color
@@ -329,43 +423,21 @@ impl FontPipeline {
         let is_color = matches!(image.content, swash::scale::image::Content::Color);
         let is_mask = !is_color;
         let premultiplied_alpha = matches!(image.source, Source::ColorOutline(_));
-        let atlas_width_pixels = self.atlas_width as usize;
-        let atlas_height_pixels = self.atlas_height as usize;
-        for offset_y in 0..height as usize {
-            let destination_y = origin_y as usize + offset_y;
-            if destination_y >= atlas_height_pixels {
-                break;
-            }
-            for offset_x in 0..width as usize {
-                let destination_x = origin_x as usize + offset_x;
-                if destination_x >= atlas_width_pixels {
-                    break;
-                }
-                let destination_index =
-                    (destination_y * atlas_width_pixels + destination_x) * ATLAS_BYTES_PER_PIXEL;
-                let source_index = if is_mask {
-                    offset_y * width as usize + offset_x
-                } else {
-                    (offset_y * width as usize + offset_x) * ATLAS_BYTES_PER_PIXEL
-                };
-                let alpha = image.data.get(source_index).copied().unwrap_or(0);
-                let pixel = if is_mask {
-                    [alpha, alpha, alpha, alpha]
-                } else {
-                    let mut pixel = [0; ATLAS_BYTES_PER_PIXEL];
-                    pixel.copy_from_slice(
-                        image
-                            .data
-                            .get(source_index..source_index + ATLAS_BYTES_PER_PIXEL)?,
-                    );
-                    pixel
-                };
-                if destination_index + ATLAS_ALPHA_OFFSET >= self.atlas_bitmap.len() {
-                    continue;
-                }
-                self.atlas_bitmap[destination_index..destination_index + ATLAS_BYTES_PER_PIXEL]
-                    .copy_from_slice(&pixel);
-            }
+        if width > 0
+            && height > 0
+            && !write_glyph_rows(
+                &mut self.atlas_bitmap,
+                self.atlas_width as usize,
+                self.atlas_height as usize,
+                origin_x as usize,
+                origin_y as usize,
+                width as usize,
+                height as usize,
+                &image.data,
+                is_mask,
+            )
+        {
+            return None;
         }
 
         let info = GlyphInfo {
@@ -431,47 +503,123 @@ impl FontPipeline {
         self.atlas_bitmap.fill(0);
     }
 
+    /// 整理图集：把缓存字形的位图矩形从旧位图复制到新分配位置。
+    ///
+    /// 字体与光栅尺寸未变时重光栅化只会得到同一份像素，却要逐字形重付
+    /// swash 光栅（COLR 字形还要一次平台往返）；复制矩形是纯内存搬运，
+    /// 且像素逐字节不变。放不进新布局的字形直接丢弃，下次被请求时再
+    /// 光栅化（同驱逐）。
     pub(super) fn rebuild_atlas(&mut self) {
-        // 重入闸门：重建期间重新入图若再次分配失败，嵌套重建只会重复同样的
-        // 工作并可能递归到缓存字形数那么深。跳过嵌套重建，该字形本次不放图集。
+        // 重入闸门：复制路径本身不再入图、不会嵌套，但闸门同时是
+        // 「重建进行中」的状态位，保留原语义。
         if self.rebuilding_atlas.replace(true) {
             log::warn!("ATLAS_REBUILD: reentrant rebuild skipped");
             return;
         }
-        let mut entries: Vec<(GlyphKey, GlyphInfo)> = self
+        // 迭代序即 LRU 序（最久未用在前）：落位顺序与回填顺序分开，
+        // 回填必须按原 LRU 序，否则一次整理会把最久未用的字形刷成最新。
+        let entries: Vec<(GlyphKey, GlyphInfo)> = self
             .caches
             .glyph_cache
             .iter()
             .map(|(&key, info)| (key, info.clone()))
             .collect();
-        // 按尺寸降序重入：货架式分配器对顺序敏感，大字形先落位能少出碎片。
+        let mut placement_order: Vec<usize> = (0..entries.len()).collect();
+        // 按尺寸降序落位：货架式分配器对顺序敏感，大字形先落位能少出碎片。
         // 旧顺序是 HashMap 迭代序，同一组字形换个顺序重建就可能放不下，
         // 于是一次「整理」反而丢掉本来常驻的字形。
-        entries.sort_by_key(|(_, info)| {
+        placement_order.sort_by_key(|&index| {
+            let info = &entries[index].1;
             (
                 std::cmp::Reverse(info.height),
                 std::cmp::Reverse(info.width),
             )
         });
-        self.reset_atlas_storage();
+        let old_bitmap = std::mem::take(&mut self.atlas_bitmap);
+        self.atlas = etagere::AtlasAllocator::new(etagere::size2(
+            self.atlas_width as i32,
+            self.atlas_height as i32,
+        ));
+        self.atlas_bitmap = vec![0; old_bitmap.len()];
         self.caches.glyph_cache.clear();
-        // 重建后逐个字形重新入图集，每次入图都登记脏区：先清掉旧脏区，让脏区正好
-        // 等于重新落位的字形包围盒，而不是整幅图集（2048×2048×4B = 16MB 的白传）。
-        self.dirty_rect = None;
-        for (key, old_info) in &entries {
-            let synthesis = GlyphSynthesis::from_bits(key.synthesis);
-            self.glyph_information_from_font_with_synthesis(
-                key.font_id,
-                old_info.character,
-                key.glyph_id,
-                synthesis,
+        // 旧脏区指向旧布局，作废；新脏区由每个复制落位的矩形登记
+        // （相邻合并、上限折叠），而不是整幅图集（2048×2048×4B = 16MB 的白传）。
+        self.dirty_rects.clear();
+        let atlas_width = self.atlas_width as usize;
+        let atlas_height = self.atlas_height as usize;
+        let mut relocated: Vec<Option<GlyphInfo>> = vec![None; entries.len()];
+        let mut dropped_count = 0usize;
+        for index in placement_order {
+            let old_info = &entries[index].1;
+            if old_info.width <= 0 || old_info.height <= 0 {
+                dropped_count += 1;
+                continue;
+            }
+            let Some(allocation) = self
+                .atlas
+                .allocate(etagere::size2(old_info.width + 1, old_info.height + 1))
+            else {
+                dropped_count += 1;
+                continue;
+            };
+            let destination_x = allocation.rectangle.min.x as usize;
+            let destination_y = allocation.rectangle.min.y as usize;
+            let glyph_width = old_info.width as usize;
+            let glyph_height = old_info.height as usize;
+            // 源矩形钳到图集内：缓存条目本应恒在界内，钳制只防畸形条目
+            // 把复制带出位图（越界即 panic，渲染线程整条带走）。
+            let source_x = usize::try_from(old_info.atlas_x).unwrap_or(usize::MAX);
+            let source_y = usize::try_from(old_info.atlas_y).unwrap_or(usize::MAX);
+            if source_x >= atlas_width || source_y >= atlas_height {
+                self.atlas.deallocate(allocation.id);
+                dropped_count += 1;
+                continue;
+            }
+            let copy_width = glyph_width.min(atlas_width.saturating_sub(source_x));
+            let copy_height = glyph_height.min(atlas_height.saturating_sub(source_y));
+            for row in 0..copy_height {
+                let source_offset =
+                    ((source_y + row) * atlas_width + source_x) * ATLAS_BYTES_PER_PIXEL;
+                let destination_offset =
+                    ((destination_y + row) * atlas_width + destination_x) * ATLAS_BYTES_PER_PIXEL;
+                let row_bytes = copy_width * ATLAS_BYTES_PER_PIXEL;
+                if source_offset + row_bytes <= old_bitmap.len()
+                    && destination_offset + row_bytes <= self.atlas_bitmap.len()
+                {
+                    self.atlas_bitmap[destination_offset..destination_offset + row_bytes]
+                        .copy_from_slice(&old_bitmap[source_offset..source_offset + row_bytes]);
+                }
+            }
+            merge_dirty_rect(
+                &mut self.dirty_rects,
+                (
+                    destination_x as u32,
+                    destination_y as u32,
+                    glyph_width as u32,
+                    glyph_height as u32,
+                ),
             );
+            relocated[index] = Some(GlyphInfo {
+                atlas_x: destination_x as i32,
+                atlas_y: destination_y as i32,
+                allocation_id: Some(allocation.id),
+                ..old_info.clone()
+            });
+        }
+        if dropped_count > 0 {
+            log::warn!(
+                "ATLAS_REBUILD: {dropped_count} cached glyphs did not fit the rebuilt atlas and were dropped"
+            );
+        }
+        for ((key, _), info) in entries.into_iter().zip(relocated) {
+            if let Some(info) = info {
+                self.caches.glyph_cache.put(key, info);
+            }
         }
         // 与上面驱逐路径同为 wrapping_add：代际是「能否复用已缓存 UV」的闸门，
         // 判据是 `!=`。saturating_add 一旦停在 u64::MAX 就不再变化，于是上一代的
         // 代际会与它判为相等、缓存里的旧 UV 被当成仍然有效；回绕则永不与前一值相同。
         self.atlas_generation = self.atlas_generation.wrapping_add(1);
-        // 循环里没有提前返回；panic 会中止渲染（不会带着 true 继续跑）。
         self.rebuilding_atlas.set(false);
     }
 
@@ -480,56 +628,37 @@ impl FontPipeline {
         self.atlas_generation
     }
 
-    /// 取走本次的脏区 `(x, y, w, h)`；无脏区时为 None。
-    pub fn take_dirty_rect(&mut self) -> Option<(u32, u32, u32, u32)> {
-        self.dirty_rect.take()
+    /// 取走本次的脏矩形列表 `(x, y, w, h)`；无脏区时为空。
+    pub fn take_dirty_rects(&mut self) -> Vec<(u32, u32, u32, u32)> {
+        std::mem::take(&mut self.dirty_rects)
     }
 
-    /// 把脏区重置为「已缓存字形的包围盒」（下次只上传这一块）。
+    /// 把脏区重置为「全部已缓存字形的矩形」（下次只上传这些块）。
     ///
     /// 管线重建后 GPU 侧的图集纹理是新建的空纹理，CPU 侧的字形像素却还在：此时
     /// 必须把这些像素重新传上去，否则终端只剩背景、无文字。按整幅图集上传是
     /// 2048×2048×4B = 16MB，而实际用到的字形通常只占图集的一小块（ASCII 一百来个
-    /// 字形约几十 KB）。故取缓存字形的包围盒，只把这块传上去。
+    /// 字形约几十 KB）。逐字形登记、相邻合并、超上限折叠为包围盒，
+    /// 不把字形之间的空地一并传上去。
     ///
     /// 返回是否需要上传：无缓存字形时图集本来就是空的，没有像素可传。
     pub fn reset_dirty_rect_to_cached_glyphs(&mut self) -> bool {
-        let Some((min_x, min_y, width, height)) = self.cached_glyph_bounds() else {
-            self.dirty_rect = None;
-            return false;
-        };
-        self.dirty_rect = Some((min_x, min_y, width, height));
-        true
-    }
-
-    /// 已缓存字形在图集内的包围盒 `(x, y, w, h)`；无缓存字形时 None。
-    ///
-    /// 包围盒而非逐字形上传：图集分配器把字形散落在各处，逐个上传要发很多次
-    /// `write_texture`，而一次包围盒上传即可覆盖全部存活字形。
-    fn cached_glyph_bounds(&self) -> Option<(u32, u32, u32, u32)> {
-        let mut min_x = u32::MAX;
-        let mut min_y = u32::MAX;
-        let mut max_x = 0u32;
-        let mut max_y = 0u32;
-        let mut found = false;
+        self.dirty_rects.clear();
         for (_, info) in &self.caches.glyph_cache {
             if info.width <= 0 || info.height <= 0 {
                 continue;
             }
-            let atlas_x = u32::try_from(info.atlas_x).unwrap_or(0);
-            let atlas_y = u32::try_from(info.atlas_y).unwrap_or(0);
-            let right = atlas_x.saturating_add(u32::try_from(info.width).unwrap_or(0));
-            let bottom = atlas_y.saturating_add(u32::try_from(info.height).unwrap_or(0));
-            min_x = min_x.min(atlas_x);
-            min_y = min_y.min(atlas_y);
-            max_x = max_x.max(right);
-            max_y = max_y.max(bottom);
-            found = true;
+            let (Ok(atlas_x), Ok(atlas_y)) =
+                (u32::try_from(info.atlas_x), u32::try_from(info.atlas_y))
+            else {
+                continue;
+            };
+            merge_dirty_rect(
+                &mut self.dirty_rects,
+                (atlas_x, atlas_y, info.width as u32, info.height as u32),
+            );
         }
-        if !found {
-            return None;
-        }
-        Some((min_x, min_y, max_x - min_x, max_y - min_y))
+        !self.dirty_rects.is_empty()
     }
 
     /// 字形缓存条目数。
@@ -550,7 +679,40 @@ impl FontPipeline {
 
 #[cfg(test)]
 mod tests {
-    use super::{eviction_retry_threshold, glyph_allocation_area};
+    use super::{
+        MAX_DIRTY_RECTS, eviction_retry_threshold, glyph_allocation_area, merge_dirty_rect,
+        write_glyph_rows,
+    };
+
+    /// 相隔一像素间隙的字形矩形合并为一，远距矩形各自保留：
+    /// 单包围盒会把两者之间的整片图集白传上去。
+    #[test]
+    fn dirty_rects_merge_only_when_touching() {
+        let mut rects = Vec::new();
+        merge_dirty_rect(&mut rects, (0, 0, 10, 20));
+        merge_dirty_rect(&mut rects, (11, 0, 10, 20));
+        assert_eq!(rects, vec![(0, 0, 21, 20)], "一像素间隙须合并");
+        merge_dirty_rect(&mut rects, (1000, 1000, 10, 20));
+        assert_eq!(rects.len(), 2, "远距矩形不得并入包围盒");
+        // 桥接矩形同时相触两者时三者并为一。
+        merge_dirty_rect(&mut rects, (22, 0, 977, 20));
+        assert_eq!(rects, vec![(1000, 1000, 10, 20), (0, 0, 999, 20)]);
+    }
+
+    /// 矩形数达上限后折叠为单个包围盒，`write_texture` 次数有界。
+    #[test]
+    fn dirty_rects_collapse_at_the_cap() {
+        let mut rects = Vec::new();
+        for index in 0..MAX_DIRTY_RECTS as u32 {
+            merge_dirty_rect(&mut rects, (index * 100, 0, 10, 10));
+        }
+        assert_eq!(rects.len(), MAX_DIRTY_RECTS);
+        merge_dirty_rect(&mut rects, (100_000, 500, 10, 10));
+        assert_eq!(rects.len(), 1, "超上限须折叠为包围盒");
+        let (origin_x, origin_y, width, height) = rects[0];
+        assert_eq!((origin_x, origin_y), (0, 0));
+        assert!(width >= 100_010 && height >= 510, "包围盒须覆盖全部矩形");
+    }
 
     /// 面积含一像素间隙：驱逐记账必须与实际分配尺寸（width+1 × height+1）一致，
     /// 否则释放面积系统性少算，门槛永远差一截。
@@ -569,5 +731,81 @@ mod tests {
         assert_eq!(eviction_retry_threshold(100, 200, 200), 400);
         // 一次释放远超门槛时，下一门槛至少是已释放加所需，不得原地重试。
         assert_eq!(eviction_retry_threshold(100, 350, 100), 450);
+    }
+
+    /// 彩色字形整行拷贝：行间留白（图集宽于字形）不得被源数据串行污染。
+    #[test]
+    fn color_glyph_rows_copy_without_row_bleed() {
+        // 图集 4x2，字形 2x2 落在 (1,0)。
+        let mut bitmap = vec![0u8; 4 * 2 * 4];
+        let data: Vec<u8> = (1..=16).collect();
+        assert!(write_glyph_rows(
+            &mut bitmap,
+            4,
+            2,
+            1,
+            0,
+            2,
+            2,
+            &data,
+            false
+        ));
+        assert_eq!(&bitmap[4..12], &data[0..8]);
+        assert_eq!(&bitmap[20..28], &data[8..16]);
+        assert!(bitmap[0..4].iter().all(|&byte| byte == 0));
+        assert!(bitmap[12..20].iter().all(|&byte| byte == 0));
+    }
+
+    /// 遮罩字形每像素展开为四通道同值；源数据不足的像素按 0 写。
+    #[test]
+    fn mask_glyph_rows_expand_coverage_and_pad_short_data() {
+        let mut bitmap = vec![9u8; 2 * 2 * 4];
+        assert!(write_glyph_rows(
+            &mut bitmap,
+            2,
+            2,
+            0,
+            0,
+            2,
+            2,
+            &[10, 20, 30],
+            true
+        ));
+        assert_eq!(
+            bitmap,
+            vec![10, 10, 10, 10, 20, 20, 20, 20, 30, 30, 30, 30, 0, 0, 0, 0]
+        );
+    }
+
+    /// 超出图集右/下缘钳掉；彩色源数据截断整幅拒绝且不写半幅。
+    #[test]
+    fn glyph_rows_clamp_to_atlas_and_reject_truncated_color() {
+        let mut bitmap = vec![0u8; 2 * 1 * 4];
+        let data: Vec<u8> = (1..=24).collect();
+        assert!(write_glyph_rows(
+            &mut bitmap,
+            2,
+            1,
+            1,
+            0,
+            3,
+            2,
+            &data,
+            false
+        ));
+        assert_eq!(&bitmap[4..8], &data[0..4]);
+        let mut untouched = vec![7u8; 2 * 2 * 4];
+        assert!(!write_glyph_rows(
+            &mut untouched,
+            2,
+            2,
+            0,
+            0,
+            2,
+            2,
+            &data[..8],
+            false
+        ));
+        assert!(untouched.iter().all(|&byte| byte == 7));
     }
 }

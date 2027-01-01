@@ -19,7 +19,7 @@ pub(crate) struct OverlayQuad {
     pub foreground: [f32; 4],
     pub background: [f32; 4],
     pub deco: [f32; 4],
-    pub flags: f32,
+    pub flags: u32,
 }
 
 /// 字体管线的对外快照：当前生效的字体与回退状态。
@@ -132,7 +132,10 @@ pub struct FontPipeline {
     pub(crate) fallback_generation: u64,
     #[cfg_attr(not(target_os = "android"), allow(dead_code))]
     pub(crate) emoji_faces_checked: bool,
-    pub(crate) dirty_rect: Option<(u32, u32, u32, u32)>,
+    /// 待上传的图集脏矩形 `(x, y, w, h)` 列表：相邻矩形在登记时合并，
+    /// 上限见 `font::atlas` 的合并逻辑。单包围盒会把相距很远的两个新字形
+    /// 之间的整片图集一并上传。
+    pub(crate) dirty_rects: Vec<(u32, u32, u32, u32)>,
     system_locale: String,
     pub(crate) shaping_buffer: Option<cosmic_text::Buffer>,
     /// 族名（小写）→ 用户选文件装入并选中的面。
@@ -278,7 +281,7 @@ impl FontPipeline {
             atlas_generation: 0,
             fallback_generation: 0,
             emoji_faces_checked: false,
-            dirty_rect: None,
+            dirty_rects: Vec::new(),
             system_locale: String::new(),
             shaping_buffer: None,
             raster_scale: 1.0,
@@ -332,7 +335,7 @@ impl FontPipeline {
         self.atlas_generation = self.atlas_generation.wrapping_add(1);
         // 位图已清空，只有重新光栅化的字形才有像素：脏区交给 rasterize_ascii 逐个
         // 登记即可，不必整幅重传（整幅是 2048×2048×4B = 16MB）。
-        self.dirty_rect = None;
+        self.dirty_rects.clear();
         self.rasterize_ascii();
     }
 
@@ -491,13 +494,12 @@ impl FontPipeline {
             quad_origin: quad.origin,
             atlas_offset: draw.atlas_offset,
             atlas_size: draw.atlas_size,
-            foreground: quad.foreground,
-            background: quad.background,
-            underline_color: quad.deco,
+            foreground: crate::render::pack_color(quad.foreground),
+            background: crate::render::pack_color(quad.background),
+            underline_color: crate::render::pack_color(quad.deco),
             quad_size: quad.size,
             // 叠加层只画墨迹：铺格底色或重复画装饰线会盖住主体字形。
-            flags: (quad.flags as u32 | draw.instance_flags() | crate::render::INSTANCE_INK_ONLY)
-                as f32,
+            flags: quad.flags | draw.instance_flags() | crate::render::INSTANCE_INK_ONLY,
             bearing: [draw.bearing_x, bearing_y],
         }
     }
@@ -522,14 +524,14 @@ impl FontPipeline {
         let cell_right = cell_left + instance.quad_size[0];
         let bitmap_left = cell_left + instance.bearing[0];
         let bitmap_right = bitmap_left + bitmap_width;
-        let ink_flags = ((instance.flags as u32) | crate::render::INSTANCE_INK_ONLY) as f32;
+        let ink_flags = instance.flags | crate::render::INSTANCE_INK_ONLY;
         if bitmap_left < cell_left {
             out.push(crate::render::CellInstance {
                 quad_origin: [bitmap_left, instance.quad_origin[1]],
                 atlas_offset: instance.atlas_offset,
                 atlas_size: instance.atlas_size,
                 foreground: instance.foreground,
-                background: [0.0; 4],
+                background: 0,
                 underline_color: instance.underline_color,
                 quad_size: [cell_left - bitmap_left, instance.quad_size[1]],
                 flags: ink_flags,
@@ -543,7 +545,7 @@ impl FontPipeline {
                 atlas_offset: instance.atlas_offset,
                 atlas_size: instance.atlas_size,
                 foreground: instance.foreground,
-                background: [0.0; 4],
+                background: 0,
                 underline_color: instance.underline_color,
                 quad_size: [bitmap_right - cell_right, instance.quad_size[1]],
                 flags: ink_flags,

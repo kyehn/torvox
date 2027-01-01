@@ -31,6 +31,12 @@ fn query_text_or_null(
     }
 }
 
+/// JNI 坐标收窄：负坐标是调用方算错的落点（网格坐标恒非负），
+/// 静默钳到 0 会查错格/选错区，故判无效由各导出回其「无结果」值。
+fn valid_coordinate(value: jint) -> Option<u32> {
+    u32::try_from(value).ok()
+}
+
 // ── 文本与滚动查询 ──────────────────────────────────────────────
 /// 返回某会话的回滚行数。
 #[unsafe(no_mangle)]
@@ -45,7 +51,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_scrollb
             throw_session_missing(env, "scrollbackLength");
             return Ok(0);
         };
-        crate::terminal::ghostty_terminal::GhosttyTerminal::scrollback_length_on(&query_tx) as jint
+        crate::terminal::ghostty_terminal::GhosttyTerminal::scrollback_length_on(&query_tx)
+            .min(jint::MAX as u32) as jint
     })
 }
 
@@ -205,8 +212,11 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
             throw_session_missing(env, "getTerminalText");
             return Ok(std::ptr::null_mut());
         };
-        let text = crate::terminal::ghostty_terminal::GhosttyTerminal::read_all_text_on(&query_tx);
-        string_to_jstring(env, &text)
+        // 查询失败回 null（Kotlin `String?`），不与真实空终端的空串混同。
+        match crate::terminal::ghostty_terminal::GhosttyTerminal::read_all_text_on(&query_tx) {
+            Some(text) => string_to_jstring(env, &text),
+            None => std::ptr::null_mut(),
+        }
     })
 }
 
@@ -226,9 +236,10 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getVisi
             throw_session_missing(env, "getVisibleText");
             return Ok(std::ptr::null_mut());
         };
-        let text =
-            crate::terminal::ghostty_terminal::GhosttyTerminal::read_visible_text_on(&query_tx);
-        string_to_jstring(env, &text)
+        match crate::terminal::ghostty_terminal::GhosttyTerminal::read_visible_text_on(&query_tx) {
+            Some(text) => string_to_jstring(env, &text),
+            None => std::ptr::null_mut(),
+        }
     })
 }
 
@@ -253,10 +264,18 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_selecti
             throw_session_missing(env, "selectionText");
             return Ok(std::ptr::null_mut());
         };
+        let (Some(start_row), Some(start_col), Some(end_row), Some(end_col)) = (
+            valid_coordinate(start_row),
+            valid_coordinate(start_col),
+            valid_coordinate(end_row),
+            valid_coordinate(end_col),
+        ) else {
+            return Ok(string_to_jstring(env, ""));
+        };
         let text = crate::terminal::ghostty_terminal::GhosttyTerminal::selection_text_on(
             &query_tx,
-            (start_row.max(0) as u32, start_col.max(0) as u32),
-            (end_row.max(0) as u32, end_col.max(0) as u32),
+            (start_row, start_col),
+            (end_row, end_col),
         );
         string_to_jstring(env, &text)
     })
@@ -347,7 +366,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_selectW
     col: jint,
 ) -> jintArray {
     select_bounds_export(unowned_env, session_id, "selectWordAt", |query_tx| {
-        GhosttyTerminal::select_word_at_on(query_tx, row.max(0) as u32, col.max(0) as u32)
+        GhosttyTerminal::select_word_at_on(query_tx, valid_coordinate(row)?, valid_coordinate(col)?)
     })
 }
 
@@ -370,9 +389,11 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_wideCha
             throw_session_missing(env, "wideCharTailCols");
             return Ok(std::ptr::null_mut());
         };
+        let Some(row) = valid_coordinate(row) else {
+            return Ok(u32_vec_to_int_array(env, &[]));
+        };
         let tail_cols = crate::terminal::ghostty_terminal::GhosttyTerminal::wide_char_tail_cols_on(
-            &query_tx,
-            row.max(0) as u32,
+            &query_tx, row,
         );
         u32_vec_to_int_array(env, &tail_cols)
     })
@@ -404,7 +425,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_hyperli
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         // 通道外置：查询在两把锁之外执行（长按取链接时调用，理由同 `getTitle`）。
         query_text_or_null(env, session_id, "hyperlinkAt", |tx| {
-            GhosttyTerminal::hyperlink_at_on(tx, row.max(0) as u32, col.max(0) as u32)
+            GhosttyTerminal::hyperlink_at_on(tx, valid_coordinate(row)?, valid_coordinate(col)?)
         })
     })
 }
@@ -543,15 +564,16 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanti
         |query_tx| {
             GhosttyTerminal::semantic_selection_bounds_on(
                 query_tx,
-                row.max(0) as u32,
-                col.max(0) as u32,
+                valid_coordinate(row)?,
+                valid_coordinate(col)?,
             )
         },
     )
 }
 
 // ── 搜索与选择 ──────────────────────────────────────────────────
-/// 设置搜索 needle 并同步跑完搜索，返回命中总数。会话不存在、查询超时或断连时返回 0。
+/// 设置搜索 needle 并同步跑完搜索，返回命中总数。会话不存在抛
+/// `IllegalStateException`（Kotlin 契约）；查询超时或断连时返回 0。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchSetNeedle<'local>(
     mut unowned_env: EnvUnowned<'local>,
@@ -577,12 +599,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
             "searchSetNeedle: needle_chars={} matches={total}",
             needle.chars().count()
         );
-        total as jint
+        total.min(jint::MAX as usize) as jint
     })
 }
 
 /// 选中下一个（`forward = true`）或上一个命中，返回 `[序号, 总数, 行, 起始列, 结束列]`；
-/// 无命中、会话不存在、查询超时或断连时返回 null。
+/// 无命中、查询超时或断连时返回 null；会话不存在抛 `IllegalStateException`。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchSelect<'local>(
     mut unowned_env: EnvUnowned<'local>,
@@ -602,8 +624,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
             return Ok(std::ptr::null_mut());
         };
         let values = vec![
-            selected.index as jint,
-            selected.total as jint,
+            selected.index.min(jint::MAX as usize) as jint,
+            selected.total.min(jint::MAX as usize) as jint,
             selected.matched.row.min(jint::MAX as u32) as jint,
             selected.matched.start_col.min(jint::MAX as u32) as jint,
             selected.matched.end_col.min(jint::MAX as u32) as jint,
@@ -612,17 +634,16 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_searchS
     })
 }
 
-/// 会话标题回退所需的输入：查询通道与本会话 home；会话未登记时返回 `None`。
+/// 会话标题回退所需的输入：标题/pwd 共享缓存与本会话 home；
+/// 会话未登记时返回 `None`。
 ///
 /// 一把读锁同时取两项：`session_title` 两者都要，拆开取会拿两次锁。
+/// 标题读缓存而非经查询通道轮询 VT 线程。
 pub(super) fn session_title_inputs(
     session_id: u64,
-) -> Option<(
-    flume::Sender<crate::terminal::ghostty_terminal::Query>,
-    String,
-)> {
+) -> Option<(crate::terminal::ghostty_terminal::TitlePwdCache, String)> {
     with_entry(session_id, |entry| {
-        (entry.query_tx.clone(), entry.home.clone())
+        (std::sync::Arc::clone(&entry.title_pwd), entry.home.clone())
     })
 }
 

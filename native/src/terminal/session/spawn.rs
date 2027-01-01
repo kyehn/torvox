@@ -136,7 +136,10 @@ impl Session {
         log::info!("Session::spawn: spawning reader thread");
         let output_eof_read = Arc::clone(&output_eof);
         let termination_read = Arc::clone(&termination_requested);
-        let reader_handle = std::thread::spawn(move || {
+        // Builder 而非 `thread::spawn`：后者在线程创建失败时 panic，
+        // 会话创建路径必须把失败映射成错误返回（子进程已 fork，
+        // 返回 Err 时 session 析构负责收尾，见 Drop）。
+        let reader_thread = move || {
             let mut read_buf = [0u8; READ_BUF_SIZE];
             loop {
                 if termination_read.load(Ordering::Acquire) {
@@ -208,12 +211,19 @@ impl Session {
                 }
             }
             // `read_file`（及其 fd）在此被丢弃，随之安全关闭。
-        });
+        };
+        let reader_handle = std::thread::Builder::new()
+            .name("session-reader".into())
+            .spawn(reader_thread)
+            .map_err(SessionError::Io)?;
+        // 立刻登记句柄：wait 线程创建失败返回 Err 时，session 析构
+        // 才能回收 reader 线程而非 detach 泄漏。
+        session.reader_handle = Some(reader_handle);
 
         let exit_code = Arc::clone(&session.exit_code);
         let child_reaped_wait = Arc::clone(&session.child_reaped);
         let reap_lock_wait = Arc::clone(&session.reap_lock);
-        let wait_handle = std::thread::spawn(move || {
+        let wait_thread = move || {
             log::info!("wait thread: waiting for child pid={child_pid}");
             // 先 WNOWAIT 等退出但不回收：拿到回收锁后才 `waitpid`，使信号方持锁
             // 复查 `child_reaped` 与发信号之间子进程不会已被回收、PID 被复用。
@@ -302,9 +312,12 @@ impl Session {
             if let Some(wake) = exit_wake.as_ref() {
                 wake();
             }
-        });
+        };
+        let wait_handle = std::thread::Builder::new()
+            .name("session-wait".into())
+            .spawn(wait_thread)
+            .map_err(SessionError::Io)?;
 
-        session.reader_handle = Some(reader_handle);
         session.wait_handle = Some(wait_handle);
 
         Ok(session)
@@ -372,6 +385,8 @@ impl Session {
             pty_write_back_queue: VecDeque::new(),
             pty_write_back_drop_log: crate::slow_log::CountedLogThrottle::new(),
             pty_write_back_fail_log: crate::slow_log::CountedLogThrottle::new(),
+            pty_write_back_retry_at: None,
+            pty_write_back_backoff: std::time::Duration::ZERO,
             reader_handle: None,
             wait_handle: None,
             exit_code: Arc::new(Mutex::new(ExitCodeSlot::Pending)),

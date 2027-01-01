@@ -340,6 +340,22 @@ pub(crate) fn row_cache_shares_the_published_frame() {
     );
 }
 
+/// 平移复用标记：向下滚 delta 行时只有底部 delta 行无旧内容，向上滚反之；
+/// 平移量超过行数时整屏都须重抽。
+#[test]
+pub(crate) fn shift_reusable_marks_only_exposed_rows() {
+    assert_eq!(
+        RowCache::shift_reusable(2, 5),
+        vec![true, true, true, false, false]
+    );
+    assert_eq!(
+        RowCache::shift_reusable(-1, 5),
+        vec![false, true, true, true, true]
+    );
+    assert_eq!(RowCache::shift_reusable(9, 3), vec![false, false, false]);
+    assert_eq!(RowCache::shift_reusable(0, 3), vec![true, true, true]);
+}
+
 /// 同批写入后取快照，不得吃掉共享渲染状态的脏位导致随后 cell-data 帧漏更新。
 ///
 /// 判别力：`build_snapshot` 若另建 `RenderState`，其 `update` 会消费终端的全局

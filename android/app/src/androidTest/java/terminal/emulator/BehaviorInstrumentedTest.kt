@@ -115,7 +115,7 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
         // 连同其恢复块一并删除（删的是无操作步骤，不是覆盖）。
         // 新启动的 Activity 终端默认已获焦，无需额外点击（SurfaceView 挖洞
         // 渲染在 UiAutomator 层级中不可见，任何基于节点的聚焦定位都不可靠）。
-        Thread.sleep(2000)
+        // 就绪已由 setUp 的 waitForTerminalPixels 条件等待保证，不再固定睡眠。
         // The menu only appears after an actual selection: long-press the
         // shell prompt near the bottom of the terminal. On the
         // software-rendered emulator the press may land on a blank cell
@@ -141,11 +141,18 @@ class BehaviorInstrumentedTest : ComposeTerminalLogcatTest() {
         device.executeShellCommand(
             "input touchscreen swipe $pressX $pressY $pressX $pressY 1000",
         )
-        Thread.sleep(1500)
-        val copy = device.findObject(By.text(appString(R.string.copy)))
-        val paste = device.findObject(By.text(appString(R.string.paste)))
+        // 条件等待双信号任一出现，而非固定睡眠后单次采样：慢设备上菜单可能
+        // 晚于固定时长才上屏，单次采样会把「还没来」判成「没出现」。
         // 菜单 PopupWindow 若未进无障碍层级，文本查不到但像素必变：双信号判决。
-        val changedPixels = countChangedPixels(beforePress, device.takeScreenshot())
+        var copy = device.findObject(By.text(appString(R.string.copy)))
+        var paste = device.findObject(By.text(appString(R.string.paste)))
+        var changedPixels = 0
+        UxTestUtils.pollUntilTrue(timeoutMs = 5_000, intervalMs = 250) {
+            copy = device.findObject(By.text(appString(R.string.copy)))
+            paste = device.findObject(By.text(appString(R.string.paste)))
+            changedPixels = countChangedPixels(beforePress, device.takeScreenshot())
+            copy != null || paste != null || changedPixels > SELECTION_PIXEL_GAIN_THRESHOLD
+        }
         assertTrue(
             "Selection must surface after long-press " +
                 "(copy=${copy != null} paste=${paste != null} changedPx=$changedPixels)",

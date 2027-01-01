@@ -52,9 +52,8 @@ class UiAutomatorTest : TerminalLogcatTest() {
             "Terminal app should reach the foreground",
             device.wait(Until.hasObject(By.pkg("com.termux").depth(0)), 15000),
         )
-        // Let the terminal surface render its first frame (software GPU is
-        // slow); the render-surface node only appears after that.
-        Thread.sleep(5000)
+        // 不在此固定睡眠等首帧：每个用例都以 device.wait 条件等待目标节点
+        // （30s 上限），首帧慢只会让那个等待久一点，不需要预先白等 5s。
     }
 
     /** The terminal render surface should be present once the app is launched. */

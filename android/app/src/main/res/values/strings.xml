@@ -60,6 +60,7 @@
     <string name="new_session">New session</string>
 
     <!-- Content descriptions -->
+    <string name="cd_terminal">Terminal</string>
     <string name="cd_new_session_entry_menu">Startup entry list</string>
     <string name="cd_close_session">Close session</string>
 

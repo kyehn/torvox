@@ -14,8 +14,8 @@ fn plain_cell_keeps_colors() {
     )];
     let instances = build(&cells, CellCursor::default(), &[]);
     assert_eq!(instances.len(), 1);
-    assert_eq!(instances[0].foreground, [1.0, 0.0, 0.0, 1.0]);
-    assert_eq!(instances[0].background, [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(instances[0].foreground_color(), [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(instances[0].background_color(), [0.0, 0.0, 1.0, 1.0]);
     assert_eq!(instances[0].flags, 0.0);
 }
 
@@ -31,8 +31,8 @@ fn reverse_swaps_foreground_background() {
         1 << cell_flags::REVERSE,
     )];
     let instances = build(&cells, CellCursor::default(), &[]);
-    assert_eq!(instances[0].foreground, [0.0, 0.0, 1.0, 1.0]);
-    assert_eq!(instances[0].background, [1.0, 0.0, 0.0, 1.0]);
+    assert_eq!(instances[0].foreground_color(), [0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(instances[0].background_color(), [1.0, 0.0, 0.0, 1.0]);
 }
 
 /// SGR 1/3 bold+italic 标志传到 GPU 实例（shader 样式位）。
@@ -67,11 +67,11 @@ fn left_overhanging_glyph_gets_ink_only_overflow_quad() {
         quad_origin: [cell_width, 0.0],
         atlas_offset: [0.0, 0.0],
         atlas_size: [16.0 / 1024.0, 16.0 / 1024.0],
-        foreground: [1.0; 4],
-        background: [0.0; 4],
-        underline_color: [0.0; 4],
+        foreground: crate::render::pack_color([1.0; 4]),
+        background: 0,
+        underline_color: 0,
         quad_size: [cell_width, cell_height],
-        flags: 0.0,
+        flags: 0,
         bearing: [-4.0, 0.0],
     };
     let mut overflows = Vec::new();
@@ -83,8 +83,8 @@ fn left_overhanging_glyph_gets_ink_only_overflow_quad() {
     assert_eq!(left.quad_origin[0], cell_width - 4.0);
     assert_eq!(left.quad_size[0], 4.0);
     assert_eq!(left.bearing[0], 0.0);
-    assert_eq!(left.background, [0.0; 4]);
-    assert_ne!(left.flags as u32 & crate::render::INSTANCE_INK_ONLY, 0);
+    assert_eq!(left.background, 0);
+    assert_ne!(left.flags & crate::render::INSTANCE_INK_ONLY, 0);
 }
 
 /// 合成粗体比单元格宽时：本格四边形保持单元格几何，溢出墨迹由行末的补充四边形承载。
@@ -141,11 +141,11 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         "溢出四边形必须盖住位图越过单元格右缘的部分",
     );
     assert_eq!(
-        overflow.background, [0.0; 4],
+        overflow.background, 0,
         "溢出部分落在邻格里，不得铺本格的底色",
     );
     assert_ne!(
-        overflow.flags as u32 & crate::render::INSTANCE_INK_ONLY,
+        overflow.flags & crate::render::INSTANCE_INK_ONLY,
         0,
         "溢出四边形必须只画墨迹",
     );
@@ -161,7 +161,7 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
             foreground: [1.0; 4],
             background: [0.0; 4],
             deco: [0.0; 4],
-            flags: 0.0,
+            flags: 0,
         },
         cell_height,
     );
@@ -170,7 +170,7 @@ fn synthetic_bold_glyph_is_not_clipped_by_cell_width() {
         "加宽叠加四边形会把叠加层底色铺到邻格",
     );
     assert_ne!(
-        overlay.flags as u32 & crate::render::INSTANCE_INK_ONLY,
+        overlay.flags & crate::render::INSTANCE_INK_ONLY,
         0,
         "叠加层只画墨迹，不得铺底色盖住主体字形",
     );
@@ -208,7 +208,10 @@ fn concealed_cell_emits_background_without_glyph() {
         .find(|instance| instance.quad_origin[0] > 0.0)
         .expect("concealed cell must keep its background quad");
     assert_eq!(concealed.atlas_size, [0.0; 2]);
-    assert_eq!(concealed.background, [0.25, 0.5, 0.75, 1.0]);
+    assert_eq!(
+        concealed.background_color(),
+        [64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1.0]
+    );
     assert_eq!(concealed.flags, 0.0, "hidden text must emit no decorations");
 }
 
@@ -223,10 +226,11 @@ fn underline_color_reaches_instance() {
         [0.0, 0.0, 0.0, 1.0],
         (1 << cell_flags::UNDERLINE) | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
     );
-    decorated.underline_color = [1.0, 0.0, 0.0, 1.0];
+    decorated.underline_color =
+        crate::terminal::ghostty_terminal::pack_cell_color([1.0, 0.0, 0.0, 1.0]);
     let instances = build(&[decorated], CellCursor::default(), &[]);
     assert_eq!(
-        instances[0].underline_color,
+        instances[0].underline_color_value(),
         [1.0, 0.0, 0.0, 1.0],
         "SGR 58 color must reach the instance deco channel"
     );
@@ -252,12 +256,12 @@ fn search_highlight_swaps_and_blends() {
     let instances = build(&cells, CellCursor::default(), &[hl]);
     // alpha >= 128 → 交换前景/背景，随后 background = blend(background, yellow, alpha=1) = yellow。
     assert_eq!(
-        instances[0].foreground,
+        instances[0].foreground_color(),
         [0.0, 0.0, 1.0, 1.0],
         "highlight swaps foreground→background"
     );
     assert_eq!(
-        instances[0].background,
+        instances[0].background_color(),
         [1.0, 1.0, 0.0, 1.0],
         "blend with opaque yellow"
     );
@@ -282,7 +286,7 @@ fn search_highlight_blends_without_swap() {
     };
     let instances = build(&cells, CellCursor::default(), &[hl]);
     assert_eq!(
-        instances[0].foreground,
+        instances[0].foreground_color(),
         [0.0, 0.0, 0.0, 1.0],
         "foreground unchanged below alpha 128"
     );
@@ -290,11 +294,11 @@ fn search_highlight_blends_without_swap() {
     let alpha = GhosttyTerminal::byte_to_float(0x7F);
     let expected = 1.0 - alpha;
     assert!(
-        (instances[0].background[0] - 1.0).abs() < 1e-5,
+        (instances[0].background_color()[0] - 1.0).abs() < 1e-5,
         "red channel keeps base white"
     );
-    assert!((instances[0].background[1] - expected).abs() < 1e-5);
-    assert!((instances[0].background[2] - expected).abs() < 1e-5);
+    assert!((instances[0].background_color()[1] - expected).abs() < 1e-5);
+    assert!((instances[0].background_color()[2] - expected).abs() < 1e-5);
 }
 
 /// 方块光标整格反色（termux `invertCursorTextColor`）：
@@ -318,12 +322,12 @@ fn block_cursor_paints_background_keeps_foreground() {
     };
     let instances = build(&cells, cursor, &[]);
     assert_eq!(
-        instances[0].foreground,
+        instances[0].foreground_color(),
         [0.0, 0.0, 1.0, 1.0],
         "block cursor text takes the cell background color (inverted)"
     );
     assert_eq!(
-        instances[0].background,
+        instances[0].background_color(),
         [0.0, 1.0, 0.0, 1.0],
         "block cursor background is the opaque cursor color"
     );
@@ -465,7 +469,10 @@ fn empty_cell_emits_background_quad() {
         instances[0].atlas_size, [0.0; 2],
         "no glyph UVs for a space"
     );
-    assert_eq!(instances[0].background, [0.1, 0.1, 0.1, 1.0]);
+    assert_eq!(
+        instances[0].background_color(),
+        crate::render::pack_color([0.1, 0.1, 0.1, 1.0])
+    );
 }
 
 /// 竖线光标在空单元格必须是左侧细竖条，而非整格方块。
@@ -561,15 +568,19 @@ fn thin_cursor_on_tinted_blank_cell_keeps_cell_background() {
     );
     let cell_width = 1024.0 / 80.0;
     let cell_height = 1024.0 / 24.0;
-    assert_eq!(instances[0].background, tint, "cell tint must survive");
+    assert_eq!(
+        instances[0].background_color(),
+        crate::render::pack_color(tint),
+        "cell tint must survive"
+    );
     assert_eq!(instances[0].quad_size, [cell_width, cell_height]);
     assert_eq!(
-        instances[0].flags as u32 & 0xFFFF,
+        instances[0].flags & 0xFFFF,
         flags,
         "decoration must survive"
     );
     assert_ne!(
-        instances[0].flags as u32 & crate::render::INSTANCE_ELEVATED_BACKGROUND,
+        instances[0].flags & crate::render::INSTANCE_ELEVATED_BACKGROUND,
         0,
         "光标所在格底色必须在普通负层图像之上重铺"
     );
@@ -591,19 +602,19 @@ fn layer_flags_distinguish_default_and_elevated_backgrounds() {
     let instances = build(&cells, CellCursor::default(), &[]);
     assert_eq!(instances.len(), 3);
     assert_ne!(
-        instances[0].flags as u32 & INSTANCE_DEFAULT_BACKGROUND,
+        instances[0].flags & INSTANCE_DEFAULT_BACKGROUND,
         0,
         "普通文本格默认底色必须标记"
     );
-    assert_eq!(instances[0].flags as u32 & INSTANCE_ELEVATED_BACKGROUND, 0);
-    assert_ne!(instances[1].flags as u32 & INSTANCE_DEFAULT_BACKGROUND, 0);
+    assert_eq!(instances[0].flags & INSTANCE_ELEVATED_BACKGROUND, 0);
+    assert_ne!(instances[1].flags & INSTANCE_DEFAULT_BACKGROUND, 0);
     assert_ne!(
-        instances[1].flags as u32 & INSTANCE_ELEVATED_BACKGROUND,
+        instances[1].flags & INSTANCE_ELEVATED_BACKGROUND,
         0,
         "选区反选格底色必须标记为高亮层"
     );
-    assert_eq!(instances[2].flags as u32 & INSTANCE_DEFAULT_BACKGROUND, 0);
-    assert_eq!(instances[2].flags as u32 & INSTANCE_ELEVATED_BACKGROUND, 0);
+    assert_eq!(instances[2].flags & INSTANCE_DEFAULT_BACKGROUND, 0);
+    assert_eq!(instances[2].flags & INSTANCE_ELEVATED_BACKGROUND, 0);
 }
 
 /// 空白网格不再为每格发射背景四边形，实例数只随有效字符增长。
@@ -666,12 +677,12 @@ fn bar_cursor_on_glyph_cell_emits_glyph_plus_marker() {
         "bar cursor on a glyph emits the glyph plus one marker"
     );
     assert_eq!(
-        instances[0].foreground,
+        instances[0].foreground_color(),
         [1.0, 0.0, 0.0, 1.0],
         "glyph keeps its own foreground under a bar cursor"
     );
     assert_eq!(
-        instances[0].background,
+        instances[0].background_color(),
         [0.0, 0.0, 0.0, 1.0],
         "glyph keeps its own background under a bar cursor"
     );
@@ -726,7 +737,7 @@ fn thin_cursor_survives_missing_glyph() {
         assert_eq!(cache.instances()[1].atlas_size, [0.0; 2]);
         assert_eq!(
             cache.instances()[1].background,
-            [1.0, 1.0, 1.0, CURSOR_MARKER_ALPHA_SCALE],
+            crate::render::pack_color([1.0, 1.0, 1.0, CURSOR_MARKER_ALPHA_SCALE]),
             "{style:?} 缺字形时第二枚四边形必须是光标标记"
         );
     }
@@ -937,7 +948,7 @@ fn resolve_explicit_underline_color_survives_reverse_and_faint() {
             | (1 << cell_flags::FAINT)
             | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
     );
-    cell.underline_color = [0.0, 1.0, 0.0, 1.0];
+    cell.underline_color = crate::terminal::ghostty_terminal::pack_cell_color([0.0, 1.0, 0.0, 1.0]);
     let resolved = resolve_cell_colors(&cell, CellCursor::default(), false, None);
     assert_eq!(resolved.underline_color, [0.0, 1.0, 0.0, 1.0]);
 }
@@ -956,7 +967,7 @@ fn resolve_explicit_underline_color_equal_to_foreground_survives_reverse() {
         [0.0, 0.0, 1.0, 1.0],
         (1 << cell_flags::REVERSE) | (1 << cell_flags::UNDERLINE_COLOR_EXPLICIT),
     );
-    cell.underline_color = [1.0, 0.0, 0.0, 1.0];
+    cell.underline_color = crate::terminal::ghostty_terminal::pack_cell_color([1.0, 0.0, 0.0, 1.0]);
     let resolved = resolve_cell_colors(&cell, CellCursor::default(), false, None);
     assert_eq!(resolved.foreground, [0.0, 0.0, 1.0, 1.0], "反显交换前景");
     assert_eq!(

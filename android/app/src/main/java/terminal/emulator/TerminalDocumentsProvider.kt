@@ -17,6 +17,7 @@ import android.provider.DocumentsProvider
 import terminal.emulator.runtime.LogUtil
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.nio.file.Files
 import java.util.Locale
 
@@ -72,15 +73,32 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                 Document.COLUMN_FLAGS,
             )
 
+        /**
+         * 规范化 [file]，失败时换成不带路径的通用异常。
+         *
+         * `File.canonicalFile` 抛的 [IOException] 消息带绝对路径（符号链接环、
+         * 权限等情形），原样跨 Binder 会把家目录真实路径泄给客户端与框架
+         * 日志。提供者内一切规范化都走这里（查询侧的 `canonicalOrNull`
+         * 返回 null 除外），且不挂 cause，免得堆栈把原消息带出去。
+         */
+        internal fun canonicalFile(file: File): File = try {
+            file.canonicalFile
+        } catch (_: IOException) {
+            throw FileNotFoundException("Document not found or not accessible")
+        }
+
+        /** [canonicalFile] 的路径形式，同样的脱敏口径。 */
+        internal fun canonicalPath(file: File): String = canonicalFile(file).path
+
         fun encodeDocId(file: File, rootDir: File): String? {
-            val rootPath = rootDir.canonicalPath
+            val rootPath = canonicalPath(rootDir)
             // 对符号链接，编码链接自身的路径而非其规范目标：
             // SAF 客户端于是寻址该链接条目本身，
             // deleteDocument 只删除链接——绝不会删除目标的整棵目录树。
             // 包含性仍针对规范路径检查（指向 home 之外的链接在下文被跳过，同之前）。
             val isLink = Files.isSymbolicLink(file.toPath())
-            val filePath = if (isLink) file.path else file.canonicalPath
-            val fileCanonical = file.canonicalPath
+            val filePath = if (isLink) file.path else canonicalPath(file)
+            val fileCanonical = canonicalPath(file)
             // 终端中指向 home 目录之外的符号链接很常见
             // （如 ln -s /sdcard/x ~/link）。跳过它们而非抛异常
             // ——require() 会使每次浏览都中断整个 SAF 目录列举。
@@ -118,7 +136,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
 
         fun decodeDocId(docId: String, rootDir: File): File {
             requireEntryInsideRoot(docId, rootDir)
-            if (docId == ROOT_ID) return rootDir.canonicalFile
+            if (docId == ROOT_ID) return canonicalFile(rootDir)
             // 树 URI 线形：外部文件管理器经树 URI 寻址时，传进来的 docId 会带上树根前缀
             // （`terminal_home/nix.conf`），而本提供者行内只发行无前缀的相对路径。
             // 真机 logcat 实证：该前缀形 delete/rename 落到 `home/terminal_home/…`（不存在）而失败。
@@ -137,12 +155,12 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                 if (!Files
                         .isSymbolicLink(stripped.toPath())
                 ) {
-                    val resolved = stripped.canonicalFile
+                    val resolved = canonicalFile(stripped)
                     requireInsideRoot(resolved, rootDir)
                     return resolved
                 }
             }
-            val resolved = exact.canonicalFile
+            val resolved = canonicalFile(exact)
             requireInsideRoot(resolved, rootDir)
             return resolved
         }
@@ -170,13 +188,13 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             ) {
                 return false
             }
-            val parentCanonical = rawFile.parentFile?.canonicalFile ?: return true
+            val parentCanonical = rawFile.parentFile?.let { canonicalFile(it) } ?: return true
             val linkEntry = File(parentCanonical, rawFile.name)
-            val rootPath = rootDir.canonicalPath
+            val rootPath = canonicalPath(rootDir)
             if (!isInsideRoot(linkEntry.path, rootPath)) {
                 return false
             }
-            val linkPath = linkEntry.canonicalPath
+            val linkPath = canonicalPath(linkEntry)
             return isInsideRoot(linkPath, rootPath)
         }
 
@@ -190,22 +208,20 @@ class TerminalDocumentsProvider : DocumentsProvider() {
          */
         internal fun requireEntryInsideRoot(docId: String, rootDir: File) {
             val rawFile = File(rootDir, docId)
-            val parent = rawFile.parentFile?.canonicalFile ?: rootDir.canonicalFile
+            val parent = rawFile.parentFile?.let { canonicalFile(it) } ?: canonicalFile(rootDir)
             val entry = File(parent, rawFile.name)
-            if (!isInsideRoot(entry.path, rootDir.canonicalPath)) {
-                throw FileNotFoundException(
-                    "Access denied: '$docId' is outside the terminal home directory",
-                )
+            if (!isInsideRoot(entry.path, canonicalPath(rootDir))) {
+                // 消息不带 docId/路径：异常会跨 Binder 并可能被框架写进日志，
+                // 文件名与绝对路径不该随之泄漏（客户端本就知道自己请求了什么）。
+                throw FileNotFoundException("Access denied: outside the terminal home directory")
             }
         }
 
         internal fun requireInsideRoot(file: File, rootDir: File) {
-            val root = rootDir.canonicalFile
-            val target = file.canonicalFile
+            val root = canonicalFile(rootDir)
+            val target = canonicalFile(file)
             if (!isInsideRoot(target.path, root.path)) {
-                throw FileNotFoundException(
-                    "Access denied: ${target.path} is outside the terminal home directory",
-                )
+                throw FileNotFoundException("Access denied: outside the terminal home directory")
             }
         }
 
@@ -325,7 +341,9 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             if (Root.COLUMN_ROOT_ID in columns) add(Root.COLUMN_ROOT_ID, ROOT_ID)
             if (Root.COLUMN_DOCUMENT_ID in columns) add(Root.COLUMN_DOCUMENT_ID, encodeDocId(rootDir, rootDir))
             if (Root.COLUMN_TITLE in columns) add(Root.COLUMN_TITLE, "Terminal Home")
-            if (Root.COLUMN_SUMMARY in columns) add(Root.COLUMN_SUMMARY, rootDir.absolutePath)
+            // 摘要不放绝对路径：根的家目录路径对 SAF 客户端无用，却会把应用私有
+            // 目录结构暴露给任何能查询根的应用。标题已足够标识。
+            if (Root.COLUMN_SUMMARY in columns) add(Root.COLUMN_SUMMARY, null)
             if (Root.COLUMN_FLAGS in columns) {
                 add(
                     Root.COLUMN_FLAGS,
@@ -412,7 +430,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                 return null
             }
         // 规范路径只算一次：列目录与行编码都以它为准（子项路径 = 父规范路径 + 名字）。
-        val parentCanonical = parent.canonicalFile
+        val parentCanonical = canonicalFile(parent)
         if (!parentCanonical.isDirectory) {
             return null
         }
@@ -421,7 +439,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // 避免 O(n log n) 次比较各触发一次 stat，也避免默认 Locale 把 `i` 排错。
         val entries =
             try {
-                queries.readChildren(parentCanonical, rootDir.canonicalPath)
+                queries.readChildren(parentCanonical, canonicalPath(rootDir))
             } catch (error: FileNotFoundException) {
                 // 列举失败不是「空目录」：这一支的条目读不到，必须如实告诉客户端，
                 // 否则它会把「读不到」当成「空目录」继续往看不见内容的路径写入。
@@ -435,7 +453,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // 「慢在哪一层」的证据，正常规模（毫秒级）不落日志。
         val elapsed = SystemClock.elapsedRealtime() - started
         if (elapsed >= SLOW_LISTING_MILLIS) {
-            LogUtil.warn(TAG, "slow listing '$parentDocumentId': ${entries.size} entries in ${elapsed}ms")
+            LogUtil.warn(TAG, "slow listing: ${entries.size} entries in ${elapsed}ms")
         }
         context?.contentResolver?.let { resolver ->
             // 同 queryDocument：通知 URI 必须是行内无前缀形式，广播也只发这种，
@@ -443,7 +461,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             // requireInsideRoot，编码失败即不变量被破坏。
             val parentId =
                 requireNotNull(encodeDocId(parent, rootDir)) {
-                    "queryChildDocuments: cannot encode docId for ${parent.path}"
+                    "queryChildDocuments: cannot encode docId for parent directory"
                 }
             cursor.setNotificationUri(
                 resolver,
@@ -463,7 +481,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // 非普通文件（FIFO、设备节点等）打开即阻塞 Binder 线程：明确拒绝，不挂起。
         // 不存在的条目仍允许按模式创建（见下），故只在已存在时拒绝。
         if (file.exists() && !file.isFile) {
-            throw FileNotFoundException("Not a regular file: $documentId")
+            throw FileNotFoundException("Not a regular file")
         }
         // 不要求条目已存在：目录在 queryDocument 里声明了 FLAG_DIR_SUPPORTS_CREATE，
         // 平台据此允许客户端经 openDocument 直接落盘（编辑器 SAVE、文件管理器
@@ -478,8 +496,14 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // 必须以 FileNotFoundException 跨 Binder 返回，故统一走本类的语义解析。
         val fileMode = parseOpenMode(mode)
         // 句柄关闭即视为外部写回：广播文档与父目录，文件选择器才能看到大小/时间变化。裸 open() 时外部编辑"看起来没反应"。
-        return ParcelFileDescriptor.open(file, fileMode, closeNotifyHandler()) {
-            mutations.notifyWritten(file)
+        return try {
+            ParcelFileDescriptor.open(file, fileMode, closeNotifyHandler()) {
+                mutations.notifyWritten(file)
+            }
+        } catch (error: FileNotFoundException) {
+            // 平台异常消息带绝对路径；跨 Binder 前换成通用消息且不挂 cause，
+            // 否则框架日志与客户端都能看到家目录的真实路径。
+            throw FileNotFoundException("Document not found or not accessible")
         }
     }
 
@@ -495,23 +519,27 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         val rootDir = queries.rootDir()
         val file = queries.resolveLinkEntry(documentId, rootDir)
         // 非普通文件（FIFO 等）打开即阻塞 Binder 线程：明确拒绝，不挂起。
-        if (!file.isFile) throw FileNotFoundException("Not a regular file: $documentId")
-        val parcelFileDescriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        if (!file.isFile) throw FileNotFoundException("Not a regular file")
+        val parcelFileDescriptor = try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        } catch (error: FileNotFoundException) {
+            throw FileNotFoundException("Document not found or not accessible")
+        }
         return AssetFileDescriptor(parcelFileDescriptor, 0, file.length())
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String =
-        trace("createDocument '$displayName'") {
+        trace("createDocument") {
             mutations.createDocument(parentDocumentId, mimeType, displayName)
         }
 
     override fun renameDocument(documentId: String, displayName: String): String? =
-        trace("renameDocument '$documentId' -> '$displayName'") {
+        trace("renameDocument") {
             mutations.renameDocument(documentId, displayName)
         }
 
     override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String =
-        trace("copyDocument '$sourceDocumentId'") {
+        trace("copyDocument") {
             mutations.copyDocument(sourceDocumentId, targetParentDocumentId)
         }
 
@@ -519,12 +547,12 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         sourceDocumentId: String,
         sourceParentDocumentId: String,
         targetParentDocumentId: String,
-    ): String = trace("moveDocument '$sourceDocumentId'") {
+    ): String = trace("moveDocument") {
         mutations.moveDocument(sourceDocumentId, targetParentDocumentId, sourceParentDocumentId)
     }
 
     override fun deleteDocument(documentId: String) {
-        trace("deleteDocument '$documentId'") { mutations.deleteDocument(documentId) }
+        trace("deleteDocument") { mutations.deleteDocument(documentId) }
     }
 
     /**
@@ -541,10 +569,11 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             LogUtil.info(TAG, "$operation ok (${SystemClock.elapsedRealtime() - started}ms)")
             return result
         } catch (error: Exception) {
+            // 只记错误类别不记堆栈：异常消息常带文件名/绝对路径，logcat 不该留这些。
             LogUtil.warn(
                 TAG,
-                "$operation failed (${SystemClock.elapsedRealtime() - started}ms)",
-                error,
+                "$operation failed (${SystemClock.elapsedRealtime() - started}ms): " +
+                    error.javaClass.simpleName,
             )
             throw error
         }
@@ -555,12 +584,12 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         return try {
             val parent = decodeDocId(parentDocumentId, rootDir)
             val child = decodeDocId(documentId, rootDir)
-            child.canonicalPath.startsWith(parent.canonicalPath + File.separator)
+            canonicalPath(child).startsWith(canonicalPath(parent) + File.separator)
         } catch (error: FileNotFoundException) {
-            LogUtil.warn(TAG, "isChildDocument: docId outside root", error)
+            LogUtil.warn(TAG, "isChildDocument: docId outside root: ${error.javaClass.simpleName}")
             false
         } catch (error: IllegalArgumentException) {
-            LogUtil.warn(TAG, "isChildDocument: malformed docId", error)
+            LogUtil.warn(TAG, "isChildDocument: malformed docId: ${error.javaClass.simpleName}")
             false
         }
     }
@@ -579,7 +608,7 @@ class TerminalDocumentsProvider : DocumentsProvider() {
         // I→ı），文件名搜索在切换系统语言后漏掉结果。
         val columns = projection ?: DOC_PROJECTION
         val rootDir = queries.rootDir()
-        val rootPath = rootDir.canonicalPath
+        val rootPath = canonicalPath(rootDir)
         val needle = query.lowercase(Locale.ROOT)
         val pending = ArrayDeque<File>()
         // 搜索根越出根目录时回 null 游标：同 queryDocument，框架把异常吞成同样的 null。
@@ -630,13 +659,21 @@ class TerminalDocumentsProvider : DocumentsProvider() {
                                 pending.addLast(child.toFile())
                             }
                         }
-                    } catch (error: Exception) {
+                    } catch (error: IOException) {
                         // 列举失败不是「空目录」：这一支的条目搜不到，必须留证据，
-                        // 否则用户只看到「文件不存在」。
+                        // 否则用户只看到「文件不存在」。newDirectoryStream 抛
+                        // IOException，迭代中途失败抛 DirectoryIteratorException
+                        // （RuntimeException 子类），故两类都要接。
                         LogUtil.warn(
                             TAG,
-                            "querySearchDocuments: cannot list '${current.name}'; subtree skipped",
-                            error,
+                            "querySearchDocuments: cannot list a directory; subtree skipped: " +
+                                error.javaClass.simpleName,
+                        )
+                    } catch (error: RuntimeException) {
+                        LogUtil.warn(
+                            TAG,
+                            "querySearchDocuments: cannot list a directory; subtree skipped: " +
+                                error.javaClass.simpleName,
                         )
                     }
                 }

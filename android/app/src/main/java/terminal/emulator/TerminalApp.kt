@@ -3,6 +3,7 @@ package terminal.emulator
 import android.app.Application
 import android.content.Context
 import android.os.PowerManager
+import android.os.Process
 import android.os.StrictMode
 import dagger.hilt.android.HiltAndroidApp
 import terminal.emulator.bridge.NativeBridge
@@ -81,17 +82,19 @@ open class TerminalApp : Application() {
     }
 
     private fun installCrashHandler() {
-        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { crashedThread, throwable ->
-            try {
-                logCrash(crashedThread, throwable)
-            } catch (exception: Exception) {
-                LogUtil.error("App", "Failed to log crash", exception)
-            }
-            // 不自行杀进程：下方平台处理器会终止进程并把 FATAL EXCEPTION
-            // 堆栈写入 logcat/dropbox（远程崩溃上报），自行 kill 会让堆栈全丢。
-            defaultHandler?.uncaughtException(crashedThread, throwable)
-        }
+        Thread.setDefaultUncaughtExceptionHandler(
+            crashHandler(
+                defaultHandler = Thread.getDefaultUncaughtExceptionHandler(),
+                logCrash = ::logCrash,
+                exitProcess = {
+                    // 显式结束进程：平台处理器通常自己杀进程且不返回；它缺失或
+                    // 返回时若不补这一刀，崩溃线程已死而进程成僵尸（界面冻住、
+                    // 前台服务与 PTY 还活着），用户只能强停。
+                    Process.killProcess(Process.myPid())
+                    kotlin.system.exitProcess(1)
+                },
+            ),
+        )
     }
 
     /** 崩溃诊断只进 logcat：DESIGN.md 禁止把日志写入文件。 */
@@ -127,5 +130,31 @@ open class TerminalApp : Application() {
 
         internal fun isInstallProcess(processName: String?): Boolean =
             processName != null && processName.endsWith(INSTALL_PROCESS_SUFFIX)
+
+        /**
+         * 崩溃处理顺序：先记日志，再委托平台默认处理器（它把 FATAL EXCEPTION
+         * 堆栈写入 logcat/dropbox 并终止进程），最后显式结束进程兜底。
+         *
+         * 委托在前：抢在平台处理器之前 kill 会让崩溃堆栈全丢。显式结束在
+         * `finally`：默认处理器缺失、返回、或自己抛异常时都必须走到，
+         * 否则进程在崩溃后成僵尸。日志失败同样不得挡住后两步。
+         * [exitProcess] 注入以便单测断言顺序而不真杀测试进程。
+         */
+        internal fun crashHandler(
+            defaultHandler: Thread.UncaughtExceptionHandler?,
+            logCrash: (Thread, Throwable) -> Unit,
+            exitProcess: () -> Unit,
+        ): Thread.UncaughtExceptionHandler = Thread.UncaughtExceptionHandler { crashedThread, throwable ->
+            try {
+                try {
+                    logCrash(crashedThread, throwable)
+                } catch (exception: Exception) {
+                    LogUtil.error("App", "Failed to log crash", exception)
+                }
+                defaultHandler?.uncaughtException(crashedThread, throwable)
+            } finally {
+                exitProcess()
+            }
+        }
     }
 }

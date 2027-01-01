@@ -163,6 +163,85 @@ class InputMediaTest {
     }
 
     @Test
+    fun `content copy over the byte limit is rejected and leaves no file`() {
+        provider.bytes = ByteArray(1024)
+        provider.mimeType = "image/png"
+
+        assertThrows(IOException::class.java) {
+            InputMedia.resolveDroppedUri(context, contentUri("item/too-large"), maxCopiedBytes = 128)
+        }
+
+        assertTrue(
+            "超限中止不得留下半截缓存",
+            File(context.cacheDir, "dropped").listFiles().isNullOrEmpty(),
+        )
+    }
+
+    @Test
+    fun `content copy exactly at the byte limit succeeds`() {
+        provider.bytes = ByteArray(128)
+        provider.mimeType = "image/png"
+
+        val resolved = InputMedia.resolveDroppedUri(context, contentUri("item/exact"), maxCopiedBytes = 128)
+
+        assertEquals(128L, resolved.copiedBytes)
+        assertEquals(128, File(resolved.path).readBytes().size)
+    }
+
+    @Test
+    fun `exhausted drop budget rejects content but file uri still resolves`() {
+        provider.bytes = byteArrayOf(1)
+        provider.mimeType = "image/png"
+        assertThrows(IOException::class.java) {
+            InputMedia.resolveDroppedUri(context, contentUri("item/no-budget"), maxCopiedBytes = 0)
+        }
+
+        val file = File(context.cacheDir, "direct.txt").apply { writeText("payload") }
+        val resolved = InputMedia.resolveDroppedUri(context, Uri.fromFile(file), maxCopiedBytes = 0)
+        assertEquals(file.absolutePath, resolved.path)
+        assertEquals(0L, resolved.copiedBytes)
+    }
+
+    @Test
+    fun `clipboard image over the byte limit is rejected and leaves no file`() {
+        provider.bytes = ByteArray(1024)
+        provider.mimeType = "image/png"
+
+        assertThrows(IOException::class.java) {
+            InputMedia.cacheClipboardImage(context, contentUri("clip/too-large"), maxBytes = 128)
+        }
+
+        assertTrue(
+            "超限中止不得留下半截缓存",
+            File(context.cacheDir, "clipboard-images").listFiles().isNullOrEmpty(),
+        )
+    }
+
+    @Test
+    fun `cache pruning bounds total bytes keeping the newest`() {
+        val dir = File(context.cacheDir, "prune-bytes").apply { mkdirs() }
+        val oldest = File(dir, "oldest").apply { writeBytes(ByteArray(100)); setLastModified(1_000) }
+        val middle = File(dir, "middle").apply { writeBytes(ByteArray(100)); setLastModified(2_000) }
+        val newest = File(dir, "newest").apply { writeBytes(ByteArray(100)); setLastModified(3_000) }
+
+        InputMedia.pruneCacheDir(dir, keep = 32, maxTotalBytes = 150)
+
+        assertTrue("最新一份恒保留", newest.exists())
+        assertFalse("总字节超限时次新也要删", middle.exists())
+        assertFalse(oldest.exists())
+    }
+
+    @Test
+    fun `dropped uris are capped to the item limit`() {
+        val clipData = ClipData.newUri(context.contentResolver, "file", contentUri("item/0"))
+        repeat(InputMedia.MAX_DROPPED_ITEMS + 5) { index ->
+            clipData.addItem(ClipData.Item(contentUri("item/${index + 1}")))
+        }
+
+        assertEquals(InputMedia.MAX_DROPPED_ITEMS, InputMedia.droppedUris(clipData).size)
+    }
+
+    @Test
     fun `clipboard non image is rejected`() {
         provider.bytes = "text".toByteArray()
         provider.mimeType = "text/plain"

@@ -3,6 +3,8 @@
 mod commands;
 mod construction;
 mod encoding;
+
+pub(crate) use encoding::InputEncoderHandle;
 mod events;
 mod frames;
 mod queries;

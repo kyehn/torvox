@@ -11,14 +11,13 @@ use libghostty_vt::grid_ref::GridRef;
 use libghostty_vt::key::{self, Mods};
 use libghostty_vt::mode::Mode;
 use libghostty_vt::mouse;
-use libghostty_vt::paste;
 use libghostty_vt::point::{Coordinate as PointCoordinate, Point, Space as PointSpace};
 use libghostty_vt::render::{CellIterator, ImageIterator, RenderState, RowIterator, Snapshot};
 use libghostty_vt::screen::CellWide;
-use libghostty_vt::search::{MatchBuffer, Scroll, Search};
+use libghostty_vt::search::{MatchBuffer, Scroll, Search, Status as SearchStatus};
 use libghostty_vt::selection::{Order, Selection};
 
-use super::commands::{Command, PasteMode, Query, RunConfig, ViewportTarget};
+use super::commands::{Command, Query, RunConfig, ViewportTarget};
 use super::frame_mailbox::FrameMailbox;
 use super::types::{
     CellData, CellSnapshot, CursorInfo, CursorStyle, DISCONNECTED_COLS,
@@ -49,35 +48,6 @@ pub(crate) const MAX_COMMANDS_PER_BATCH: u64 = 64;
 fn try_send<T>(sender: &Sender<T>, value: T, context: &str) {
     if let Err(error) = sender.send(value) {
         log::error!("ghostty_terminal: {context}: channel send failed: {error}");
-    }
-}
-
-/// 上游 `paste::encode` 的输出缓冲管理：输出恒比输入长（bracketed 包裹与
-/// 控制字节替换），先按输入长度加裕量一次成形；不足时按上游回告的 `required`
-/// 精确扩容。`required` 为 0 是上游未填值，此时翻倍避免原地空转。
-/// 输入缓冲由调用方移交并原地清洗，省掉一次整段复制。
-/// 其他错误记日志后返回空（调用方丢弃本次粘贴）。
-fn encode_paste_data(mut data: Vec<u8>, bracketed: bool) -> Vec<u8> {
-    let mut output = vec![0u8; data.len() + 16];
-    loop {
-        match paste::encode(&mut data, bracketed, &mut output) {
-            Ok(written) => {
-                output.truncate(written);
-                return output;
-            }
-            Err(libghostty_vt::Error::OutOfSpace { required }) => {
-                let grown = if required > output.len() {
-                    required
-                } else {
-                    output.len().saturating_mul(2)
-                };
-                output.resize(grown, 0);
-            }
-            Err(error) => {
-                log::warn!("ghostty_terminal: paste encode failed: {error}");
-                return Vec::new();
-            }
-        }
     }
 }
 
@@ -173,6 +143,10 @@ struct CommandState {
     filter_state: input_filter::FilterState,
     /// 内容代数：写入/缩放/重置时递增，搜索选中命中据此判陈旧。
     content_generation: u64,
+    /// Kitty 动画下一帧的绝对时刻（进程单调毫秒，与
+    /// `crate::monotonic_nanos` 同钟）；`None` = 无动画在跑。
+    /// VT 等待超时纳入此 deadline，动画帧到期即醒来推进。
+    kitty_next_frame_ms: Option<u64>,
     /// 最后一次真正发给程序的明暗（`CSI ? 997`）取值。
     ///
     /// 只在值变化时上报：每次换主题都发一遍是伪造的「变化」通知，监听 2031 的
@@ -195,6 +169,7 @@ impl CommandState {
             vt_carry: Vec::new(),
             filter_state: input_filter::FilterState::default(),
             content_generation: 0,
+            kitty_next_frame_ms: None,
             last_reported_dark: Some(palette.is_dark()),
         }
     }
@@ -225,9 +200,14 @@ enum CommandOutcome {
 /// 与终端借用无关（`Search` 只以 `PhantomData` 关联终端的分配器生命周期），
 /// 故可整体传递，避免每个处理函数都带一长串参数。
 pub(crate) struct QueryContext<'term> {
-    /// 逐事件复用的上游编码器（见 [`Encoders`]）：每个终端只分配一次，编码器
-    /// 选项在每个事件前经 `set_options_from_terminal` 从终端重新同步。
+    /// 探针编码器（见 [`Encoders`]）：真实输入编码已在输入线程本地完成，
+    /// 此处只供发布输入编码快照时反推无读口的模式（modifyOtherKeys、
+    /// 鼠标跟踪/格式优先序）。
     encoders: Encoders<'term>,
+    /// 已发布输入编码快照时的内容代数；代数未变不重探。
+    published_input_generation: Option<u64>,
+    /// 语义扩选缓存（按内容代数失效，见 selection）。
+    semantic_cache: selection::SemanticCache,
     /// 上游 `search::Search` 的宿主：与终端同生命周期的局部变量，故搜索对象
     /// 不必与终端自引用（`Search` 的生命周期挂在 `Terminal` 的分配器生命周期上，
     /// 不占用借用）。首次搜索时惰性创建，此后复用同一份索引状态。
@@ -244,6 +224,10 @@ pub(crate) struct QueryContext<'term> {
     selected_generation: u64,
     /// 已取走但因分级/预算未处理的查询（下一轮排空先处理它们）。
     pending_queries: std::collections::VecDeque<Query>,
+    /// 分片搜索未完时的应答通道：VT 循环每轮推进一个时间片，
+    /// 完成才应答总数。新 needle 到达时旧通道直接丢弃（调用方
+    /// recv 断开快速回退，不再超时后重发整趟扫描）。
+    pending_search_reply: Option<flume::Sender<usize>>,
     /// 已见的重置代数：变化即失效搜索对象与选中命中。
     seen_reset_generation: u64,
     /// Kitty 放置查询缓存：跨帧复用图像解码结果（同一图像被切成多个放置块时只解一次）。
@@ -255,11 +239,14 @@ impl QueryContext<'_> {
     fn new() -> Result<Self, libghostty_vt::Error> {
         Ok(Self {
             encoders: Encoders::new()?,
+            published_input_generation: None,
+            semantic_cache: selection::SemanticCache::default(),
             search: None,
             match_buffer: MatchBuffer::new(),
             selected_search: Vec::new(),
             selected_generation: 0,
             pending_queries: std::collections::VecDeque::new(),
+            pending_search_reply: None,
             seen_reset_generation: 0,
             kitty_cache: KittyPlacementCache::default(),
         })
@@ -577,39 +564,22 @@ impl RowCache {
         )
     }
 
-    /// 按视口滚动平移上一帧的行缓存。
+    /// 视口滚动平移时逐行是否可复用上一帧内容。
     ///
     /// `delta` 为终端语义（向下为正）：新行 `i` 复用旧行 `i + delta`，
-    /// 越界行留下空区间，由本帧逐格抽取补齐。返回逐行「可直接复用」标记、
-    /// 平移后的行内容与行边界；平移后单元的行号同步改成新行号，列与样式保持
-    /// 不变（内容整体移动）。
+    /// 越界行没有旧内容，由本帧逐格抽取补齐。
     ///
-    /// 平移后的内容是新的一份（旧内容与帧邮箱、去重基线共享，不可就地改写）。
-    fn shift_previous(
-        cells: &[CellData],
-        ranges: &[std::ops::Range<usize>],
-        delta: isize,
-        rows: u32,
-    ) -> (Vec<CellData>, Vec<std::ops::Range<usize>>, Vec<bool>) {
-        let mut shifted_cells = Vec::with_capacity(cells.len());
-        let mut shifted_ranges = Vec::with_capacity(rows as usize);
-        let mut reusable = vec![false; rows as usize];
-        for row in 0..rows {
-            let old_row = row as isize + delta;
-            if old_row >= 0 && old_row < rows as isize {
-                let old_range = ranges.get(old_row as usize).cloned().unwrap_or(0..0);
-                let start = shifted_cells.len();
-                shifted_cells.extend_from_slice(&cells[old_range]);
-                for cell in &mut shifted_cells[start..] {
-                    cell.row = row;
-                }
-                shifted_ranges.push(start..shifted_cells.len());
-                reusable[row as usize] = true;
-            } else {
-                shifted_ranges.push(shifted_cells.len()..shifted_cells.len());
-            }
-        }
-        (shifted_cells, shifted_ranges, reusable)
+    /// 只算复用标记、不物化平移后的网格：调用方把源行直接拷进本帧输出
+    /// 并就地改行号。此前先整网格拷一份平移副本、再逐行拷进输出，
+    /// 滚动帧每行付两次 60B/单元的拷贝；行共享（`Arc<[CellData]>`）
+    /// 又因 `CellData.row` 内嵌行号、平移必须改写而无法直接共享源行。
+    fn shift_reusable(delta: isize, rows: u32) -> Vec<bool> {
+        (0..rows)
+            .map(|row| {
+                let old_row = row as isize + delta;
+                old_row >= 0 && old_row < rows as isize
+            })
+            .collect()
     }
 
     /// 记录本帧输出与其行边界。行边界与帧长度不符时保持缓存为空：
@@ -738,7 +708,7 @@ fn synchronized_output_hold(
 }
 
 /// 保持超过该时长即视为程序已放弃 ESU（上游推荐 1 秒）。
-const SYNC_OUTPUT_HOLD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
+pub(super) const SYNC_OUTPUT_HOLD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// 决定 VT 线程是否必须从终端重建网格快照，而非克隆上一次建好的缓存快照。
 ///
@@ -752,18 +722,16 @@ pub(crate) fn snapshot_needs_rebuild(grid_dirty: bool, has_cache: bool) -> bool 
     grid_dirty || !has_cache
 }
 
-/// 逐事件复用的上游编码器（每个终端一份）。`Encoder` 在事件之间保留状态，
-/// `Event` 复用使热路径不再每次分配。编码器的选项每个事件前经
-/// `set_options_from_terminal` 从终端重新同步；`Event` 的字段没有回溯入口，
-/// 故 [`Query::EncodeKeyEvent`] 的每个字段都必须无条件覆写，漏写即以上一键的值
-/// 充当本次输入。
+/// VT 侧探针编码器（每个终端一份）：真实输入编码已在输入线程本地完成
+/// （见 `input_encoding`），此处只供发布输入编码快照时反推无读口的模式
+/// （modifyOtherKeys、鼠标跟踪/格式优先序，见 `input_publish`）。
 ///
-/// 鼠标协议是可选特性：编码器分配失败只记日志并置 `None`（事件被丢弃）。
-/// 键盘不是——没有键编码器就等于收不到任何按键，属不可降级，故键编码器分配
-/// 失败由 [`Encoders::new`] 返回错误并终止 VT 线程，不静默降级。
+/// 鼠标探针分配失败只记日志并置 `None`（发布时按 DECSET 位兜底）。
+/// 键探针分配失败由 [`Encoders::new`] 返回错误并终止 VT 线程：本地键
+/// 编码器在构造期已单独建好，此处失败说明上游分配整体异常，不静默降级。
 pub(crate) struct Encoders<'alloc> {
-    mouse: Option<(mouse::Encoder<'alloc>, mouse::Event<'alloc>)>,
-    key: (key::Encoder<'alloc>, key::Event<'alloc>),
+    pub(crate) mouse: Option<(mouse::Encoder<'alloc>, mouse::Event<'alloc>)>,
+    pub(crate) key: (key::Encoder<'alloc>, key::Event<'alloc>),
 }
 
 impl Encoders<'_> {
@@ -788,8 +756,8 @@ impl Encoders<'_> {
 mod commands;
 mod dispatch;
 mod input_filter;
+mod input_publish;
 mod kitty;
-mod mouse_input;
 mod rendering;
 mod run;
 mod selection;
@@ -797,3 +765,4 @@ mod selection;
 mod tests;
 
 pub(crate) use kitty::KittyPlacementCache;
+pub(crate) use run::VtResponseBuffer;

@@ -144,12 +144,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTitl
     })
 }
 
-/// 会话标题的查询通道外置（理由同 `wideCharTailCols`：标题随每次状态更新拉取）。
+/// 会话标题读共享缓存（VT 回调维护）：标题随每次状态更新拉取，不轮询 VT 线程。
 /// 会话未知返回 `None`，与 `getTitle` 的抛错契约区分开。
 pub(super) fn session_title(session_id: u64) -> Option<String> {
-    let (query_tx, home) = session_title_inputs(session_id)?;
+    let (title_pwd, home) = session_title_inputs(session_id)?;
     let (title, pwd) =
-        crate::terminal::ghostty_terminal::GhosttyTerminal::title_and_pwd_on(&query_tx);
+        crate::terminal::ghostty_terminal::GhosttyTerminal::title_and_pwd_on(&title_pwd);
     Some(session_display_title(&title, &pwd, &home))
 }
 

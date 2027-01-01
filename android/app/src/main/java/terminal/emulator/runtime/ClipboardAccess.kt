@@ -67,7 +67,7 @@ class ClipboardAccess(private val context: Context, private val tag: String = "C
                     putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
                 }
             clipboard.setPrimaryClip(clip)
-        } catch (exception: Exception) {
+        } catch (exception: SecurityException) {
             // 只记异常类名：异常消息可能嵌入剪贴板文本。
             LogUtil.error(tag, "剪贴板写入失败: ${exception.javaClass.simpleName}")
         }

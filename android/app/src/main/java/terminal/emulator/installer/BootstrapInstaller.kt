@@ -1,6 +1,7 @@
 package terminal.emulator.installer
 
 import android.content.Context
+import android.system.ErrnoException
 import android.system.Os
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.isActive
@@ -214,7 +215,7 @@ class BootstrapInstaller(
             if (!clearStaging(stagingDir)) {
                 LogUtil.error(TAG, "Staging dir not fully cleaned; next install will be refused")
             }
-        } catch (cleanupException: Exception) {
+        } catch (cleanupException: RuntimeException) {
             LogUtil.warn("BootstrapInstaller", "Failed to clean staging dir", cleanupException)
         }
     }
@@ -249,7 +250,7 @@ class BootstrapInstaller(
             }
             try {
                 Os.chmod(File(stagingDir, executable).absolutePath, EXECUTABLE_FILE_MODE)
-            } catch (exception: Exception) {
+            } catch (exception: ErrnoException) {
                 LogUtil.warn(TAG, "EXECUTABLES.txt chmod failed for $executable", exception)
             }
         }
@@ -418,7 +419,7 @@ class BootstrapInstaller(
                     val resolvedAbsolute =
                         try {
                             File(rewritten).canonicalPath
-                        } catch (exception: Exception) {
+                        } catch (exception: IOException) {
                             throw IOException(
                                 "Unsafe symlink target: $target (${exception.message})",
                                 exception,

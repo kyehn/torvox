@@ -32,8 +32,10 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -224,13 +226,20 @@ class MainActivity : ComponentActivity() {
         // 最后一个会话结束后关闭应用（termux 语义：会话表空了就 finish，见 termux-app
         // TermuxTerminalSessionActivityClient#removeFinishedSession）。此前会话被移除后
         // 应用停在无会话的空界面，用户看到的是「exit 后什么都没关」。
-        // 生命周期作用域内收集：Activity 销毁即取消，且 finish() 本就在主线程调用。
+        // repeatOnLifecycle(STARTED) 内收集：退到后台即暂停收集、回前台以最新
+        // 状态重收，不在后台为每次状态发射白跑一遍；Activity 销毁即取消，
+        // 且 finish() 本就在主线程调用。
+        // watcher 必须在 repeat 块**外**：它记着「曾有过会话」，若随每次
+        // STARTED 重建，后台期间关掉最后一个会话、回前台时首个发射就是空表，
+        // watcher 没见过会话便永不 finish，应用停在无会话空界面。
+        val sessions = SessionTableWatcher()
         lifecycleScope.launch {
-            val sessions = SessionTableWatcher()
-            runtime.state.collect { state ->
-                if (sessions.onSessionCount(state.sessionIds.size)) {
-                    LogUtil.debug(TAG, "last session closed; finishing activity")
-                    finish()
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                runtime.state.collect { state ->
+                    if (sessions.onSessionCount(state.sessionIds.size)) {
+                        LogUtil.debug(TAG, "last session closed; finishing activity")
+                        finish()
+                    }
                 }
             }
         }

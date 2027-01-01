@@ -113,12 +113,10 @@ impl GpuError {
 /// 字形位图宽于单元格时，溢出部分由独立的补充四边形绘制；该四边形落在邻格里，
 /// 铺自己的底色会把本格的背景染到邻格，故用此位让着色器跳过背景、只输出墨迹。
 ///
-/// 位号取 23：实例标志以 f32 传递，只有 2^24 以内的整数能被精确表示，
-/// 再高的位会把样式位一并舍掉。
+/// 位号取 23：高位与终端样式位（低位）拉开距离，互不挤占。
 pub const INSTANCE_INK_ONLY: u32 = 1 << 23;
 
 /// 实例标志：该四边形的底色等于终端默认背景（只由 Clear 铺底提供）。
-/// 位 22、21 均在 f32 精确整数范围内（2^24 以内）。
 pub const INSTANCE_DEFAULT_BACKGROUND: u32 = 1 << 22;
 
 /// 实例标志：光标、选区（反选）或搜索高亮格的底色。普通负层图像不得盖住它，
@@ -132,41 +130,90 @@ pub const INSTANCE_COLOR_BITMAP: u32 = 1 << 10;
 /// 实例标志：彩色位图使用预乘 alpha（COLR），而非独立 RGB 与 alpha（CBDT/CBLC）。
 pub const INSTANCE_PREMULTIPLIED_ALPHA: u32 = 1 << 11;
 
+/// 把浮点 RGBA 打包成一个 `u32`（每通道 8 位，R 在低字节）。
+///
+/// 与 WGSL `unpack4x8unorm` 同序。终端颜色源头是 8 位通道
+/// （`byte_to_float`），混合/暗淡/光标 alpha 产生的中间值打包时
+/// 四舍五入到最近的 1/255——与最终 8 位帧缓冲的量化同级，
+/// 不可见。三组颜色由此从 48 字节压到 12 字节。
+#[must_use]
+pub fn pack_color(color: [f32; 4]) -> u32 {
+    let channel = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u32;
+    channel(color[0])
+        | (channel(color[1]) << 8)
+        | (channel(color[2]) << 16)
+        | (channel(color[3]) << 24)
+}
+
+/// [`pack_color`] 的逆：打包色还原为浮点 RGBA（测试与 CPU 侧判读用）。
+#[must_use]
+pub fn unpack_color(packed: u32) -> [f32; 4] {
+    [
+        (packed & 0xff) as f32 / 255.0,
+        ((packed >> 8) & 0xff) as f32 / 255.0,
+        ((packed >> 16) & 0xff) as f32 / 255.0,
+        ((packed >> 24) & 0xff) as f32 / 255.0,
+    ]
+}
+
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 /// 单个终端单元的 GPU 实例：顶点着色器按此把单元四边形与图集字形画出来。
+///
+/// 56 字节：三组颜色与标志各打包为一个 `u32`（见 [`pack_color`]），
+/// 此前 `[f32; 4]`×3 + f32 标志共 92 字节。整屏实例每帧上传，
+/// 步长即带宽；几何/UV/bearing 保持 f32（亚像素精度不可量化）。
 pub struct CellInstance {
     /// 单元四边形左下角（像素坐标）。
     pub quad_origin: [f32; 2],
-    /// 字形在图集内的左上角（像素坐标）。
+    /// 字形在图集内的左上角（UV 归一化坐标）。
     pub atlas_offset: [f32; 2],
-    /// 字形在图集内的宽高（像素）。
+    /// 字形在图集内的宽高（UV 归一化尺寸）。
     pub atlas_size: [f32; 2],
-    /// 前景色 [R, G, B, A]。
-    pub foreground: [f32; 4],
-    /// 背景色 [R, G, B, A]。
-    pub background: [f32; 4],
-    /// SGR 58 下划线/装饰色，上游回退到前景色。
-    pub underline_color: [f32; 4],
+    /// 前景色（[`pack_color`] 打包）。
+    pub foreground: u32,
+    /// 背景色（[`pack_color`] 打包）。
+    pub background: u32,
+    /// SGR 58 下划线/装饰色（[`pack_color`] 打包），上游回退到前景色。
+    pub underline_color: u32,
     /// 单元四边形的宽高（像素）。
     pub quad_size: [f32; 2],
     /// 打包的样式标志（位定义见 `cell_flags`；另有 `INSTANCE_INK_ONLY`）。
-    pub flags: f32,
+    pub flags: u32,
     /// 字形相对单元原点的基线偏移 [x, y]（像素）。
     pub bearing: [f32; 2],
 }
 
 impl CellInstance {
+    /// 前景色浮点视图（打包值的还原）。
+    #[must_use]
+    pub fn foreground_color(&self) -> [f32; 4] {
+        unpack_color(self.foreground)
+    }
+
+    /// 背景色浮点视图（打包值的还原）。
+    #[must_use]
+    pub fn background_color(&self) -> [f32; 4] {
+        unpack_color(self.background)
+    }
+
+    /// 下划线/装饰色浮点视图（打包值的还原）。
+    #[must_use]
+    pub fn underline_color_value(&self) -> [f32; 4] {
+        unpack_color(self.underline_color)
+    }
+
     /// 顶点属性布局：9 个属性槽，与 `cell.wgsl` 的输入一一对应。
+    /// 颜色与标志是 `Uint32`，顶点着色器内解包（`unpack4x8unorm`）。
     pub const ATTRIBS: [wgpu::VertexAttribute; 9] = wgpu::vertex_attr_array![
         1 => Float32x2,
         2 => Float32x2,
         3 => Float32x2,
-        4 => Float32x4,
-        5 => Float32x4,
-        10 => Float32x4,
+        4 => Uint32,
+        5 => Uint32,
+        10 => Uint32,
         6 => Float32x2,
-        7 => Float32,
+        7 => Uint32,
         8 => Float32x2,
     ];
 

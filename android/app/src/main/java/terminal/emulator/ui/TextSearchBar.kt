@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -260,7 +261,12 @@ private fun SearchTextField(
             .focusRequester(focusRequester)
             .testTag("SearchTextField"),
         textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardOptions = KeyboardOptions(
+            // 查询串原样进原生搜索：关自动纠错/首字母大写，避免搜的不是打的。
+            capitalization = KeyboardCapitalization.None,
+            autoCorrectEnabled = false,
+            imeAction = ImeAction.Next,
+        ),
         onKeyboardAction = { onNext() },
         lineLimits = TextFieldLineLimits.SingleLine,
         interactionSource = interactionSource,
