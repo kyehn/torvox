@@ -117,8 +117,10 @@ impl<'a> TermTestCase<'a> {
 
     /// Write bytes to the terminal (typically PTY/test text output),
     /// flush synchronously, and verify structural invariants.
-    /// Uses `pty_write` which converts LF to CR+LF for correct
-    /// terminal text behavior.
+    /// Uses `pty_write`, which passes bytes through unchanged (the PTY
+    /// passthrough contract); model real PTY text with `\r\n` newlines —
+    /// the kernel's ONLCR expands a bare LF to CRLF before the terminal
+    /// sees it, while a bare LF only moves down without returning to col 0.
     pub(crate) fn write(self, data: &[u8]) -> Self {
         self.terminal.pty_write(data);
         self.terminal.flush();
@@ -127,10 +129,11 @@ impl<'a> TermTestCase<'a> {
         self
     }
 
-    /// Write bytes followed by a newline, then flush.
+    /// Write bytes followed by a newline (CRLF, as the kernel's ONLCR
+    /// expands it for PTY text output), then flush.
     pub(crate) fn writeln(self, data: &[u8]) -> Self {
         let mut buffer = data.to_vec();
-        buffer.push(b'\n');
+        buffer.extend_from_slice(b"\r\n");
         self.terminal.pty_write(&buffer);
         self.terminal.flush();
         let snap = self.terminal.take_snapshot();
@@ -545,8 +548,11 @@ mod tests {
     #[test]
     fn test_assert_lines_are_multiple_rows_exact() {
         let mut terminal = GhosttyTerminal::new(3, 5, 100).expect("terminal");
+        // `\r\n` models the kernel ONLCR that real PTY text passes through;
+        // a bare LF only moves down without returning to col 0, which after a
+        // full row lands the following chars in unexpected columns.
         TermTestCase::new(&mut terminal)
-            .write(b"ABCDE\n12345")
+            .write(b"ABCDE\r\n12345")
             .assert_lines_are(&["ABCDE", "12345", ""]);
     }
 

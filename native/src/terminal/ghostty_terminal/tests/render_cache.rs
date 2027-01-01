@@ -397,18 +397,24 @@ fn kitty_virtual_placement_without_underline_falls_back_to_first_placement() {
     );
 }
 
-/// Kitty 载荷杂散 NUL 不得丢图（对标上游 kittyStrayNulInPayloadStillStores：
-/// mpv --vo=kitty 在末块追加 NUL，ECMA-48 忽略控制字符，不得污染 base64）。
+/// 直透契约 + 上游偏差记录：Kitty 载荷内的杂散 NUL 不得在应用层剔除。
+///
+/// `pty-output-backpressure` 规范要求 OSC/APC/DCS 载荷内的 NUL 不得删除（字节
+/// 直透已由 `resend_pty_write_does_not_reshape_payload` 通用钉住），故杂散 NUL
+/// 原样抵达 libghostty。Ghostty 上游按 ECMA-48 忽略它并存图（mpv --vo=kitty 在
+/// 末块追加 NUL）；当前 libghostty-vt 则把载荷按非法 base64 处理、不存图——这是
+/// 上游绑定的局限，非本应用行为。本测试钉住现状：若有人重新引入「删 NUL」，图
+/// 会被存下、此断言判红，恰好捕获该规范违规；若 libghostty-vt 日后对齐上游
+/// （忽略 NUL 存图），此测试判红即提示同步更新断言与此说明。
 #[test]
-fn kitty_graphics_stray_nul_still_stores() {
+fn kitty_graphics_stray_nul_passed_through_is_rejected() {
     let mut terminal = terminal();
     terminal.pty_write(b"\x1b_Ga=T,f=24,s=1,v=1,i=8;/wAA\x00\x1b\\");
     terminal.flush();
-    let image = terminal
-        .take_kitty_graphics_image(8)
-        .expect("杂散 NUL 不得丢弃整图");
-    assert_eq!((image.width, image.height), (1, 1));
-    assert_eq!(image.data, vec![255, 0, 0, 255]);
+    assert!(
+        terminal.take_kitty_graphics_image(8).is_none(),
+        "杂散 NUL 必须直透（不得被应用层剔除）；当前 libghostty-vt 不存该非法载荷（上游偏差见注）"
+    );
 }
 
 /// 无图像时 Kitty 查询必须为空（对标 kittyGraphicsAbsentWhenNoImages：
