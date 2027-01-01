@@ -284,6 +284,10 @@ impl super::GhosttyTerminal {
             );
         } else {
             config.resize_failed.store(false, Ordering::Release);
+            let scrollback_bytes = super::run::scrollback_max_bytes(config.scrollback_lines, cols);
+            if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
+                log::error!("ghostty_terminal: resize scrollback budget failed: {error}");
+            }
         }
         mark_grid_dirty(&mut state.grid_dirty, &mut state.cached_all_text);
         // 行数变化时行区间整体错位，缓存不可复用。

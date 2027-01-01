@@ -40,14 +40,31 @@ fn level_to_android(level: Level) -> i32 {
 /// （2026-10-02 真机启动崩溃即为此）。`#[unsafe(no_mangle)]` 是 JNI 的 ABI 约定。
 #[unsafe(no_mangle)]
 pub extern "system" fn JNI_OnLoad(_vm: *mut c_void, _reserved: *mut c_void) -> i32 {
-    super::initialize_java_vm(_vm);
-    init();
+    // 跨越 extern "system" 的 panic 会直接 abort 进程；初始化失败时宁可拒绝加载
+    //（Java 侧得到可恢复的 UnsatisfiedLinkError），也不要把半初始化状态带进运行时。
+    let initialized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        super::initialize_java_vm(_vm);
+        init();
+    }));
+    if initialized.is_err() {
+        // logger 可能尚未安装，直接走 liblog 保证失败原因可查。
+        // SAFETY: 两个 C 字符串均为静态 NUL 结尾字面量。
+        unsafe {
+            __android_log_write(
+                ANDROID_LOG_ERROR,
+                c"torvox".as_ptr(),
+                c"JNI_OnLoad panicked during initialization".as_ptr(),
+            );
+        }
+        return JNI_ERR;
+    }
     JNI_VERSION_1_6
 }
 
 /// `JNI_OnLoad` 返回的 JNI 版本（`jni.h` 的 `JNI_VERSION_1_6`）：返回任何有效版本即
-/// 使 VM 为本库缓存 JNIEnv，不得返回 `JNI_ERR`，那会拒绝加载本库。
+/// 使 VM 为本库缓存 JNIEnv；仅初始化失败时返回 `JNI_ERR` 拒绝加载。
 const JNI_VERSION_1_6: i32 = 0x0001_0006;
+const JNI_ERR: i32 = -1;
 
 // ── Logger ─────────────────────────────────────────────────────────────
 

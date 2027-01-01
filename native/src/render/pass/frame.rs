@@ -608,6 +608,13 @@ impl Renderer {
         let submit_done = std::time::Instant::now();
         crate::render::context::note_gpu_op(crate::render::context::GpuOp::Present);
         self.queue.present(texture);
+        // 未提交的纹理仍须 present（否则 wgpu-hal 无法归还交换链图像），但错误必须
+        // 交还调用方：否则上层会记「已呈现」并把帧缓存当作已上屏的旧帧停住。
+        if !submitted {
+            return Err(GpuError::SurfaceUnavailable(
+                "queue submission failed".to_string(),
+            ));
+        }
         // 本设备世代真正出过一帧：遮罩回读据此放行（见 `has_presented_frame`）。
         self.has_presented_frame |= submitted;
         let present_done = std::time::Instant::now();

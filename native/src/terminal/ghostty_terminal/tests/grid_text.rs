@@ -81,6 +81,20 @@ fn read_line_text_index_equals_grid_column_for_wide_chars() {
     );
 }
 
+/// 内容文本保留完整字素簇：组合重音与 ZWJ 表情不得退化成主码点。
+#[test]
+fn content_text_preserves_grapheme_clusters() {
+    let mut terminal_under_test = terminal();
+    terminal_under_test.vt_write("e\u{301} 👨‍👩‍👧‍👦 end".as_bytes());
+    terminal_under_test.flush();
+    let visible = terminal_under_test.read_visible_text();
+    assert!(visible.contains("e\u{301}"), "组合重音丢失：{visible:?}");
+    assert!(visible.contains("👨‍👩‍👧‍👦"), "ZWJ 序列丢失：{visible:?}");
+    let all = terminal_under_test.read_all_text();
+    assert!(all.contains("e\u{301}"), "全量文本丢组合重音：{all:?}");
+    assert!(all.contains("👨‍👩‍👧‍👦"), "全量文本丢 ZWJ 序列：{all:?}");
+}
+
 /// 宽字符的单元宽度取自上游 VT 的宽度表，本仓按该宽度推进列号：
 /// 双宽字符占两列，其后的单元列号须跳过这两列。
 #[test]

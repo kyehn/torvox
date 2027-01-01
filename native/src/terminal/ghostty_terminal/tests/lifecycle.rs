@@ -547,6 +547,30 @@ fn cell_data_rows_stay_consistent_across_writes() {
     assert_eq!(row1_third[5], 'w' as u32, "row 1 col 5 is 'w'");
 }
 
+/// 变宽后回滚字节预算必须按新列宽重算：旧预算按窄列宽得出，继续沿用会让
+/// 每行变宽后的字节数先撞预算，回滚行数远低于行数上限。
+#[test]
+fn widening_resize_recomputes_scrollback_byte_budget() {
+    let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
+    for line in 0..80 {
+        terminal_under_test.vt_write(format!("L{line:03}\r\n").as_bytes());
+    }
+    assert!(
+        terminal_under_test.resize(5, 80),
+        "grid widening must enqueue"
+    );
+    terminal_under_test.flush();
+    for line in 0..80 {
+        terminal_under_test.vt_write(format!("{line:0>70}\r\n").as_bytes());
+    }
+    terminal_under_test.flush();
+    let depth = terminal_under_test.scrollback_length();
+    assert!(
+        depth >= 90,
+        "变宽后回滚应接近 100 行上限而非被旧字节预算截短，实际 {depth} 行"
+    );
+}
+
 /// 调整尺寸后推送的单元数据必须反映新网格维度，而非旧尺寸的行。
 #[test]
 fn cell_data_follows_resized_grid() {

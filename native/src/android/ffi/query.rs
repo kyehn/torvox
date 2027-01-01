@@ -9,7 +9,8 @@ use super::{
     jlongArray, jstring, throw_session_missing,
 };
 
-/// 经会话查询通道取一段文本：会话不存在或查询无结果时都返回 null（不抛异常）。
+/// 经会话查询通道取一段文本：会话不存在时抛 `IllegalStateException`，
+/// 查询无结果时返回 null。
 ///
 /// 通道外置：查询在两把锁之外执行（理由同 `getTitle`），避免渲染与事件收割停摆。
 /// 直接返回 `Option<String>` 的查询（如 `colors_on`）作为函数项传入；需要额外参数的
@@ -17,9 +18,11 @@ use super::{
 fn query_text_or_null(
     env: &mut Env<'_>,
     session_id: jlong,
+    method: &str,
     query: impl FnOnce(&flume::Sender<crate::terminal::ghostty_terminal::Query>) -> Option<String>,
 ) -> jstring {
     let Some(query_tx) = session_query_channel(session_id as u64) else {
+        throw_session_missing(env, method);
         return std::ptr::null_mut();
     };
     match query(&query_tx) {
@@ -141,10 +144,12 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getSess
     _class: JClass<'_>,
     session_id: jlong,
 ) -> jint {
-    jni_export_guard!(&mut unowned_env, 0, |_env| {
-        session_handle(session_id as u64).map_or(0, |session| {
-            i32::try_from(session.lock().last_scroll_offset()).unwrap_or(i32::MAX)
-        })
+    jni_export_guard!(&mut unowned_env, 0, |env| {
+        let Some(session) = session_handle(session_id as u64) else {
+            throw_session_missing(env, "getSessionScrollOffset");
+            return Ok(0);
+        };
+        i32::try_from(session.lock().last_scroll_offset()).unwrap_or(i32::MAX)
     })
 }
 
@@ -245,6 +250,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_selecti
         let id = session_id as u64;
         // 通道外置：格式化取文在两把锁之外跑（复制动作，期间渲染不该停摆）。
         let Some(query_tx) = session_query_channel(id) else {
+            throw_session_missing(env, "selectionText");
             return Ok(std::ptr::null_mut());
         };
         let text = crate::terminal::ghostty_terminal::GhosttyTerminal::selection_text_on(
@@ -314,6 +320,7 @@ pub(super) fn u32_vec_to_int_array(env: &mut Env<'_>, values: &[u32]) -> jintArr
 pub(super) fn select_bounds_export(
     mut unowned_env: EnvUnowned<'_>,
     session_id: jlong,
+    method: &str,
     // 通道外置：选区派生在两把锁之外跑（理由同 `getTitle`）。
     select: impl FnOnce(
         &flume::Sender<crate::terminal::ghostty_terminal::Query>,
@@ -321,6 +328,7 @@ pub(super) fn select_bounds_export(
 ) -> jintArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         let Some(query_tx) = session_query_channel(session_id as u64) else {
+            throw_session_missing(env, method);
             return Ok(std::ptr::null_mut());
         };
         bounds_to_int_array(env, select(&query_tx))
@@ -338,14 +346,14 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_selectW
     row: jint,
     col: jint,
 ) -> jintArray {
-    select_bounds_export(unowned_env, session_id, |query_tx| {
+    select_bounds_export(unowned_env, session_id, "selectWordAt", |query_tx| {
         GhosttyTerminal::select_word_at_on(query_tx, row.max(0) as u32, col.max(0) as u32)
     })
 }
 
 /// 该行中作为宽字符后半格（`SpacerTail`）的列号，升序。
 ///
-/// 会话不存在或查询失败时返回空数组（等价于无吸附）：保持原列，不猜。会话锁与
+/// 查询失败时返回空数组（等价于无吸附）：保持原列，不猜；会话不存在抛异常。会话锁与
 /// 通道外置：查询在两把锁之外执行（每次拖动手柄都调用，锁内等 VT 应答会连同
 /// 按帧取锁的渲染一起卡住）。
 #[unsafe(no_mangle)]
@@ -359,7 +367,8 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_wideCha
 ) -> jintArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         let Some(query_tx) = session_query_channel(session_id as u64) else {
-            return Ok(u32_vec_to_int_array(env, &[]));
+            throw_session_missing(env, "wideCharTailCols");
+            return Ok(std::ptr::null_mut());
         };
         let tail_cols = crate::terminal::ghostty_terminal::GhosttyTerminal::wide_char_tail_cols_on(
             &query_tx,
@@ -377,7 +386,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_selectA
     _class: JClass<'local>,
     session_id: jlong,
 ) -> jintArray {
-    select_bounds_export(unowned_env, session_id, |query_tx| {
+    select_bounds_export(unowned_env, session_id, "selectAll", |query_tx| {
         crate::terminal::ghostty_terminal::GhosttyTerminal::select_all_on(query_tx)
     })
 }
@@ -394,7 +403,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_hyperli
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         // 通道外置：查询在两把锁之外执行（长按取链接时调用，理由同 `getTitle`）。
-        query_text_or_null(env, session_id, |tx| {
+        query_text_or_null(env, session_id, "hyperlinkAt", |tx| {
             GhosttyTerminal::hyperlink_at_on(tx, row.max(0) as u32, col.max(0) as u32)
         })
     })
@@ -421,7 +430,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_session
 /// 返回当前终端调色板（kitty `get-colors` 的 `key #rrggbb` 行格式）。
 ///
 /// 色值来自渲染快照：主题与 `colors.properties` 覆盖由上游合并，运行期 OSC
-/// 4/10/11 覆写也已生效。会话不存在或查询失败时返回 null。
+/// 4/10/11 覆写也已生效。查询失败时返回 null，会话不存在抛异常。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerminalColors<
     'local,
@@ -431,12 +440,17 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getTerm
     session_id: jlong,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        query_text_or_null(env, session_id, GhosttyTerminal::colors_on)
+        query_text_or_null(
+            env,
+            session_id,
+            "getTerminalColors",
+            GhosttyTerminal::colors_on,
+        )
     })
 }
 
 /// 返回配置调色板（kitty `get-colors --configured` 的 `key #rrggbb` 行格式），
-/// 忽略运行期 OSC 4/10/11 覆写。会话不存在或查询失败时返回 null。
+/// 忽略运行期 OSC 4/10/11 覆写。查询失败时返回 null，会话不存在抛异常。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getConfiguredTerminalColors<
     'local,
@@ -446,11 +460,16 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getConf
     session_id: jlong,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        query_text_or_null(env, session_id, GhosttyTerminal::configured_colors_on)
+        query_text_or_null(
+            env,
+            session_id,
+            "getConfiguredTerminalColors",
+            GhosttyTerminal::configured_colors_on,
+        )
     })
 }
 
-/// 备用屏文本（`scrollbackOnly` 为真取回滚区）；备用屏未激活或会话不存在时返回 null。
+/// 备用屏文本（`scrollbackOnly` 为真取回滚区）；备用屏未激活时返回 null，会话不存在抛异常。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getAlternateText<
     'local,
@@ -461,13 +480,13 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getAlte
     scrollback_only: jboolean,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        query_text_or_null(env, session_id, |tx| {
+        query_text_or_null(env, session_id, "getAlternateText", |tx| {
             GhosttyTerminal::alternate_text_on(tx, scrollback_only)
         })
     })
 }
 
-/// 最后一条命令的输出（OSC 133 标记界定）；无标记或会话不存在时返回 null。
+/// 最后一条命令的输出（OSC 133 标记界定）；无标记时返回 null，会话不存在抛异常。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getLastCommandOutput<
     'local,
@@ -477,11 +496,16 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getLast
     session_id: jlong,
 ) -> jstring {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        query_text_or_null(env, session_id, GhosttyTerminal::last_command_output_on)
+        query_text_or_null(
+            env,
+            session_id,
+            "getLastCommandOutput",
+            GhosttyTerminal::last_command_output_on,
+        )
     })
 }
 
-/// 返回全部语义提示主行的绝对行号（升序）；会话不存在或查询失败时为空数组。
+/// 返回全部语义提示主行的绝对行号（升序）；查询失败时为空数组，会话不存在抛异常。
 #[unsafe(no_mangle)]
 pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanticPromptRows<
     'local,
@@ -492,6 +516,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanti
 ) -> jintArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
         let Some(query_tx) = session_query_channel(session_id as u64) else {
+            throw_session_missing(env, "semanticPromptRows");
             return Ok(std::ptr::null_mut());
         };
         let rows =
@@ -511,13 +536,18 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_semanti
     row: jint,
     col: jint,
 ) -> jintArray {
-    select_bounds_export(unowned_env, session_id, |query_tx| {
-        GhosttyTerminal::semantic_selection_bounds_on(
-            query_tx,
-            row.max(0) as u32,
-            col.max(0) as u32,
-        )
-    })
+    select_bounds_export(
+        unowned_env,
+        session_id,
+        "semanticSelectionBounds",
+        |query_tx| {
+            GhosttyTerminal::semantic_selection_bounds_on(
+                query_tx,
+                row.max(0) as u32,
+                col.max(0) as u32,
+            )
+        },
+    )
 }
 
 // ── 搜索与选择 ──────────────────────────────────────────────────

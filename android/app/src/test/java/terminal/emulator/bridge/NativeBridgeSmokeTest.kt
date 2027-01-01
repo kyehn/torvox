@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -520,12 +521,13 @@ class NativeBridgeSmokeTest {
     }
 
     /**
-     * 空白格没有词可选、未知会话没有选区：两种情况都是 null，而不是一对零界限。
+     * 空白格没有词可选 → null；未知会话 → `IllegalStateException`（会话竞态）。
      *
-     * 返回零界限会让界面把「没选中」画成「选中了第 0 格第 0 列」。
+     * 返回零界限会让界面把「没选中」画成「选中了第 0 格第 0 列」；未知会话静默返回
+     * null 会让宿主无法区分「没选中」与会话已消失，无法按会话竞态记日志。
      */
     @Test
-    fun `selectWordAt yields nothing on a blank cell and on an unknown session`() {
+    fun `selectWordAt yields nothing on a blank cell and throws on an unknown session`() {
         withSession { sessionId ->
             NativeBridge.feedTerminal(sessionId, "hello".toByteArray())
             val applied =
@@ -540,7 +542,11 @@ class NativeBridgeSmokeTest {
                 NativeBridge.scrollbackLine(sessionId, blankRow),
             )
             assertNull("a blank cell has no word", NativeBridge.selectWordAt(sessionId, blankRow, 0))
-            assertNull("an unknown session has no selection", NativeBridge.selectWordAt(999_999L, 0, 0))
+            val missing =
+                assertThrows(IllegalStateException::class.java) {
+                    NativeBridge.selectWordAt(999_999L, 0, 0)
+                }
+            assertNotNull("unknown session must surface as session-missing", missing)
         }
     }
 

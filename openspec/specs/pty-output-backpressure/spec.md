@@ -10,7 +10,7 @@ PTY 输出从读取线程到 VT 引擎之间有两个有界通道（`output_rx` 
 
 ### Requirement: PTY 输出不得因下游拥塞而丢弃
 
-VT 命令通道满时，会话 MUST 把**已成形**的载荷留到下一帧重试，并在同一帧内停止从
+VT 命令通道满时，会话 MUST 把**原始载荷**留到下一帧重试，并在同一帧内停止从
 `output_rx` 取新数据。MUST NOT 丢弃该块，MUST NOT 跳过它去投递更新的块（命令通道是
 FIFO，跳过去会让引擎按错误顺序解析同一段字节流）。
 
@@ -39,16 +39,29 @@ PTY 的内核缓冲，最终让子进程的 `write` 阻塞。这是**期望**行
 - **THEN** 槽 MUST 清空：重置的语义是抛弃旧终端状态，把重置前的字节补投进新网格
       等于用旧内容污染新会话
 
-### Requirement: 重投必须复用成形结果
+### Requirement: PTY 输出必须直透上游，不得在应用层改写字节
 
-PTY 输出的成形（LF→CRLF、剔除 NUL）是有状态的：判定「本块的 `\n` 前面是否已有
-`\r`」要用**上一块**的末字节。故重投 MUST NOT 再次成形。
+PTY 输出的字节 MUST 原样交给 libghostty 解析，MUST NOT 在应用层做 LF→CRLF 展开
+或剔除 NUL。普通 shell 的 LF 已由内核 ONLCR 转为 CRLF；程序关闭 OPOST 或切 raw 时，
+LF 要保留「只下移不回列」的语义。OSC/APC/DCS 的载荷内也可能出现 LF 与 NUL，提前
+改写会破坏协议内容。LNM（模式 20）由上游按终端状态处理。
 
-#### Scenario: 重投跨块 CRLF
+#### Scenario: raw 模式 LF 只下移不回列
 
-- **WHEN** 上一块以 `\r` 结尾，本块只有一个裸 `\n`，且首次投递因通道满失败
-- **THEN** 交还的载荷 MUST 是 `\n`（不补回车）；重投 MUST 原样入队；
-      若重投重新成形，会得到 `\r\n`——多出的回车把同一行拆成两行
+- **WHEN** 程序关闭 OPOST 后通过 PTY 输出 `a` LF `b`
+- **THEN** 终端收到裸 LF，`b` 落在下一行同一列（不回列）
+- **AND** 应用层 MUST NOT 插入 `\r`
+
+#### Scenario: LNM 开启后 LF 回列
+
+- **WHEN** 终端开启模式 20 后输出 `a` LF `b`
+- **THEN** 上游将 LF 按 CR+LF 处理，`b` 落在下一行第 0 列
+
+#### Scenario: 载荷字节原样保留
+
+- **WHEN** PTY 输出块内含 OSC/APC/DCS 载荷以及 LF、NUL
+- **THEN** 交还重试的载荷与实际入队的字节 MUST 与原始输入逐字节一致
+- **AND** MUST NOT 把载荷内的 NUL 删除或把 LF 改为 CRLF
 
 #### Scenario: 丢弃计数不得虚增
 

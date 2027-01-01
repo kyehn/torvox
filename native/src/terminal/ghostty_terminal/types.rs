@@ -8,6 +8,9 @@ pub enum TerminalError {
     #[error("invalid dimensions (zero rows or columns)")]
     /// 网格尺寸非法：零行或零列不成网格。
     InvalidDimensions,
+    #[error("terminal setup failed: {0}")]
+    /// VT 线程初始化配置失败（回滚/图像预算、回调解注册等），拒绝交出降级句柄。
+    Setup(String),
 }
 
 /// 搜索的单个匹配。`row` 为绝对网格行（0 = 回滚顶部）；`start_col`/`end_col`

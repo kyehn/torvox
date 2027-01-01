@@ -447,12 +447,12 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
     assert!(session.poll_pty_output(10), "首块须已进入命令通道");
     assert_eq!(
         session.pending_pty_output.as_deref(),
-        Some(b"second\r\n".as_slice()),
-        "未送达的块必须原样滞留（LF 已按 PTY 语义成形为 CRLF），不得丢弃"
+        Some(b"second\n".as_slice()),
+        "未送达的块必须原样滞留（PTY 输出直透，不改写 LF），不得丢弃"
     );
     match command_rx.try_recv() {
         Ok(crate::terminal::ghostty_terminal::Command::Write(bytes)) => {
-            assert_eq!(bytes, b"first\r\n");
+            assert_eq!(bytes, b"first\n");
         }
         Ok(_) => panic!("命令通道内应是首块 Write"),
         Err(error) => panic!("命令通道内应有首块：{error}"),
@@ -467,7 +467,7 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
     match command_rx.try_recv() {
         Ok(crate::terminal::ghostty_terminal::Command::Write(bytes)) => {
             assert_eq!(
-                bytes, b"second\r\n",
+                bytes, b"second\n",
                 "补投的必须是原块，不得重复成形（否则 CR 翻倍）"
             );
         }

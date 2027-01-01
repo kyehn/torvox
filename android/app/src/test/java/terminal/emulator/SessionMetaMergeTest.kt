@@ -62,6 +62,28 @@ class SessionMetaMergeTest {
     }
 
     @Test
+    fun `a refresh keeps the reported progress of a session`() {
+        val withProgress =
+            listOf(
+                SessionInfo(
+                    sessionId = 1L,
+                    title = "shell",
+                    progress = SessionProgress.Determinate(42),
+                ),
+            )
+
+        val merged =
+            mergeSessionMetas(
+                previous = withProgress,
+                sessionIds = listOf(1L),
+                titles = arrayOf("vim"),
+            )
+
+        assertEquals("vim", merged[0].title)
+        assertEquals(SessionProgress.Determinate(42), merged[0].progress)
+    }
+
+    @Test
     fun `the launch title shows only while the terminal has no title of its own`() {
         val initial = mapOf(1L to "launch-title")
 

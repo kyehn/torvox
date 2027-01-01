@@ -173,6 +173,9 @@ pub struct Session {
     /// 与 `exited` 分开：`exited` 还包含 PTY EOF/EIO（子进程关掉 tty 后可能继续运行），
     /// 关闭会话时的信号与 PID 复用判定只能看「是否真的回收」。
     child_reaped: Arc<AtomicBool>,
+    /// 回收锁：等待线程在 `waitpid` 与置位 `child_reaped` 期间持锁，信号方在
+    /// 复查 `child_reaped` 与发信号期间持锁，避免检查后子进程被回收、PID 复用误伤。
+    reap_lock: Arc<Mutex<()>>,
     /// `request_exit` 是否已发过终止信号：重复拆卸短路，避免同一目标收到两轮
     /// HUP/CONT/KILL 与两次宽限等待。
     termination_requested: bool,

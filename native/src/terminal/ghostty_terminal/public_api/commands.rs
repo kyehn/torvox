@@ -39,42 +39,11 @@ impl GhosttyTerminal {
         }
     }
 
-    /// 把一段 PTY 输出按 LF→CRLF 规则成形为命令载荷，返回待入队的字节。
+    /// 投递 PTY 输出载荷；通道满时原样交还调用方重试。
     ///
-    /// 只做字节变换、不入队：入队失败时需要把**同一份**载荷原样交还调用方重试，
-    /// 再次调用本函数会重复插入 `\r`（`\n` 已变成 `\r\n`，末尾字节也随之改变）。
-    fn build_pty_write_buffer(&mut self, data: &[u8]) -> Vec<u8> {
-        let mut buffer = Vec::with_capacity(data.len() + 4);
-        // 用上次调用的末字节识别跨块拆分的 `\r`/`\n`（Linux PTY 输出常见）；否则
-        // LF→CRLF 转换会多插入一个 `\r`，产生 `\r\r\n`。
-        let mut previous: u8 = self.last_pty_write_byte;
-        for &raw in data {
-            // 仅剔除 NUL（与 `vt_write` 同策略，二进制安全）：0xF8 以上字节在合法
-            // UTF-8 中不会出现，但在 Kitty 直接 RGB 等二进制载荷中合法，改为空格
-            // 等于静默损坏图像，此处直透交由上游解析器处理。
-            if raw == 0x00 {
-                continue;
-            }
-            // 裸 LF 转成 CRLF，但仅当其前一个字节不是 CR；否则本已含 CRLF 的输入
-            // （PTY 输出常见）会变成 CRCRLF，多出一个回车。
-            if raw == b'\n' && previous != b'\r' {
-                buffer.push(b'\r');
-            }
-            buffer.push(raw);
-            previous = raw;
-        }
-        // 分片直透：上游解析器在同一 Terminal 对象上跨调用保持状态，
-        // CSI/OSC/DCS 分片由上游增量重组，此处不得提前闭合（ST 自动闭合
-        // 会截断合法跨块 OSC，实测分片 OSC 52 被截为空内容）。
-        self.last_pty_write_byte = previous;
-        buffer
-    }
-
-    /// 投递**已成形**的 PTY 载荷；通道满时原样交还调用方重试。
-    ///
-    /// 重试路径 MUST 用它而非 [`Self::try_pty_write`]：成形已推进过
-    /// `last_pty_write_byte`，二次成形会把「上块以 `\r` 结尾、本块以 `\n` 开头」的
-    /// 合法 CRLF 重新算一遍并补出一个多余的 `\r`。
+    /// 载荷必须直透上游：LF 只下移不回列（程序关闭 OPOST/切 raw 时的语义）与
+    /// OSC/APC/DCS 载荷内的字节由 libghostty 按终端模式解析。会话路径 MUST 用它
+    /// 而非 [`Self::try_pty_write`]，重试时原样入队，不得再次改写。
     pub fn resend_pty_write(&mut self, buffer: Vec<u8>) -> Result<(), Vec<u8>> {
         match self.cmd_tx.try_send(Command::Write(buffer)) {
             Ok(()) => Ok(()),
@@ -95,17 +64,21 @@ impl GhosttyTerminal {
         }
     }
 
-    /// 入队一段 PTY 输出；通道满时把**成形后的载荷**原样交还给调用方。
+    /// 入队一段 PTY 输出；通道满时把**原始载荷**原样交还给调用方。
     ///
     /// 这是 PTY → VT 链路的背压点。调用方（会话的输出收割）把交还的块留到下一帧
     /// 重试，并停止继续从 PTY 通道取数据——有界通道逐级向上游传递压力，子进程最终
     /// 因 PTY 缓冲写满而阻塞。绝不丢字节：终端状态与 PTY 流必须逐字节一致，
     /// 丢一块就是屏幕内容与真实输出永久分叉（旧实现如此，且每丢一块刷一行日志）。
     ///
+    /// 不做任何字节改写：内核 ONLCR 已把普通输出的 LF 展开为 CRLF；程序关闭
+    /// OPOST/切 raw 时 LF 要保留「只下移不回列」语义，模式 20（LNM）由上游按
+    /// 终端状态处理。OSC/APC/DCS 载荷内的 LF、NUL 同样是载荷字节，提前改写会
+    /// 破坏协议内容。
+    ///
     /// 返回 `Ok(())` 表示已被 VT 线程接收（或通道已断开，重试无意义）。
     pub fn try_pty_write(&mut self, data: &[u8]) -> Result<(), Vec<u8>> {
-        let buffer = self.build_pty_write_buffer(data);
-        self.resend_pty_write(buffer)
+        self.resend_pty_write(data.to_vec())
     }
 
     /// 写入 PTY 输出（无重试槽的调用方）。

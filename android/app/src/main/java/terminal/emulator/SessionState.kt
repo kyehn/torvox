@@ -88,6 +88,9 @@ internal fun mergeSessionMetas(
                 null -> last?.title.orEmpty()
                 else -> queried.ifEmpty { initialTitles[sessionId].orEmpty() }
             },
+            // 进度只由 OSC 9;4 的 remove 与会话关闭清除：标题合并不得顺手把既有进度
+            // 抹成 null，否则每次刷新会话元数据，抽屉里的进度条就闪没。
+            progress = last?.progress,
         )
     }
 }

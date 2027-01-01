@@ -39,10 +39,27 @@ pub(super) fn configure_raw_mode_child(fd: RawFd) {
 
 /// 子进程内非致命诊断：写 fd 2 而不终止，调用点负责决定是否继续。
 fn child_note_fd2(message: &'static [u8]) {
-    // SAFETY: `write(2)` 在 POSIX 异步信号安全列表内；调用方传 `&'static` 文本，fork
-    // 后不触碰堆。
-    unsafe {
-        libc::write(2, message.as_ptr().cast::<libc::c_void>(), message.len());
+    write_all_child(2, message);
+}
+
+/// fork 后子进程内写满一段字节：处理 `EINTR` 与部分写入，不分配、不记日志。
+pub(super) fn write_all_child(fd: RawFd, mut bytes: &[u8]) {
+    while !bytes.is_empty() {
+        // SAFETY: `write(2)` 在 POSIX 异步信号安全列表内；调用方传入 fork 前已备好的
+        // 字节与有效 fd，不触碰堆。
+        let written =
+            unsafe { libc::write(fd, bytes.as_ptr().cast::<libc::c_void>(), bytes.len()) };
+        if written < 0 {
+            if nix::errno::Errno::last_raw() == libc::EINTR {
+                continue;
+            }
+            break;
+        }
+        if written == 0 {
+            break;
+        }
+        // SAFETY: `write(2)` 返回本次写出的正字节数，不超过 `bytes.len()`。
+        bytes = &bytes[written as usize..];
     }
 }
 
@@ -57,18 +74,9 @@ fn child_note_fd2(message: &'static [u8]) {
 /// `[Process completed (code 3)]` 这样的空会话，失败原因彻底丢失（DESIGN 的 shell
 /// 崩溃保留现场要求原因对用户可见，故同时写从端）。
 pub(super) fn child_exit_with_reason(slave_fd: RawFd, reason: &str, code: i32) -> ! {
-    // SAFETY: `write(2)` 在 POSIX 异步信号安全列表内；`reason` 是调用点传入的
-    // `&'static str` 字面量，fork 后不触碰堆。`slave_fd` 是 fork 后仍有效的
-    // PTY 从端；写失败不致命，随后立即 `_exit`。
-    unsafe {
-        libc::write(
-            slave_fd,
-            reason.as_ptr().cast::<libc::c_void>(),
-            reason.len(),
-        )
-    };
-    // SAFETY: 同上，写 fd 2（此时仍是应用 stderr，送进 logcat）。
-    unsafe { libc::write(2, reason.as_ptr().cast::<libc::c_void>(), reason.len()) };
+    // `reason` 是调用点传入的 `&'static str` 字面量，fork 后不触碰堆；写失败不致命。
+    write_all_child(slave_fd, reason.as_bytes());
+    write_all_child(2, reason.as_bytes());
     // SAFETY: `_exit(3)` 在 POSIX 异步信号安全列表内，不返回、不刷新 stdio 缓冲区。
     unsafe { libc::_exit(code) };
 }

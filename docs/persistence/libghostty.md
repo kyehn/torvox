@@ -99,7 +99,7 @@
 | `report` 其余报告类型 | 暂不接入 | 当前仅需配色变化主动上报；其它报告由终端查询/应答路径按需补。 |
 | `effect::DesktopNotification`（OSC 9/777 桌面通知） | 采用 | `docs/specification/DESIGN.md` 软件节要求处理 OSC 9 等通知；回调注册见 `ghostty_terminal/internal/run.rs`，分派见 `runtime/DesktopNotificationPlayer.kt`，规约见 `desktop-notification`。 |
 | `effect::ProgressReport`/`ProgressState`（OSC 9;4 进度回调） | 采用 | 回调注册在 `ghostty_terminal/internal/run.rs`（`on_progress_report`），`ghostty_terminal/progress.rs` 锁存最近一条，Kotlin 经 `decodeSessionProgress` 在会话列表按状态呈现；未知上游状态记日志丢弃，规约见 `session-list` 的「OSC 9;4 进度呈现」。 |
-| `screen::RowSemanticPrompt`/`CellSemanticContent` 与 `selection::with_semantic_prompt_boundary`（OSC 133） | 采用 | 设置默认关闭时完全忽略；开启后按上游语义状态查询提示行与扩选边界，不自建 OSC 133 解析。实现见 `ghostty_terminal/internal/selection.rs` 的 `Query::SemanticPromptRows`/`Query::SemanticSelectionBounds`，规约见 `code-health` 与 `osc133-semantic-prompt`。 |
+| `screen::RowSemanticPrompt`/`CellSemanticContent` 与 `Terminal::select_output`（OSC 133） | 采用 | 设置默认关闭时完全忽略；开启后按上游语义状态查询提示行与扩选边界，不自建 OSC 133 解析；输出区直接走上游 `Terminal::select_output` 派生的选区（裁到实际输出文本，不逐行逐列扫描），输入区因上游无跨硬换行接口且 `select_line` 仅覆盖软换行当前行（不等价）仍按行/格语义状态收集连续输入行。实现见 `ghostty_terminal/internal/selection.rs` 的 `Query::SemanticPromptRows`/`Query::SemanticSelectionBounds`，规约见 `code-health` 与 `osc-coverage`。 |
 | `Terminal::pwd`（OSC 7 工作目录查询） | 采用（查询，不注册回调） | 会话标题在 OSC 0/2 缺失时回退 OSC 7，经 `Query::Title` 一次应答同时取回标题与 pwd；不注册 `on_pwd_changed`（上游回调只提供变更通知，不提供查询没有的数据，见 `code-health`）。 |
 | `effect::OnPwdChanged`（OSC 7 回调） | 不采用 | 同上，终端标题查询路径已经批量取回 pwd，避免新增轮询与状态副本。 |
 | `effect` 的其余设备属性类型 | 暂不接入 | 只需剪贴板、响铃、桌面通知、进度、尺寸/配色上报，其余由上游状态机消费，直接解析会重复。 |
@@ -120,7 +120,7 @@
 - 词选改用 `SelectWord` builder；`Search` 生命周期参数减为一；`CellIter::codepoint()` 返回 `char`，本仓按 `u32::from` 转换。
 - 焦点序列改用 `focus::Event::encode`，删除本地 `CSI I`/`CSI O` 字面量；启用路径以 `FlushAck` 同步状态并覆盖获焦与失焦。
 - 进度上报接入 `on_progress_report` 回调（锁存最近一条供宿主按帧读取），Kotlin 会话列表呈现进度/错误/不确定状态，不自行解析 OSC 9;4。
-- OSC 133 语义提示走上游 `screen` 查询与 `selection::with_semantic_prompt_boundary`，只在设置开启时执行并复用 Kotlin 侧滚动定位，不注册回调、不自建解析。
+- OSC 133 语义提示走上游 `screen` 语义状态查询与 `Terminal::select_output`（输出区扩选），只在设置开启时执行并复用 Kotlin 侧滚动定位，不注册回调、不自建解析；输入区上游无跨硬换行的派生接口，按行/格语义状态收集连续 Input 行。
 - OSC 7 工作目录随 `Query::Title` 一次批量查询返回，用于标题回退；`on_pwd_changed` 不注册。
 
 ## 5. 维护约定

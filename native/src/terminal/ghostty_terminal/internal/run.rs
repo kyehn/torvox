@@ -4,6 +4,14 @@ use std::sync::Arc;
 /// 先触发，同时宽网格下的总格数仍被字节预算箍住。
 const SCROLLBACK_BYTES_PER_CELL: usize = 16;
 
+/// 当前列宽下的回滚字节预算：行数预算与字节预算取先到者，字节预算必须随 resize
+/// 重算，否则变宽后仍按旧窄列宽算的预算会先触发，回滚行数被悄悄截短。
+pub(super) fn scrollback_max_bytes(lines: u32, cols: u16) -> usize {
+    (lines as usize)
+        .saturating_mul(cols as usize)
+        .saturating_mul(SCROLLBACK_BYTES_PER_CELL)
+}
+
 use super::super::notification_queue::NotificationQueue;
 use super::{
     ANSI_PALETTE_INDICES, BatchState, COMMAND_BATCH_BUDGET, CommandOutcome, CommandState,
@@ -222,6 +230,7 @@ impl libghostty_vt::effect::OnSize for EffectHandlers {
 
 impl super::GhosttyTerminal {
     pub(crate) fn run(config: RunConfig) {
+        let vt_ready = config.vt_ready.clone();
         // 把整个函数体包进 `catch_unwind`，任何意外的 FFI panic
         // （例如来自 Ghostty 的 C 代码）只记日志，不会静默杀掉线程。
         // 此处用 `AssertUnwindSafe` 是安全的，因为：
@@ -230,33 +239,36 @@ impl super::GhosttyTerminal {
         // - panic 后线程总是退出，不存在二次使用。
         let result =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| Self::run_inner(config)));
-        if let Err(panic) = result {
-            log::error!("ghostty_terminal: VT thread panicked: {panic:?}");
+        let startup_error = match result {
+            Ok(Ok(())) => None,
+            Ok(Err(error)) => {
+                log::error!("ghostty_terminal: VT thread failed: {error}");
+                Some(error)
+            }
+            Err(panic) => {
+                let message = crate::panic_text(panic.as_ref());
+                log::error!("ghostty_terminal: VT thread panicked: {message}");
+                Some(format!("VT thread panicked: {message}"))
+            }
+        };
+        if let Some(error) = startup_error {
+            let _ = vt_ready.send(Err(error));
         }
     }
 
     /// 内层 run 循环（拆出来供 `catch_unwind` 调用）。
-    pub(crate) fn run_inner(config: RunConfig) {
-        let Some(mut terminal) = Self::configure_terminal(&config) else {
-            return;
-        };
-        let mut query_context = match QueryContext::new() {
-            Ok(context) => context,
-            Err(error) => {
-                log::error!("ghostty_terminal: key encoder unavailable: {error} — thread exiting");
-                return;
-            }
-        };
+    pub(crate) fn run_inner(config: RunConfig) -> Result<(), String> {
+        let mut terminal = Self::configure_terminal(&config)?;
+        let mut query_context =
+            QueryContext::new().map_err(|error| format!("key encoder unavailable: {error}"))?;
 
         // 逐帧渲染迭代器与其行缓存：与终端同生命周期，不逐帧新建。上游 `RenderState`
         // 跨帧持有上次快照状态，逐帧新建会使 `rows = 0` 初值把每次 `update` 判为
         // 「维度变化 → 全量重建」，行级脏标记恒为全脏（实测命中率 0%）。
         // 创建失败即终止 VT 线程：缺了它们既取不到网格也读不到光标，
         // 以「本帧返回空网格」延后只会在第一次渲染时静默降级。
-        let Some(mut extractors) = RenderExtractors::new() else {
-            log::error!("ghostty_terminal: render extractors unavailable — thread exiting");
-            return;
-        };
+        let mut extractors =
+            RenderExtractors::new().ok_or_else(|| "render extractors unavailable".to_owned())?;
         // 测试构建：换成该终端实例自己的计数句柄，使并行用例互不污染。
         #[cfg(test)]
         {
@@ -269,9 +281,11 @@ impl super::GhosttyTerminal {
         Self::apply_theme(&mut terminal, &config.theme.palette);
 
         let mut state = CommandState::new(&config.theme.palette);
-        // 初始化全部成功后才向构造方握手：终端、查询上下文或抽取器任一失败都已
-        // 提前返回，发送端随之析构，构造方收到断开并报错，不会拿到僵尸句柄。
-        let _ = config.vt_ready.send(());
+        // 初始化全部成功后才向构造方握手；任一失败经 run 的返回值把具体原因
+        // 发回构造方，绝不交出降级句柄。
+        if config.vt_ready.send(Ok(())).is_err() {
+            return Ok(());
+        }
         // 查询通道是否仍在参与等待：通道断开后 `flume::Selector` 对它恒为就绪，
         // 继续监听会变成忙等（发送端随会话一起销毁）。
         let mut query_channel_open = true;
@@ -375,6 +389,7 @@ impl super::GhosttyTerminal {
                 &mut batch,
             );
         }
+        Ok(())
     }
 
     /// 等待命令或查询就绪；超时返回 `Err`。
@@ -522,48 +537,41 @@ impl super::GhosttyTerminal {
     /// 创建上游终端实例并注册应答回调：回滚上限、Kitty 介质、PTY 回写、
     /// OSC 52 写回、OSC 9/777 通知与 XTWINOPS 尺寸。
     ///
-    /// 返回 `None` 表示终端实例创建失败，调用方据此退出 VT 线程。
-    pub(crate) fn configure_terminal(config: &RunConfig) -> Option<Terminal<'_>> {
-        let Ok(mut terminal) = Terminal::new(config.cols, config.rows) else {
-            log::error!("ghostty_terminal: Terminal::new failed — thread exiting");
-            return None;
-        };
+    /// 返回 `Err` 表示终端实例或关键配置失败：调用方据此退出 VT 线程，构造方
+    /// 收到具体原因并返回错误，不交出缺少预算或回调的降级句柄。
+    pub(crate) fn configure_terminal(config: &RunConfig) -> Result<Terminal<'_>, String> {
+        let mut terminal = Terminal::new(config.cols, config.rows)
+            .map_err(|error| format!("Terminal::new failed: {error}"))?;
         // 回滚内存同时受字节预算与行数预算约束（上游取先到者）。默认字节预算
         // （10 000 字节，按页向上取整）会先于行数触发，把回滚拦腰截断；完全不设
         // 预算又让宽网格下的总格数无上限。按「行数 × 当前列数 × 每格估算」给预算：
         // 当前宽度下行数是有效上限，网格变宽后字节预算先行，总格数始终有界。
-        let scrollback_bytes = (config.scrollback_lines as usize)
-            .saturating_mul(config.cols as usize)
-            .saturating_mul(SCROLLBACK_BYTES_PER_CELL);
-        if let Err(error) = terminal.set_scrollback_max_bytes(Some(scrollback_bytes)) {
-            log::error!("ghostty_terminal: set_scrollback_max_bytes failed: {error}");
-        }
-        if let Err(error) =
-            terminal.set_scrollback_max_lines(Some(config.scrollback_lines as usize))
-        {
-            log::error!("ghostty_terminal: set_scrollback_max_lines failed: {error}");
-        }
+        let scrollback_bytes = scrollback_max_bytes(config.scrollback_lines, config.cols);
+        terminal
+            .set_scrollback_max_bytes(Some(scrollback_bytes))
+            .map_err(|error| format!("set_scrollback_max_bytes failed: {error}"))?;
+        terminal
+            .set_scrollback_max_lines(Some(config.scrollback_lines as usize))
+            .map_err(|error| format!("set_scrollback_max_lines failed: {error}"))?;
         // 初始化 Kitty Graphics Protocol（KGP）支持
-        if let Err(error) = terminal.set_kitty_image_storage_limit(Some(KGP_STORAGE_LIMIT)) {
-            log::error!("ghostty_terminal: set_kitty_image_storage_limit failed: {error}");
-        }
+        terminal
+            .set_kitty_image_storage_limit(Some(KGP_STORAGE_LIMIT))
+            .map_err(|error| format!("set_kitty_image_storage_limit failed: {error}"))?;
         // 默认仅启用 direct 介质；kitten icat / yazi 等客户端会使用 file / shared memory /
         // temp file 介质传输大图，不启用会导致 "EINVAL: unsupported medium"，图像无法显示。
-        if let Err(error) = terminal.allow_kitty_image_from_file(true) {
-            log::error!("ghostty_terminal: allow_kitty_image_from_file failed: {error}");
-        }
-        if let Err(error) = terminal.allow_kitty_image_from_shared_mem(true) {
-            log::error!("ghostty_terminal: allow_kitty_image_from_shared_mem failed: {error}");
-        }
-        if let Err(error) = terminal.set_kitty_image_temp_file_dir(config.kitty_temp_dir.as_deref())
-        {
-            log::error!("ghostty_terminal: set_kitty_image_temp_file_dir failed: {error}");
-        }
+        terminal
+            .allow_kitty_image_from_file(true)
+            .map_err(|error| format!("allow_kitty_image_from_file failed: {error}"))?;
+        terminal
+            .allow_kitty_image_from_shared_mem(true)
+            .map_err(|error| format!("allow_kitty_image_from_shared_mem failed: {error}"))?;
+        terminal
+            .set_kitty_image_temp_file_dir(config.kitty_temp_dir.as_deref())
+            .map_err(|error| format!("set_kitty_image_temp_file_dir failed: {error}"))?;
         // 应答回写、剪贴板、通知、响铃与 XTWINOPS 尺寸全部走同一个回调宿主。
-        if let Err(error) = Self::install_effects(&mut terminal, config) {
-            log::error!("ghostty_terminal: effect handler registration failed: {error}");
-        }
-        Some(terminal)
+        Self::install_effects(&mut terminal, config)
+            .map_err(|error| format!("effect handler registration failed: {error}"))?;
+        Ok(terminal)
     }
 
     /// 用原生主题 API 设置默认背景/前景色与 16 色 ANSI 调色板。

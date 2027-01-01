@@ -333,17 +333,17 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_encodeK
     meta_prefix: jboolean,
 ) -> jbyteArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
+        // 读取失败或分配失败时 JVM 已挂起异常：此后不得再调 JNI（包括分配空数组），
+        // 直接交回失败值；Kotlin 侧不会观察到返回值，异常照常抛出。
         let Some(key_str) = read_jni_string(env, &key, "encodeKeyText", "key string") else {
-            return Ok(empty_java_byte_array(env));
+            return Ok(std::ptr::null_mut());
         };
         let bytes = encode_meta_prefix(key_str.as_bytes(), meta_prefix != JNI_FALSE);
         match env.byte_array_from_slice(&bytes) {
             Ok(array) => array.into_raw(),
             Err(error) => {
                 log::error!("encodeKeyText: byte_array_from_slice failed: {error}");
-                // 返回空数组而非 null：Kotlin 侧声明为非空 `ByteArray`，返回 null
-                // 会在 UI 线程上抛 NPE——比「这次按键丢失」严重得多。
-                empty_java_byte_array(env)
+                std::ptr::null_mut()
             }
         }
     })

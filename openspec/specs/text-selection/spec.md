@@ -513,6 +513,25 @@ MUST NOT 用行列各自取极值得到的**包围盒角点**——原生按线�
 - **WHEN** 用户复制选区或远端经 OSC 52 写入剪贴板
 - **THEN** 写入的 `ClipData` 描述 extras 中 `EXTRA_IS_SENSITIVE` 为真
 
+### Requirement: 语义扩选边界
+
+开启 OSC 133 且有语义标记时，长按位于用户输入或命令输出区域的文本 MUST 提供只读边界查询以扩选到该区域；输入区 MUST 覆盖连续含 Input 单元格的行；输出区 MUST 使用上游 `select_output` 语义并裁到实际输出文本，MUST NOT 逐行逐列扫描整表；Prompt 单元格、无标记网格与备用屏 MUST 不扩选。
+
+#### Scenario: 输出区按上游边界扩选
+
+- **WHEN** 长按命令输出文本并查询扩选边界
+- **THEN** 边界覆盖该命令输出区且止于最后一个实际输出单元格，MUST NOT 含尾部空白列
+
+#### Scenario: 输入区覆盖多行输入
+
+- **WHEN** 长按用户输入文本并查询扩选边界
+- **THEN** 边界覆盖该输入所在行及相邻含输入单元格的续行
+
+#### Scenario: 无标记网格不扩选
+
+- **WHEN** 终端未收到 OSC 133 标记时查询语义扩选边界
+- **THEN** 返回无结果，MUST NOT 把默认 Output 的整块缓冲当作输出区
+
 ### Requirement: 菜单动作反映当前选区
 
 复用既有菜单窗口时 MUST 按当前选区重新填充条目与动作闭包，MUST NOT 因标签集合未变而

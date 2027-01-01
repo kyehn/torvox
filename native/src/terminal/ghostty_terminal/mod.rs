@@ -81,8 +81,6 @@ pub struct GhosttyTerminal {
     pub(crate) notification_queue: Arc<NotificationQueue>,
     pub(crate) handle: Option<thread::JoinHandle<()>>,
     pub(crate) pty_write_responses: Arc<Mutex<VecDeque<Vec<u8>>>>,
-    /// `pty_write()` 末次写入的字节，用于识别 `\r`/`\n` 跨写入块拆分，避免多余的 `\r\r\n`。
-    pub(crate) last_pty_write_byte: u8,
     /// `Terminal::active_screen() == Alternate` 的无锁镜像，由 VT 线程每帧更新。
     /// 供 Android 输入路径免阻塞 RPC 检出备用屏（vim/less/htop），使触摸滚动
     /// 转发为滚轮转义序列而非滚动本地回滚（备用屏会吞掉滚轮）。

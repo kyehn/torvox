@@ -1,65 +1,42 @@
 use super::*;
 use crate::terminal::test_helpers::{assert_invariants, search_viewport_matches};
 
-// ── R3: pty_write LF→CRLF idempotency ──────────────────
+// ── R3: pty_write 直透（不做 LF→CRLF / 删 NUL）──────────────
 
-/// `pty_write` converts a bare LF to CRLF, but must NOT insert a
-/// second CR when the LF is already preceded by a CR. Both
-/// `a\nb` and `a\r\nb` must reach the same cell layout.
+/// PTY 输出直透：裸 LF 只下移不回列，由上游按终端模式解析。
+///
+/// 普通 shell 的 LF 早已被内核 ONLCR 转成 CRLF；程序关闭 OPOST/切 raw 时
+/// 正是因为要「LF 只下移不回列」。应用层再插 CR 会破坏该语义。
 #[test]
-fn pty_write_lf_crlf_idempotent() {
-    let mut lf = GhosttyTerminal::new(5, 10, 100).expect("terminal lf");
-    lf.flush();
-    lf.pty_write(b"a\nb");
-    lf.flush();
-
-    let mut crlf = GhosttyTerminal::new(5, 10, 100).expect("terminal crlf");
-    crlf.flush();
-    crlf.pty_write(b"a\r\nb");
-    crlf.flush();
-
-    // 'b' must land at row 1, column 0 in BOTH terminals — proving
-    // the already-present CR was not doubled into an extra line break.
-    let lf_snap = lf.take_snapshot();
-    let crlf_snap = crlf.take_snapshot();
-    let lf_b = lf_snap.cells.get(lf_snap.cols as usize);
-    let crlf_b = crlf_snap.cells.get(crlf_snap.cols as usize);
-    assert_eq!(
-        lf_b.map(|cell| cell.codepoint),
-        Some('b' as u32),
-        "a\\nb: 'b' must be at row1 col0"
-    );
-    assert_eq!(
-        crlf_b.map(|cell| cell.codepoint),
-        Some('b' as u32),
-        "a\\r\\nb: 'b' must be at row1 col0 (no double CR)"
-    );
-    assert_eq!(
-        lf_snap.cells[(lf_snap.cols + 1) as usize].codepoint,
-        0,
-        "a\\nb: row1 col1 must stay empty (cursor advanced past 'b')"
-    );
-    assert_eq!(
-        crlf_snap.cells[(crlf_snap.cols + 1) as usize].codepoint,
-        0,
-        "a\\r\\nb: row1 col1 must stay empty (no spurious CR)"
-    );
-    assert_invariants(&lf_snap);
-    assert_invariants(&crlf_snap);
-}
-
-/// A bare LF must still be promoted to CRLF (regression: the
-/// transform must fire for `a\nb`, placing 'b' on row 1).
-#[test]
-fn pty_write_lf_is_promoted_to_crlf() {
+fn pty_write_lf_stays_line_feed() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
     terminal_under_test.flush();
     terminal_under_test.pty_write(b"a\nb");
     terminal_under_test.flush();
     let snap = terminal_under_test.take_snapshot();
     assert_eq!(
+        snap.cells[snap.cols as usize + 1].codepoint,
+        'b' as u32,
+        "LF 只下移：'b' 仍在第 1 列"
+    );
+    assert_eq!(
+        snap.cells[snap.cols as usize].codepoint, 0,
+        "LF 不回列：row1 col0 保持空白"
+    );
+    assert_invariants(&snap);
+}
+
+/// 终端开启 LNM（模式 20）后，LF 才按 CR+LF 处理。
+#[test]
+fn pty_write_linefeed_mode_turns_lf_into_crlf() {
+    let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
+    terminal_under_test.flush();
+    terminal_under_test.pty_write(b"\x1b[20ha\nb");
+    terminal_under_test.flush();
+    let snap = terminal_under_test.take_snapshot();
+    assert_eq!(
         snap.cells[snap.cols as usize].codepoint, 'b' as u32,
-        "LF must advance to next row (CRLF); 'b' at row1 col0"
+        "LNM 开启后 LF 回到列 0：'b' 位于 row1 col0"
     );
     assert_invariants(&snap);
 }
@@ -94,23 +71,25 @@ fn full_command_channel_counts_every_dropped_command() {
     );
 }
 
-/// 通道满时 `try_pty_write` 必须把**成形后的**载荷交还调用方，且不计入丢弃。
+/// 通道满时 `try_pty_write` 必须把**原始载荷**交还调用方，且不计入丢弃。
 ///
-/// 判别力：若交还的是原始输入，重试会再插一次 `\r`（`a\nb` → `a\r\r\nb`）；
-/// 若直接丢弃并计数，会话层就没有可重试的字节，终端状态与 PTY 流从此分叉。
+/// 判别力：载荷内的 LF 与 NUL 是原始字节（raw 语义与 OSC/APC/DCS 载荷），
+/// 交还/重试不得改写任何一个字节；若直接丢弃并计数，会话层就没有可重试的
+/// 字节，终端状态与 PTY 流从此分叉。
 #[test]
-fn try_pty_write_hands_back_the_shaped_payload_when_full() {
+fn try_pty_write_hands_back_the_raw_payload_when_full() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
     let (full_tx, full_rx) = flume::bounded::<Command>(1);
     // 先占满唯一槽位。
     full_tx.send(Command::Write(Vec::new())).expect("fill slot");
     terminal_under_test.cmd_tx = full_tx;
 
-    let handed_back = terminal_under_test.try_pty_write(b"a\nb");
+    let payload = b"a\nb\x00c";
+    let handed_back = terminal_under_test.try_pty_write(payload);
     assert_eq!(
         handed_back,
-        Err(b"a\r\nb".to_vec()),
-        "交还的必须是已转成 CRLF 的载荷"
+        Err(payload.to_vec()),
+        "交还的必须是未经改写的原始载荷"
     );
     assert_eq!(
         terminal_under_test.cmd_drop_log.pending_count(),
@@ -118,47 +97,44 @@ fn try_pty_write_hands_back_the_shaped_payload_when_full() {
         "数据仍在调用方手里，不得计为丢弃"
     );
 
-    // 腾出槽位后原样重投：只入队，不得再次成形。
+    // 腾出槽位后原样重投：只入队，不得再次改写。
     full_rx.try_recv().expect("take filler");
     let handed_back = handed_back.unwrap_err();
     assert_eq!(terminal_under_test.resend_pty_write(handed_back), Ok(()));
     match full_rx.try_recv() {
-        Ok(Command::Write(bytes)) => assert_eq!(bytes, b"a\r\nb"),
+        Ok(Command::Write(bytes)) => assert_eq!(bytes, payload),
         Ok(_) => panic!("通道内应是 Write"),
         Err(error) => panic!("通道内应有载荷：{error}"),
     }
 }
 
-/// 重投不得重新成形：跨块 CRLF 的判定依据是**上一块**的末字节。
-///
-/// 判别力：`last_pty_write_byte` 在首次成形时已被推进到本块末字节，重投若再走
-/// `build_pty_write_buffer`，`\n` 就看不见前一块的 `\r`（那是 CRLF 的合法拆法），
-/// 于是被补成 `\r\n` —— 多出的回车把同一行拆到两行。
+/// 重投原样入队：跨块载荷（例如上一块以 `\r` 结尾、本块以裸 LF 开头）不得被补 CR。
 #[test]
 fn resend_pty_write_does_not_reshape_payload() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
     let (tx, rx) = flume::bounded::<Command>(1);
     terminal_under_test.cmd_tx = tx;
 
-    // 让上一块以 `\r` 结尾：后续裸 `\n` 不该再补回车。
     assert_eq!(terminal_under_test.try_pty_write(b"x\r"), Ok(()));
     rx.try_recv().expect("take first block");
 
-    // 占满槽位，迫使裸 `\n` 的成形结果被交还。
+    // 占满槽位，迫使原始载荷被交还。
     terminal_under_test
         .cmd_tx
         .send(Command::Write(Vec::new()))
         .expect("fill slot");
     assert_eq!(
-        terminal_under_test.try_pty_write(b"\n"),
-        Err(b"\n".to_vec())
+        terminal_under_test.try_pty_write(b"\n\x00"),
+        Err(b"\n\x00".to_vec())
     );
     rx.try_recv().expect("take filler");
 
-    // 重投原样入队。若重新成形，通道里会变成 `\r\n`。
-    assert_eq!(terminal_under_test.resend_pty_write(b"\n".to_vec()), Ok(()));
+    assert_eq!(
+        terminal_under_test.resend_pty_write(b"\n\x00".to_vec()),
+        Ok(())
+    );
     match rx.try_recv() {
-        Ok(Command::Write(bytes)) => assert_eq!(bytes, b"\n", "重投不得补出多余回车"),
+        Ok(Command::Write(bytes)) => assert_eq!(bytes, b"\n\x00", "重投不得改写原始载荷"),
         Ok(_) => panic!("通道内应是 Write"),
         Err(error) => panic!("通道内应有载荷：{error}"),
     }

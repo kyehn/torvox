@@ -1,4 +1,4 @@
-use super::super::lifecycle::exit_signal_target;
+use super::super::lifecycle::{exit_signal_target, termination_groups};
 use super::super::spawn::{ReaderErrorAction, read_error_action};
 use super::super::*;
 use super::{child_process_exited, drain_output, spawn_test_session, wait_for_reported_exit};
@@ -235,4 +235,25 @@ fn exit_signal_target_declines_group_kill_when_unsafe() {
     assert_eq!(exit_signal_target(pid, Some(child_group), None), pid);
     // 子进程组号取不到 —— 直杀子进程。
     assert_eq!(exit_signal_target(pid, None, Some(own)), pid);
+}
+
+#[test]
+fn termination_groups_cover_foreground_and_shell_without_self_or_invalid_ids() {
+    use nix::unistd::Pid;
+    let child = Pid::from_raw(4242);
+    let foreground = Pid::from_raw(4243);
+    let own = Pid::from_raw(100);
+    // 两个不同组都要收尾，前台组在前。
+    assert_eq!(
+        termination_groups(Some(child), Some(foreground), Some(own)),
+        vec![foreground, child]
+    );
+    // 同一组只发一次。
+    assert_eq!(
+        termination_groups(Some(child), Some(child), Some(own)),
+        vec![child]
+    );
+    // 组号 ≤ 1、本进程组或无法取得自身组号时都不组杀。
+    assert!(termination_groups(Some(own), Some(Pid::from_raw(1)), Some(own)).is_empty());
+    assert!(termination_groups(Some(child), Some(foreground), None).is_empty());
 }

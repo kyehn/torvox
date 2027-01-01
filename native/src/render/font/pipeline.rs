@@ -924,20 +924,28 @@ impl FontPipeline {
             // 已知解析不出的码位直接跳过扫描：罕见汉字（设备未装对应 CJK 字体）
             // 每次脏行重建都要付一次扫描代价。跳过后照常落到下方主字体回退，由
             // .notdef 出图——与扫描失败时的可见结果完全一致，只是省掉了扫描。
-            if !self.caches.unresolvable_glyphs.contains(&ch)
-                && let Some((scan_id, scan_gid)) = self.find_glyph_anywhere(ch)
-                && let Some(result) = self
-                    .glyph_information_from_font_with_synthesis(scan_id, ch, scan_gid, synthesis)
-                && result.width > 0
-                && result.height > 0
-            {
-                self.caches.cjk_glyph_cache.put(ch, (scan_id, scan_gid));
-                return Some(result);
+            if !self.caches.unresolvable_glyphs.contains(&ch) {
+                match self.find_glyph_anywhere(ch) {
+                    None => {
+                        // 负缓存与合成无关：`find_glyph_anywhere` 只回答「库里有没有
+                        // 面能解析此码位」，与样式无关，合成运行扫不出结果时同样扫不出。
+                        // 只有「全库无候选」才记负缓存——候选存在但本帧光栅化/信息
+                        // 提取失败属暂时失败，记进去会让该字永久显示豆腐块。
+                        self.caches.unresolvable_glyphs.put(ch, ());
+                    }
+                    Some((scan_id, scan_gid)) => {
+                        if let Some(result) = self
+                            .glyph_information_from_font_with_synthesis(
+                                scan_id, ch, scan_gid, synthesis,
+                            )
+                            .filter(|result| result.width > 0 && result.height > 0)
+                        {
+                            self.caches.cjk_glyph_cache.put(ch, (scan_id, scan_gid));
+                            return Some(result);
+                        }
+                    }
+                }
             }
-            // 负缓存与合成无关：`find_glyph_anywhere` 只回答「库里有哪个面能解析
-            // 此码位」，与样式无关，合成运行扫不出结果时同样扫不出。故合成也记入，
-            // 否则粗体/斜体文本里的罕见码位每帧都要重扫全库。
-            self.caches.unresolvable_glyphs.put(ch, ());
         }
 
         // ── 回退到主字体 ────────────────────────────────────────────────────

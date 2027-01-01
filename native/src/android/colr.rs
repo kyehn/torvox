@@ -24,24 +24,41 @@ pub(crate) fn rasterize_colr_glyph(
 ) -> Option<swash::scale::image::Image> {
     let result: jni::errors::Result<Option<swash::scale::image::Image>> =
         JAVA_VM.get()?.attach_current_thread(|env| {
-            let path = env.new_string(font_path)?;
-            let arguments = [
-                JValue::Object(&path),
-                JValue::Int(face_index as jni::sys::jint),
-                JValue::Int(code_point as jni::sys::jint),
-                JValue::Float(raster_size),
-            ];
-            let result = env.call_static_method(
-                jni_str!("terminal/emulator/bridge/NativeBridge"),
-                jni_str!("rasterizeColrGlyph"),
-                jni_sig!("(Ljava/lang/String;IIF)[B"),
-                &arguments,
-            )?;
-            let object = result.l()?;
-            // SAFETY: 方法签名声明返回 byte[]，对象来自当前 JNI 帧，随后立即复制出字节。
-            let array = unsafe { JByteArray::from_raw(env, object.into_raw()) };
-            let packed = env.convert_byte_array(&array)?;
-            Ok(decode_packed_glyph(packed))
+            let outcome = (|| -> jni::errors::Result<Option<swash::scale::image::Image>> {
+                let path = env.new_string(font_path)?;
+                let arguments = [
+                    JValue::Object(&path),
+                    JValue::Int(face_index as jni::sys::jint),
+                    JValue::Int(code_point as jni::sys::jint),
+                    JValue::Float(raster_size),
+                ];
+                let result = env.call_static_method(
+                    jni_str!("terminal/emulator/bridge/NativeBridge"),
+                    jni_str!("rasterizeColrGlyph"),
+                    jni_sig!("(Ljava/lang/String;IIF)[B"),
+                    &arguments,
+                )?;
+                let object = result.l()?;
+                // Java 侧返回 null 是预期回退（字体不可加载/字形为空），静默跳过。
+                if object.is_null() {
+                    return Ok(None);
+                }
+                // SAFETY: 方法签名声明返回 byte[]，对象来自当前 JNI 帧，随后立即复制出字节。
+                let array = unsafe { JByteArray::from_raw(env, object.into_raw()) };
+                let packed = env.convert_byte_array(&array)?;
+                Ok(decode_packed_glyph(packed))
+            })();
+            if env.exception_check() {
+                // 异常必须在本线程回到后续 JNI 调用之前清掉，否则 CheckJNI 会 abort。
+                if let Err(error) = env.exception_catch() {
+                    log::error!("COLR v1 Java callback threw: {error}");
+                }
+                if env.exception_check() {
+                    env.exception_clear();
+                }
+                return Ok(None);
+            }
+            outcome
         });
     match result {
         Ok(image) => image,

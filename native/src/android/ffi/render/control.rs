@@ -7,8 +7,8 @@
 //! 过滤或降级。
 
 use super::super::{
-    EnvUnowned, JClass, ThrowRuntimeExAndFailure, jboolean, jlong, render_state_mut,
-    set_render_paused_flag,
+    EnvUnowned, JClass, ThrowRuntimeExAndFailure, jboolean, jlong, render_state_if_present,
+    render_state_mut, set_render_paused_flag,
 };
 
 /// 开启/关闭持续的 surface 级取纹理失败（见 `Renderer::set_surface_loss_injected_for_test`）。
@@ -75,7 +75,9 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_setRend
         // 原子镜像先落：旁路线程（剪贴板应答线程）据此判定「宿主是否还在渲染」，
         // 它不能去抢被整帧 GPU 工作持有的渲染状态锁。
         set_render_paused_flag(paused);
-        let mut state = render_state_mut();
+        // 渲染状态尚未初始化时不得创建渲染器/GPU：暂停标志的原子镜像已写好，
+        // 后续真正初始化的渲染器会按该镜像工作，本次查询只更新已存在的状态。
+        let mut state = render_state_if_present();
         if let Some(render_state) = state.as_mut() {
             render_state.renderer.set_render_paused(paused);
             // 恢复时强制全量重绘：暂停期消费的 New 帧永不呈现

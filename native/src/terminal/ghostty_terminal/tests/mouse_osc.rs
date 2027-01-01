@@ -290,58 +290,45 @@ fn cell_iterator_grid_dimensions() {
 
 // ── NEL with origin mode margin (from Termux) ────────────────────────
 
-/// LF (\\n) implies CR+LF: session restore and normal PTY output depend on this.
-/// 若 ghostty 的 VT 解析器把 LF 当作纯 LF，每行都会停在上行末尾的列号而非第 0 列。
+/// 裸 LF 是纯换行（line feed）：只下移，不回列。普通 PTY 的 CR 由内核 ONLCR 提供。
 #[test]
-fn newline_lf_implies_crlf() {
+fn newline_lf_is_pure_line_feed() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
     terminal_under_test.flush();
-    // Write "AB\nCD" — after LF→CR+LF conversion, CD should be at col 0 of row 1
+    // Write "AB\nCD" — LF 下移后光标仍在第 2 列。
     terminal_under_test.pty_write(b"AB\nCD");
     terminal_under_test.flush();
     terminal_under_test.flush();
     let dumped = terminal_under_test.dump_grid();
-    let row1_col0 = dumped.visible[10].codepoint;
     assert_eq!(
-        row1_col0, 'C' as u32,
-        "LF→CR+LF: 'C' should be at column 0 of row 1"
+        dumped.visible[12].codepoint, 'C' as u32,
+        "'C' should be at column 2 of row 1"
     );
-    // 第 0 行应是 'A'、'B'，其后为空白
     assert_eq!(dumped.visible[0].codepoint, 'A' as u32, "row0 col0 = A");
     assert_eq!(dumped.visible[1].codepoint, 'B' as u32, "row0 col1 = B");
     assert_eq!(
-        dumped.visible[2].codepoint, 0,
-        "row0 col2 = empty after LF implies CR"
+        dumped.visible[10].codepoint, 0,
+        "row1 col0 = empty (LF does not return to column 0)"
     );
+    assert_eq!(dumped.visible[11].codepoint, 0, "row1 col1 = empty");
 }
 
 #[test]
-fn newline_lf_after_full_line_restore() {
-    // Simulate session restore: write a full-width line then \n then another line.
-    // LF must return cursor to column 0 so the next line starts correctly.
+fn newline_lf_after_linefeed_mode_returns_to_column_zero() {
     let mut terminal_under_test = GhosttyTerminal::new(5, 10, 100).expect("terminal");
     terminal_under_test.flush();
-    // "ABCDEFGHIJ" is exactly 10 chars (full width), then \n, then "next"
-    terminal_under_test.pty_write(b"ABCDEFGHIJ\nnext");
+    // LNM（模式 20）开启时 LF 才兼作 CR+LF，恢复行首列。
+    terminal_under_test.pty_write(b"\x1b[20hABCDEFGHIJ\nnext");
     terminal_under_test.flush();
     terminal_under_test.flush();
     let dumped = terminal_under_test.dump_grid();
-    // Row 0: A B C D E F G H I J
     assert_eq!(
-        dumped.visible[9].codepoint, 'J' as u32,
-        "row0 col9 = J (full width)"
-    );
-    // Row 1: n e x t at columns 0-3
-    let row1_col0 = dumped.visible[10].codepoint;
-    assert_eq!(
-        row1_col0, 'n' as u32,
-        "row1 col0 = n (after LF, cursor must return to col 0)"
+        dumped.visible[10].codepoint, 'n' as u32,
+        "row1 col0 = n (LNM 开启后 LF 回列 0)"
     );
     assert_eq!(dumped.visible[11].codepoint, 'e' as u32, "row1 col1 = e");
     assert_eq!(dumped.visible[12].codepoint, 'x' as u32, "row1 col2 = x");
     assert_eq!(dumped.visible[13].codepoint, 't' as u32, "row1 col3 = t");
-    // Row 1 col 4 should be empty (cursor returned to col 0 after LF)
-    assert_eq!(dumped.visible[14].codepoint, 0, "row1 col4 = empty");
 }
 
 #[test]

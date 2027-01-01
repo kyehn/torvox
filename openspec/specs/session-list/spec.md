@@ -323,6 +323,7 @@ MUST 先关闭抽屉再执行动作。
 不合协议的字段组合 MUST 记日志并丢弃该事件，MUST NOT 猜测取值。
 
 进度 MUST 只由 `remove` 与会话关闭清除：MUST NOT 因会话转入后台或输出停止而自行清除。
+会话元数据（标题）刷新合并 MUST 保留既有进度，不得把 `SessionInfo.progress` 重置为空。
 
 实现：Rust 侧映射稳定状态名并随事件队列上报，Kotlin 侧 `decodeSessionProgress` 解码、
 `mergeProgressEvents` 合并、`SessionDrawer` 按状态渲染。

@@ -3,7 +3,7 @@ use super::session::read_jni_string;
 use super::{
     EnvUnowned, JClass, JNI_FALSE, JNI_TRUE, JObject, JString, ThrowRuntimeExAndFailure, jboolean,
     jbyteArray, jfloat, jfloatArray, jint, jlong, jni_str, jobjectArray, jsize, jstring,
-    render_state_mut, with_render_state,
+    render_state_mut, with_render_state, with_render_state_if_present,
 };
 
 // ── 字体 ──────────────────────────────────────────────────
@@ -89,7 +89,7 @@ pub(super) extern "system" fn Java_terminal_emulator_bridge_NativeBridge_getFont
     _class: JClass<'_>,
 ) -> jbyteArray {
     jni_export_guard!(&mut unowned_env, std::ptr::null_mut(), |env| {
-        let Some(packed) = with_render_state(|render_state| {
+        let Some(packed) = with_render_state_if_present(|render_state| {
             pack_font_info(&render_state.font_pipeline.font_info())
         }) else {
             return Ok(std::ptr::null_mut());

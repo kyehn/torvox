@@ -110,7 +110,7 @@ fn kitty_graphics_transmit_returns_1x1_image() {
     // 1x1 RGB 红色像素：base64("/wAA") = {0xff, 0x00, 0x00}。
     // 显式 i=1 指定图像 id（上游默认自动分配 id，不保证为 1）。
     // 注意：vt_write/pty_write 均为分片直透（上游跨调用重组，无 ST/SGR 提前闭合）；
-    // 此处走 pty_write 以覆盖 LF→CRLF 文本路径。
+    // 此处走 pty_write 以覆盖真实 PTY 命令路径。
     terminal_under_test.pty_write(b"\x1b_Ga=T,f=24,s=1,v=1,i=1;/wAA\x1b\\");
     terminal_under_test.flush();
     let image = terminal_under_test

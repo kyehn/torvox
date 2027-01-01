@@ -166,28 +166,13 @@ impl GhosttyTerminal {
             })
             .map_err(TerminalError::Spawn)?;
 
-        // 握手在 VT 线程完成全部初始化（终端、查询上下文、抽取器）之后才发出：
-        // 超时说明线程连闭包都没进入，断开说明初始化已失败退出；两种情况下
-        // 任何查询都必然回退到断开值，与其把僵尸句柄交给调用方，不如显式失败。
-        match vt_ready_rx.recv_timeout(std::time::Duration::from_millis(VT_READY_TIMEOUT_MS)) {
-            Ok(()) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                log::error!(
-                    "ghostty_terminal: VT thread did not start within {VT_READY_TIMEOUT_MS}ms"
-                );
-                return Err(TerminalError::Spawn(std::io::Error::new(
-                    std::io::ErrorKind::TimedOut,
-                    "ghostty VT thread did not start",
-                )));
-            }
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                log::error!("ghostty_terminal: VT thread exited before it became ready");
-                return Err(TerminalError::Spawn(std::io::Error::new(
-                    std::io::ErrorKind::BrokenPipe,
-                    "ghostty VT thread exited before it became ready",
-                )));
-            }
-        }
+        // 握手在 VT 线程完成全部初始化（终端、配置、查询上下文、抽取器）之后才发出：
+        // 初始化失败带具体原因，超时说明线程连闭包都没进入，断开说明线程提前退出；
+        // 任何情况下都不把没有或只有降级 VT 的句柄交给调用方。
+        await_vt_ready(
+            &vt_ready_rx,
+            std::time::Duration::from_millis(VT_READY_TIMEOUT_MS),
+        )?;
 
         Ok(Self {
             cmd_tx,
@@ -198,7 +183,6 @@ impl GhosttyTerminal {
             notification_queue,
             handle: Some(handle),
             pty_write_responses,
-            last_pty_write_byte: 0,
             alt_screen_active,
             mouse_tracking_active,
             bell_flag,
@@ -270,5 +254,53 @@ impl GhosttyTerminal {
             log::warn!("ghostty_terminal: flush_ack timed out — session may be dead");
             false
         }
+    }
+}
+
+fn await_vt_ready(
+    rx: &std::sync::mpsc::Receiver<Result<(), String>>,
+    timeout: std::time::Duration,
+) -> Result<(), TerminalError> {
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) => {
+            log::error!("ghostty_terminal: initialization failed: {error}");
+            Err(TerminalError::Setup(error))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+            log::error!(
+                "ghostty_terminal: VT thread did not start within {}ms",
+                timeout.as_millis()
+            );
+            Err(TerminalError::Spawn(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "ghostty VT thread did not start",
+            )))
+        }
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+            log::error!("ghostty_terminal: VT thread exited before it became ready");
+            Err(TerminalError::Spawn(std::io::Error::new(
+                std::io::ErrorKind::BrokenPipe,
+                "ghostty VT thread exited before it became ready",
+            )))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ready_failure_surfaces_setup_reason() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Err("set_scrollback_max_lines failed: boom".to_owned()))
+            .expect("send setup failure");
+        let error = await_vt_ready(&rx, std::time::Duration::from_millis(50))
+            .expect_err("setup failure must fail construction");
+        assert!(matches!(
+            error,
+            TerminalError::Setup(message) if message == "set_scrollback_max_lines failed: boom"
+        ));
     }
 }

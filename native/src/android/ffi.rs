@@ -647,6 +647,22 @@ fn with_render_state<T>(read: impl FnOnce(&RenderState) -> T) -> Option<T> {
     Some(value)
 }
 
+/// 只在渲染状态已存在时读取：不创建渲染器，也不触发 GPU 初始化。
+///
+/// 供不拥有渲染生命周期的查询（字体信息、渲染控制等）使用，避免在 GPU
+/// 尚未/无法初始化时因一次普通查询 panic，也不因查询而提前付出初始化代价。
+fn with_render_state_if_present<T>(read: impl FnOnce(&RenderState) -> T) -> Option<T> {
+    let state = RENDER_STATE.lock();
+    let value = read(state.as_ref()?);
+    drop(state);
+    Some(value)
+}
+
+/// 只在渲染状态已存在时取可变访问：不触发 GPU 初始化。
+fn render_state_if_present() -> parking_lot::MutexGuard<'static, Option<RenderState>> {
+    RENDER_STATE.lock()
+}
+
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 /// pollEvent 扫描中每个后台会话每帧排空的最大 VT 块数。既防止后台会话的读取线程阻塞在

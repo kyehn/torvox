@@ -3,6 +3,7 @@ package terminal.emulator.bridge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * 每个 `external fun` 必须是 `@JvmStatic`。
@@ -34,5 +35,29 @@ class NativeBridgeStaticExportsTest {
             NativeBridge::class.java.declaredMethods
                 .count { it.modifiers and java.lang.reflect.Modifier.NATIVE != 0 }
         assertTrue("NativeBridge 必须声明 native 方法，实际 $nativeMethods 个", nativeMethods > 0)
+    }
+
+    @Test
+    fun `kotlin external declarations match rust exports`() {
+        val kotlin =
+            File("src/main/java/terminal/emulator/bridge/NativeBridge.kt")
+                .readText()
+                .let { text ->
+                    Regex("""external fun\s+([A-Za-z0-9_]+)""")
+                        .findAll(text)
+                        .map { it.groupValues[1] }
+                        .toSet()
+                }
+        val rust =
+            File("../../native/src/android")
+                .walkTopDown()
+                .filter { it.isFile && it.extension == "rs" }
+                .flatMap { file ->
+                    Regex("""fn Java_terminal_emulator_bridge_NativeBridge_([A-Za-z0-9_]+)""")
+                        .findAll(file.readText())
+                        .map { it.groupValues[1] }
+                }
+                .toSet()
+        assertEquals("Kotlin external 与 Rust 导出必须逐一对应", kotlin, rust)
     }
 }

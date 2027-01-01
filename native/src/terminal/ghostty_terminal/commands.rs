@@ -423,7 +423,7 @@ pub(crate) struct RunConfig {
     pub(crate) frame_wake: Option<crate::terminal::session::OutputWake>,
     /// VT 线程初始化完成后的就绪信号：构造方在收到它之前不得返回句柄，
     /// 否则终端/抽取器初始化失败时调用方会拿到一个没有 VT 线程的僵尸会话。
-    pub(crate) vt_ready: std::sync::mpsc::SyncSender<()>,
+    pub(crate) vt_ready: std::sync::mpsc::SyncSender<Result<(), String>>,
     /// 行级抽取的可观测计数，仅测试使用：生产构建无此字段。
     #[cfg(test)]
     pub(crate) cache_stats: super::internal::CacheStats,

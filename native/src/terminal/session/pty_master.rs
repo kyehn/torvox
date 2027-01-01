@@ -56,6 +56,12 @@ impl PtyMaster {
         self.child_pid
     }
 
+    /// 子进程的 pidfd；内核不支持或测试替身返回 `None`。**不取锁**，同 [Self::child_pid]。
+    #[must_use]
+    pub fn child_pidfd(&self) -> Option<BorrowedFd<'_>> {
+        self.pty.child_pidfd()
+    }
+
     /// 主端 fd 的借用视图：查询终端属性（如前台进程组）用。**不取锁**，同 [Self::child_pid]。
     #[must_use]
     pub fn master_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {

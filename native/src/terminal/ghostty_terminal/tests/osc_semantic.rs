@@ -90,7 +90,11 @@ fn semantic_selection_bounds_covers_input_and_output_regions() {
     let output_bounds = terminal_under_test
         .semantic_selection_bounds(top + 3, 0)
         .expect("output cell should expand");
-    assert_eq!(output_bounds, ((top + 2, 0), (top + 3, 19)));
+    assert_eq!(
+        output_bounds,
+        ((top + 2, 0), (top + 3, 3)),
+        "输出区走上游 select_output，边界裁到实际输出文本"
+    );
     let output_text = terminal_under_test.selection_text(output_bounds.0, output_bounds.1);
     assert!(output_text.contains("out1"), "output text: {output_text:?}");
     assert!(output_text.contains("out2"), "output text: {output_text:?}");

@@ -201,8 +201,28 @@ impl Session {
         let exit_code = Arc::clone(&session.exit_code);
         let exited_wait = exited;
         let child_reaped_wait = Arc::clone(&session.child_reaped);
+        let reap_lock_wait = Arc::clone(&session.reap_lock);
         let wait_handle = std::thread::spawn(move || {
             log::info!("wait thread: waiting for child pid={child_pid}");
+            // 先 WNOWAIT 等退出但不回收：拿到回收锁后才 `waitpid`，使信号方持锁
+            // 复查 `child_reaped` 与发信号之间子进程不会已被回收、PID 被复用。
+            loop {
+                match nix::sys::wait::waitid(
+                    nix::sys::wait::Id::Pid(child_pid),
+                    nix::sys::wait::WaitPidFlag::WEXITED | nix::sys::wait::WaitPidFlag::WNOWAIT,
+                ) {
+                    Err(nix::errno::Errno::EINTR) => continue,
+                    Err(error) => {
+                        log::warn!(
+                            "wait thread: waitid({}) failed: {error}",
+                            child_pid.as_raw()
+                        );
+                        break;
+                    }
+                    Ok(_) => break,
+                }
+            }
+            let _reap_guard = reap_lock_wait.lock();
             // EINTR：等待期间被信号打断不是失败，重试直到拿到真实状态；否则一次
             // 打断就把退出码记成「未知」，UI 显示错误的退出结果。
             let result = loop {
@@ -273,6 +293,7 @@ impl Session {
         log::info!("Session::spawn_with_pty: creating Arc/Channel");
         let exited = Arc::new(AtomicBool::new(false));
         let child_reaped = Arc::new(AtomicBool::new(false));
+        let reap_lock = Arc::new(Mutex::new(()));
         let exit_reported = Arc::new(AtomicBool::new(false));
         let clipboard_text = Arc::new(Mutex::new(VecDeque::new()));
         let clipboard_read = Arc::new(Mutex::new(VecDeque::new()));
@@ -299,6 +320,7 @@ impl Session {
             output_rx,
             exited,
             child_reaped,
+            reap_lock,
             termination_requested: false,
             exit_reported,
             clipboard_text,

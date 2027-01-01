@@ -389,7 +389,7 @@ object NativeBridge {
      */
     @JvmStatic external fun getRenderedScrollbackLength(sessionId: Long): Int
 
-    /** 会话已应用的滚动偏移（0 = 视口贴底）；未知会话返回 0。 */
+    /** 会话已应用的滚动偏移（0 = 视口贴底）；未知会话抛 `IllegalStateException`。 */
     @JvmStatic external fun getSessionScrollOffset(sessionId: Long): Int
 
     /** 某一行的文本（已去除尾部空白），空行返回 null。row 为绝对行号。 */
@@ -419,7 +419,7 @@ object NativeBridge {
     /**
      * 用 Ghostty 原生格式化器提取选中文本：软换行处不插入 '\n' 并去除尾部空白，
      * 与 termux 的 TerminalBuffer.getSelectedText 同为换行感知语义。坐标为绝对网格行列
-     * （0 = 回滚顶部）；会话不存在返回 null，无选区或取文失败返回空串。
+     * （0 = 回滚顶部）；会话不存在抛 `IllegalStateException`，无选区或取文失败返回空串。
      */
     @JvmStatic
     external fun selectionText(sessionId: Long, startRow: Int, startCol: Int, endRow: Int, endCol: Int): String?
@@ -427,14 +427,14 @@ object NativeBridge {
     /**
      * 上游 select_word：派生并安装落点词选区，回传有序界限
      * `[startRow, startCol, endRow, endCol]`（绝对网格坐标，0 = 回滚顶部）；落点无可选词或查询失败返回
-     * null。
+     * null，会话不存在抛 `IllegalStateException`。
      */
     @JvmStatic external fun selectWordAt(sessionId: Long, row: Int, col: Int): IntArray?
 
     /** 上游 select_all：全部内容派生并安装（界限不含尾部空行/空列），回传与失败语义同 [selectWordAt]。 */
     @JvmStatic external fun selectAll(sessionId: Long): IntArray?
 
-    /** 回滚区与活动区中全部语义提示主行（OSC 133）的绝对行号，升序；备用屏恒为空。 */
+    /** 回滚区与活动区中全部语义提示主行（OSC 133）的绝对行号，升序；备用屏恒为空，会话不存在抛 `IllegalStateException`。 */
     @JvmStatic external fun semanticPromptRows(sessionId: Long): IntArray?
 
     /**
@@ -446,7 +446,8 @@ object NativeBridge {
     @JvmStatic external fun hyperlinkAt(sessionId: Long, row: Int, col: Int): String?
 
     /**
-     * 该行中作为宽字符后半格（`SpacerTail`）的列号，升序；无宽字符或查询失败时为空数组。
+     * 该行中作为宽字符后半格（`SpacerTail`）的列号，升序；无宽字符或查询失败时为空数组，
+     * 会话不存在抛 `IllegalStateException`。
      */
     @JvmStatic external fun wideCharTailCols(sessionId: Long, row: Int): IntArray
 

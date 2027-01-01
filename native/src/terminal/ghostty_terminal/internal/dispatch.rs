@@ -466,20 +466,36 @@ impl super::GhosttyTerminal {
         selection_installed
     }
 
-    /// 纯文本单行：跳过 codepoint 0（宽字符尾格与空格），行尾去空白。
+    /// 内容文本单行：逐格取上游完整字素簇（含组合记号与 ZWJ 序列），跳过空单元
+    /// 与宽字符尾格，行尾去空白。
     ///
-    /// 与 [`Self::read_line_text_impl`] 的区别是空单元不占位。全量文本面向
-    /// 「这一行写了什么」，语义与 [`Self::build_dumped_grid`] 的消费侧一致。
-    pub(crate) fn read_all_text_row_impl(terminal: &Terminal<'_>, row: u32) -> String {
+    /// 与 [`Self::read_line_text_impl`] 的区别是这里不保证列对齐：列对齐读口按
+    /// 「每列一个码点」服务 Kotlin 列寻址，这里面向「这一行写了什么」，语义与
+    /// 选区文本和 [`Self::build_dumped_grid`] 的消费侧一致。
+    pub(crate) fn row_grapheme_text(terminal: &Terminal<'_>, row: u32) -> String {
         let cols = grid_cols(terminal);
         let mut text = String::new();
         for col in 0..cols {
-            let codepoint = cell_codepoint(terminal, row, col);
-            if let Some(character) = char::from_u32(codepoint).filter(|&code| code != '\0') {
-                text.push(character);
+            let Some(grid_ref) = Self::grid_ref_at(terminal, row, col) else {
+                continue;
+            };
+            let mut buffer = ['\0'; 32];
+            match grid_ref.graphemes(&mut buffer) {
+                Ok(len) => text.extend(buffer.iter().take(len)),
+                Err(libghostty_vt::error::Error::OutOfSpace { required }) => {
+                    let mut grown = vec!['\0'; required];
+                    if let Ok(len) = grid_ref.graphemes(&mut grown) {
+                        text.extend(grown.iter().take(len));
+                    }
+                }
+                Err(_) => {}
             }
         }
         text.trim_end().to_string()
+    }
+
+    pub(crate) fn read_all_text_row_impl(terminal: &Terminal<'_>, row: u32) -> String {
+        Self::row_grapheme_text(terminal, row)
     }
 
     /// 单行文本，**每个网格列恰好一个字符**：codepoint 为 0 的空单元与宽字符尾格
@@ -531,9 +547,7 @@ impl super::GhosttyTerminal {
     fn rows_text(terminal: &Terminal<'_>, start: u32, end: u32) -> String {
         let mut text = String::new();
         for row in start..end {
-            if let Some(line) = Self::read_line_text_impl(terminal, row) {
-                text.push_str(&line);
-            }
+            text.push_str(&Self::row_grapheme_text(terminal, row));
             text.push('\n');
         }
         text.trim_end().to_string()
@@ -546,9 +560,7 @@ impl super::GhosttyTerminal {
         let viewport_top = viewport_row(terminal);
         for row in 0..grid_rows(terminal) {
             // 空行也必须产出一个换行：调用方按行号定位，跳过会让其后每行上移。
-            if let Some(line) = Self::read_line_text_impl(terminal, viewport_top + row) {
-                text.push_str(&line);
-            }
+            text.push_str(&Self::row_grapheme_text(terminal, viewport_top + row));
             text.push('\n');
         }
         text
@@ -558,9 +570,7 @@ impl super::GhosttyTerminal {
     fn scrollback_text_impl(terminal: &Terminal<'_>) -> String {
         let mut text = String::new();
         for row in 0..scrollback_len(terminal) {
-            if let Some(line) = Self::read_line_text_impl(terminal, row) {
-                text.push_str(&line);
-            }
+            text.push_str(&Self::row_grapheme_text(terminal, row));
             text.push('\n');
         }
         text

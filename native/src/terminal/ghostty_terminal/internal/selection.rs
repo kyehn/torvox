@@ -257,19 +257,44 @@ impl super::GhosttyTerminal {
         })
     }
 
-    /// 行内是否含有指定语义内容的单元格。
-    fn row_has_semantic(
-        terminal: &Terminal<'_>,
-        row: u32,
-        want: libghostty_vt::screen::CellSemanticContent,
-    ) -> bool {
-        (0..grid_cols(terminal)).any(|col| Self::semantic_role_at(terminal, row, col) == Some(want))
+    /// 行内是否记录提示符（上行 `RowSemanticPrompt` 已按行汇总，无需逐格 FFI）。
+    fn row_has_prompt(terminal: &Terminal<'_>, row: u32) -> bool {
+        use libghostty_vt::screen::RowSemanticPrompt;
+        Self::grid_ref_at(terminal, row, 0)
+            .and_then(|grid_ref| grid_ref.row().ok())
+            .and_then(|row| row.semantic_prompt().ok())
+            .is_some_and(|prompt| prompt != RowSemanticPrompt::None)
     }
 
-    /// 从落点扩展到同一 cell 级语义区段，返回有序绝对边界（不安装选区）。
+    /// 行内是否含有 Input 单元格（输入可落在无提示符标记的行上，只能逐格确认）。
+    fn row_has_input(terminal: &Terminal<'_>, row: u32) -> bool {
+        (0..grid_cols(terminal)).any(|col| {
+            Self::semantic_role_at(terminal, row, col)
+                == Some(libghostty_vt::screen::CellSemanticContent::Input)
+        })
+    }
+
+    /// 上游 `select_output` 派生命令输出选区，返回有序绝对边界（不安装选区）。
     ///
-    /// 输入区覆盖落在 Input 上的行及相邻含 Input 的行；输出区覆盖不含 Prompt/Input
-    /// 的连续行。Prompt 单元格不在可扩选范围内，备用屏恒无结果。
+    /// 上游按提示符语义扫描输出区并裁掉尾部空白；多行输出一次性给出完整区段，
+    /// 调用方无需逐行逐列经 FFI 扫描。
+    fn output_region_bounds(
+        terminal: &Terminal<'_>,
+        grid_ref: GridRef<'_>,
+    ) -> Option<((u32, u32), (u32, u32))> {
+        let selection = terminal.select_output(grid_ref).ok()??;
+        let ordered = selection.to_ordered(Order::Forward).ok()?;
+        let start = Self::absolute_coordinate(terminal, ordered.start())?;
+        let end = Self::absolute_coordinate(terminal, ordered.end())?;
+        Some((start, end))
+    }
+
+    /// 从落点扩展到同一语义区段，返回有序绝对边界（不安装选区）。
+    ///
+    /// 输出区走上游 `select_output`（按 OSC 133 提示符界定并裁掉尾部空白，单次调用）；
+    /// 输入区覆盖落在 Input 上的行及相邻含 Input 的行（上游无跨硬换行输入区的派生接口，
+    /// `select_line` 只含软换行当前行，不等价）。Prompt 单元格不在可扩选范围内，
+    /// 备用屏恒无结果。
     pub(crate) fn semantic_selection_bounds_impl(
         terminal: &Terminal<'_>,
         row: u32,
@@ -287,33 +312,23 @@ impl super::GhosttyTerminal {
             return None;
         }
         let role = Self::semantic_role_at(terminal, row, col)?;
-        let expand_input = match role {
-            CellSemanticContent::Prompt => return None,
-            CellSemanticContent::Input => true,
-            CellSemanticContent::Output => {
-                // 同一提示行上输入后的空白仍按 Output 默认值存储，不能把整行提示误当输出区。
-                if Self::row_has_semantic(terminal, row, CellSemanticContent::Prompt)
-                    || Self::row_has_semantic(terminal, row, CellSemanticContent::Input)
-                {
-                    return None;
-                }
-                false
+        if role == CellSemanticContent::Prompt {
+            return None;
+        }
+        if role == CellSemanticContent::Output {
+            // 同一提示行上输入后的空白仍按 Output 默认值存储，不能把整行提示误当输出区。
+            if Self::row_has_prompt(terminal, row) || Self::row_has_input(terminal, row) {
+                return None;
             }
-        };
-        let same_region = |candidate: u32| {
-            if expand_input {
-                Self::row_has_semantic(terminal, candidate, CellSemanticContent::Input)
-            } else {
-                !Self::row_has_semantic(terminal, candidate, CellSemanticContent::Prompt)
-                    && !Self::row_has_semantic(terminal, candidate, CellSemanticContent::Input)
-            }
-        };
+            let grid_ref = Self::grid_ref_at(terminal, row, col)?;
+            return Self::output_region_bounds(terminal, grid_ref);
+        }
         let mut top = row;
-        while top > 0 && same_region(top - 1) {
+        while top > 0 && Self::row_has_input(terminal, top - 1) {
             top -= 1;
         }
         let mut bottom = row;
-        while bottom + 1 < total_rows && same_region(bottom + 1) {
+        while bottom + 1 < total_rows && Self::row_has_input(terminal, bottom + 1) {
             bottom += 1;
         }
         let cols = grid_cols(terminal);

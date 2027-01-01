@@ -5,6 +5,10 @@ use super::super::{
 };
 use super::clipboard::handle_clipboard_reads;
 
+/// 同一时刻只允许一个推进者：渲染线程 `pollEvent` 与后台 `pumpSessions` 可能并发。
+/// 并发推进会让「未作答计数检查 → 登记」与每帧削减回写上限被两倍突破。
+static SESSION_PUMP_LOCK: Mutex<()> = Mutex::new(());
+
 // ── 会话推进泵 ──────────────────────────────────────────────────────
 /// 推进全部会话的终端状态，并把本轮产生的事件推入事件队列。
 ///
@@ -14,6 +18,9 @@ use super::clipboard::handle_clipboard_reads;
 /// 本函数不消费事件队列，故后台期间产生的剪贴板、退出等事件仍在队列中，
 /// 渲染恢复后由 `pollEvent` 正常派发。
 pub(crate) fn pump_sessions() {
+    let Some(_pump_guard) = SESSION_PUMP_LOCK.try_lock() else {
+        return;
+    };
     // 步骤 1：轮询活跃会话的新事件。先收集事件，释放会话锁后再推入，
     // 以保持锁顺序 `SESSION_REGISTRY` → `Session` → `EVENT_QUEUE`。
     // 绝不在持有 `Session` 锁时锁 `EVENT_QUEUE`。

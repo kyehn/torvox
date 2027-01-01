@@ -24,6 +24,20 @@ pub unsafe extern "system" fn Java_terminal_emulator_bridge_NativeBridge_attachW
     })
 }
 
+/// `ANativeWindow_fromSurface` 返回的调用方自有引用：任何中途返回或 panic 都
+/// 会经 `Drop` 归还，绝不泄漏。
+#[cfg(target_os = "android")]
+struct NativeWindowRef(*mut std::ffi::c_void);
+
+#[cfg(target_os = "android")]
+impl Drop for NativeWindowRef {
+    fn drop(&mut self) {
+        // SAFETY: 指针来自 `ANativeWindow_fromSurface` 且非空，本 guard 是唯一释放方；
+        // `ANativeWindow_release` 是公开 NDK 函数，会递减引用计数。
+        unsafe { ANativeWindow_release(self.0) };
+    }
+}
+
 #[cfg(target_os = "android")]
 unsafe fn attach_window_inner(
     env: &mut Env,
@@ -49,6 +63,7 @@ unsafe fn attach_window_inner(
         log::error!("FFI: attachWindow — ANativeWindow_fromSurface returned NULL");
         return;
     }
+    let window = NativeWindowRef(pointer);
 
     log::info!("FFI: attachWindow ptr={:p} {}x{}", pointer, width, height);
 
@@ -75,8 +90,6 @@ unsafe fn attach_window_inner(
             }
             Err(error) => {
                 log::error!("FFI: attachWindow — GPU device rebuild failed: {error}");
-                // SAFETY: `pointer` 是上面取得、尚无 surface 接管的 `ANativeWindow*`。
-                unsafe { ANativeWindow_release(pointer) };
                 // 重建失败后设备仍是丢失态：旧 surface 不得继续呈现，属主也不得残留。
                 // 直接取锁而不经 `render_state_mut()`：后者可能创建渲染状态并碰到
                 // 仍置着的设备丢失断言。
@@ -123,10 +136,6 @@ unsafe fn attach_window_inner(
         // 与下方 `attach_surface` 失败同一条自愈路径：不得让任何会话继续「拥有」一个
         // 已不存在的 surface，否则旧属主的 detachWindow 仍能 CAS 成功并清掉状态，
         // 而新窗口无人挂载——渲染对「无 surface」返回 0 与空闲帧不可区分，终端永久黑屏。
-        // SAFETY: 同下方的 `ANativeWindow_release`，此处无 surface 接管该引用。
-        // 先释放再碰渲染状态：`render_state_mut()` 在渲染器尚未建好时会创建它并可能
-        // panic，引用在那之后泄漏就再也归还不回来了。
-        unsafe { ANativeWindow_release(pointer) };
         {
             let mut state = render_state_mut();
             let renderer = &mut state
@@ -190,11 +199,9 @@ unsafe fn attach_window_inner(
             ATTACHED_SESSION_ID.store(0, std::sync::atomic::Ordering::Release);
         }
     }
-    // SAFETY: `pointer` 是来自 `ANativeWindow_fromSurface` 的有效 `ANativeWindow*`。
-    // 无论挂载成功或失败，调用方自有的引用都必须释放：成功路径下 wgpu 在创建 surface
-    // 时已取得自己的引用，失败路径下则无人接管。`ANativeWindow_release` 是有文档的
-    // NDK 函数，会递减窗口引用计数。
-    unsafe { ANativeWindow_release(pointer) };
+    // 调用方自有的引用由 `window` guard 在返回时释放：成功路径下 wgpu 在创建
+    // surface 时已取得自己的引用，失败路径下则无人接管。
+    drop(window);
 }
 
 /// 卸载当前 surface（仅 Android）。

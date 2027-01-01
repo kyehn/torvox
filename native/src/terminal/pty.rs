@@ -2,7 +2,7 @@
 //! VT/网格数据路径无 unsafe：上游的选区安装接口自带终端绑定校验
 //! （装错终端的选区直接报错），不再要求调用方自行论证快照有效性。
 use std::io;
-use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, OwnedFd};
+use std::os::unix::io::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::path::Path;
 #[cfg(test)]
 use std::time::Duration;
@@ -17,7 +17,7 @@ use crate::terminal::shell_env::ShellEnv;
 mod child;
 mod env;
 
-use child::{child_exit_with_reason, close_stray_fds, configure_raw_mode_child};
+use child::{child_exit_with_reason, close_stray_fds, configure_raw_mode_child, write_all_child};
 use env::build_env;
 
 /// 对外声明的 Termux 版本：子进程据此判断自身是 Termux 环境。
@@ -154,6 +154,12 @@ pub trait Pty: Send + Sync {
     fn get_winsize(&self) -> Result<(u16, u16), PtyError>;
     /// 子进程 pid。
     fn child_pid(&self) -> nix::unistd::Pid;
+    /// 绑定子进程身份的 pidfd；内核不支持或测试替身返回 `None`。
+    ///
+    /// 信号经 pidfd 发出，子进程被回收后 PID 复用不会误伤无关进程。
+    fn child_pidfd(&self) -> Option<BorrowedFd<'_>> {
+        None
+    }
     /// 返回主端 fd 的借用视图，供 `poll` 等待主端可写。
     ///
     /// 默认 `None`：没有真实主端的测试替身（`MockPty` 等）继承此实现——
@@ -249,11 +255,46 @@ pub trait Pty: Send + Sync {
     }
 }
 
+/// 在子进程尚未被回收时打开绑定其身份的 pidfd；失败（旧内核或 seccomp）返回 `None`。
+fn open_child_pidfd(pid: nix::unistd::Pid) -> Option<OwnedFd> {
+    // SAFETY: `pidfd_open(2)` 只读取 pid 与 flags，失败返回 -1 并设置 errno。
+    let raw = unsafe { libc::syscall(libc::SYS_pidfd_open, pid.as_raw(), 0) };
+    if raw < 0 {
+        log::debug!("pidfd_open({}): {}", pid.as_raw(), Errno::last());
+        return None;
+    }
+    // SAFETY: 上方已确认 `raw >= 0`，是新建的 pidfd，所有权交给 OwnedFd。
+    let fd = unsafe { OwnedFd::from_raw_fd(raw as std::os::unix::io::RawFd) };
+    if let Err(errno) = nix::fcntl::fcntl(
+        &fd,
+        nix::fcntl::FcntlArg::F_SETFD(nix::fcntl::FdFlag::FD_CLOEXEC),
+    ) {
+        log::warn!(
+            "pidfd_open({}): setting FD_CLOEXEC failed: {errno}",
+            pid.as_raw()
+        );
+        return None;
+    }
+    Some(fd)
+}
+
 /// 给一组 fd 置 `FD_CLOEXEC`。
 ///
 /// `exec` 后仍存活的 fd 会泄漏给子进程：pty 主端泄漏会让 shell 子进程继续持有终端，
 /// 父进程退出的 EOF 永远到不了 shell；回报管道写端泄漏则让父进程永远等不到 EOF，
 /// 把「exec 成功」误判成「exec 失败」。
+/// 把可能落在标准流 0/1/2 的 fd 提升到 ≥3，避免子进程 `dup2` 到标准流时
+/// 覆盖尚未完成复制的源 fd 或 execve 失败回报管道写端。
+fn ensure_above_stdio(fd: OwnedFd) -> Result<OwnedFd, PtyError> {
+    if fd.as_raw_fd() >= 3 {
+        return Ok(fd);
+    }
+    let raised = nix::fcntl::fcntl(&fd, nix::fcntl::FcntlArg::F_DUPFD_CLOEXEC(3))
+        .map_err(|errno| PtyError::Open(std::io::Error::from_raw_os_error(errno as i32)))?;
+    // SAFETY: `fcntl` 成功返回新建 fd，所有权交给 `OwnedFd`；原 fd 随 `fd` 参数析构关闭。
+    Ok(unsafe { OwnedFd::from_raw_fd(raised) })
+}
+
 fn set_cloexec(fds: &[&OwnedFd]) -> Result<(), PtyError> {
     for fd in fds {
         nix::fcntl::fcntl(
@@ -313,6 +354,8 @@ fn wait_writable(fd: BorrowedFd<'_>, deadline: std::time::Instant) -> io::Result
 pub struct PtyPair {
     master: OwnedFd,
     child_pid: nix::unistd::Pid,
+    /// fork 后立即打开的 pidfd；旧内核无此系统调用时为 `None`。
+    pidfd: Option<OwnedFd>,
     /// 内核 winsize 的唯一权威副本，读-改-写全程持锁。
     ///
     /// `resize` 与 `set_pixel_size` 分别来自 UI 线程（旋转/输入法）与渲染线程
@@ -375,6 +418,12 @@ impl PtyPair {
         let (exec_failure_reader, exec_failure_writer) = nix::unistd::pipe()
             .map_err(|errno| PtyError::Open(std::io::Error::from_raw_os_error(errno as i32)))?;
         set_cloexec(&[&exec_failure_reader, &exec_failure_writer])?;
+        // 父进程标准流可能被关闭，openpty/pipe 会返回 0/1/2；先提升到 ≥3，子进程
+        // 才能安全地把从端 `dup2` 到 0/1/2 而不破坏源 fd 与回报管道。
+        let master_fd = ensure_above_stdio(master_fd)?;
+        let slave_fd = ensure_above_stdio(slave_fd)?;
+        let exec_failure_reader = ensure_above_stdio(exec_failure_reader)?;
+        let exec_failure_writer = ensure_above_stdio(exec_failure_writer)?;
 
         // fork 之前构建好子进程的全部数据，避免子进程中分配
         // （多线程进程中 fork 可能破坏 malloc 堆）。
@@ -433,9 +482,11 @@ impl PtyPair {
                 // 父进程只留读端：写端留着则子进程 exec 成功后管道也不 EOF，
                 // 等待线程会一直阻塞在读上。
                 drop(exec_failure_writer);
+                let pidfd = open_child_pidfd(child);
                 Ok(Self {
                     master: master_fd,
                     child_pid: child,
+                    pidfd,
                     winsize: Mutex::new(winsize),
                     exec_failure_reader: Some(exec_failure_reader),
                 })
@@ -482,25 +533,21 @@ impl PtyPair {
                     );
                 }
                 // SAFETY: 在标准 fd（0、1、2）上执行 dup2 在 fork 后安全且异步信号安全。
-                // 从端 fd 有效，因为上方的 `setsid()` + `ioctl(TIOCSCTTY)` 已把它指定为
-                // 控制终端（`login_tty` 的手工替代方案）。
-                unsafe {
-                    libc::dup2(slave_raw, 0);
-                }
-                // SAFETY: 同上，把从端接到标准输出。
-                unsafe {
-                    libc::dup2(slave_raw, 1);
-                }
-                // SAFETY: 同上，把从端接到标准错误。
-                unsafe {
-                    libc::dup2(slave_raw, 2);
-                }
-                if slave_raw > 2 {
-                    // SAFETY: 仅当 `slave_raw` 不是标准 fd（0、1、2）时才关闭，
-                    // 确保不会误关关键 fd。
-                    unsafe {
-                        libc::close(slave_raw);
+                // 从端 fd 已提升到 ≥3，不会在复制过程中被覆盖；有效因为上方的
+                // `setsid()` + `ioctl(TIOCSCTTY)` 已把它指定为控制终端。
+                for (target, reason) in [
+                    (0, "terminal: dup2 stdin failed\n"),
+                    (1, "terminal: dup2 stdout failed\n"),
+                    (2, "terminal: dup2 stderr failed\n"),
+                ] {
+                    // SAFETY: `target` 为 0/1/2，`slave_raw` 为本次调用拥有的有效 fd。
+                    if unsafe { libc::dup2(slave_raw, target) } < 0 {
+                        child_exit_with_reason(slave_raw, reason, 4);
                     }
+                }
+                // SAFETY: `slave_raw >= 3`（已在 fork 前提升），关闭不会误关标准流。
+                unsafe {
+                    libc::close(slave_raw);
                 }
                 // SAFETY: `tcgetattr`/`tcsetattr` 是轻量系统调用包装，在 fork 后的
                 // 单线程子进程中安全。
@@ -571,23 +618,11 @@ impl PtyPair {
                 }
                 buffer[write_index] = b'\n';
                 write_index += 1;
-                // SAFETY: `write(2)` 在 fork 后的单线程子进程中异步信号安全；
-                // `buffer` 是栈上定长数组，不触碰堆。
-                let _ =
-                    unsafe { libc::write(2, buffer.as_ptr().cast::<libc::c_void>(), write_index) };
+                write_all_child(2, &buffer[..write_index]);
                 // 把确切 errno 写回父进程：等待线程据此判定 execve 真失败。
                 // 退出码承担不了这件事——shell 被 SIGHUP 杀掉时退出码 129 与
                 // 「errno=29」的编码撞车，会把正常收尾误报成 execve 失败。
-                let errno_bytes = errno.to_ne_bytes();
-                // SAFETY: `write(2)` 在 fork 后的单线程子进程中异步信号安全；
-                // `errno_bytes` 是栈上定长数组，不触碰堆。
-                let _ = unsafe {
-                    libc::write(
-                        exec_failure_writer.as_raw_fd(),
-                        errno_bytes.as_ptr().cast::<libc::c_void>(),
-                        errno_bytes.len(),
-                    )
-                };
+                write_all_child(exec_failure_writer.as_raw_fd(), &errno.to_ne_bytes());
                 // 退出码仍按 100 + errno 编码（errno 上界 133，即 EHWPOISON），
                 // 供 UI 显示；它不再是判定 execve 失败的依据。
                 let code = 100 + errno.min(133);
@@ -720,6 +755,10 @@ impl Pty for PtyPair {
         PtyPair::child_pid(self)
     }
 
+    fn child_pidfd(&self) -> Option<BorrowedFd<'_>> {
+        self.pidfd.as_ref().map(AsFd::as_fd)
+    }
+
     fn master_borrowed_fd(&self) -> Option<BorrowedFd<'_>> {
         Some(self.master.as_fd())
     }
@@ -799,14 +838,19 @@ fn configure_raw_mode(fd: std::os::unix::io::RawFd) -> Result<(), PtyError> {
 /// 失败时子进程先写入 errno 再退出，故此时管道里必有那 4 个字节。
 pub(crate) fn read_exec_failure_errno(reader: &OwnedFd) -> Option<i32> {
     let mut buffer = [0u8; 4];
-    match nix::unistd::read(reader, &mut buffer) {
-        Ok(4) => Some(i32::from_ne_bytes(buffer)),
-        Ok(_) => None,
-        Err(errno) => {
-            log::debug!("read exec failure pipe failed: {errno}");
-            None
+    let mut filled = 0;
+    while filled < buffer.len() {
+        match nix::unistd::read(reader, &mut buffer[filled..]) {
+            Ok(0) => return None,
+            Ok(read) => filled += read,
+            Err(errno) if errno == Errno::EINTR => continue,
+            Err(errno) => {
+                log::debug!("read exec failure pipe failed: {errno}");
+                return None;
+            }
         }
     }
+    Some(i32::from_ne_bytes(buffer))
 }
 
 #[cfg(test)]

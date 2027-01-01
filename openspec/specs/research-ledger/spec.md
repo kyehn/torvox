@@ -284,7 +284,7 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `01-sylirre-ghostty-android-terminal.md` | P2「真机测试矩阵」 | 仅参照：本仓设备侧面为 `android/app/src/androidTest` 与模拟器基准（`scripts/test-emulator.nu`），不建跨设备矩阵 |
 | `01-sylirre-ghostty-android-terminal.md` | 禁止项「CPU/OpenGL 回退」 | 已明禁：DESIGN.md 架构节的「GPU Vulkan 渲染（无 CPU/OpenGL 回退）」「GPU Vulkan 渲染（无 CPU/OpenGL 回退）」 |
 | `02-termux-termux-app.md` | P0「PTY 双线程加队列加主线程泵模型」 | 仅参照：本仓形态为读线程 → 有界输出通道 → 渲染线程轮询（`native/src/terminal/session/mod.rs`、`NativeBridge.pollEvent`），事件靠拉取而非主线程泵，语义已等价 |
-| `02-termux-termux-app.md` | P0「回滚默认 2000」 | 已实现：`DEFAULT_SCROLLBACK_LINES = 2000`（`native/src/terminal/session/mod.rs`），并解除上游默认字节上限使行数成为唯一约束（`native/src/terminal/ghostty_terminal/internal/mod.rs`） |
+| `02-termux-termux-app.md` | P0「回滚默认 2000」 | 已实现：`DEFAULT_SCROLLBACK_LINES = 2000`（`native/src/terminal/session/mod.rs`），回滚字节预算按行数 × 当前列数计算并在 resize 后重算（`native/src/terminal/ghostty_terminal/internal/run.rs`） |
 | `02-termux-termux-app.md` | P0「会话事件最小集」 | 已实现（形态不同）：本仓事件为 `pollEvent` 拉取的最小事件集（退出、剪贴板、标题、响铃等），无客户端回调注册面；响铃按 DESIGN 的 `bell-character` 三态执行，事件集内含 `Bell` |
 | `02-termux-termux-app.md` | P1「输入连接掩码配置」 | 已实现：`android/app/src/main/java/terminal/emulator/input/TerminalEditorInfo.kt` 按 termux `onCreateInputConnection` 同口径设 `inputType` 与 `IME_FLAG_NO_FULLSCREEN` |
 | `02-termux-termux-app.md` | P1「前台通知与 WakeLock 策略」 | 已实现：常驻通知行已登记（`TerminalForegroundService.kt`），同文件的唤醒锁不自动申请、由通知栏按钮切换，无超时机制 |
@@ -352,7 +352,7 @@ MUST NOT 攒批后一次补写。整批研究在能力拆分时收敛为 105 个
 | `17-Autonomous-Agentic-Workflows-termux-app.md` | 全篇「旧基线加删减、无新增可参考点」＋两处真实回退（删 Sixel 分支、去 API 版本守卫）与禁止项「删减后的模拟器与渲染器、任何回退改动」 | 已登记为不采纳：复查台账行写明测试与官方逐字节相同且为弱化子集；回退与守卫两条归「参照面与反面做法收敛补齐行」的「删减式回退」行（跟 master 并保留上游能力），同组仓的 `ReleaseStringUTFChars` 错对象亦已在该表判死 |
 | `18-mirute02-anoterm.md` | P1「异种拒加首见指纹展示」「裁弱算法」「馈送分片加同监绘制」「备屏不污染回滚」「尺寸变更回滚追随」 | 前三项不适用：本仓无 SSH／算法协商面，输出管道为 Rust 字节直传（同粘包解码行）；后两项仅参照——备屏与回滚语义归上游 Ghostty，本仓不重实现 |
 | `18-mirute02-anoterm.md` | P2「引号优先加折行估计加白名单」「后台停收集加 bell 节流」 | 链接屏扫白名单不采纳：本仓链接识别只走 Ghostty 查询、不做自研屏扫（与 charon 行同口径）；bell 节流已由 `runtime/BellPlayer.kt` 的限频窗口覆盖（`termux-configuration`「bell-character 的三态执行」），上游的后台停收集形态不另立 |
-| `18-mirute02-anoterm.md` | P2「回滚上限防爆内存」 | 已实现：回滚行数固定 2000（`native/src/terminal/session/mod.rs` 的 `DEFAULT_SCROLLBACK_LINES`），`set_scrollback_max_bytes(Some(usize::MAX))` 解除字节上限（上游语义：`None` 是恢复默认的 10 000 字节预算）、无用户可调项（`docs/specification/PROHIBITED.md` 明禁回滚行数设置） |
+| `18-mirute02-anoterm.md` | P2「回滚上限防爆内存」 | 已实现：回滚行数固定 2000（`native/src/terminal/session/mod.rs` 的 `DEFAULT_SCROLLBACK_LINES`），字节预算按行数 × 当前列数显式计算并在 resize 后重算、无用户可调项（`docs/specification/PROHIBITED.md` 明禁回滚行数设置） |
 | `19-TOYTTQE-PufiX.md` | 全篇「无 PTY／VT／渲染；动态执行外部文件与落盘画像与本仓方向冲突；无可参考点」 | 已登记为不采纳：复查台账行写明 13 个 Python 文件的桌面 REPL 只产生 ANSI 从不解析、无网格无 PTY、零测试；动态执行外部文件与落盘画像未声明，不立项 |
 | `20-Malik1stmkw-termux-clone.md` | 全篇「仓库仅一句 README，无代码，无可参考点」 | 已登记为不采纳：复查台账行写明全仓仅 1 个 59 字节的 `README.md`、无源码或二进制，「终端模拟器」主张在仓内无支撑 |
 | `21-Adhi-hub07-on3-terminal.md` | P0「子进程开从端、setsid 后开从端建控终端、关多余 fd、清空环境后重装的核对清单」＋P1「termios 与窗口像素尺寸设置；exec 失败写从端报错后退出的诊断姿势」 | 已实现并已立规范：`pty-lifecycle` 增量「子进程侧的 fork/exec 不变量」（本次随该文档补入）四场景分别钉住控制终端、`FD_CLOEXEC`、`100 + errno` 退出码与从端错误行、`IUTF8` 与流控关闭；实现见 `native/src/terminal/pty.rs` 的 `spawn` 与 `child_exit_with_reason`。该文档自设的前提（「规范未细化 fork 步骤，引入前须先立规范」）因此闭合 |
