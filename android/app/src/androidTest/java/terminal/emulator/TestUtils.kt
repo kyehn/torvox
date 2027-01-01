@@ -18,7 +18,6 @@ import androidx.test.espresso.Espresso
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
-import androidx.test.uiautomator.Until
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -28,7 +27,6 @@ import terminal.emulator.installer.TerminalPrefix
 import terminal.emulator.util.runCatchingCancellable
 
 // contentDescription 随界面语言变化；testTag 经 testTagsAsResourceId 暴露为稳定的 resource id。
-private const val DRAWER_BUTTON_TEST_TAG = "Key_DRAWER"
 private const val DRAWER_BUTTON_TIMEOUT_MS = 5_000L
 private const val BRIDGE_READY_TIMEOUT_MS = 30_000L
 private const val BRIDGE_POLL_INTERVAL_MS = 200L
@@ -348,45 +346,30 @@ fun tapToFocus(surface: View) {
 
 fun AndroidComposeTestRule<*, *>.openDrawer() {
     waitForIdle()
-    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     // 抽屉已展开（如上一次设置导航中途关过设置）时直接复用，避免点击落在遮罩上反把它关掉。
-    if (drawerVisibleNow(device)) return
-    // 安装/重活之后的 ANR 对话框会盖住整个窗口：它存在时点击落不到抽屉键上。
+    if (drawerVisibleNow()) return
+    // 安装/重活之后的 ANR 对话框会盖住整个窗口，后续 UI 操作都落不到应用上。
     dismissNotRespondingDialog()
-    // 系统权限对话框会遮挡抽屉按钮：存在就点掉，不存在不是错误。
-    if (device.hasObject(By.text("Allow")) || device.hasObject(By.text("ALLOW"))) {
-        (device.findObject(By.text("Allow")) ?: device.findObject(By.text("ALLOW")))?.click()
-    }
-    if (!device.wait(Until.hasObject(By.res(DRAWER_BUTTON_TEST_TAG)), DRAWER_BUTTON_TIMEOUT_MS)) {
-        fail("会话抽屉按钮未出现，无法继续")
-    }
-    // 抽屉键本身在键栏上（屏幕底部），软键盘弹起时正好压住它；而 UiDevice 的
-    // 点击是**屏幕坐标**，被 IME 挡住时事件落在键盘上，抽屉永远不展开。
-    // 只发一次收起指令不等 inset 可能仍落在收起动画上，必须确认输入法已隐藏。
-    hideImeAndAwaitHidden()
-    waitForIdle()
-    device.findObject(By.res(DRAWER_BUTTON_TEST_TAG))?.click()
-        ?: fail("会话抽屉按钮无法点击")
-    waitForIdle()
-    // 布局切换等瞬态仍可能吞掉第一次点击：未展开就重点一次。
-    if (!drawerVisible(device, DRAWER_VISIBLE_TIMEOUT_MS / 2)) {
-        device.findObject(By.res(DRAWER_BUTTON_TEST_TAG))?.click()
-        waitForIdle()
-        if (!drawerVisible(device, DRAWER_VISIBLE_TIMEOUT_MS)) {
-            fail("会话抽屉点击后 ${DRAWER_VISIBLE_TIMEOUT_MS}ms 内未展开（已重试一次）")
+    val drawerButtonReady =
+        UxTestUtils.pollUntilTrue(timeoutMs = DRAWER_BUTTON_TIMEOUT_MS, intervalMs = 100) {
+            probeAssertion {
+                onNodeWithTag("Key_DRAWER", useUnmergedTree = true).assertExists()
+            }
         }
-    }
+    assertNotNull("会话抽屉按钮未出现，无法继续", drawerButtonReady)
+    // 走语义点击而非 UiDevice 屏幕坐标：输入法与系统弹窗都挡不住语义动作，也无需先收键盘。
+    onNodeWithTag("Key_DRAWER", useUnmergedTree = true).performClick()
+    waitForIdle()
+    val drawerShown =
+        UxTestUtils.pollUntilTrue(timeoutMs = DRAWER_VISIBLE_TIMEOUT_MS, intervalMs = 100) {
+            drawerVisibleNow()
+        }
+    assertNotNull("会话抽屉点击后 ${DRAWER_VISIBLE_TIMEOUT_MS}ms 内未展开", drawerShown)
 }
 
-private fun AndroidComposeTestRule<*, *>.drawerVisibleNow(device: UiDevice): Boolean = probeAssertion {
+private fun AndroidComposeTestRule<*, *>.drawerVisibleNow(): Boolean = probeAssertion {
     onNodeWithTag("SessionDrawer", useUnmergedTree = true).assertIsDisplayed()
-} || device.hasObject(By.text(appString(R.string.sessions))) || device.hasObject(By.res("SessionDrawer"))
-
-/** 抽屉是否已展开；[timeoutMs] 内轮询，超时返回 false（不抛，便于重试）。 */
-private fun AndroidComposeTestRule<*, *>.drawerVisible(device: UiDevice, timeoutMs: Long): Boolean =
-    UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 200) {
-        drawerVisibleNow(device)
-    } != null
+}
 
 /**
  * 关掉抽屉：`SessionDrawer` 是 `ModalNavigationDrawer`，其 `BackHandler` 在展开时
@@ -511,91 +494,14 @@ fun AndroidComposeTestRule<*, *>.openSettings() {
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     dismissBlockingSystemDialog(device)
     // Fast-path: Settings may already be visible (shared activity across cucumber scenarios).
-    if (settingsVisible(device)) return
-    // Try direct Compose click on SettingsButton even when drawer is closed — the drawer content is
-    // composed off-screen (ModalNavigationDrawer) and the button is still in the semantics tree.
-    val directClickOpened =
-        runCatchingCancellable {
-            onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
-            waitForIdle()
-            waitForSettingsScreenProbe(8000)
-        }
-            .getOrDefault(false)
-    if (directClickOpened) return
-    // 只按本应用 testTag 暴露的 resource id 查找。通用的 desc/text "Settings" 会命中
-    // 输入法自身的设置入口，点开后 Gboard 的 SettingsActivity 盖住应用，后续抽屉永远找不到。
-    val uiResClickOpened =
-        runCatchingCancellable {
-            if (device.wait(Until.hasObject(By.res("SettingsButton")), 3000)) {
-                device.findObject(By.res("SettingsButton"))?.click()
-                waitForIdle()
-                waitForSettingsScreenProbe(8000)
-            } else {
-                false
-            }
-        }
-            .getOrDefault(false)
-    if (uiResClickOpened) return
-    // Fallback: open drawer explicitly then click Settings. Retry up to 3 times for CI flakiness.
-    repeat(3) { attempt ->
-        // 对话框可能晚于上面那次清理才弹出（冷启动 CI），之后每一击都打在它身上。
-        dismissBlockingSystemDialog(device)
-        // 前一次点击可能只是极慢，设置页已在抽屉展开前出现：此时再点抽屉只会被设置页挡住。
-        if (settingsVisible(device)) return
-        try {
-            openDrawer()
-        } catch (failure: AssertionError) {
-            if (settingsVisible(device)) return
-            throw failure
-        }
-        // After drawer is open, try Compose first (most reliable), then UiDevice res/desc/text.
-        val composeAfterDrawer =
-            runCatchingCancellable {
-                onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
-                waitForIdle()
-                waitForSettingsScreenProbe(8000)
-            }
-                .getOrDefault(false)
-        if (composeAfterDrawer) return
-        val selector = By.res("SettingsButton")
-        val selectorClicked =
-            runCatchingCancellable {
-                if (device.wait(Until.hasObject(selector), 5000)) {
-                    device.findObject(selector)?.click()
-                    true
-                } else {
-                    false
-                }
-            }
-                .getOrDefault(false)
-        if (selectorClicked) {
-            waitForIdle()
-            if (waitForSettingsScreenProbe(8000)) return
-            // Also try a second Compose click after UiDevice click (covers scrim race)
-            runCatchingCancellable {
-                onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
-                waitForIdle()
-                if (waitForSettingsScreenProbe(5000)) return
-            }
-        }
-        if (attempt < 2) Thread.sleep(700)
-    }
-    // 兜底：冷启动 CI 上设置页可能只是极慢。失败时 MUST 报出「谁挡在前面」——梯子里
-    // 每一击的错误都被 runCatchingCancellable 吃掉，只剩一句「Condition still not
-    // satisfied after 60000 ms」，看不出是权限对话框挡着还是应用根本没起来。
-    dismissBlockingSystemDialog(device)
-    try {
-        waitForSettingsScreen(timeoutMs = 60_000)
-    } catch (error: AssertionError) {
-        throw AssertionError("设置页始终未出现（${foregroundReport(device)}）", error)
-    }
+    if (settingsVisible()) return
+    openDrawer()
+    onNodeWithTag("SettingsButton", useUnmergedTree = true).performClick()
+    waitForSettingsScreen()
 }
 
 /**
  * 清掉挡在应用之上的系统权限对话框——它吃掉所有点击。返回是否清理过。
- *
- * 冷启动 CI（PlayStore 镜像）上该对话框可能晚于导航开始才弹出，故重试梯子每轮都要
- * 再看一眼，而不是只在入口处清一次。
  */
 private fun dismissBlockingSystemDialog(device: UiDevice): Boolean {
     var dismissed = false
@@ -616,41 +522,17 @@ private fun dismissBlockingSystemDialog(device: UiDevice): Boolean {
     return dismissed
 }
 
-/** 设置页兜底失败时的定性报告：前台是谁、有没有系统对话框挡着。 */
-private fun foregroundReport(device: UiDevice): String {
-    val packageName = runCatchingCancellable { device.currentPackageName }.getOrNull() ?: "未知"
-    val dialog =
-        listOf("Allow", "ALLOW", "Deny").firstOrNull { label ->
-            runCatchingCancellable { device.hasObject(By.text(label)) }.getOrDefault(false)
-        }
-    return "前台包=$packageName，系统对话框=${dialog ?: "无"}"
-}
-
-private fun AndroidComposeTestRule<*, *>.settingsVisible(device: UiDevice): Boolean = probeAssertion {
+private fun AndroidComposeTestRule<*, *>.settingsVisible(): Boolean = probeAssertion {
     onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed()
-} || device.hasObject(By.res("SettingsScreen")) ||
-    device.hasObject(By.text(appString(R.string.font_family))) ||
-    device.hasObject(By.text(appString(R.string.appearance)))
-
-private fun AndroidComposeTestRule<*, *>.waitForSettingsScreenProbe(timeoutMs: Long): Boolean {
-    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-    val deadline = System.currentTimeMillis() + timeoutMs
-    while (System.currentTimeMillis() < deadline) {
-        if (settingsVisible(device)) return true
-        Thread.sleep(200)
-    }
-    return false
 }
 
 /** Wait until [SettingsScreen] test-tag is displayed. */
 fun AndroidComposeTestRule<*, *>.waitForSettingsScreen(timeoutMs: Long = 60_000) {
-    val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-    // CI PlayStore emulator (swiftshader, 2 cores, 1536M) is much slower than local google_apis:
-    // 30s still timed out in  (8 failures). Use 60s and poll both Compose tag and
-    // UiDevice resource/text so we succeed even when Compose idle is delayed or semantics are merged.
-    waitUntil(timeoutMillis = timeoutMs) {
-        settingsVisible(device)
-    }
+    val shown =
+        UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 100) {
+            settingsVisible()
+        }
+    assertNotNull("设置页未在 ${timeoutMs}ms 内显示", shown)
 }
 
 // ── 单元格坐标 ───────────────────────────────────────

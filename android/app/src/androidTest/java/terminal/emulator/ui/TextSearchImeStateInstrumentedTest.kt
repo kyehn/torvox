@@ -40,7 +40,7 @@ class TextSearchImeStateInstrumentedTest : ComposeTerminalLogcatTest() {
         awaitSearchBar()
     }
 
-    /** 不展开抽屉直接触发按钮语义动作，绕过 openDrawer 收起键盘的测试夹具副作用。 */
+    /** 不展开抽屉直接触发按钮语义动作，避免抽屉开合影响输入法状态。 */
     private fun openSearchPreservingIme() {
         composeTestRule
             .onNodeWithTag("SearchButton", useUnmergedTree = true)

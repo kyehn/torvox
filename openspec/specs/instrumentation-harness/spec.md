@@ -103,24 +103,23 @@ MUST NOT 复用轮询开始时取到的 `SurfaceView` 引用。
 - **WHEN** 用例注入真实手势
 - **THEN** 事件 MUST 投递给终端表面，MUST NOT 投递给 `decorView`
 
-### Requirement: 共享 UI 导航夹具必须确认输入法隐藏且可重入
+### Requirement: 共享 UI 导航夹具必须走语义动作且可重入
 
-共享夹具经 UiDevice 按屏幕坐标点击抽屉或设置入口前，MUST 确认输入法已从窗口
-inset 隐藏，MUST NOT 只发送收起指令后立刻点击；键盘收起动画期间坐标仍属键盘，
-点击会被 IME 吞掉。夹具在目标面板或设置页已显示时 MUST 直接返回，重试 MUST
-重新检查目标状态并容忍目标已由前一次点击异步打开，避免点击落在遮罩或浮层上。
+共享夹具打开抽屉或设置页 MUST 通过 Compose 语义动作触发对应控件，MUST NOT 依赖
+UiDevice 屏幕坐标点击：坐标点击会被输入法、系统弹窗与动画时序吞掉。夹具 MUST
+等待目标节点出现后再触发动作，并在目标面板或设置页已显示时直接返回。
 
-#### Scenario: 输入法可见时打开抽屉
+#### Scenario: 打开抽屉
 
-- **WHEN** 软键盘可见时调用 `openDrawer()`
-- **THEN** 夹具 MUST 等到输入法不可见后再点击抽屉键
+- **WHEN** 调用 `openDrawer()`
+- **THEN** 夹具 MUST 等待抽屉键节点就绪并执行其语义点击
 - **AND** 抽屉 MUST 在超时内展开
 
-#### Scenario: 设置页已异步打开时重试
+#### Scenario: 打开设置页
 
-- **WHEN** 前一次点击后设置页已显示而夹具正准备回退到打开抽屉
-- **THEN** 夹具 MUST 直接返回成功
-- **AND** MUST NOT 因点击被设置页遮挡而报抽屉未展开
+- **WHEN** 调用 `openSettings()` 且设置页尚未显示
+- **THEN** 夹具 MUST 打开抽屉并对设置入口执行语义点击
+- **AND** 设置页 MUST 在超时内显示
 
 ### Requirement: 改写共享会话状态的用例必须还原
 
