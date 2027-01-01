@@ -214,7 +214,7 @@ impl RenderWake {
     /// 通知等待方：代数 +1 并唤醒。可从任意线程调用（读线程、UI 线程、渲染线程自身）。
     fn notify(&self) {
         let mut generation = self.generation.lock();
-        *generation = generation.wrapping_add(1);
+        *generation = generation.saturating_add(1);
         drop(generation);
         self.condvar.notify_all();
     }
