@@ -181,8 +181,6 @@ dependencies {
 
   androidTestImplementation("androidx.test.ext:junit:1.4.0-alpha04")
   androidTestImplementation("androidx.test.espresso:espresso-core:3.8.0-alpha04")
-  androidTestImplementation("androidx.test.espresso:espresso-contrib:3.8.0-alpha04")
-  androidTestImplementation("androidx.test.espresso:espresso-intents:3.8.0-alpha04")
   androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
   androidTestImplementation("androidx.test:runner:1.8.0-alpha04")
   androidTestImplementation("androidx.test:rules:1.8.0-alpha04")

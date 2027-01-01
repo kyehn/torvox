@@ -58,9 +58,10 @@
 | pollster | 1 | 异步阻塞 | 高，活跃 | 是 | 测试与 GPU 初始化 |
 | etagere | 0.3 | 矩形分配器 | 高，活跃 | 是 | 字体 atlas |
 | unicode-properties | 0.1 | Unicode 属性 | 高，活跃 | 是 | emoji 判定，Android 专用 |
-| libghostty-vt | git rev d02969b | VT 终端解析 | 上游 pinned rev | 是 | 无本地补丁，跟踪 git master |
+| libghostty-vt | git rev d02969b | VT 终端解析 | 上游 pinned rev | 是 | 无本地补丁，跟踪 git master；启用 `vendored`、`log`、`png` |
+| freetype-rs | 0.40 | 字形光栅测试参考 | 高（约 330 万下载），2026-12 活跃 | 是 | dev-dependency；`render/font/tests/freetype.rs` 以 `use ::freetype as freetype_reference` 引用 |
 
-**未使用依赖**：无。`freetype-rs = "0.40"` (dev-dependency) 代码中仅出现 `freetype_reference`，未出现 `freetype` 相关 import，但 `Cargo.toml` 为受保护文件，未作移除。
+**未使用依赖**：无。
 
 **无可替代的自实现**：经源码搜索，本项目已对通用功能（限流、shell 分词、URL 解码、LRU、错误类型、TOML、JSON、通道、零拷贝、字体 DB、XML、文本整形、GPU）使用了适当外部 crate，无明显应替换的自实现。
 
@@ -89,7 +90,7 @@
 | org.robolectric:robolectric | 4.19-beta-1 | 单元测试 | Beta，无更高稳定 | 是 | 测试专用 |
 | com.slack.lint:* | 1.6.1 / 0.11.1 | Lint 检查 | 高，活跃 | 是 | lint 专用 |
 
-**未使用依赖**：无。**无可替代的自实现**：经源码搜索，本项目已对通用功能使用了适当外部库。
+**未使用依赖**：无（已移除源码无引用的 `androidx.test.espresso:espresso-contrib` 与 `androidx.test.espresso:espresso-intents`）。**无可替代的自实现**：经源码搜索，本项目已对通用功能使用了适当外部库。
 
 ---
 
@@ -140,6 +141,7 @@
 
 ---
 
-## 受保护文件未作实质性修改
+## 受保护文件改动说明
 
-`Cargo.toml`、`flake.nix`、`native/build.rs`、`rust-toolchain.toml`、`settings.gradle.kts`、`build.gradle.kts`（根与 app）等受保护文件未作实质性内容修改，仅保留现有依赖与构建配置。`freetype-rs` 未使用问题因 `Cargo.toml` 受保护，留待后续在非受保护窗口处理。
+- 按用户明确要求，从 `android/app/build.gradle.kts` 移除源码无引用的 `androidx.test.espresso:espresso-contrib` 与 `androidx.test.espresso:espresso-intents`；其余构建配置未作实质性修改。
+- `native/Cargo.toml` 保持原样；`freetype-rs` 为测试参考实现的真实 dev-dependency，`libghostty-vt` 固定跟踪上游 rev `d02969b`。
