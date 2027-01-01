@@ -1,5 +1,6 @@
 package terminal.emulator.runtime
 
+import io.mockk.every
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import org.junit.After
@@ -7,6 +8,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import terminal.emulator.bridge.Bridge
 
 /**
  * 会话接替路径的 Surface 绑定：关闭活动会话时，接替会话必须接上当前 Surface。
@@ -24,7 +26,6 @@ class SessionReplacementSurfaceBindingTest {
     @Before
     fun setUp() {
         runtime = createRuntimeWithStubbedSettings()
-        forceBackgroundPause(runtime)
     }
 
     @After
@@ -34,6 +35,7 @@ class SessionReplacementSurfaceBindingTest {
 
     @Test
     fun `closing the active session binds the pending surface to the replacement`() {
+        forceBackgroundPause(runtime)
         val replacement = sessionEntry(1L, activates = true)
         val closing = sessionEntry(2L, activates = true)
         runtime.sessionRegistry.register(replacement)
@@ -50,6 +52,7 @@ class SessionReplacementSurfaceBindingTest {
 
     @Test
     fun `replacement activation binds nothing when no surface has been attached`() {
+        forceBackgroundPause(runtime)
         val replacement = sessionEntry(1L, activates = true)
         val closing = sessionEntry(2L, activates = true)
         runtime.sessionRegistry.register(replacement)
@@ -59,5 +62,29 @@ class SessionReplacementSurfaceBindingTest {
         runtime.closeSession(closing.sessionId)
 
         verify(exactly = 0) { replacement.bridge.attachSurface(any(), any(), any()) }
+    }
+
+    @Test
+    fun `replacement activation wakes the first frame`() {
+        val replacement = sessionEntry(1L, activates = true)
+        val closing = sessionEntry(2L, activates = true)
+        every { replacement.bridge.renderWithNewOutput() } returns
+            Bridge.RenderResult(0, false, -1, -1, false, false)
+        every { replacement.bridge.pollAll() } returns Bridge.PollResult()
+        every { replacement.bridge.waitOutput(any(), any()) } answers {
+            Thread.sleep(10_000)
+            0L
+        }
+        runtime.sessionRegistry.register(replacement)
+        runtime.sessionRegistry.register(closing)
+        runtime.sessionRegistry.setActive(closing.sessionId)
+
+        try {
+            runtime.closeSession(closing.sessionId)
+
+            verify { replacement.bridge.wakeRender() }
+        } finally {
+            runtime.closeSession(replacement.sessionId)
+        }
     }
 }
