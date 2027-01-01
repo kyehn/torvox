@@ -36,6 +36,27 @@ MUST 在审计留档中逐条写明理由，不得默认忽略。
 - **WHEN** 某处重复经判定为天然相似或刻意并置
 - **THEN** 审计留档 MUST 写明该重复的保留理由
 
+### Requirement: 平台与标准库已有能力优先，不得手写等价逻辑
+
+完成同一动作的 API 已由 JDK、Android 平台或已采信的直接依赖提供时，MUST 直接调用该
+API，MUST NOT 手写等价实现。需要失败原因的落盘动作 MUST 使用保留异常因果链的 API
+（如 `java.nio.file.Files.move`），MUST NOT 用布尔返回值吞掉原因；需要按字符类别
+校验时 MUST 使用契约要求的类别（如 RFC 3986 协议段只用 ASCII 字母与数字），MUST NOT
+用覆盖范围更宽的 Unicode 谓词（`Char.isLetter`/`Char.isDigit`）替代。重复等价的
+移动、发布、命名与清理逻辑 MUST 收敛为共享实现，MUST NOT 在各调用点各写一份。
+
+#### Scenario: 落盘动作需要失败原因
+
+- **WHEN** 代码要原子发布缓存、重命名或移动文件并可能失败
+- **THEN** MUST 调用 `Files.move`（按语义指定 `ATOMIC_MOVE`/`REPLACE_EXISTING`）并
+  保留底层 `IOException` 为 cause，MUST NOT 用 `File.renameTo` 的布尔结果代替
+
+#### Scenario: 按契约校验字符类别
+
+- **WHEN** 规范要求 ASCII 数字或 ASCII 字母（如数字回滚文件名、URI 协议段）
+- **THEN** MUST 检查明确的 ASCII 范围，MUST NOT 用 `Char.isDigit` 或 `Char.isLetter`
+  等 Unicode 谓词放行非 ASCII 字符
+
 ### Requirement: 直接依赖必须处于活跃维护状态
 
 引入或保留一个直接依赖前，MUST 核对该依赖的下载量与最近发布状态，并按同一口径

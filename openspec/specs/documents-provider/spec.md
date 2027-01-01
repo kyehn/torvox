@@ -244,6 +244,25 @@ docId 含 `/` 且需经 URI 编解码往返，平台对每次访问先执行 `en
 - **WHEN** 复制目录树时源目录内容列举失败
 - **THEN** 复制 MUST 失败并清理半截产物，MUST NOT 交出一棵缺内容的副本树却报成功
 
+### Requirement: 变更操作的移动必须保留失败原因且不覆盖目标
+
+重命名与移动 MUST 使用 NIO `Files.move` 的非覆盖移动完成落盘，MUST NOT 用
+`File.renameTo` 的布尔返回值吞掉失败原因；失败 MUST 抛出带原始 `IOException` 作为
+`cause` 的异常，使调用方能看到实际原因。移动在移动失败后降级为复制加删除时 MUST 先
+记 WARN，并在复制完成后严格删除源；源删除失败 MUST 向上报告。复制、创建等产生新
+条目的入口 MUST 先经 `uniqueChild` 取唯一名，MUST NOT 覆盖已有目标。
+
+#### Scenario: 重命名或移动遇到 I/O 错误
+
+- **WHEN** `renameDocument` 或 `moveDocument` 的底层 `Files.move` 抛出 `IOException`
+- **THEN** 调用方收到带底层 `IOException` 因果链的错误，MUST NOT 只得到无原因的
+  `false` 或裸消息
+
+#### Scenario: 移动失败降级且源删除失败
+
+- **WHEN** 移动的 rename 失败并完成复制，但源路径删除失败
+- **THEN** 该操作 MUST 失败并报告删除错误，MUST NOT 返回成功让源与副本并存
+
 ### Requirement: 删除按幂等语义覆盖
 
 删除 MUST 幂等：目标已不存在即视为成功。删除的后置条件是「不再存在」，
@@ -468,7 +487,8 @@ inode，站外目标 MUST NOT 被读进家目录。
 
 列表查询与搜索 MUST 只隐藏编辑器「替换保存」产生的数字让位文件 `<数字>.rollback`；
 其他 `*.rollback` 名字是用户自己的文件，MUST 照常可见：按后缀一律隐藏会让用户
-的备份在文件选择器里凭空消失。编辑器让位流程本身按 docId 直呼，不依赖列表可见。
+的备份在文件选择器里凭空消失。数字 MUST 限定为 ASCII `0-9`，MUST NOT 用 Unicode
+数字类别（如 `Char.isDigit`）匹配；编辑器让位流程本身按 docId 直呼，不依赖列表可见。
 
 #### Scenario: 数字让位文件不出现在列表与搜索
 
@@ -479,6 +499,11 @@ inode，站外目标 MUST NOT 被读进家目录。
 
 - **WHEN** 根目录里有用户自己的 `config.rollback`
 - **THEN** `queryChildDocuments` 与搜索 MUST 返回该条目
+
+#### Scenario: Unicode 数字前缀不是编辑器让位文件
+
+- **WHEN** 根目录里有 `\u0661\u0662\u0663.rollback`（非 ASCII 数字前缀）
+- **THEN** `queryChildDocuments` 与搜索 MUST 照常返回该文件，MUST NOT 当成编辑器让位文件隐藏
 
 ### Requirement: 搜索遍历预算覆盖待遍历队列
 

@@ -374,7 +374,10 @@ MUST 确认窗口仍附着在视图树上，`isShowing` 不足以判定存活—
 打开链接 MUST 仅检查格式：选中文本非 URL 形态时 MUST 回退使用选区起点的 OSC 8 超链接 URI，经系统意图跳转且 MUST NOT 检查可达性。
 
 URI 的协议 MUST 限于 `http` 与 `https`：OSC 8 的 URI 由远端程序给出，属不可信输入，
-放行 `file:` 一类协议会让一次点击把本机文件交给任意处理器。协议不在白名单内（或 URI
+放行 `file:` 一类协议会让一次点击把本机文件交给任意处理器。协议段 MUST 按 RFC 3986
+的 ASCII 语法解析：首字符为 ASCII 字母，其余为 ASCII 字母、数字或 `+`/`-`/`.`；
+Unicode 字母、Unicode 数字或其他非 ASCII 字符 MUST NOT 被当成合法协议字符，否则
+规范化后的非 ASCII 协议会绕过白名单或产生错误协议名。协议不在白名单内（或 URI
 没有协议段）时 MUST 拒绝并记日志，MUST NOT 静默返回——菜单条目既已显示，点击就必须
 留下可查的痕迹。日志 MUST NOT 带 URI 本身（它可能含凭据与令牌）。
 
@@ -387,6 +390,12 @@ URI 的协议 MUST 限于 `http` 与 `https`：OSC 8 的 URI 由远端程序给�
 
 - **WHEN** 选区起点的 OSC 8 超链接 URI 协议为 `file:`（或没有协议段）且点击打开链接
 - **THEN** 拒绝打开并记入日志，日志只带协议名，MUST NOT 带 URI 本身
+
+#### Scenario: 非 ASCII 字符不能充当协议段
+
+- **WHEN** OSC 8 超链接 URI 以 Unicode 字母或数字开头或包含非 ASCII 字符（如
+  `héllo://example.com`、`httpé://example.com`）
+- **THEN** 该 URI MUST NOT 解析出协议并 MUST 拒绝打开，MUST NOT 进入白名单
 
 ### Requirement: 复制语义
 
