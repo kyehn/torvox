@@ -9,6 +9,7 @@ import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.CacheFiles
 import terminal.emulator.util.TerminalDispatchers
 import terminal.emulator.util.deleteTreeBestEffort
+import terminal.emulator.util.ensureDirectory
 import terminal.emulator.util.readAtMost
 import terminal.emulator.util.truncateTextKeepingHead
 import java.io.File
@@ -205,19 +206,11 @@ class BootstrapInstaller(
     }
 
     private fun createDirectories() {
-        ensureDirectory(stagingDir, "staging")
+        ensureDirectory(stagingDir, "staging directory: ${stagingDir.name}")
         // mkdirs 在路径已是（悬空）链接时返回 false 却不报错：必须显式确认
         // staging 是真实目录，后续解压才不会被内核顺着链接写到别处。
         if (!stagingDir.isDirectory || Files.isSymbolicLink(stagingDir.toPath())) {
             throw IOException("Bootstrap staging dir is not a real directory")
-        }
-    }
-
-    private fun ensureDirectory(dir: File, label: String) {
-        try {
-            Files.createDirectories(dir.toPath())
-        } catch (error: IOException) {
-            throw IOException("Failed to create $label directory: ${dir.name}", error)
         }
     }
 
@@ -318,10 +311,10 @@ class BootstrapInstaller(
                     )
                 }
             } else if (entry.isDirectory) {
-                ensureDirectory(File(stagingDir, name), "zip entry")
+                ensureDirectory(File(stagingDir, name), "zip entry directory: $name")
             } else {
                 val targetFile = File(stagingDir, name)
-                targetFile.parentFile?.let { ensureDirectory(it, "zip parent") }
+                targetFile.parentFile?.let { ensureDirectory(it, "zip parent directory: ${it.name}") }
                 targetFile.outputStream().use { out ->
                     val buffer = ByteArray(COPY_BUFFER_SIZE)
                     while (true) {
@@ -454,7 +447,7 @@ class BootstrapInstaller(
                     target
                 }
             val linkFile = File(stagingDir, linkPath)
-            linkFile.parentFile?.let { ensureDirectory(it, "symlink parent") }
+            linkFile.parentFile?.let { ensureDirectory(it, "symlink parent directory: ${it.name}") }
             // 建链用重写后的目标：校验与写入必须是同一个路径，否则校验放行、链接却
             // 指向归档里的旧 prefix（换入本机 prefix 后即断链）。
             Os.symlink(linkTarget, linkFile.absolutePath)
@@ -491,8 +484,9 @@ class BootstrapInstaller(
     }
 
     private fun prepareHomeAndTmp() {
-        ensureDirectory(homeDir, "home")
-        ensureDirectory(File(stagingDir, "tmp"), "tmp")
+        ensureDirectory(homeDir, "home directory: ${homeDir.name}")
+        val tmpDir = File(stagingDir, "tmp")
+        ensureDirectory(tmpDir, "tmp directory: ${tmpDir.name}")
     }
 }
 

@@ -7,6 +7,7 @@ import terminal.emulator.runtime.LogUtil
 import terminal.emulator.util.DirectoryListing
 import terminal.emulator.util.deleteEntryOrFail
 import terminal.emulator.util.deleteTreeWithoutFollowingSymlinks
+import terminal.emulator.util.ensureDirectory
 import terminal.emulator.util.runCatchingCancellable
 import java.io.File
 import java.io.FileNotFoundException
@@ -66,9 +67,7 @@ internal class DocumentMutations(
         val safeName = createName(displayName, mimeType)
         val child = uniqueChild(parent, safeName)
         if (isDir) {
-            if (!child.mkdirs() && !child.isDirectory) {
-                throw IOException("Failed to create directory '${child.name}'")
-            }
+            ensureDirectory(child, "directory '${child.name}'")
         } else {
             if (!child.createNewFile()) {
                 throw IOException("Failed to create file '${child.name}'")
@@ -329,9 +328,7 @@ internal class DocumentMutations(
             copyRegularFile(source, target)
             return
         }
-        if (!target.mkdirs() && !target.isDirectory) {
-            throw IOException("Failed to create directory '${target.path}'")
-        }
+        ensureDirectory(target, "directory '${target.path}'")
         // 目录权限最后再搬：源目录若是只读（如 0555），先设权限会让随后创建子项
         // 立刻 EACCES，复制一棵只读目录树必然失败。
         val pendingDirectoryPermissions = mutableListOf(source to target)
@@ -347,9 +344,7 @@ internal class DocumentMutations(
                 copySymbolicLink(source, File(destinationParent, source.name), sourceRoot, destRoot)
             } else if (source.isDirectory) {
                 val destination = File(destinationParent, source.name)
-                if (!destination.mkdirs() && !destination.isDirectory) {
-                    throw IOException("Failed to create directory '${destination.path}'")
-                }
+                ensureDirectory(destination, "directory '${destination.path}'")
                 pendingDirectoryPermissions += source to destination
                 val children = listDirectoryEntries(source)
                     ?: throw IOException("Failed to list directory '${source.path}'")
