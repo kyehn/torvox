@@ -201,7 +201,7 @@ pub(crate) fn filter_input<'a>(
                     if is_osc52_read_prefix(&data[index + 2..]) {
                         let mut delayed = Vec::new();
                         while payload.last() == Some(&0x1b) {
-                            delayed.push(payload.pop().unwrap());
+                            delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
                         }
                         delayed.reverse();
                         delayed.extend_from_slice(&data[index..]);
@@ -286,7 +286,7 @@ fn carry_trailing_escapes<'a>(
 ) -> Cow<'a, [u8]> {
     let mut delayed = Vec::new();
     while payload.last() == Some(&0x1b) {
-        delayed.push(payload.pop().unwrap());
+        delayed.push(payload.pop().expect("payload 以 ESC 结尾，必非空"));
     }
     delayed.reverse();
     delayed.extend_from_slice(&data[index..]);
