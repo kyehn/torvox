@@ -234,6 +234,26 @@ internal fun SettingsListRow(
     }
 }
 
+/** 设置行标题：两行内排版并省略。 */
+@Composable
+private fun SettingsRowTitle(text: String) {
+    Text(
+        text = text,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** 设置行摘要：三行内排版并省略。 */
+@Composable
+private fun SettingsRowSummary(text: String) {
+    Text(
+        text = text,
+        maxLines = 3,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
 /** 开关行：整行可切换，使用 ComposePreference 的 [SwitchPreference] 统一交互与无障碍语义。 */
 @Composable
 internal fun SettingsSwitchRow(
@@ -248,22 +268,10 @@ internal fun SettingsSwitchRow(
         SwitchPreference(
             value = checked,
             onValueChange = onCheckedChange,
-            title = {
-                Text(
-                    text = title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            title = { SettingsRowTitle(title) },
             summary =
             supportingText?.takeIf { it.isNotEmpty() }?.let {
-                {
-                    Text(
-                        text = it,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                { SettingsRowSummary(it) }
             },
             enabled = enabled,
             modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
@@ -289,22 +297,10 @@ internal fun SettingsNavigationRow(
         }
     SettingsPreferenceTheme {
         Preference(
-            title = {
-                Text(
-                    text = title,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            },
+            title = { SettingsRowTitle(title) },
             summary =
             supportingText?.takeIf { it.isNotEmpty() }?.let {
-                {
-                    Text(
-                        text = it,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                { SettingsRowSummary(it) }
             },
             icon =
             leadingIcon?.let {
