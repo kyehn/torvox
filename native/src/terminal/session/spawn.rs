@@ -30,7 +30,10 @@ const SIGNAL_EXIT_BASE: i32 = 128;
 /// 通道有界且满时 `send` 阻塞（背压）：忙标记停在起点不动，判定方据此把
 /// 「输出已读出却交不出去」归因到下游未消费，而不是读取线程卡死——读取线程
 /// 空闲时阻塞在 `read()` 上，与挂起在进程内不可区分。投递完成即清零。
-pub(super) fn send_pty_output(
+///
+/// 命名为「deliver」而非「send」：读取线程把字节交给下游通道，不直接写 PTY；
+/// 真正的 PTY 写入在 `pty_write` 路径上完成，此处只是「把读到的输出交付下游」。
+pub(super) fn deliver_pty_output(
     output_tx: &flume::Sender<Vec<u8>>,
     busy_marker: &AtomicU64,
     data: Vec<u8>,
@@ -163,7 +166,7 @@ impl Session {
                         // 原样投递：字节级清洗的唯一归属是 `pty_write`
                         // （见 public_api 的说明），读取线程不再重复剥离。
                         let data = read_buf[..bytes_read].to_vec();
-                        let send_result = send_pty_output(&output_tx, &pty_send_since_nanos, data);
+                        let send_result = deliver_pty_output(&output_tx, &pty_send_since_nanos, data);
                         if send_result.is_err() {
                             log::info!("reader thread: output channel closed");
                             break;

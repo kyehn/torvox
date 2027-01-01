@@ -483,7 +483,7 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
 /// 「读取线程没有进展」当挂起证据。
 #[test]
 fn pty_send_busy_marker_tracks_backpressure() {
-    use super::super::spawn::send_pty_output;
+    use super::super::spawn::deliver_pty_output;
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Instant;
 
@@ -494,7 +494,7 @@ fn pty_send_busy_marker_tracks_backpressure() {
     let busy_marker = Arc::new(AtomicU64::new(0));
     let sender = output_tx.clone();
     let marker = Arc::clone(&busy_marker);
-    let send_thread = std::thread::spawn(move || send_pty_output(&sender, &marker, vec![b's']));
+    let send_thread = std::thread::spawn(move || deliver_pty_output(&sender, &marker, vec![b's']));
 
     let deadline = Instant::now() + Duration::from_secs(5);
     while busy_marker.load(Ordering::Acquire) == 0 {
