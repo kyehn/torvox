@@ -816,7 +816,8 @@ impl Renderer {
             self.kgp_bind_group = None;
         }
         let Some(texture) = self.kgp_texture.as_ref() else {
-            unreachable!("atlas texture is ensured above");
+            log::error!("render: kitty atlas texture 未确保，放弃本帧图像上传");
+            return false;
         };
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
