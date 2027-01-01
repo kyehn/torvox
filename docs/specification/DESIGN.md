@@ -82,7 +82,7 @@
 
 - `libghostty-vt` / `libghostty-vt-sys` 跟踪 git master rev，无本地补丁。
 
-- 使用 `governor`、`roxmltree`、`unicode-script` 等 crate。
+- 使用 `roxmltree`、`unicode-script` 等 crate。
 
 ### Kotlin
 

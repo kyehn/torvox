@@ -67,7 +67,6 @@
 | flume | 0.12 | 并发通道 | 高，活跃 | 是 | — |
 | foldhash | 0.2 | 快速哈希 | 高，活跃 | 是 | — |
 | fontdb | 0.23 | 字体数据库 | 高，活跃 | 是 | cosmic-text 0.19 要求 fontdb ^0.23，0.24 不可用 |
-| governor | 0.10 | 限流 | 高，活跃 | 是 | default-features = false, no_std |
 | lru | 0.19 | LRU 缓存 | 高，活跃 | 是 | — |
 | nix | 0.32 | POSIX 接口 | 高，活跃 | 是 | — |
 | parking_lot | 0.13 | 锁/条件变量 | 高，活跃 | 是 | — |

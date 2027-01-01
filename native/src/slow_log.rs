@@ -15,17 +15,9 @@
 //! 墙上时钟被校准时可能前跳或回跳，前跳会把两次输出的真实间隔压到下限以下，
 //! 回跳会把间隔算成零而让告警在时钟追上之前长期沉默。
 
-use governor::{
-    Quota, RateLimiter,
-    clock::Clock,
-    middleware::NoOpMiddleware,
-    nanos::Nanos,
-    state::{InMemoryState, NotKeyed},
-};
-use parking_lot::{Mutex, MutexGuard};
-use std::num::NonZeroU32;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+use parking_lot::Mutex;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// 诊断输出的最小间隔（毫秒）。与 `logcat-hygiene` 规范的 500ms 下限同档。
@@ -58,36 +50,19 @@ fn now_ms() -> u64 {
     EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
 }
 
-/// governor 的闸门：进程内状态 + 可钉住时刻的单调时钟。
-type Gate = RateLimiter<NotKeyed, InMemoryState, LogClock, NoOpMiddleware<Nanos>>;
-
-/// 供 governor 使用的时钟：时刻由调用方写入原子量，与闸门共享同一份。
-/// 测试写入给定时刻即可推进窗口，无需睡眠；生产由 [`now_ms`] 写入。
-#[derive(Clone, Default)]
-struct LogClock {
-    nanos: Arc<AtomicU64>,
-}
-
-impl Clock for LogClock {
-    type Instant = Nanos;
-
-    fn now(&self) -> Nanos {
-        Nanos::from(self.nanos.load(Ordering::Acquire))
-    }
-}
-
 /// 一类诊断的限频闸门。
 ///
 /// 语义：首次调用放行；此后两次放行之间的间隔 MUST 不小于本闸门的窗口长度。
-/// 闸门用 governor 的 GCRA，`allow_burst(1)` 使突发容忍为零，两次放行严格相隔
-/// 一个窗口；闸门自身的原子状态保证并发调用只有一方通过。
+/// 窗口起点与放行判定由同一把锁串行化，并发调用只有一方通过。
 ///
 /// 窗口在构造时给定：逐帧诊断取 [`SLOW_LOG_INTERVAL_MS`]，窗口更长的调用点
 /// （如帧丢弃告警）用 [`Self::with_interval`] 另给。
 pub(crate) struct SlowLogThrottle {
     interval_ms: u64,
-    clock: OnceLock<LogClock>,
-    gate: Mutex<Option<Gate>>,
+    /// 最近一次放行的进程内单调时刻（毫秒）；`None` 表示尚未放行过（首次必放行）。
+    /// Mutex 串行化「取时刻 → 判定 → 推进窗口」，保证放行时刻与判定时刻之差不超过
+    /// 锁持有时间（见 [`Self::should_log`]）。
+    last_allowed_ms: Mutex<Option<u64>>,
 }
 
 impl SlowLogThrottle {
@@ -101,8 +76,7 @@ impl SlowLogThrottle {
     pub(crate) const fn with_interval(interval_ms: u64) -> Self {
         Self {
             interval_ms,
-            clock: OnceLock::new(),
-            gate: Mutex::new(None),
+            last_allowed_ms: Mutex::new(None),
         }
     }
 
@@ -112,35 +86,18 @@ impl SlowLogThrottle {
     /// 过窗口起点，用例需要回到首条必定可见的初始态才敢断言放行次数。
     #[cfg(test)]
     pub(crate) fn reset(&self) {
-        let mut gate = self.gate.lock();
-        self.clock().nanos.store(0, Ordering::Release);
-        *gate = None;
-    }
-
-    fn clock(&self) -> &LogClock {
-        self.clock.get_or_init(LogClock::default)
-    }
-
-    fn gate(&self) -> MutexGuard<'_, Option<Gate>> {
-        let mut gate = self.gate.lock();
-        if gate.is_none() {
-            let quota = Quota::with_period(Duration::from_millis(self.interval_ms))
-                .expect("interval must be nonzero")
-                .allow_burst(NonZeroU32::MIN);
-            *gate = Some(RateLimiter::direct_with_clock(quota, self.clock().clone()));
-        }
-        gate
+        *self.last_allowed_ms.lock() = None;
     }
 
     /// 该次诊断是否允许输出；放行时同时推进窗口起点。
     pub(crate) fn should_log(&self) -> bool {
-        // 时刻必须在闸门锁内取：闸门锁串行化判定，锁外取的时刻只给出「判定时刻」
-        // 的下界——调用方取到时刻后若被调度走（渲染线程等 GPU 同步可达数百
-        // 毫秒），而另一线程在此期间放行了窗口，本线程拿着旧时刻进来就会被误判
-        // 为「已过窗口」而放行，两次输出便可能相距远小于窗口。锁内取时刻后，
-        // 放行时刻与判定时刻之差不超过锁持有时间，间隔下限成立。
-        let gate = self.gate();
-        self.check_at(&gate, now_ms())
+        // 时刻必须在锁内取：锁串行化「取时刻 → 判定 → 推进窗口」，放行时刻与判定
+        // 时刻之差不超过锁持有时间，间隔下限成立。锁外取时刻会被调度间隙破坏——
+        // 调用方取到时刻后若被调度走（渲染线程等 GPU 同步可达数百毫秒），而另一
+        // 线程在此期间放行了窗口，本线程拿着旧时刻进来就会被误判为「已过窗口」而
+        // 放行，两次输出便可能相距远小于窗口。
+        let mut last = self.last_allowed_ms.lock();
+        self.allow_at(&mut last, now_ms())
     }
 
     /// 以给定时刻判定是否放行。
@@ -148,20 +105,20 @@ impl SlowLogThrottle {
     /// 时刻由调用方给出，使测试无需靠睡眠推进时钟（睡眠会让用例变慢且不稳定）。
     #[cfg(test)]
     pub(crate) fn should_log_at(&self, now_ms: u64) -> bool {
-        let gate = self.gate();
-        self.check_at(&gate, now_ms)
+        let mut last = self.last_allowed_ms.lock();
+        self.allow_at(&mut last, now_ms)
     }
 
-    /// 闸门判定：时刻写入与放行检查同在闸门锁内完成。
+    /// 闸门判定：按最近放行时刻判断窗口是否走完，放行则推进窗口起点。调用方须持锁。
     ///
-    /// 两者分开会有两处竞态：写入时刻在锁外时，另一线程可在「写入」与「检查」
-    /// 之间改写同一个时钟量，本次检查便用上了别人的时刻；锁内完成则时钟量与
-    /// 判定一一对应。
-    fn check_at(&self, gate: &MutexGuard<'_, Option<Gate>>, now_ms: u64) -> bool {
-        self.clock()
-            .nanos
-            .store(now_ms.saturating_mul(1_000_000).max(1), Ordering::Release);
-        gate.as_ref().expect("gate initialized").check().is_ok()
+    /// 时钟回跳时 `saturating_sub` 得负间隔，按「差值 < 窗口」判定会持续压住而非误
+    /// 放行——回跳不得解锁窗口。
+    fn allow_at(&self, last: &mut Option<u64>, now_ms: u64) -> bool {
+        if last.is_some_and(|prev| now_ms.saturating_sub(prev) < self.interval_ms) {
+            return false;
+        }
+        *last = Some(now_ms);
+        true
     }
 }
 
