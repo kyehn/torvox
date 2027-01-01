@@ -203,7 +203,7 @@
 - 不得设置 `LD_LIBRARY_PATH`、`PWD`、`LD_PRELOAD`、`ENV` 等环境变量。
 - 不得设置 `.mkshrc`，不得注入 `PROMPT_COMMAND`。
 - 仅宿主存在时透传环境变量，不硬编码：`ANDROID_ASSETS`、`ANDROID_DATA`、`ANDROID_ROOT`、`ANDROID_STORAGE`、`EXTERNAL_STORAGE`、`ASEC_MOUNTPOINT`、`LOOP_MOUNTPOINT`、`ANDROID_RUNTIME_ROOT`、`ANDROID_ART_ROOT`、`ANDROID_I18N_ROOT`、`ANDROID_TZDATA_ROOT`、`BOOTCLASSPATH`、`DEX2OATBOOTCLASSPATH`、`SYSTEMSERVERCLASSPATH`。
-- 设置中 Shell 启动入口为空时依次寻找 `/data/data/com.termux/files/usr/bin/{login, bash, zsh, fish, sh}`（仅为这些情况设置 argv[0] = "-login"）以及 `/system/bin/sh`，文件存在即启动，不检查文件权限，失败输出错误，无其他回退。
+- 设置中 Shell 启动入口为空时依次寻找 `/data/data/com.termux/files/usr/bin/{login, bash, zsh, fish, sh}`（仅为这些情况设置 argv[0] = "-login"）以及 `/system/bin/sh`，文件存在即启动，不检查文件权限，失败输出错误，无其他回退。禁止读取内容、扫描、解析 `/data/data/com.termux/files/usr/bin/login` 等文件。
 - shell 崩溃（非主动正常退出）保留现场不关闭会话（参考 Termux，如执行 `exit -1` 后输出 `[Process completed (code 255) - press Enter]`，不主动关闭会话），正常退出时（如 `exit` 命令或用户点击关闭按钮）关闭会话。
 - 回滚行数和 termux-app 保持一致。
 - 较快的启动速度，能够在启动动画结束后直接显示 Shell 和主题背景，而不是从黑屏花费较长时间过渡。
