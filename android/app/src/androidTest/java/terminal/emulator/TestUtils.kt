@@ -349,6 +349,8 @@ fun tapToFocus(surface: View) {
 fun AndroidComposeTestRule<*, *>.openDrawer() {
     waitForIdle()
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    // 抽屉已展开（如上一次设置导航中途关过设置）时直接复用，避免点击落在遮罩上反把它关掉。
+    if (drawerVisibleNow(device)) return
     // 安装/重活之后的 ANR 对话框会盖住整个窗口：它存在时点击落不到抽屉键上。
     dismissNotRespondingDialog()
     // 系统权限对话框会遮挡抽屉按钮：存在就点掉，不存在不是错误。
@@ -360,14 +362,13 @@ fun AndroidComposeTestRule<*, *>.openDrawer() {
     }
     // 抽屉键本身在键栏上（屏幕底部），软键盘弹起时正好压住它；而 UiDevice 的
     // 点击是**屏幕坐标**，被 IME 挡住时事件落在键盘上，抽屉永远不展开。
-    // 引导安装用例实测在此卡满 10 秒（CI 单跑日志只有一行 ComposeTimeout），
-    // 故点击前统一收起键盘。
-    Espresso.closeSoftKeyboard()
+    // 只发一次收起指令不等 inset 可能仍落在收起动画上，必须确认输入法已隐藏。
+    hideImeAndAwaitHidden()
     waitForIdle()
     device.findObject(By.res(DRAWER_BUTTON_TEST_TAG))?.click()
         ?: fail("会话抽屉按钮无法点击")
     waitForIdle()
-    // 第一次点击可能正落在 IME 收起动画上（坐标在动画期间仍属键盘）：未展开就重点一次。
+    // 布局切换等瞬态仍可能吞掉第一次点击：未展开就重点一次。
     if (!drawerVisible(device, DRAWER_VISIBLE_TIMEOUT_MS / 2)) {
         device.findObject(By.res(DRAWER_BUTTON_TEST_TAG))?.click()
         waitForIdle()
@@ -377,12 +378,14 @@ fun AndroidComposeTestRule<*, *>.openDrawer() {
     }
 }
 
+private fun AndroidComposeTestRule<*, *>.drawerVisibleNow(device: UiDevice): Boolean = probeAssertion {
+    onNodeWithTag("SessionDrawer", useUnmergedTree = true).assertIsDisplayed()
+} || device.hasObject(By.text(appString(R.string.sessions))) || device.hasObject(By.res("SessionDrawer"))
+
 /** 抽屉是否已展开；[timeoutMs] 内轮询，超时返回 false（不抛，便于重试）。 */
 private fun AndroidComposeTestRule<*, *>.drawerVisible(device: UiDevice, timeoutMs: Long): Boolean =
     UxTestUtils.pollUntilTrue(timeoutMs = timeoutMs, intervalMs = 200) {
-        probeAssertion {
-            onNodeWithTag("SessionDrawer", useUnmergedTree = true).assertIsDisplayed()
-        } || device.hasObject(By.text(appString(R.string.sessions))) || device.hasObject(By.res("SessionDrawer"))
+        drawerVisibleNow(device)
     } != null
 
 /**
@@ -505,21 +508,10 @@ fun AndroidComposeTestRule<*, *>.openSettings() {
     runCatchingCancellable { grantNotificationPermission() }
     // Also dismiss the system permission dialog if it is still visible (PlayStore image shows
     // Allow/Deny).
-    dismissBlockingSystemDialog(UiDevice.getInstance(InstrumentationRegistry.getInstrumentation()))
-    // Fast-path: Settings may already be visible (shared activity across cucumber scenarios).
-    val settingsAlreadyVisible =
-        probeAssertion {
-            onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed()
-        }
-    if (settingsAlreadyVisible) return
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-    if (
-        device.hasObject(By.text(appString(R.string.font_family))) ||
-        device.hasObject(By.res("SettingsScreen")) ||
-        device.hasObject(By.text(appString(R.string.appearance)))
-    ) {
-        return
-    }
+    dismissBlockingSystemDialog(device)
+    // Fast-path: Settings may already be visible (shared activity across cucumber scenarios).
+    if (settingsVisible(device)) return
     // Try direct Compose click on SettingsButton even when drawer is closed — the drawer content is
     // composed off-screen (ModalNavigationDrawer) and the button is still in the semantics tree.
     val directClickOpened =
@@ -548,7 +540,14 @@ fun AndroidComposeTestRule<*, *>.openSettings() {
     repeat(3) { attempt ->
         // 对话框可能晚于上面那次清理才弹出（冷启动 CI），之后每一击都打在它身上。
         dismissBlockingSystemDialog(device)
-        openDrawer()
+        // 前一次点击可能只是极慢，设置页已在抽屉展开前出现：此时再点抽屉只会被设置页挡住。
+        if (settingsVisible(device)) return
+        try {
+            openDrawer()
+        } catch (failure: AssertionError) {
+            if (settingsVisible(device)) return
+            throw failure
+        }
         // After drawer is open, try Compose first (most reliable), then UiDevice res/desc/text.
         val composeAfterDrawer =
             runCatchingCancellable {
@@ -627,23 +626,17 @@ private fun foregroundReport(device: UiDevice): String {
     return "前台包=$packageName，系统对话框=${dialog ?: "无"}"
 }
 
+private fun AndroidComposeTestRule<*, *>.settingsVisible(device: UiDevice): Boolean = probeAssertion {
+    onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed()
+} || device.hasObject(By.res("SettingsScreen")) ||
+    device.hasObject(By.text(appString(R.string.font_family))) ||
+    device.hasObject(By.text(appString(R.string.appearance)))
+
 private fun AndroidComposeTestRule<*, *>.waitForSettingsScreenProbe(timeoutMs: Long): Boolean {
     val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
     val deadline = System.currentTimeMillis() + timeoutMs
     while (System.currentTimeMillis() < deadline) {
-        val visible =
-            probeAssertion {
-                onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed()
-            }
-        if (visible) return true
-        // 只看设置页自己的锚点：Sessions 单独出现说明抽屉还开着，继续等。
-        if (
-            device.hasObject(By.text(appString(R.string.font_family))) ||
-            device.hasObject(By.res("SettingsScreen")) ||
-            device.hasObject(By.text(appString(R.string.appearance)))
-        ) {
-            return true
-        }
+        if (settingsVisible(device)) return true
         Thread.sleep(200)
     }
     return false
@@ -656,10 +649,7 @@ fun AndroidComposeTestRule<*, *>.waitForSettingsScreen(timeoutMs: Long = 60_000)
     // 30s still timed out in  (8 failures). Use 60s and poll both Compose tag and
     // UiDevice resource/text so we succeed even when Compose idle is delayed or semantics are merged.
     waitUntil(timeoutMillis = timeoutMs) {
-        probeAssertion { onNodeWithTag("SettingsScreen", useUnmergedTree = true).assertIsDisplayed() } ||
-            device.hasObject(By.res("SettingsScreen")) ||
-            device.hasObject(By.text(appString(R.string.font_family))) ||
-            device.hasObject(By.text(appString(R.string.appearance)))
+        settingsVisible(device)
     }
 }
 
