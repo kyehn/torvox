@@ -142,7 +142,7 @@ pub struct CursorInfo {
     pub scroll_request_id: u64,
     /// 产出本帧时 VT 网格的真实行列：与 `CellData` 同源，渲染线程不得再读会话侧
     /// `terminal_rows/cols` 原子缓存——后者在 resize 入队时提前发布，
-    /// VT 尚未应用新网格时两者不一致，收缩帧会被 `build_row_ranges` 判空丢弃。
+    /// VT 尚未应用新网格时两者不一致，收缩帧会被 `build_row_ranges_into` 判空丢弃。
     pub rows: u32,
     /// 产出本帧时的网格列数（与同批 `CellData` 同源）。
     pub cols: u32,
@@ -245,22 +245,12 @@ pub struct CellData {
 /// 依 `CellData.row` 把扁平行主序的 `cell_data` 切片划分为每行范围。
 /// 宽字符/间隔单元被终端省略，故各行长度不同；
 /// 无单元的行映射为空范围。存在超出 `rows` 的
-/// 单元（或输入非行主序）时返回 `None`——
+/// 单元（或输入非行主序）时返回 `false`——
 /// 属陈旧/失配数据，不可用于增量构建。
 ///
 /// 置于终端层而非渲染层：入参与返回值都只由 `CellData` 的行号约定决定，
 /// 渲染侧的实例构建与终端侧的逐行缓存共用同一判据。
-pub(crate) fn build_row_ranges(
-    cell_data: &[CellData],
-    rows: u32,
-) -> Option<Vec<std::ops::Range<usize>>> {
-    let mut ranges = Vec::new();
-    build_row_ranges_into(cell_data, rows, &mut ranges).then_some(ranges)
-}
-
-/// [`build_row_ranges`] 的复用缓冲版：帧路径每帧划分行区间，
-/// 写入调用方跨帧保留的 `ranges`（清空后重填，容量不释放）。
-/// 返回是否划分成功（判据与 [`build_row_ranges`] 一致）。
+/// 逐次调用写入调用方跨帧保留的 `ranges`（清空后重填，容量不释放）。
 pub(crate) fn build_row_ranges_into(
     cell_data: &[CellData],
     rows: u32,
@@ -522,9 +512,11 @@ mod tests {
     use super::*;
     #[test]
     fn cell_data_size() {
-        // 9 个 u32 标量字段 + MAX_GRAPHEME_EXTRA 个续接码点。
-        let expected = (9 + MAX_GRAPHEME_EXTRA) * std::mem::size_of::<u32>();
-        assert_eq!(std::mem::size_of::<CellData>(), expected);
+        // 颜色打包后 60 字节（8 个标量 u32 + MAX_GRAPHEME_EXTRA 个续接码点）；字段变化须同步更新 const assert。
+        assert_eq!(
+            std::mem::size_of::<CellData>(),
+            8 * std::mem::size_of::<u32>() + MAX_GRAPHEME_EXTRA * std::mem::size_of::<u32>()
+        );
     }
     #[test]
     fn cell_data_is_bytemuck() {

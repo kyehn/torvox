@@ -41,23 +41,27 @@ fn text_with_nul_is_rejected_before_fork() {
 }
 
 /// `Session::spawn` 中 fork 成功后的错误路径上 `Session` 从未构造，
-/// 回收只能由主端所有者（`PtyPair::drop`）完成：drop 返回后子进程必须已被
-/// waitpid 回收（再查询即 ECHILD），既不得留活子进程也不得留僵尸。
+/// 回收只能由主端所有者（`PtyPair::drop`）完成：drop 必须终止子进程并安排回收，
+/// 既不得留活子进程也不得留僵尸（回收可异步完成，避免 D 状态阻塞 Drop）。
 #[test]
 fn drop_reaps_child_process() {
     let pty = PtyPair::spawn("/bin/sh", 24, 80, &ShellEnv::default(), None).expect("spawn failed");
     let pid = pty.child_pid();
     drop(pty);
 
-    match nix::sys::wait::waitpid(pid, Some(nix::sys::wait::WaitPidFlag::WNOHANG)) {
-        Err(nix::errno::Errno::ECHILD) => {}
-        Ok(status) => panic!("drop 后子进程未被回收（僵尸残留）: {status:?}"),
-        Err(error) => panic!("waitpid failed: {error}"),
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        match nix::sys::signal::kill(pid, None) {
+            Err(nix::errno::Errno::ESRCH) => break,
+            Ok(()) => {}
+            Err(error) => panic!("kill probe failed: {error}"),
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "child {pid} 仍存活/僵尸残留：drop 未终止或未回收"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    assert!(
-        nix::sys::signal::kill(pid, None).is_err(),
-        "child {pid} 仍存活：drop 未终止子进程"
-    );
 }
 
 /// execve 失败时子进程把确切 errno 写进回报管道，父进程据此判定 execve 真失败。
