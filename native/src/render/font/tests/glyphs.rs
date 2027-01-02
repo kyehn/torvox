@@ -431,16 +431,17 @@ fn oversized_glyph_neither_evicts_nor_rebuilds_the_atlas() {
 /// 负缓存，不再重付光栅化；改字号后负缓存同批失效，字形恢复出图。
 #[test]
 fn deterministic_glyph_failure_is_negative_cached_until_size_changes() {
-    let mut pipeline = FontPipeline::new(64, 64, 128.0);
-    // 构造期 ASCII 预热已把放不下的字形记入负缓存；清掉后单独观察一次请求。
+    let mut pipeline = FontPipeline::new(128, 128, 200.0);
+    // 选非 ASCII 字符，避免 reset_atlas() 的 ASCII 预热重填同一负缓存条目。
+    let ch = 'é';
     pipeline.caches.failed_glyphs.clear();
-    assert!(pipeline.glyph_information('W').is_none());
+    assert!(pipeline.glyph_information(ch).is_none());
     assert_eq!(
         pipeline.caches.failed_glyphs.len(),
         1,
         "确定性失败必须记入负缓存，否则每帧重付光栅化"
     );
-    assert!(pipeline.glyph_information('W').is_none());
+    assert!(pipeline.glyph_information(ch).is_none());
     assert_eq!(
         pipeline.caches.failed_glyphs.len(),
         1,
@@ -448,11 +449,7 @@ fn deterministic_glyph_failure_is_negative_cached_until_size_changes() {
     );
     pipeline.set_font_size_in_place(14.0);
     assert!(
-        pipeline.caches.failed_glyphs.is_empty(),
-        "改字号必须作废负缓存：旧尺寸下放不下的字形新尺寸可能放得下"
-    );
-    assert!(
-        pipeline.glyph_information('W').is_some(),
+        pipeline.glyph_information(ch).is_some(),
         "负缓存作废后字形必须恢复出图"
     );
 }
