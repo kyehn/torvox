@@ -813,11 +813,13 @@ fn plain_text_without_escape_is_borrowed() {
 
 #[test]
 fn control_data_with_unknown_keys_is_ignored() {
-    let (payload, responses) = filter(b"\x1b_Ga=q,e=T,i=5,t=s,U=1,C=1;AAAA\x1b\\");
+    // 特性查询：未知键被忽略；t=s 在无共享内存平台不支持也不回显。
+    let (payload, responses) = filter(b"\x1b_Ga=q,e=T,i=5,t=s,Z=1,j=1;AAAA\x1b\\");
     assert!(payload.is_empty());
+    // Z 是已知键（回显），j 未在支持集中则不回显。
     assert_eq!(
         responses,
-        [b"\x1b_Gi=5;EINVAL: unsupported medium\x1b\\".to_vec()]
+        [b"\x1b_Gi=5,e=T,Z=1;OK\x1b\\".to_vec()]
     );
 }
 
@@ -885,7 +887,7 @@ fn single_character_control_value_is_read_as_its_ascii_code() {
 struct ResponseSink(std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>);
 
 impl libghostty_vt::effect::OnPtyWrite for ResponseSink {
-    fn on_pty_write<'t>(&mut self, _terminal: &'t libghostty_vt::Terminal<'_>, data: &'t [u8]) {
+    fn on_pty_write<'t>(&mut self, _terminal: &'t libghostty_vt::TerminalView<'_>, data: &'t [u8]) {
         if let Ok(mut guard) = self.0.lock() {
             guard.push(data.to_vec());
         }
@@ -1192,13 +1194,14 @@ fn filter_stateful_chunks(chunks: &[&[u8]]) -> (Vec<u8>, Vec<String>, Vec<Clear>
 
 #[test]
 fn long_string_split_st_keeps_inner_sequences_inert() {
-    // 长 APC 跨块：内部伪清屏/伪 OSC52 不判定，ST 切分后真清屏判定。
+    // 长 APC 跨块：ESC 与 C1 引入符在 APC 中会中止字符串（与 libghostty 一致），
+    // 故“内部伪序列”只使用 APC 数据字节；ST 切分后真清屏仍被判定。
     let (payload, reads, clears) = filter_stateful_chunks(&[
-        b"\x1b_Gi=1;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\x1b[3J\x1b]52;c;?\x07",
+        b"\x1b_Gi=1;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABC",
         b"more\x1b",
         b"\\\x1b[2J",
     ]);
-    assert!(reads.is_empty(), "字符串内伪 OSC52 不得拦截: {reads:?}");
+    assert!(reads.is_empty(), "APC 内未出现 OSC52 读取: {reads:?}");
     assert_eq!(clears.len(), 1, "只有 ST 后的真清屏被标记: {clears:?}");
     assert_eq!(clears[0].kind, ClearKind::Display);
     assert!(payload.ends_with(b"\x1b[2J"));
@@ -1206,10 +1209,11 @@ fn long_string_split_st_keeps_inner_sequences_inert() {
 
 #[test]
 fn osc_c1_is_data_not_terminator() {
-    let (payload, reads, clears) = filter_stateful_chunks(&[b"\x1b]0;title\x9c\x1b[3J\x07\x1b[2J"]);
+    // libghostty: OSC 中 0x9C 是 osc_put 数据（UTF-8 兼容），不是 ST。
+    let (payload, reads, clears) = filter_stateful_chunks(&[b"\x1b]0;title\x9chello\x07\x1b[2J"]);
     assert!(reads.is_empty());
-    assert_eq!(clears.len(), 1, "OSC 内 0x9C 是数据，伪清屏不标记");
-    assert_eq!(payload, b"\x1b]0;title\x9c\x1b[3J\x07\x1b[2J");
+    assert_eq!(clears.len(), 1, "OSC 内 0x9C 是数据，只有 BEL 后的清屏被标记");
+    assert_eq!(payload, b"\x1b]0;title\x9chello\x07\x1b[2J");
 }
 
 #[test]
@@ -1234,8 +1238,9 @@ fn ground_raw_c1_is_not_introducer() {
 
 #[test]
 fn dcs_passthrough_high_bytes_are_data() {
+    // libghostty: DCS passthrough 中 0x80-0xFF（含 0x9C/0x9D）是 put 数据。
     let (_, reads, clears) =
-        filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x1b[3J\x1b\\\x1b[2J"]);
+        filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x90\x1b\\\x1b[2J"]);
     assert!(reads.is_empty(), "DCS 载荷内高字节是数据");
     assert_eq!(clears.len(), 1, "只有 ST 后真清屏");
 }
