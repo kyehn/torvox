@@ -273,6 +273,7 @@
 - 适配 Android 软件启动屏动画，启动屏显示直到首帧呈现，超时不死等。
 - 遵循 Material Design 3
 - 声明文件权限（不提示，允许用户自行授权），支持 `/sdcard` 目录。
+- 声明 `MANAGE_VIRTUAL_MACHINE`、`USE_CUSTOM_VIRTUAL_MACHINE`、`DUMP`、`READ_LOGS`、`WRITE_SECURE_SETTINGS`、`PACKAGE_USAGE_STATS`、`BATTERY_STATS`、`CHANGE_CONFIGURATION`、`CONTROL_UI_TRACING`、`READ_DROPBOX_DATA`、`GET_APP_OPS_STATS` 权限，应用本身不主动调用对应 API，是否授予应用均无任何行为变化，应用不检测、不引导。
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
 - 异常消耗资源时尽快尽早主动退出，不要降级强撑。
