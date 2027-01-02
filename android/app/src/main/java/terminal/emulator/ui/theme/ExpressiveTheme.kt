@@ -31,21 +31,19 @@ fun TerminalExpressiveTheme(colorScheme: ColorScheme, content: @Composable () ->
  * 与系统标志不一致时以实际呈现的表面为准。
  */
 @Composable
-fun warningColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE) {
-        Color(0xFFFFB74D)
-    } else {
-        Color(0xFFB26A00)
-    }
+fun warningColor(): Color = if (MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE) {
+    Color(0xFFFFB74D)
+} else {
+    Color(0xFFB26A00)
+}
 
 /** 成功色：口径同 [warningColor]。 */
 @Composable
-fun successColor(): Color =
-    if (MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE) {
-        Color(0xFF81C784)
-    } else {
-        Color(0xFF2E7D32)
-    }
+fun successColor(): Color = if (MaterialTheme.colorScheme.surface.luminance() < DARK_SURFACE_LUMINANCE) {
+    Color(0xFF81C784)
+} else {
+    Color(0xFF2E7D32)
+}
 
 /** 表面亮度低于此值视为深色表面（相对亮度 0..1）。 */
 private const val DARK_SURFACE_LUMINANCE = 0.5f

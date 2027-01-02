@@ -39,9 +39,8 @@ internal class DocumentMutations(
          * 只有根目录 inode 本身才拒绝操作。指向根的符号链接只是家目录里的普通条目，
          * 按 `canonicalFile` 判断会把它误认成根，导致链接无法改名、移动或复制。
          */
-        fun isHomeRootItself(file: File, rootCanonical: File): Boolean =
-            !Files.isSymbolicLink(file.toPath()) &&
-                TerminalDocumentsProvider.canonicalFile(file) == rootCanonical
+        fun isHomeRootItself(file: File, rootCanonical: File): Boolean = !Files.isSymbolicLink(file.toPath()) &&
+            TerminalDocumentsProvider.canonicalFile(file) == rootCanonical
     }
 
     /**
@@ -160,8 +159,8 @@ internal class DocumentMutations(
         }
         val file = TerminalDocumentsProvider.decodeDocId(documentId, root)
         if (TerminalDocumentsProvider.canonicalFile(file) ==
-                TerminalDocumentsProvider.canonicalFile(root)
-            ) {
+            TerminalDocumentsProvider.canonicalFile(root)
+        ) {
             // "" 或 "." 解码回根目录自身：拒绝，否则一次调用清空整个家目录。
             throw FileNotFoundException("Refusing to delete the root document")
         }
@@ -230,8 +229,8 @@ internal class DocumentMutations(
             val claimedParent = TerminalDocumentsProvider.decodeDocId(sourceParentDocumentId, root)
             val actualParent = source.parentFile ?: root
             if (TerminalDocumentsProvider.canonicalFile(claimedParent) !=
-                    TerminalDocumentsProvider.canonicalFile(actualParent)
-                ) {
+                TerminalDocumentsProvider.canonicalFile(actualParent)
+            ) {
                 throw FileNotFoundException("sourceParentDocumentId is not the parent of the source document")
             }
         }
@@ -243,8 +242,8 @@ internal class DocumentMutations(
         // 相同时原样返回源 docId——用户没要求改名，就不该被 uniqueChild 改成「name (1)」
         // （源文件自身与目标同名，会被当成冲突）。
         if (TerminalDocumentsProvider.canonicalFile(sourceParentFile) ==
-                    TerminalDocumentsProvider.canonicalFile(targetParent)
-                ) {
+            TerminalDocumentsProvider.canonicalFile(targetParent)
+        ) {
             return requireDocId(source, root)
         }
         val target = uniqueChild(targetParent, source.name)

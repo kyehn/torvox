@@ -1152,10 +1152,14 @@ constructor(
             context.getString(
                 when (record.state) {
                     ProgramState.Blocked -> R.string.program_status_blocked
+
                     ProgramState.Done -> R.string.program_status_done
+
                     ProgramState.Error -> R.string.program_status_error
+
                     // working / idle 不通知（存储已过滤），此处只为穷尽。
                     ProgramState.Working -> R.string.program_status_working
+
                     ProgramState.Idle -> R.string.program_status_idle
                 },
             )

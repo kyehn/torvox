@@ -533,10 +533,9 @@ class TerminalDocumentsProvider : DocumentsProvider() {
             mutations.createDocument(parentDocumentId, mimeType, displayName)
         }
 
-    override fun renameDocument(documentId: String, displayName: String): String? =
-        trace("renameDocument") {
-            mutations.renameDocument(documentId, displayName)
-        }
+    override fun renameDocument(documentId: String, displayName: String): String? = trace("renameDocument") {
+        mutations.renameDocument(documentId, displayName)
+    }
 
     override fun copyDocument(sourceDocumentId: String, targetParentDocumentId: String): String =
         trace("copyDocument") {

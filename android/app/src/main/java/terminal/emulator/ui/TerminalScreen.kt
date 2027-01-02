@@ -37,9 +37,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,7 +79,6 @@ import kotlinx.coroutines.withContext
 import terminal.emulator.R
 import terminal.emulator.SessionProgramStatus
 import terminal.emulator.TerminalViewModel
-import terminal.emulator.throttleLatest
 import terminal.emulator.bridge.SearchMatchRange
 import terminal.emulator.bridge.searchQueryMaxChars
 import terminal.emulator.runtime.LogUtil
@@ -88,6 +87,7 @@ import terminal.emulator.selectionEndpoints
 import terminal.emulator.settings.SoftKeyboardToggleBehaviour
 import terminal.emulator.theme.resolveAppDarkMode
 import terminal.emulator.theme.resolveTerminalThemeName
+import terminal.emulator.throttleLatest
 import terminal.emulator.util.TerminalDispatchers
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference

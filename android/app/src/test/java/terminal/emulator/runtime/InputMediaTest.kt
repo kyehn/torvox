@@ -220,9 +220,18 @@ class InputMediaTest {
     @Test
     fun `cache pruning bounds total bytes keeping the newest`() {
         val dir = File(context.cacheDir, "prune-bytes").apply { mkdirs() }
-        val oldest = File(dir, "oldest").apply { writeBytes(ByteArray(100)); setLastModified(1_000) }
-        val middle = File(dir, "middle").apply { writeBytes(ByteArray(100)); setLastModified(2_000) }
-        val newest = File(dir, "newest").apply { writeBytes(ByteArray(100)); setLastModified(3_000) }
+        val oldest = File(dir, "oldest").apply {
+            writeBytes(ByteArray(100))
+            setLastModified(1_000)
+        }
+        val middle = File(dir, "middle").apply {
+            writeBytes(ByteArray(100))
+            setLastModified(2_000)
+        }
+        val newest = File(dir, "newest").apply {
+            writeBytes(ByteArray(100))
+            setLastModified(3_000)
+        }
 
         InputMedia.pruneCacheDir(dir, keep = 32, maxTotalBytes = 150)
 

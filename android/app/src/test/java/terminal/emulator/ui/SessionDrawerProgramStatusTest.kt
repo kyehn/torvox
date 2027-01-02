@@ -61,8 +61,7 @@ class SessionDrawerProgramStatusTest {
         }
     }
 
-    private fun status(vararg records: ProgramStatusRecord) =
-        SessionProgramStatus(records.toList())
+    private fun status(vararg records: ProgramStatusRecord) = SessionProgramStatus(records.toList())
 
     @Test
     fun status_symbol_replaces_active_dot_and_shows_on_inactive_session() {

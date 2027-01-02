@@ -174,8 +174,14 @@ class FontManagerTest {
         val applied = CopyOnWriteArrayList<String>()
         val firstBridge = mockk<Bridge>(relaxed = true)
         val secondBridge = mockk<Bridge>(relaxed = true)
-        every { firstBridge.setFontFamily(any()) } answers { applied += "first:" + firstArg<String>(); true }
-        every { secondBridge.setFontFamily(any()) } answers { applied += "second:" + firstArg<String>(); true }
+        every { firstBridge.setFontFamily(any()) } answers {
+            applied += "first:" + firstArg<String>()
+            true
+        }
+        every { secondBridge.setFontFamily(any()) } answers {
+            applied += "second:" + firstArg<String>()
+            true
+        }
         val runtime = mockk<TerminalRuntime>(relaxed = true)
         every { runtime.bridge() } returns firstBridge
         val settingsRepository = mockk<SettingsRepository>(relaxed = true)

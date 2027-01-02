@@ -574,9 +574,13 @@ private fun SessionStatusIndicator(
  */
 private fun programStateIcon(state: ProgramState): ImageVector = when (state) {
     ProgramState.Working -> Icons.Default.Refresh
+
     ProgramState.Blocked -> LocalMaterialIcons.Warning
+
     ProgramState.Done -> LocalMaterialIcons.CheckCircle
+
     ProgramState.Error -> LocalMaterialIcons.Error
+
     // idle 不进入存储，符号不会以它渲染；此处只为穷尽。
     ProgramState.Idle -> Icons.Default.Refresh
 }
@@ -585,9 +589,13 @@ private fun programStateIcon(state: ProgramState): ImageVector = when (state) {
 @Composable
 private fun programStateColor(state: ProgramState): Color = when (state) {
     ProgramState.Working -> MaterialTheme.colorScheme.primary
+
     ProgramState.Blocked -> warningColor()
+
     ProgramState.Done -> successColor()
+
     ProgramState.Error -> MaterialTheme.colorScheme.error
+
     // idle 不进入存储，符号不会以它渲染；此处只为穷尽。
     ProgramState.Idle -> MaterialTheme.colorScheme.onSurfaceVariant
 }

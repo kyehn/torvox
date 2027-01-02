@@ -94,9 +94,8 @@ data class SessionProgramStatus(val records: List<ProgramStatusRecord>) {
      * 不同时用 title（与会话标题相同则重复显示无意义）；其余为 null 不显示。
      * 只看聚合记录，与状态符号表示同一条记录，不混入次级记录的文本。
      */
-    fun capsuleText(sessionTitle: String): String? =
-        aggregateRecord.message
-            ?: aggregateRecord.title?.takeIf { it != sessionTitle }
+    fun capsuleText(sessionTitle: String): String? = aggregateRecord.message
+        ?: aggregateRecord.title?.takeIf { it != sessionTitle }
 }
 
 /** 状态的原始协议名（信息弹窗原样列出，不翻译）。 */

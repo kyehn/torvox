@@ -99,11 +99,7 @@ internal object InputMedia {
         }
 
     /** 剪贴板图片保存到缓存目录；非图片、超限或读取失败抛异常。[maxBytes] 只供单测缩小规模。 */
-    fun cacheClipboardImage(
-        context: Context,
-        uri: Uri,
-        maxBytes: Long = MAX_COPIED_FILE_BYTES,
-    ): File {
+    fun cacheClipboardImage(context: Context, uri: Uri, maxBytes: Long = MAX_COPIED_FILE_BYTES): File {
         val mime = mimeTypeOf(context, uri)
         if (mime == null || !mime.startsWith("image/")) {
             throw IOException("剪贴板 URI 不是图片: $mime")
@@ -126,12 +122,7 @@ internal object InputMedia {
      * 只保留目录中最新的 [keep] 个文件且总字节不超过 [maxTotalBytes]；其余删除。
      * 最新一份恒保留：它正是调用方马上要交付的路径，删掉等于刚复制完就失效。
      */
-    internal fun pruneCacheDir(
-        dir: File,
-        keep: Int,
-        maxTotalBytes: Long = MAX_CACHE_BYTES,
-        protect: File? = null,
-    ) {
+    internal fun pruneCacheDir(dir: File, keep: Int, maxTotalBytes: Long = MAX_CACHE_BYTES, protect: File? = null) {
         val files = dir.listFiles()?.filter { it.isFile } ?: return
         var keptCount = 0
         var keptBytes = 0L
@@ -153,13 +144,7 @@ internal object InputMedia {
     private fun mimeTypeOf(context: Context, uri: Uri): String? =
         runCatchingCancellable { context.contentResolver.getType(uri) }.getOrNull()
 
-    private fun cacheContent(
-        context: Context,
-        uri: Uri,
-        dirName: String,
-        name: String,
-        maxBytes: Long,
-    ): File {
+    private fun cacheContent(context: Context, uri: Uri, dirName: String, name: String, maxBytes: Long): File {
         val dir = ensureCacheDir(context, dirName)
         val temp = writeTempFile(context, uri, dir, "incoming-", ".tmp", maxBytes)
         try {

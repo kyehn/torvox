@@ -86,10 +86,10 @@ internal fun parseKittyRequest(body: ByteArray): KittyRequest {
             version = version,
             asyncId = asyncId,
             streams =
-                (request.boolean("stream") ?: false) ||
-                    request.string("stream_id")?.also {
-                        if (it.isEmpty()) throw KittyRemoteException("stream_id 必须是非空字符串")
-                    } != null,
+            (request.boolean("stream") ?: false) ||
+                request.string("stream_id")?.also {
+                    if (it.isEmpty()) throw KittyRemoteException("stream_id 必须是非空字符串")
+                } != null,
         )
     } catch (error: KittyRemoteException) {
         if (asyncId != null && error.asyncId == null) {
