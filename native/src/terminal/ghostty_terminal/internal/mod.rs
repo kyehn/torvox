@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 use libghostty_vt::Terminal;
 use libghostty_vt::color::PaletteIndex;
 use libghostty_vt::grid_ref::GridRef;
-use libghostty_vt::key::{self, Mods};
+use libghostty_vt::key;
 use libghostty_vt::mode::Mode;
 use libghostty_vt::mouse;
 use libghostty_vt::point::{Coordinate as PointCoordinate, Point, Space as PointSpace};

@@ -13,6 +13,7 @@ pub(super) fn scrollback_max_bytes(lines: u32, cols: u16) -> usize {
 }
 
 use super::super::notification_queue::NotificationQueue;
+use libghostty_vt::TerminalView;
 use super::{
     ANSI_PALETTE_INDICES, BatchState, COMMAND_BATCH_BUDGET, CommandOutcome, CommandState,
     KGP_STORAGE_LIMIT, MAX_CLIPBOARD_PAYLOAD_BYTES, MAX_COMMANDS_PER_BATCH, Ordering, Query,
@@ -48,7 +49,7 @@ struct EffectHandlers {
 
 impl libghostty_vt::effect::OnPtyWrite for EffectHandlers {
     /// 终端应答（DECRPM、DSR、DA 等）回写 PTY：只入队，由调用方在 flush 后收割。
-    fn on_pty_write<'t>(&mut self, _terminal: &'t Terminal<'_>, data: &'t [u8]) {
+    fn on_pty_write<'t>(&mut self, _terminal: &'t TerminalView<'_>, data: &'t [u8]) {
         push_vt_response(&self.response_buffer, data.to_vec());
     }
 }
@@ -142,7 +143,7 @@ pub(super) fn push_vt_response(buffer: &parking_lot::Mutex<VtResponseBuffer>, da
 impl libghostty_vt::effect::OnXtversion for EffectHandlers {
     /// XTVERSION（CSI > q）：报本应用名而非上游默认的 libghostty——
     /// 程序据此识别终端，报库名会让它按 Ghostty 的行为差异分支。
-    fn on_xtversion<'t>(&mut self, _terminal: &'t Terminal<'_>) -> Option<&'t [u8]> {
+    fn on_xtversion<'t>(&mut self, _terminal: &'t TerminalView<'_>) -> Option<&'t [u8]> {
         Some(b"Torvox")
     }
 }
@@ -150,7 +151,7 @@ impl libghostty_vt::effect::OnXtversion for EffectHandlers {
 impl libghostty_vt::effect::OnTitleChanged for EffectHandlers {
     /// OSC 0/2 标题变化：写入共享缓存，宿主读缓存替代逐帧轮询查询。
     /// 新值已由上游存好，回调内直接读 `title()`（绑定文档口径）。
-    fn on_title_changed(&mut self, terminal: &Terminal<'_>) {
+    fn on_title_changed(&mut self, terminal: &TerminalView<'_>) {
         let title = String::from_utf8_lossy(terminal.title().unwrap_or_default()).into_owned();
         self.title_pwd.lock().0 = title;
     }
@@ -159,7 +160,7 @@ impl libghostty_vt::effect::OnTitleChanged for EffectHandlers {
 impl libghostty_vt::effect::OnPwdChanged for EffectHandlers {
     /// OSC 7/9/1337 pwd 变化：同标题写入共享缓存（原文不解析，
     /// URI 解析与回退判定属于 JNI 会话标题层）。
-    fn on_pwd_changed(&mut self, terminal: &Terminal<'_>) {
+    fn on_pwd_changed(&mut self, terminal: &TerminalView<'_>) {
         let pwd = String::from_utf8_lossy(terminal.pwd().unwrap_or_default()).into_owned();
         self.title_pwd.lock().1 = pwd;
     }
@@ -167,7 +168,7 @@ impl libghostty_vt::effect::OnPwdChanged for EffectHandlers {
 
 impl libghostty_vt::effect::OnBell for EffectHandlers {
     /// 响铃只置无锁标志，收割方每帧取走复位；原子量恰好满足无阻塞要求。
-    fn on_bell(&mut self, _terminal: &Terminal<'_>) {
+    fn on_bell(&mut self, _terminal: &TerminalView<'_>) {
         self.bell_flag.store(true, Ordering::Release);
     }
 }
@@ -176,7 +177,7 @@ impl libghostty_vt::effect::OnProgressReport for EffectHandlers {
     /// OSC 9;4 进度：只保留最近值，宿主每帧取走；上游省略百分比的 set 视为不确定。
     fn on_progress_report<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         report: libghostty_vt::effect::ProgressReport<'t>,
     ) {
         // 非法状态由程序输出驱动，可逐字节洪泛：告警按窗口汇总。
@@ -222,7 +223,7 @@ impl libghostty_vt::effect::OnProgressReport for EffectHandlers {
 impl libghostty_vt::effect::OnClipboardWrite for EffectHandlers {
     fn on_clipboard_write<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         write: libghostty_vt::effect::ClipboardWrite<'t>,
     ) -> libghostty_vt::effect::Replied {
         // 选择器字母沿用 xterm 约定（Kotlin 侧原样透传）：c=剪贴板、p=主选区、s=次选区。
@@ -304,7 +305,7 @@ impl libghostty_vt::effect::OnColorScheme for EffectHandlers {
     /// CSI ?996：按当前主题（合并后背景亮度）应答深/浅。
     fn on_color_scheme(
         &mut self,
-        _terminal: &Terminal<'_>,
+        _terminal: &TerminalView<'_>,
     ) -> Option<libghostty_vt::report::ColorScheme> {
         Some(if self.color_scheme_dark.load(Ordering::Acquire) {
             libghostty_vt::report::ColorScheme::Dark
@@ -316,7 +317,7 @@ impl libghostty_vt::effect::OnColorScheme for EffectHandlers {
 
 impl libghostty_vt::effect::OnRenderHold for EffectHandlers {
     /// mode 2026 保持镜像：发布路径据此不发中间帧，超时释放仍由发布侧判定。
-    fn on_render_hold(&mut self, _terminal: &Terminal<'_>, held: bool) {
+    fn on_render_hold(&mut self, _terminal: &TerminalView<'_>, held: bool) {
         self.render_hold.store(held, Ordering::Release);
     }
 }
@@ -327,7 +328,7 @@ impl libghostty_vt::effect::OnClipboardRead for EffectHandlers {
     /// 只服务 text/plain（Android 纯文本剪贴板）；targets 列表只报 text/plain。
     fn on_clipboard_read<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         read: libghostty_vt::effect::ClipboardRead<'t>,
     ) -> libghostty_vt::effect::Replied {
         use libghostty_vt::effect::{ClipboardMime, ClipboardReadError, ClipboardReplyContent};
@@ -392,7 +393,7 @@ impl libghostty_vt::effect::OnDesktopNotification for EffectHandlers {
     /// 队列满时丢最旧的一条并限频告警，绝不阻塞 VT 线程。
     fn on_desktop_notification<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         notification: libghostty_vt::effect::DesktopNotification<'t>,
     ) {
         let title = String::from_utf8_lossy(notification.title()).into_owned();
@@ -406,7 +407,7 @@ impl libghostty_vt::effect::OnProgramStatus for EffectHandlers {
     /// 未知状态/种类（新版上游）只记限频日志并丢弃，绝不 panic。
     fn on_program_status<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         report: libghostty_vt::effect::ProgramStatus<'t>,
     ) {
         use libghostty_vt::effect::{ProgramStatusKind, ProgramStatusState};
@@ -454,7 +455,7 @@ impl libghostty_vt::effect::OnSemanticPrompt for EffectHandlers {
     /// 且本回调不改变任何显示行为。右/续行/次提示符不失效。
     fn on_semantic_prompt<'t>(
         &mut self,
-        _terminal: &'t Terminal<'_>,
+        _terminal: &'t TerminalView<'_>,
         report: libghostty_vt::effect::SemanticPrompt<'t>,
     ) {
         use libghostty_vt::effect::{PromptKind, SemanticPromptKind};
@@ -469,7 +470,7 @@ impl libghostty_vt::effect::OnSemanticPrompt for EffectHandlers {
 impl libghostty_vt::effect::OnReset for EffectHandlers {
     /// RIS 全重置：程序状态与进度已被上游先行回调清除，这里再清一遍
     /// 兜底，并推进重置代数使 VT 线程失效搜索状态。
-    fn on_reset(&mut self, _terminal: &Terminal<'_>) {
+    fn on_reset(&mut self, _terminal: &TerminalView<'_>) {
         // RIS 清除标题/pwd 时上游不发 TitleChanged/PwdChanged，
         // 缓存必须在这里清，否则宿主继续显示重置前的标题。
         *self.title_pwd.lock() = (String::new(), String::new());
@@ -488,7 +489,7 @@ impl libghostty_vt::effect::OnSize for EffectHandlers {
     /// 回填的共享几何（Resize 填默认，SetCellPixelSize 填真实字形度量）。
     fn on_size(
         &mut self,
-        terminal: &Terminal<'_>,
+        terminal: &TerminalView<'_>,
     ) -> Option<libghostty_vt::report::SizeReportSize> {
         let (Ok(rows), Ok(cols)) = (terminal.rows(), terminal.cols()) else {
             return None;
@@ -1023,7 +1024,7 @@ impl super::GhosttyTerminal {
     /// 覆盖）；未设置或读不到时回退到 `default`。取代了历史上的静态
     /// 16 色表 + xterm 公式，后者会静默忽略 OSC 4 改色。
     pub(crate) fn resolve_style_color(
-        terminal: &Terminal<'_>,
+        terminal: &TerminalView<'_>,
         color: libghostty_vt::style::StyleColor,
         default: [f32; 4],
     ) -> [f32; 4] {

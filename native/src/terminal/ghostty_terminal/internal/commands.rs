@@ -405,7 +405,6 @@ impl super::GhosttyTerminal {
     /// 输出经 OnPtyWrite 进应答缓冲逐帧回写。`allow_unsafe(true)`：
     /// 规范禁止粘贴确认对话框，保持既有本地编码路径的直接粘贴行为。
     fn apply_paste_clipboard(data: &[u8], terminal: &mut Terminal<'_>) {
-        use std::io::Write as _;
         let mimes = [libghostty_vt::effect::ClipboardMime::new(b"text/plain")];
         let options = libghostty_vt::paste::Options::new().with_allow_unsafe(true);
         match terminal.paste(options, &mimes, |_mime, out| out.write_all(data)) {

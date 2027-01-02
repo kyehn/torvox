@@ -950,7 +950,7 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 [[package]]
 name = "libghostty-vt"
 version = "0.2.1"
-source = "git+https://github.com/Uzaaft/libghostty-rs?rev=d02969b987f5bb413bff1a08e42c5ad70af4acf8#d02969b987f5bb413bff1a08e42c5ad70af4acf8"
+source = "git+https://github.com/Uzaaft/libghostty-rs?rev=cc3f8831d6cc5401f5262a20352a0fc8e4b1a1b7#cc3f8831d6cc5401f5262a20352a0fc8e4b1a1b7"
 dependencies = [
  "bitflags",
  "int-enum",
@@ -962,7 +962,7 @@ dependencies = [
 [[package]]
 name = "libghostty-vt-sys"
 version = "0.2.1"
-source = "git+https://github.com/Uzaaft/libghostty-rs?rev=d02969b987f5bb413bff1a08e42c5ad70af4acf8#d02969b987f5bb413bff1a08e42c5ad70af4acf8"
+source = "git+https://github.com/Uzaaft/libghostty-rs?rev=cc3f8831d6cc5401f5262a20352a0fc8e4b1a1b7#cc3f8831d6cc5401f5262a20352a0fc8e4b1a1b7"
 dependencies = [
  "flate2",
  "pkg-config",
@@ -2142,18 +2142,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.31"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "57fbff919f794f6ba95147b59dae8081ef492bc1074df2c8b37ce353e448a76c"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.31"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "297f3dfdf5dc109245ee931890ac18b1c6f7402c64f9d30f011c9130f85afe1e"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
