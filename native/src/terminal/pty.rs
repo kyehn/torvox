@@ -878,7 +878,7 @@ pub(crate) fn read_exec_failure_errno(reader: &OwnedFd) -> Option<i32> {
         match nix::unistd::read(reader, &mut buffer[filled..]) {
             Ok(0) => return None,
             Ok(read) => filled += read,
-            Err(errno) if errno == Errno::EINTR => continue,
+            Err(Errno::EINTR) => continue,
             Err(errno) => {
                 log::debug!("read exec failure pipe failed: {errno}");
                 return None;

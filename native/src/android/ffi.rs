@@ -1036,11 +1036,14 @@ mod pending_render_config_tests {
     /// （如启动期先下发的默认字号）盖到新值上，也不得重复回放。
     #[test]
     fn pending_config_keeps_latest_value_and_drains_on_take() {
-        let mut pending = PendingRenderConfig::default();
-        pending.font_size = Some(14.0);
+        let mut pending = PendingRenderConfig {
+            font_size: Some(14.0),
+            raster_scale: Some(2.0),
+            viewport_scroll_px: Some(3.5),
+            ..Default::default()
+        };
         pending.font_size = Some(18.0);
-        pending.raster_scale = Some(2.0);
-        pending.viewport_scroll_px = Some(3.5);
+        assert_eq!(pending.font_size, Some(18.0));
         assert_eq!(pending.raster_scale_or_default(), 2.0);
 
         let taken = pending.take();

@@ -705,13 +705,13 @@ pub(super) fn encode_paste_inner(
     // 授权，DECRQM 应答与行为会不一致。事件经应答缓冲回写 PTY，
     // 此处返回空数组（调用方对空只记 warn 跳过直写）。send-text
     // 的 Bracketed/TextAuto 是文本注入、非剪贴板，永不发事件。
-    if mode == PasteMode::Live {
-        if let Some(session) = session_handle(session_id as u64) {
-            let session = session.lock();
-            if session.paste_events_enabled() {
-                session.paste_clipboard_event(input);
-                return empty_java_byte_array(env);
-            }
+    if mode == PasteMode::Live
+        && let Some(session) = session_handle(session_id as u64)
+    {
+        let session = session.lock();
+        if session.paste_events_enabled() {
+            session.paste_clipboard_event(input);
+            return empty_java_byte_array(env);
         }
     }
     // 本地编码（理由同 `encode_mouse_event_inner`）。

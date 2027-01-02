@@ -81,17 +81,6 @@ impl GlyphSynthesis {
             GlyphSynthesis::BoldItalic => 3,
         }
     }
-
-    /// [`GlyphSynthesis::bits`] 的逆运算：从缓存键还原合成模式。
-    /// 未知位模式退回无合成，而不是臆造样式。
-    pub(crate) fn from_bits(bits: u8) -> Self {
-        match bits {
-            1 => GlyphSynthesis::Bold,
-            2 => GlyphSynthesis::Italic,
-            3 => GlyphSynthesis::BoldItalic,
-            _ => GlyphSynthesis::None,
-        }
-    }
 }
 
 /// 可变字体 `wght` 轴的目标取值（与 CSS `font-weight: 700` 同义）。

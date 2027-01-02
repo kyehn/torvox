@@ -255,6 +255,7 @@ fn request_exit_still_terminates_foreground_group_after_shell_reaped() {
     }
 }
 
+#[test]
 fn read_error_action_classifies_errno() {
     // EINTR/EAGAIN 是瞬时错误，必须保持读取循环存活。
     assert_eq!(

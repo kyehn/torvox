@@ -197,6 +197,7 @@ pub(super) fn poll_notification_event_inner<'local>(
 /// 队列为空时推进一次会话再取：通知的产出依赖会话推进（OSC 9 序列要先被 VT 解析，
 /// 回调才会触发），故本入口在无通知可取时自带推进，不能指望渲染循环或后台推进泵
 /// 恰好先跑过一轮。
+#[cfg(test)]
 pub(super) fn take_notification_event(queue: &EventQueue, pump: impl FnOnce()) -> Option<Event> {
     if let Some(event) = queue.pop() {
         return Some(event);

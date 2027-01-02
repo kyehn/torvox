@@ -297,7 +297,7 @@ pub(crate) fn compute_dirty_bands_into(dirty: &[bool], bands: &mut Vec<(usize, u
 /// 视口内最后一个有内容的行（0 起）；视口全空返回 `None`。
 ///
 /// 「有内容」= 该行存在码点不为 `NUL`/空格/制表的单元。单元数据行优先且行号
-/// 单调不减（与 `build_row_ranges` 同一约定），故自尾部回溯遇见的首个内容单元
+/// 单调不减（与 `build_row_ranges_into` 同一约定），故自尾部回溯遇见的首个内容单元
 /// 必属行号最大的有内容行——首个命中即返回，无需逐行成段、无分配。
 ///
 /// 空格与制表**不**计内容：空白行在像素上与背景无异，若计入则「内容较少」
@@ -305,7 +305,7 @@ pub(crate) fn compute_dirty_bands_into(dirty: &[bool], bands: &mut Vec<(usize, u
 /// （实测提示符由 y=134 落到 y=−686）。
 ///
 /// 行号越界（≥ `rows`）的单元跳过：布局元数据与单元数据失配时的陈旧数据，
-/// 与 `build_row_ranges` 返回 `None` 的判据同源，不可据以上报下沿。
+/// 与 `build_row_ranges_into` 返回 `None` 的判据同源，不可据以上报下沿。
 ///
 /// 行坐标即渲染视口坐标：`cells` 已按视口滚动偏移取样（见 `set_scroll_offset`
 /// → `scroll_viewport`），故视口滚入回滚区时返回的仍是屏幕上真实可见的那一行。
@@ -536,7 +536,7 @@ pub(crate) fn diff_dirty_rows_into(
     // 越界（陈旧/失配数据）即整屏标脏，宁可多建不可漏建。
     let mut old_index = 0usize;
     let mut new_index = 0usize;
-    for row in 0..rows as usize {
+    for (row, dirty_flag) in dirty.iter_mut().enumerate().take(rows as usize) {
         let old_start = old_index;
         while old_index < old.len() && old[old_index].row as usize == row {
             old_index += 1;
@@ -545,7 +545,7 @@ pub(crate) fn diff_dirty_rows_into(
         while new_index < new.len() && new[new_index].row as usize == row {
             new_index += 1;
         }
-        dirty[row] = !rows_equal(&old[old_start..old_index], &new[new_start..new_index]);
+        *dirty_flag = !rows_equal(&old[old_start..old_index], &new[new_start..new_index]);
     }
     if old_index < old.len() || new_index < new.len() {
         dirty[..rows as usize].fill(true);

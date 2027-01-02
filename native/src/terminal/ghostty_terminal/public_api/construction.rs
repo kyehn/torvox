@@ -117,7 +117,6 @@ impl GhosttyTerminal {
         let program_status = Arc::new(super::super::program_status::ProgramStatusState::default());
         let program_status_for_run = Arc::clone(&program_status);
         let reset_generation = Arc::new(AtomicU64::new(0));
-        let reset_generation_for_run = Arc::clone(&reset_generation);
         let resize_failed = Arc::new(AtomicBool::new(false));
         let resize_failed_for_run = Arc::clone(&resize_failed);
         let vt_busy_since_nanos = Arc::new(AtomicU64::new(0));
@@ -171,7 +170,7 @@ impl GhosttyTerminal {
                         bell_flag: bell_flag_for_run,
                         progress_report: progress_report_for_run,
                         program_status: program_status_for_run,
-                        reset_generation: reset_generation_for_run,
+                        reset_generation: Arc::clone(&reset_generation),
                         resize_failed: resize_failed_for_run,
                         vt_busy_since_nanos: vt_busy_since_nanos_for_run,
                         cell_size_px: cell_size_px_for_run,
@@ -227,7 +226,6 @@ impl GhosttyTerminal {
             bell_flag,
             progress_report,
             program_status,
-            reset_generation,
             resize_failed,
             vt_busy_since_nanos,
             latest_scroll_request_id: AtomicU64::new(0),

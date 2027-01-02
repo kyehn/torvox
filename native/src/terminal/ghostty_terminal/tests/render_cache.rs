@@ -508,7 +508,7 @@ fn cursor_matches_cell_rows_after_cup_positioning() {
 
 /// `CursorInfo` 必须携带产出本帧时的真实网格行列，与同批 `CellData` 同源。
 /// resize 入队时会话侧原子缓存提前发布新尺寸，而 VT 尚未应用；渲染线程若读缓存，
-/// 收缩帧会被 `build_row_ranges` 判空丢弃（IME 弹出/旋转必现）。
+/// 收缩帧会被 `build_row_ranges_into` 判空丢弃（IME 弹出/旋转必现）。
 /// 断言默认网格下推送的 `CursorInfo` 与单元数一致。
 #[test]
 fn cursor_info_carries_producing_frame_grid_dimensions() {

@@ -112,8 +112,6 @@ pub struct GhosttyTerminal {
     pub(crate) progress_report: Arc<progress::ProgressReportState>,
     /// OSC 7501 程序状态记录集：VT 回调写入，宿主取全量快照。
     pub(crate) program_status: Arc<program_status::ProgramStatusState>,
-    /// RIS / 会话重置代数：VT 线程据此失效搜索状态（搜索对象只在 VT 线程）。
-    pub(crate) reset_generation: Arc<AtomicU64>,
     /// 终端响铃（BEL）的无锁镜像：上游 `on_bell` 回调置位，收割方每帧取走复位。
     /// 与 [`Self::mouse_tracking_active`] 同款的无锁镜像——VT 写入路径上的回调
     /// 不得阻塞，原子量恰好满足。

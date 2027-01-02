@@ -29,7 +29,7 @@ pub(crate) const FONT_DIRS: &[&str] = &[
 
 /// 可共享 mmap 的只读系统字体目录（不含可写的 `/data/fonts/`，其文件可被
 /// 更新/截断，共享映射后访问会 SIGBUS）。
-#[cfg(any(target_os = "android", test))]
+#[cfg(target_os = "android")]
 pub(crate) const SHARE_FONT_DIRS: &[&str] = &[
     "/system/fonts/",
     "/system/product/fonts/",

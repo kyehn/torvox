@@ -49,6 +49,7 @@ pub(super) fn query_priority(query: &Query) -> u8 {
 }
 
 /// 是否重查询（全量扫描/大负载）：超时不重试，重发只会重复整趟扫描。
+#[cfg(test)]
 pub(super) fn is_heavy_query(query: &Query) -> bool {
     query_priority(query) == 2
 }

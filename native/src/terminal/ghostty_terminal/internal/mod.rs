@@ -450,7 +450,7 @@ static EMPTY_CELLS: LazyLock<Arc<Vec<CellData>>> = LazyLock::new(|| Arc::new(Vec
 
 /// 上一帧的扁平 `CellData` 与其按行划分的区间。
 ///
-/// 干净行整段复制自这里，故行边界必须由 [`build_row_ranges`] 依
+/// 干净行整段复制自这里，故行边界必须由 [`build_row_ranges_into`] 依
 /// `CellData.row` 划分而非按 `cols` 反推：宽字符被上游省略，各行单元数不同。
 pub(crate) struct RowCache {
     /// 上一帧的网格内容。
@@ -597,7 +597,7 @@ impl RowCache {
         rows: u32,
     ) {
         // 行迭代给出的行数少于网格行数时，缺的行按空区间补齐——与
-        // `build_row_ranges` 的口径一致（无单元的行映射为空范围）。多出行则说明
+        // `build_row_ranges_into` 的口径一致（无单元的行映射为空范围）。多出行则说明
         // 帧里混进了视口外的单元，整份缓存不可信。
         let covers_frame = ranges.last().is_none_or(|last| last.end == frame.len());
         if ranges.len() <= rows as usize && covers_frame {

@@ -50,7 +50,7 @@ pub(crate) const ATLAS_BYTES_PER_PIXEL: usize = 4;
 ///
 /// 彩色位图整行 `copy_from_slice`（源与目标同为 RGBA 行）；遮罩位图每像素
 /// 只有一个覆盖率字节，须展开成四通道同值，只能逐像素写，但按行切片后
-/// 用 `chunks_exact_mut` 走，省掉逐像素的下标乘法与边界检查。
+/// 用 `as_chunks_mut` 走，省掉逐像素的下标乘法与边界检查。
 /// 超出图集右/下缘的部分钳掉（分配器保证放得下，钳制只防畸形尺寸）。
 /// 遮罩源数据不足时缺失像素按 0 写；彩色源数据不足整幅拒绝（调用方已
 /// 预检，此处返回 `false` 只是保留旧逐像素路径的失败语义）。
@@ -88,7 +88,9 @@ fn write_glyph_rows(
             let source = data.get(source_start..).unwrap_or(&[]);
             let source = &source[..copy_width.min(source.len())];
             for (pixel, alpha) in destination
-                .chunks_exact_mut(ATLAS_BYTES_PER_PIXEL)
+                .as_chunks_mut::<ATLAS_BYTES_PER_PIXEL>()
+                .0
+                .iter_mut()
                 .zip(source.iter().copied().chain(std::iter::repeat(0)))
             {
                 pixel.fill(alpha);
@@ -780,7 +782,7 @@ mod tests {
     /// 超出图集右/下缘钳掉；彩色源数据截断整幅拒绝且不写半幅。
     #[test]
     fn glyph_rows_clamp_to_atlas_and_reject_truncated_color() {
-        let mut bitmap = vec![0u8; 2 * 1 * 4];
+        let mut bitmap = vec![0u8; 8];
         let data: Vec<u8> = (1..=24).collect();
         assert!(write_glyph_rows(
             &mut bitmap,

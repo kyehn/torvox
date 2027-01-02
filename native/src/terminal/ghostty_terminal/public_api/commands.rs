@@ -243,10 +243,10 @@ impl GhosttyTerminal {
     /// 失焦不调用（分屏时失焦仍可见，协议要求未知报「可能可见」）。
     /// 值未变不发命令，免得焦点抖动灌满命令通道。
     pub fn set_visible(&self, visible: bool) {
-        if self.visible.swap(visible, Ordering::AcqRel) != visible {
-            if let Err(error) = self.cmd_tx.try_send(Command::VisibilityChanged) {
-                self.warn_command_dropped("set_visible", &error);
-            }
+        if self.visible.swap(visible, Ordering::AcqRel) != visible
+            && let Err(error) = self.cmd_tx.try_send(Command::VisibilityChanged)
+        {
+            self.warn_command_dropped("set_visible", &error);
         }
     }
 

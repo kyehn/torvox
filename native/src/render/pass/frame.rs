@@ -224,9 +224,7 @@ impl Renderer {
         if kgp_instances.is_empty() {
             return false;
         }
-        let needed_size = (kgp_instances.len()
-            * std::mem::size_of::<crate::render::KittyGraphicsInstance>())
-            as u64;
+        let needed_size = std::mem::size_of_val(kgp_instances) as u64;
         instances_dirty
             || bytemuck::cast_slice::<crate::render::KittyGraphicsInstance, u8>(uploaded_instances)
                 != bytemuck::cast_slice::<crate::render::KittyGraphicsInstance, u8>(kgp_instances)

@@ -531,7 +531,7 @@ fn row_cache_invalidated_on_resize() {
 
 #[test]
 fn row_extraction_handles_wide_char_row_growth() {
-    // 宽字符使该行单元数少于其他行：行区间必须由 `build_row_ranges` 依
+    // 宽字符使该行单元数少于其他行：行区间必须由 `build_row_ranges_into` 依
     // `CellData.row` 划分，若按 cols 反推会把错位的内容复制到别的行。
     let mut terminal_under_test = terminal();
     for row in 0..6 {
