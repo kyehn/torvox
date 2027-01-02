@@ -522,7 +522,9 @@ mod tests {
     use super::*;
     #[test]
     fn cell_data_size() {
-        assert_eq!(std::mem::size_of::<CellData>(), 96);
+        // 9 个 u32 标量字段 + MAX_GRAPHEME_EXTRA 个续接码点。
+        let expected = (9 + MAX_GRAPHEME_EXTRA) * std::mem::size_of::<u32>();
+        assert_eq!(std::mem::size_of::<CellData>(), expected);
     }
     #[test]
     fn cell_data_is_bytemuck() {
