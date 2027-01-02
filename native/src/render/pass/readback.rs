@@ -67,7 +67,7 @@ impl Renderer {
         }
         let texture = self
             .readback_texture
-            .as_ref()
+            .clone()
             .ok_or_else(|| GpuError::Surface("readback_texture creation failed".to_string()))?;
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -89,7 +89,7 @@ impl Renderer {
 
         let pipeline = self
             .cell_pipeline
-            .as_ref()
+            .clone()
             .ok_or_else(|| GpuError::Surface("No render pipeline".to_string()))?;
 
         let mut encoder = self
@@ -169,7 +169,7 @@ impl Renderer {
                     draw_cells(&mut rp, ink_pipeline);
                 }
             } else {
-                draw_cells(&mut rp, pipeline);
+                draw_cells(&mut rp, &pipeline);
             }
             draw_kgp(&mut rp, over_text);
         }
@@ -180,7 +180,7 @@ impl Renderer {
             .ok_or_else(|| GpuError::Surface("readback_buffer creation failed".to_string()))?;
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture,
+                texture: &texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,

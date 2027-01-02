@@ -86,6 +86,8 @@ fn cluster_cells() -> Vec<CellData> {
             if character == 'e' {
                 grapheme_extra[0] = 0x0301;
             }
+            let foreground = native::render::pack_color(foreground);
+            let background = native::render::pack_color(background);
             CellData {
                 codepoint: character as u32,
                 width,

@@ -336,8 +336,8 @@ fn build_hidden_cursor_probe_instance(
 // 测试辅助构造器：单元尺寸取自字体流水线，故不作为参数传入。
 fn build_cursor_probe_instance(
     codepoint: u32,
-    foreground: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
-    background: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
+    foreground: [f32; 4],
+    background: [f32; 4],
     flags: u32,
     cursor_visible: bool,
     font_pipeline: &mut crate::render::font::FontPipeline,

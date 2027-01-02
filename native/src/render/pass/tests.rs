@@ -663,7 +663,7 @@ fn band_clear_instances_cover_band_rect() {
     assert_eq!(clears[1].quad_size, [1080.0, 2.0 * cell_height]);
     // 纯色填充：无字形，清除色由背景承担。
     assert_eq!(clears[0].atlas_size, [0.0; 2]);
-    assert_eq!(clears[0].background[3], 1.0);
+    assert_eq!(crate::render::unpack_color(clears[0].background)[3], 1.0);
     // 退化几何不产生清除。
     assert!(
         renderer

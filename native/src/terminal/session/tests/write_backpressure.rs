@@ -448,7 +448,7 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
     session.inject_output_for_test(b"first\n");
     session.inject_output_for_test(b"second\n");
 
-    assert!(session.poll_pty_output(10), "首块须已进入命令通道");
+    assert!(session.poll_pty_output(), "首块须已进入命令通道");
     assert_eq!(
         session.pending_pty_output.as_deref(),
         Some(b"second\n".as_slice()),
@@ -463,7 +463,7 @@ fn full_command_channel_backpressures_output_instead_of_dropping() {
     }
 
     // 通道空出后下一帧必须先补投滞留块，再取新数据。
-    session.poll_pty_output(10);
+    session.poll_pty_output();
     assert!(
         session.pending_pty_output.is_none(),
         "通道腾空后滞留块必须在本帧送达"

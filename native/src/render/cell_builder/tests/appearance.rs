@@ -16,7 +16,7 @@ fn plain_cell_keeps_colors() {
     assert_eq!(instances.len(), 1);
     assert_eq!(instances[0].foreground_color(), [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(instances[0].background_color(), [0.0, 0.0, 1.0, 1.0]);
-    assert_eq!(instances[0].flags, 0.0);
+    assert_eq!(instances[0].flags, 0);
 }
 
 /// SGR 7 反显交换前景与背景。
@@ -49,7 +49,7 @@ fn bold_italic_flags_reach_instance() {
     )];
     let instances = build(&cells, CellCursor::default(), &[]);
     assert_eq!(
-        instances[0].flags, flags as f32,
+        instances[0].flags, flags,
         "bold+italic flags must reach the instance"
     );
     assert!(
@@ -212,7 +212,7 @@ fn concealed_cell_emits_background_without_glyph() {
         concealed.background_color(),
         [64.0 / 255.0, 128.0 / 255.0, 191.0 / 255.0, 1.0]
     );
-    assert_eq!(concealed.flags, 0.0, "hidden text must emit no decorations");
+    assert_eq!(concealed.flags, 0, "hidden text must emit no decorations");
 }
 
 /// SGR 58 下划线颜色传到 GPU 实例，供 shader 装饰遍使用。
@@ -470,7 +470,7 @@ fn empty_cell_emits_background_quad() {
         "no glyph UVs for a space"
     );
     assert_eq!(
-        instances[0].background_color(),
+        instances[0].background,
         crate::render::pack_color([0.1, 0.1, 0.1, 1.0])
     );
 }
@@ -569,7 +569,7 @@ fn thin_cursor_on_tinted_blank_cell_keeps_cell_background() {
     let cell_width = 1024.0 / 80.0;
     let cell_height = 1024.0 / 24.0;
     assert_eq!(
-        instances[0].background_color(),
+        instances[0].background,
         crate::render::pack_color(tint),
         "cell tint must survive"
     );

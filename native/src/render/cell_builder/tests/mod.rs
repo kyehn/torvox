@@ -13,8 +13,8 @@ fn cell_data(
     row: u32,
     col: u32,
     character: char,
-    foreground: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
-    background: crate::terminal::ghostty_terminal::pack_cell_color([f32; 4]),
+    foreground: [f32; 4],
+    background: [f32; 4],
     flags: u32,
 ) -> CellData {
     CellData {

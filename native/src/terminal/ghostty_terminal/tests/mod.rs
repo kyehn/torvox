@@ -58,7 +58,7 @@ fn default_ansi(index: usize) -> [f32; 4] {
 
 /// 单元前景与主题色（浮点）的比较：字节转浮点有量化误差。
 fn assert_color(actual_packed: u32, expected: [f32; 4], context: &str) {
-    let actual = super::super::unpack_cell_color(actual_packed);
+    let actual = unpack_cell_color(actual_packed);
     for channel in 0..3 {
         assert!(
             (actual[channel] - expected[channel]).abs() < 0.02,
@@ -132,7 +132,7 @@ fn viewport_cell_foreground(terminal_under_test: &mut GhosttyTerminal, col: u32)
         .find(|cell| cell.row == 0 && cell.col == col)
         .expect("cell present")
         .foreground;
-    super::super::unpack_cell_color(foreground)
+    unpack_cell_color(foreground)
 }
 
 /// 视口某格的渲染数据：一次取帧供同帧的前景/下划线色断言共用。
@@ -160,11 +160,11 @@ fn assert_sgr31_red_foreground(cells: &[CellData], context: &str) {
         .find(|cell| cell.codepoint == 'R' as u32)
         .expect("R cell present");
     assert!(
-        (super::super::unpack_cell_color(red_cell.foreground)[0] - 1.0).abs() < 0.02
-            && (super::super::unpack_cell_color(red_cell.foreground)[1] - 0x55 as f32 / 255.0)
+        (unpack_cell_color(red_cell.foreground)[0] - 1.0).abs() < 0.02
+            && (unpack_cell_color(red_cell.foreground)[1] - 0x55 as f32 / 255.0)
                 .abs()
                 < 0.02
-            && (super::super::unpack_cell_color(red_cell.foreground)[2] - 0x55 as f32 / 255.0)
+            && (unpack_cell_color(red_cell.foreground)[2] - 0x55 as f32 / 255.0)
                 .abs()
                 < 0.02,
         "{context} 前景须为 #FF5555，实际 {:?}",

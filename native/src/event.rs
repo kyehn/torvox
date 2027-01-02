@@ -368,6 +368,26 @@ mod tests {
         assert_eq!(queue.pop(), None);
     }
 
+    /// 脏标志与队列内容同步：推入置位、取空清零、peek 不清零。
+    #[test]
+    fn dirty_flag_tracks_queue_emptiness() {
+        let queue = EventQueue::new();
+        assert!(!queue.is_dirty());
+        queue.push(clip(1));
+        queue.push(clip(2));
+        assert!(queue.is_dirty());
+        assert!(queue.peek().is_some());
+        assert!(queue.is_dirty(), "peek 不交付，脏标志不得清零");
+        assert!(queue.pop().is_some());
+        assert!(queue.is_dirty(), "仍有一条待交付");
+        let (seq, _) = queue.peek().expect("队首存在");
+        assert!(queue.pop_front_if_seq(seq));
+        assert!(!queue.is_dirty(), "取空后脏标志清零");
+        assert!(queue.pop().is_none());
+        assert!(!queue.is_dirty());
+    }
+
+
     #[test]
     fn pop_empty_returns_none() {
         let queue = EventQueue::new();
@@ -873,24 +893,5 @@ mod program_status_tests {
             session_id: 1,
             records: Vec::new(),
         }));
-    }
-
-    /// 脏标志与队列内容同步：推入置位、取空清零、peek 不清零。
-    #[test]
-    fn dirty_flag_tracks_queue_emptiness() {
-        let queue = EventQueue::new();
-        assert!(!queue.is_dirty());
-        queue.push(clip(1));
-        queue.push(clip(2));
-        assert!(queue.is_dirty());
-        assert!(queue.peek().is_some());
-        assert!(queue.is_dirty(), "peek 不交付，脏标志不得清零");
-        assert!(queue.pop().is_some());
-        assert!(queue.is_dirty(), "仍有一条待交付");
-        let (seq, _) = queue.peek().expect("队首存在");
-        assert!(queue.pop_front_if_seq(seq));
-        assert!(!queue.is_dirty(), "取空后脏标志清零");
-        assert!(queue.pop().is_none());
-        assert!(!queue.is_dirty());
     }
 }

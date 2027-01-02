@@ -345,7 +345,10 @@ impl Renderer {
             None
         };
 
-        let Some(pipeline) = self.cell_pipeline.as_ref() else {
+        // 克隆 `Arc` 句柄而非借用 `self.cell_pipeline`：后面还要 `&mut self`
+        // （`invalidate_swapchain_age` / `upload_kgp_instances`），持着 `&self`
+        // 字段引用会与之冲突。
+        let Some(pipeline) = self.cell_pipeline.clone() else {
             // 管线缺失：本帧画不了，但已取到的交换链纹理必须归还——直接丢弃
             // 会让那张图像永不归还（wgpu-hal 的 Vulkan 后端丢弃未呈现纹理时
             // 是空实现），几帧之后交换链便再也拿不到可用图像。
@@ -540,7 +543,7 @@ impl Renderer {
                         render_pass.draw(0..QUAD_VERTEX_COUNT, 0..instances.len() as u32);
                     }
                 } else {
-                    render_pass.set_pipeline(pipeline);
+                    render_pass.set_pipeline(&pipeline);
                     render_pass.set_bind_group(0, bind_group, &[]);
 
                     if !instances.is_empty() || partial {

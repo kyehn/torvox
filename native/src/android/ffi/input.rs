@@ -620,20 +620,6 @@ pub(super) fn encode_key_event_inner(
     let Some(key) = crate::android::keymap::key_for_android_keycode(key_code) else {
         return empty_java_byte_array(env);
     };
-    // mode 5522（paste events）启用时剪贴板粘贴必须走 VT 线程的
-    // 上游 paste：本地编码发不出 paste event、登记不了一次性读
-    // 授权，DECRQM 应答与行为会不一致。事件经应答缓冲回写 PTY，
-    // 此处返回空数组（调用方对空只记 warn 跳过直写）。send-text
-    // 的 Bracketed/TextAuto 是文本注入、非剪贴板，永不发事件。
-    if mode == PasteMode::Live {
-        if let Some(session) = session_handle(session_id as u64) {
-            let session = session.lock();
-            if session.paste_events_enabled() {
-                session.paste_clipboard_event(input);
-                return empty_java_byte_array(env);
-            }
-        }
-    }
     // 本地编码（理由同 `encode_mouse_event_inner`）。
     let Some(encoder) = session_input_encoder(session_id as u64) else {
         return empty_java_byte_array(env);
@@ -713,6 +699,20 @@ pub(super) fn encode_paste_inner(
             crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES
         );
         input.truncate(crate::terminal::MAX_CLIPBOARD_PAYLOAD_BYTES);
+    }
+    // mode 5522（paste events）启用时剪贴板粘贴必须走 VT 线程的
+    // 上游 paste：本地编码发不出 paste event、登记不了一次性读
+    // 授权，DECRQM 应答与行为会不一致。事件经应答缓冲回写 PTY，
+    // 此处返回空数组（调用方对空只记 warn 跳过直写）。send-text
+    // 的 Bracketed/TextAuto 是文本注入、非剪贴板，永不发事件。
+    if mode == PasteMode::Live {
+        if let Some(session) = session_handle(session_id as u64) {
+            let session = session.lock();
+            if session.paste_events_enabled() {
+                session.paste_clipboard_event(input);
+                return empty_java_byte_array(env);
+            }
+        }
     }
     // 本地编码（理由同 `encode_mouse_event_inner`）。
     let Some(encoder) = session_input_encoder(session_id as u64) else {

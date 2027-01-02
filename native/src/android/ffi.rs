@@ -595,9 +595,12 @@ impl PendingRenderConfig {
                 .load_font_file(std::path::Path::new(&font_file_path))
             {
                 Some(family) => {
+                    // 额外字体路径登记只存在于 Android 字体库（host 测试无此表）。
+                    #[cfg(target_os = "android")]
                     crate::render::font::font_db::add_extra_font_path(std::path::PathBuf::from(
                         &font_file_path,
                     ));
+                    let _ = &font_file_path;
                     if self.font_family.is_none() {
                         render_state.font_pipeline.set_font_family(&family, &[]);
                     }

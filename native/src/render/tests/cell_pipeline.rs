@@ -1438,8 +1438,7 @@ fn colr_premultiplied_rgba_is_not_multiplied_twice() {
         background: pack_color([0.0, 0.0, 1.0, 1.0]),
         underline_color: pack_color([1.0; 4]),
         quad_size: [1.0, 1.0],
-        flags: (crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_PREMULTIPLIED_ALPHA)
-            as f32,
+        flags: crate::render::INSTANCE_COLOR_BITMAP | crate::render::INSTANCE_PREMULTIPLIED_ALPHA,
         bearing: [0.0, 0.0],
     };
 

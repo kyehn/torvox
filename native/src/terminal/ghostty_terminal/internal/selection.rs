@@ -686,6 +686,12 @@ impl super::GhosttyTerminal {
                         return Some(0);
                     }
                 }
+                // 上游 `Status` 标了 `#[non_exhaustive]`：未来新增的状态无法解释时
+                // 结束本次搜索（返回 0 命中）而不是在未知状态上空转。
+                _ => {
+                    log::warn!("ghostty_terminal: unknown search status; ending search");
+                    return Some(0);
+                }
             }
             if started.elapsed() >= Self::SEARCH_SLICE_BUDGET {
                 // 预算耗尽前再确认一次完成态：恰好跑完时不挂起应答。

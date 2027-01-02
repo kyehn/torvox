@@ -160,6 +160,12 @@ pub(crate) struct LocalInputEncoder {
     applied: u64,
 }
 
+// SAFETY: 本类型只经 `Arc<Mutex<LocalInputEncoder>>`（`InputEncoderHandle`）共享，
+// 全部方法调用都在互斥锁内串行；libghostty-vt 的编码器 `Object` 仅因裸指针包装
+// 未实现 `Send`，其内部无线程局部状态，也无跨线程共享引用。故所有权在线程间
+// 转移是安全的（同一时刻只有一个线程使用它）。
+unsafe impl Send for LocalInputEncoder {}
+
 impl LocalInputEncoder {
     pub(crate) fn new(snapshot: Arc<AtomicU64>) -> Result<Self, libghostty_vt::Error> {
         Ok(Self {

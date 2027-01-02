@@ -61,24 +61,28 @@ pub(crate) fn publish_input_encoding(
     snapshot.store(packed, Ordering::Release);
 }
 
-/// Ctrl+Enter 试编码反推 modifyOtherKeys 状态 2。
+/// Ctrl+A 试编码反推 modifyOtherKeys 状态 2。
+///
+/// 不能用 Ctrl+Enter 探测：功能键表对 Ctrl+Enter 无论状态 2 是否开启都发
+/// `CSI 27;5;13~`，会让快照误判为开启并污染所有可打印键。Ctrl+A 在状态 2
+/// 关闭时折叠成 `0x01`，开启时才变成 `CSI 27;5;97~`。
 fn probe_modify_other_keys(encoders: &mut Encoders<'_>, terminal: &Terminal<'_>) -> bool {
     let (encoder, event) = &mut encoders.key;
     encoder.set_options_from_terminal(terminal);
     event
         .set_action(key::Action::Press)
-        .set_key(key::Key::Enter)
+        .set_key(key::Key::A)
         .set_mods(Mods::CTRL)
         .set_consumed_mods(Mods::empty())
-        .set_utf8(None::<String>)
-        .set_unshifted_codepoint('\0');
+        .set_utf8(Some("a"))
+        .set_unshifted_codepoint('a');
     let mut output = Vec::new();
     if encoder.encode_to_vec(event, &mut output).is_err() {
         return false;
     }
     output
-        .windows(b"27;5;13".len())
-        .any(|window| window == b"27;5;13")
+        .windows(b"27;5;97".len())
+        .any(|window| window == b"27;5;97")
 }
 
 /// 试编码反推当前生效的鼠标跟踪模式与输出格式（原始值，见快照布局）。
