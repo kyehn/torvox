@@ -205,6 +205,14 @@
 
 **验证**：`cargo test --manifest-path native/Cargo.toml terminal::pty` 48 项通过；`openspec/specs/shell-entry` 已同步；`code-health` 移除失效的 ELF 端序场景；`SessionConfigBuilder` 注释改为内核 exec 语义。
 
+### Fix 12: docs/persistence/libghostty.md 与 openspec 接线判定同步当前 pin 与回调
+
+**问题**：`libghostty-vt` pin 推进到 `cc3f883`（TerminalView 拆分）并接线 `OnTitleChanged`/`OnPwdChanged`/`OnXtversion`/`OnRenderHold`/`OnSemanticPrompt`/`OnClipboardRead` 与 `Terminal::paste` 后，`docs/persistence/libghostty.md` 仍记录旧 pin `d02969b` 与「`on_pwd_changed` 不注册」「`Terminal::paste` 不采用」等过期结论；`openspec/specs` 的 `code-health`、`osc-coverage`、`research-ledger` 判定登记同样滞后，且引用已删除的 `Query::Title`。
+
+**修复**：`libghostty.md` 更新 pin 日期/rev/差异、模块计数（`terminal` 41→42、`snapshot` 24→25、`(root)` 31→32、合计 763→766）、effect 回调清单与剪贴板读/粘贴、标题/pwd 缓存、XTVERSION、渲染保持、程序状态、语义提示各节；`code-health` 将 `on_pwd_changed`/`on_title_changed`、`on_render_hold`/`on_xtversion`、`Terminal::paste` 改判为采用并改述 `on_semantic_prompt` 回调用途；`osc-coverage` 与 `research-ledger` 同步标题/pwd 取回路径为 `TitlePwdCache`。
+
+**验证**：`openspec validate --specs` 62 项通过；`markdownlint-cli2` 四个改动文件 0 问题。
+
 ---
 
 ## 受保护文件改动说明
