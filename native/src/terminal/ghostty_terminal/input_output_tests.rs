@@ -534,7 +534,10 @@ fn large_vt_write_survives_chunking() {
     data.extend(std::iter::repeat_n(b'b', 64 * 1024));
     data.extend_from_slice(b"\r\nTAIL");
     terminal_under_test.vt_write(&data);
-    terminal_under_test.flush();
+    assert!(
+        terminal_under_test.flush_with_timeout(std::time::Duration::from_secs(30)),
+        "大块写入后 flush 必须完成"
+    );
     assert_eq!(
         terminal_under_test.title(),
         "chunked-title",
