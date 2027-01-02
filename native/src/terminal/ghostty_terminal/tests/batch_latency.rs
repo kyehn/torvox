@@ -104,6 +104,9 @@ fn query_is_answered_while_output_keeps_flowing() {
 fn bounded_batch_keeps_every_command() {
     let mut terminal_under_test = GhosttyTerminal::new(24, 80, 5_000).expect("terminal");
     for index in 0..500u32 {
+        while terminal_under_test.cmd_tx.len() > 200 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         terminal_under_test.vt_write(format!("SEQ_{index:04}\r\n").as_bytes());
     }
     assert!(

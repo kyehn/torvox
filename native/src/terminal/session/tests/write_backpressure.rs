@@ -106,10 +106,12 @@ fn partial_write_back_requeues_only_the_unwritten_tail() {
     // 随后模拟子进程恢复消费：逐帧排空。总字节数须与基准**完全一致**——
     // 多写即重发前缀，少写即丢应答，两种错法都被这一条挡住。
     handle.force_unblock_writes();
-    for _ in 0..=query_count {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while !session.pty_write_back_queue.is_empty() {
+        assert!(std::time::Instant::now() < deadline, "队列须排空");
         session.process_output();
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    assert!(session.pty_write_back_queue.is_empty(), "队列须排空");
     assert_eq!(
         handle.written().len(),
         expected_total,

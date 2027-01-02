@@ -110,10 +110,11 @@ fn unrelated_osc_produces_no_progress_and_reset_clears() {
 #[test]
 fn osc7501_snapshot_prompt_expiry_and_ris_clear() {
     let mut terminal_under_test = terminal();
+    // libghostty-vt 7501 线格式：冒号分隔 key=value，msg/title 为 base64。
     terminal_under_test.vt_write(
-        b"\x1b]7501;state=working;id=build;app=make;progress=42;title=Building\x07\
-          \x1b]7501;state=blocked;id=build/test;kind=question;msg=Continue?\x07\
-          \x1b]7501;state=done;id=lint\x07",
+        b"\x1b]7501;state=working:id=build:app=make:progress=42:title=QnVpbGRpbmc=\x07\
+          \x1b]7501;state=blocked:id=build/test:kind=question:msg=Q29udGludWU/\x07\
+          \x1b]7501;state=done:id=lint\x07",
     );
     terminal_under_test.flush();
     let snapshot = terminal_under_test
