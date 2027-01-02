@@ -55,26 +55,12 @@ resize MUST 跳过，不向 PTY 发送信号，避免无辜 `SIGWINCH` 导致行
 - **THEN** 条目登记后该退出被补投：退出信号以真实退出码完成，非零退出的活动会话
   显示 `[Process completed]` 提示，零退出按正常关闭回收
 
-### Requirement: 收尾终止 shell 进程组与当前前台进程组
+### Requirement: 收尾终止 shell 与前台进程组
 
 会话关闭 MUST 终止两类目标：shell 子进程所属进程组（`getpgid(child)`）与终端当前
 前台进程组（`tcgetpgrp(master)`）。两类组 MUST 各自过滤本进程自身组且组号大于 1，
 重复或相同的组 MUST 去重；本进程组号无法取得时 MUST NOT 组杀，只直杀子进程。子进程经
 `setsid` 自成会话首进程，不存在独立的 `subtree_leader` 概念，规范 MUST NOT 再使用该词。
-
-信号序列 MUST 为向目标组发送 `SIGHUP` 与 `SIGCONT`，随后以 50ms
-（`TRAILING_EXIT_GRACE`）为宽限等待，超时仍存活即升级 `SIGKILL`；子进程组无法发送
-或不存在时 MUST 直接向子进程发同名信号。
-
-直接子进程信号 MUST 优先经 fork 后立即打开的 pidfd（`pidfd_open`，设 `FD_CLOEXEC`），
-使子进程回收后 PID 复用不会误伤无关进程；内核不支持或打开失败时 MUST 退化为
-`kill(pid)`。`waitpid` 回收与「复查 `child_reaped` + 发信号」MUST 由同一回收锁串行：
-等待线程先以 `waitid(WNOWAIT)` 等退出，再持锁回收；信号方持锁复查后发出组信号或
-直杀信号，避免检查后被回收导致 PID/PGID 复用误伤。子进程已回收后 MUST NOT 再向
-shell 组或子进程 PID 发信号；宽限期内回收后 MUST NOT 向 shell 组升级 `SIGKILL`。
-
-`signal-child` 只以当前前台进程组为目标，无前台作业时退回 shell 组或直杀子进程，
-不承担关闭会话的全组收尾。
 
 #### Scenario: shell 组与前台组都被挂断
 
@@ -83,17 +69,42 @@ shell 组或子进程 PID 发信号；宽限期内回收后 MUST NOT 向 shell �
   组号重复、≤1、等于本进程组或本进程组号取不到时相应跳过；子进程与本进程同组或
   组信号失败时退化为直杀子进程
 
+### Requirement: 收尾信号序列与有界宽限
+
+信号序列 MUST 为向目标组发送 `SIGHUP` 与 `SIGCONT`，随后以 50ms
+（`TRAILING_EXIT_GRACE`）为宽限等待，超时仍存活即升级 `SIGKILL`；子进程组无法发送
+或不存在时 MUST 直接向子进程发同名信号。
+
 #### Scenario: 有界等待后升级
 
 - **WHEN** 挂断信号发出后进程未在 50ms（`TRAILING_EXIT_GRACE`）内退出
 - **THEN** 仍存活的组升级为强制终止（`kill(-pgid, SIGKILL)`）；子进程组在宽限期内
   已回收时跳过该组，直接子进程回退仍仅在未回收时发出
 
+### Requirement: 直接信号走 pidfd 且回收与信号串行
+
+直接子进程信号 MUST 优先经 fork 后立即打开的 pidfd（`pidfd_open`，设 `FD_CLOEXEC`），
+使子进程回收后 PID 复用不会误伤无关进程；内核不支持或打开失败时 MUST 退化为
+`kill(pid)`。`waitpid` 回收与「复查 `child_reaped` + 发信号」MUST 由同一回收锁串行：
+等待线程先以 `waitid(WNOWAIT)` 等退出，再持锁回收；信号方持锁复查后发出组信号或
+直杀信号，避免检查后被回收导致 PID/PGID 复用误伤。子进程已回收后 MUST NOT 再向
+shell 组或子进程 PID 发信号；宽限期内回收后 MUST NOT 向 shell 组升级 `SIGKILL`。
+
 #### Scenario: 直接信号走 pidfd 且回收与信号串行
 
 - **WHEN** 内核支持 pidfd，关闭会话或执行 `signal-child` 需要直接向子进程发信号
 - **THEN** 信号经 `pidfd_send_signal` 发给 fork 后立即打开、带 `FD_CLOEXEC` 的 pidfd；
   pidfd 不可用时回退 `kill(pid)`，且回收锁保证 `child_reaped` 复查与信号原子
+
+### Requirement: signal-child 只以前台组为目标
+
+`signal-child` MUST 只以当前前台进程组为目标，无前台作业时退回 shell 组或直杀子进程，
+不承担关闭会话的全组收尾。
+
+#### Scenario: signal-child 只以前台组为目标
+
+- **WHEN** 执行 `signal-child`，当前有前台作业组
+- **THEN** 信号只发给当前前台组，而非 shell 组或子进程
 
 ### Requirement: IUTF8 语义与宽字符退格一致
 
@@ -204,31 +215,12 @@ resize 的结果 MUST 区分两种情形：PTY 与网格都已缩放，以及 PT
 - **WHEN** 上一次 resize 被丢弃后，再次以相同行列请求 resize
 - **THEN** 命令被重发而 MUST NOT 按「尺寸无变化」跳过
 
-### Requirement: 子进程侧的 fork/exec 不变量
+### Requirement: 子进程只使用 fork 前已分配的数据
 
 子进程路径 MUST 只使用 `fork()` 之前已分配的数据，MUST NOT 在 fork 之后分配堆内存或取
-可能加锁的资源。
-
-主端、从端与 execve 失败回报管道两端在 `fork()` 前 MUST 全部提升到 fd ≥3（父进程
+可能加锁的资源。主端、从端与 execve 失败回报管道两端在 `fork()` 前 MUST 全部提升到 fd ≥3（父进程
 标准流被关闭时 openpty/pipe 可能返回 0／1／2），且 MUST 带 `FD_CLOEXEC`；主端 fd
 MUST NOT 泄漏给子进程。
-
-子进程 MUST 依次：关闭多余 fd、`setsid()` 并经 `TIOCSCTTY` 把从端设为控制终端、
-把从端 `dup2` 到 0／1／2、以显式 `argv` 与 `envp` 调用 `execve`。三次 `dup2` 的返回值
-MUST 逐一检查，失败 MUST 写出可读原因并退出，MUST NOT 忽略后继续 exec。
-
-执行失败 MUST 可诊断：errno MUST 编码进退出码（`100 + errno`），可读原因 MUST 写进
-从端，MUST NOT 静默退出。等待线程 MUST 只把 `100 + errno`（errno 1..=133）的退出码
-解释为 `execve` 失败，其他退出码 MUST NOT 记为执行失败。子进程诊断与 errno 报文写入
-MUST 处理部分写入与 `EINTR`；父进程读取 4 字节 errno 报文 MUST 读满或遇 EOF，
-`EINTR` MUST 重试。
-
-termios MUST 置 `IUTF8`，且 MUST 关闭软件流控（`IXON`／`IXOFF` 清零）。
-
-#### Scenario: 从端成为控制终端
-
-- **WHEN** 会话生成成功
-- **THEN** 子进程的 0／1／2 均指向从端，且该从端是其控制终端（`setsid` 后 `TIOCSCTTY`）
 
 #### Scenario: 主端不泄漏给子进程
 
@@ -241,10 +233,29 @@ termios MUST 置 `IUTF8`，且 MUST 关闭软件流控（`IXON`／`IXOFF` 清零
 - **THEN** spawn 先把主端、从端与回报管道两端提升到 ≥3 再 fork，子进程 `dup2` 后
   0／1／2 均指向完整可用的从端，回报管道写端未被覆盖
 
+### Requirement: 子进程 dup2/setsid/exec 序列
+
+子进程 MUST 依次：关闭多余 fd、`setsid()` 并经 `TIOCSCTTY` 把从端设为控制终端、
+把从端 `dup2` 到 0／1／2、以显式 `argv` 与 `envp` 调用 `execve`。三次 `dup2` 的返回值
+MUST 逐一检查，失败 MUST 写出可读原因并退出，MUST NOT 忽略后继续 exec。
+
+#### Scenario: 从端成为控制终端
+
+- **WHEN** 会话生成成功
+- **THEN** 子进程的 0／1／2 均指向从端，且该从端是其控制终端（`setsid` 后 `TIOCSCTTY`）
+
 #### Scenario: dup2 失败不继续 exec
 
 - **WHEN** 子进程把从端 `dup2` 到 0／1／2 任一次失败
 - **THEN** 子进程把可读原因写到从端并退出，不调用 `execve`
+
+### Requirement: 执行失败可诊断
+
+执行失败 MUST 可诊断：errno MUST 编码进退出码（`100 + errno`），可读原因 MUST 写进
+从端，MUST NOT 静默退出。等待线程 MUST 只把 `100 + errno`（errno 1..=133）的退出码
+解释为 `execve` 失败，其他退出码 MUST NOT 记为执行失败。子进程诊断与 errno 报文写入
+MUST 处理部分写入与 `EINTR`；父进程读取 4 字节 errno 报文 MUST 读满或遇 EOF，
+`EINTR` MUST 重试。
 
 #### Scenario: exec 失败可诊断
 
@@ -261,6 +272,10 @@ termios MUST 置 `IUTF8`，且 MUST 关闭软件流控（`IXON`／`IXOFF` 清零
 
 - **WHEN** shell 正常执行并返回 `exit 254`
 - **THEN** 等待线程按普通退出码处理，MUST NOT 输出 `possible execve errno` 错误日志
+
+### Requirement: 终端 termios 设置
+
+termios MUST 置 `IUTF8`，且 MUST 关闭软件流控（`IXON`／`IXOFF` 清零）。
 
 #### Scenario: 软件流控关闭
 
@@ -548,17 +563,12 @@ MUST 按固定节拍进行，MUST NOT 只在应答队列空闲时进行。槽位
 - **WHEN** 同一请求收到第二次答复，或答复在槽位已超期清除之后到达
 - **THEN** MUST 是无操作，MUST NOT 再产生一条 OSC 52 应答帧
 
-### Requirement: 回滚行数在会话层按上游区间收窄
+### Requirement: 回滚行数按上游区间收窄
 
 会话创建时传入的回滚行数 MUST 按上游 `terminal-transcript-rows` 的区间
 （100..=50000）收窄：区间外的值 MUST 回退默认行数（2000），MUST NOT 钳到边界，
-MUST NOT 原样放行。
-
-回滚字节预算按「回滚行数 × 当前列数 × 每格估算字节」计算，与行数预算共同约束
-回滚区；网格宽度变化时 MUST 按新列数重算字节预算，MUST NOT 沿用旧列宽的预算，
-否则变宽后字节预算先触发，回滚行数被悄悄截短。行数一旦越界放行，回滚区仍可一路
-长到把进程内存吃光，故越界回退默认与上游 `getDefaultIfNotInRange` 同口径，也与
-`docs/specification/CONFIG.md`「配置非法时回退默认值」一致。
+MUST NOT 原样放行。行数越界放行时回滚区仍可一路增长，故越界回退默认与上游
+`getDefaultIfNotInRange` 同口径，也与 `docs/specification/CONFIG.md`「配置非法时回退默认值」一致。
 
 收窄点是会话层（`native/src/terminal/session/mod.rs` 的
 `validated_scrollback_lines`），故 JNI 边界与任何其他调用方共用同一条判据；JNI 边界
@@ -573,6 +583,12 @@ MUST NOT 原样放行。
 
 - **WHEN** 会话以区间内的回滚行数创建（如 50000 行）
 - **THEN** 该会话的回滚行数 MUST 按传入值生效，MUST NOT 被收窄成默认行数
+
+### Requirement: 回滚字节预算随列宽重算
+
+回滚字节预算按「回滚行数 × 当前列数 × 每格估算字节」计算，与行数预算共同约束
+回滚区；网格宽度变化时 MUST 按新列数重算字节预算，MUST NOT 沿用旧列宽的预算，
+否则变宽后字节预算先触发，回滚行数被悄悄截短。
 
 #### Scenario: 变宽后回滚字节预算随列数重算
 
