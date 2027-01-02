@@ -196,7 +196,6 @@ fn request_exit_still_signals_when_the_exit_flag_is_already_set() {
 }
 
 #[test]
-#[test]
 fn request_exit_still_terminates_foreground_group_after_shell_reaped() {
     // shell 先退、前台作业留存（忽略 SIGHUP，session leader 退出时
     // 内核对前台组的 HUP 杀不掉它）：request_exit 不得因 shell 已
@@ -244,10 +243,15 @@ fn request_exit_still_terminates_foreground_group_after_shell_reaped() {
 
     session.request_exit();
 
-    if !child_process_exited(foreground_group) {
-        // 清理残留作业再判红，避免 sleep 30 泄漏到后续用例。
-        let _ = nix::sys::signal::kill(foreground_group, nix::sys::signal::Signal::SIGKILL);
-        panic!("shell 已回收时 request_exit 仍必须收掉前台组 {foreground_pgid}");
+    // HUP 先发、SIGKILL 在宽限期后异步发送：等待收尾。
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while !child_process_exited(foreground_group) {
+        if std::time::Instant::now() >= deadline {
+            // 清理残留作业再判红，避免 sleep 30 泄漏到后续用例。
+            let _ = nix::sys::signal::kill(foreground_group, nix::sys::signal::Signal::SIGKILL);
+            panic!("shell 已回收时 request_exit 仍必须收掉前台组 {foreground_pgid}");
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 

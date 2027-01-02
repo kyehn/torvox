@@ -1,7 +1,7 @@
 //! 生命周期：退出上报、进程组收尾与线程回收。
 use std::os::unix::io::{AsRawFd, BorrowedFd};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::Duration;
 
 use super::pty_master::PtyMaster;
@@ -58,6 +58,7 @@ struct TerminationTarget {
     pty: PtyMaster,
     child_reaped: Arc<AtomicBool>,
     reap_lock: Arc<parking_lot::Mutex<()>>,
+    last_foreground_pgid: Arc<AtomicI32>,
 }
 
 impl TerminationTarget {
@@ -78,9 +79,15 @@ impl TerminationTarget {
         } else {
             nix::unistd::getpgid(Some(pid)).ok()
         };
-        let foreground_pgid = self
+        let mut foreground_pgid = self
             .foreground_process_group_excluding(own_pgid)
             .map(nix::unistd::Pid::from_raw);
+        if foreground_pgid.is_none() && reaped {
+            let last = self.last_foreground_pgid.load(Ordering::Acquire);
+            if last > 1 && Some(nix::unistd::Pid::from_raw(last)) != own_pgid {
+                foreground_pgid = Some(nix::unistd::Pid::from_raw(last));
+            }
+        }
         let groups = termination_groups(child_pgid, foreground_pgid, own_pgid);
         let child_group = child_pgid.filter(|pgid| groups.contains(pgid));
         (groups, child_group)
@@ -253,6 +260,7 @@ impl Session {
             pty: self.pty.clone(),
             child_reaped: Arc::clone(&self.child_reaped),
             reap_lock: Arc::clone(&self.reap_lock),
+            last_foreground_pgid: Arc::clone(&self.last_foreground_pgid),
         }
     }
 
@@ -303,8 +311,13 @@ impl Session {
         if self.child_reaped.load(Ordering::Acquire) {
             return None;
         }
-        self.termination_target()
-            .foreground_process_group_excluding(nix::unistd::getpgid(None).ok())
+        let pgid = self
+            .termination_target()
+            .foreground_process_group_excluding(nix::unistd::getpgid(None).ok());
+        if let Some(pgid) = pgid {
+            self.last_foreground_pgid.store(pgid, Ordering::Release);
+        }
+        pgid
     }
 }
 

@@ -6,7 +6,7 @@ use std::io::Read;
 use std::os::unix::io::AsFd;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 
 use flume::bounded;
 use nix::errno::Errno;
@@ -369,6 +369,7 @@ impl Session {
             ),
             terminal,
             new_output: Arc::new(AtomicBool::new(false)),
+            last_foreground_pgid: Arc::new(AtomicI32::new(0)),
             output_tx,
             output_rx,
             output_eof,

@@ -7,7 +7,7 @@ mod spawn;
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, Ordering};
 
 use flume::Receiver;
 use thiserror::Error;
@@ -163,6 +163,9 @@ pub struct Session {
     terminal: GhosttyTerminal,
     /// 渲染线程共享的新输出标志：PTY 收到非空块即置位，渲染线程读清。
     new_output: Arc<AtomicBool>,
+    /// 最近一次观测到的前台进程组（非本进程组）。shell 回收后
+    /// tcgetpgrp() 可能返回 0，靠此快照仍能收掉残留前台作业。
+    last_foreground_pgid: Arc<AtomicI32>,
     output_tx: flume::Sender<Vec<u8>>,
     output_rx: Receiver<Vec<u8>>,
     // ── 退出三标志（互不混同） ──────────────────────────────────────
