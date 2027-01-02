@@ -817,10 +817,7 @@ fn control_data_with_unknown_keys_is_ignored() {
     let (payload, responses) = filter(b"\x1b_Ga=q,e=T,i=5,t=s,Z=1,j=1;AAAA\x1b\\");
     assert!(payload.is_empty());
     // Z 是已知键（回显），j 未在支持集中则不回显。
-    assert_eq!(
-        responses,
-        [b"\x1b_Gi=5,e=T,Z=1;OK\x1b\\".to_vec()]
-    );
+    assert_eq!(responses, [b"\x1b_Gi=5,e=T,Z=1;OK\x1b\\".to_vec()]);
 }
 
 /// 上游在键状态里把 `,` 当普通字节收下，于是 `bogus,t` 是一个多字节键：上游转入
@@ -1212,7 +1209,11 @@ fn osc_c1_is_data_not_terminator() {
     // libghostty: OSC 中 0x9C 是 osc_put 数据（UTF-8 兼容），不是 ST。
     let (payload, reads, clears) = filter_stateful_chunks(&[b"\x1b]0;title\x9chello\x07\x1b[2J"]);
     assert!(reads.is_empty());
-    assert_eq!(clears.len(), 1, "OSC 内 0x9C 是数据，只有 BEL 后的清屏被标记");
+    assert_eq!(
+        clears.len(),
+        1,
+        "OSC 内 0x9C 是数据，只有 BEL 后的清屏被标记"
+    );
     assert_eq!(payload, b"\x1b]0;title\x9chello\x07\x1b[2J");
 }
 
@@ -1239,8 +1240,7 @@ fn ground_raw_c1_is_not_introducer() {
 #[test]
 fn dcs_passthrough_high_bytes_are_data() {
     // libghostty: DCS passthrough 中 0x80-0xFF（含 0x9C/0x9D）是 put 数据。
-    let (_, reads, clears) =
-        filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x90\x1b\\\x1b[2J"]);
+    let (_, reads, clears) = filter_stateful_chunks(&[b"\x1bP1$r\x9d52;c;?\x9c\x90\x1b\\\x1b[2J"]);
     assert!(reads.is_empty(), "DCS 载荷内高字节是数据");
     assert_eq!(clears.len(), 1, "只有 ST 后真清屏");
 }

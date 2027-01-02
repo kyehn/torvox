@@ -387,7 +387,6 @@ mod tests {
         assert!(!queue.is_dirty());
     }
 
-
     #[test]
     fn pop_empty_returns_none() {
         let queue = EventQueue::new();

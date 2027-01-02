@@ -13,13 +13,13 @@ pub(super) fn scrollback_max_bytes(lines: u32, cols: u16) -> usize {
 }
 
 use super::super::notification_queue::NotificationQueue;
-use libghostty_vt::TerminalView;
 use super::{
     ANSI_PALETTE_INDICES, BatchState, COMMAND_BATCH_BUDGET, CommandOutcome, CommandState,
     KGP_STORAGE_LIMIT, MAX_CLIPBOARD_PAYLOAD_BYTES, MAX_COMMANDS_PER_BATCH, Ordering, Query,
     QueryContext, RenderExtractors, RunConfig, Terminal, VtEvent, synchronized_output_hold,
     try_send,
 };
+use libghostty_vt::TerminalView;
 
 // ── 上游 VT 回调宿主 ─────────────────────────────────────────
 

@@ -161,12 +161,8 @@ fn assert_sgr31_red_foreground(cells: &[CellData], context: &str) {
         .expect("R cell present");
     assert!(
         (unpack_cell_color(red_cell.foreground)[0] - 1.0).abs() < 0.02
-            && (unpack_cell_color(red_cell.foreground)[1] - 0x55 as f32 / 255.0)
-                .abs()
-                < 0.02
-            && (unpack_cell_color(red_cell.foreground)[2] - 0x55 as f32 / 255.0)
-                .abs()
-                < 0.02,
+            && (unpack_cell_color(red_cell.foreground)[1] - 0x55 as f32 / 255.0).abs() < 0.02
+            && (unpack_cell_color(red_cell.foreground)[2] - 0x55 as f32 / 255.0).abs() < 0.02,
         "{context} 前景须为 #FF5555，实际 {:?}",
         red_cell.foreground
     );

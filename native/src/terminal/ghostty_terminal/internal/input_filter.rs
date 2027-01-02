@@ -1487,9 +1487,9 @@ impl ControlData {
                     b'f' => !matches!(*value, 8 | 16),
                     b'N' | b'X' | b'Y' => false,
                     b't' => *value != u32::from(b's') || shared_memory,
-                    b'c' | b'd' | b'h' | b'm' | b'n' | b'o' | b'p' | b'r' | b's' | b'v'
-                    | b'w' | b'x' | b'y' | b'z' | b'C' | b'H' | b'I' | b'L' | b'O' | b'P'
-                    | b'Q' | b'S' | b'U' | b'V' | b'W' | b'Z' => true,
+                    b'c' | b'd' | b'h' | b'm' | b'n' | b'o' | b'p' | b'r' | b's' | b'v' | b'w'
+                    | b'x' | b'y' | b'z' | b'C' | b'H' | b'I' | b'L' | b'O' | b'P' | b'Q'
+                    | b'S' | b'U' | b'V' | b'W' | b'Z' => true,
                     _ => false,
                 };
                 if supported && *value != 0 {
