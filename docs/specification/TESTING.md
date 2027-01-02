@@ -59,3 +59,6 @@
 - 已打开时添加多个 Failsafe 新建会话和未打开时添加多个 Failsafe 新建会话。
 - 对 nix 变种测试 Nix-on-Droid bootstrap 的安装，只需测试安装流程，不需要重启会话，不测试安装之后 Shell 是否可用。
 - 使用 <https://github.com/kovidgoyal/kitty/releases/latest> 提供的 kitten 测试 kitty Remote Control 相关功能
+- 使用 <https://github.com/ThomasDickey/esctest2>，以 `esctest.py --expected-terminal=xterm --max-vt-level=4 --xterm-reverse-wrap=383 --timeout=1 --no-print-logs` 运行，通过数不得低于已登记地板，修复新例时同步抬高地板
+- 使用 <https://github.com/jquast/ucs-detect> 对字体与宽度逻辑进行检查
+- 对 Termux:API、Termux:Boot、Termux:Widget、Termux:Tasker、Termux:Styling、Termux:Float 进行兼容性测试

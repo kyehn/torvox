@@ -191,10 +191,10 @@
 
 ### Shell
 
-- 不检查 Bootstrap 状态，设置下面的环境变量：
-  - `HOME` 和 `TERMUX_HOME_DIR_PATH` 为 `/data/data/com.termux/files/home`。
-  - `PREFIX` 和 `TERMUX_PREFIX_DIR_PATH` 为 `/data/data/com.termux/files/usr`。
-  - `TMPDIR` 和 `TERMUX_TMP_PREFIX_DIR_PATH` 为 `/data/data/com.termux/files/usr/tmp`。
+- 不检查 Bootstrap 状态，不探测外部应用，设置下面的环境变量：
+  - `HOME` 为 `/data/data/com.termux/files/home`。
+  - `PREFIX` 为 `/data/data/com.termux/files/usr`。
+  - `TMPDIR` 为 `/data/data/com.termux/files/usr/tmp`。
   - `LANG` 为 `en_US.UTF-8`。
   - `COLORTERM` 为 `truecolor`。
   - `TERM` 为 `xterm-256color`。
@@ -277,5 +277,5 @@
 - 尽量减少非前台期间的资源消耗，设计尽量为事件触发，减少固定循环机制。适配设备省电设置和电源策略，如 `wgpu` 的 `PowerPreference` 应根据情况合理设置，也包括其他情况的相关代码。
 - 日志和计时器及其他相关代码应谨慎设计，避免过度影响性能。
 - 异常消耗资源时尽快尽早主动退出，不要降级强撑。
-- 参考 termux-app 导出 `TermuxActivity`、`SettingsActivity`、`RunCommandService`、`TermuxService`，无强一致性要求，允许合理的缺失。
+- 参考 termux-app 导出 `TermuxActivity`、`SettingsActivity`、`RunCommandService`、`TermuxService`，无强一致性要求，允许合理的缺失，不做权限管理，保证与 Termux:API、Termux:Boot、Termux:Widget、Termux:Tasker、Termux:Styling、Termux:Float 的兼容性（大部分主要功能）。
 - 不检查电池优化，被杀后不自动重启。
